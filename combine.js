@@ -56,6 +56,10 @@ const ORDER = [
   // contas-receber.jsx: a tela do Contas a receber do escritório. Usa as
   // regras do financeiro do escritório (parcelas de projeto, ponte da obra).
   "contas-receber.jsx",
+  // investidores.jsx: mútuo do empreendimento (cadastro, contrato e nota em
+  // PDF, relatórios) e o portal do investidor. Usa carregarJsPDF
+  // (contas-pagar.jsx), enviarAnexo (cotacoes-obra.jsx) e EF_ESTILO.
+  "investidores.jsx",
   "resultado-pdf.jsx",
   // shared-textos.jsx vem antes de quem o consome (modelo-padrao.jsx,
   // template-edicao.jsx). Contém defaults/helpers de texto da proposta —

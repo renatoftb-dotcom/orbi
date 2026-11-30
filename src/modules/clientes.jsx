@@ -7135,6 +7135,18 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
     );
   }
 
+  if (view === "investidoresObra" && obraSelecionada && cliente && typeof InvestidoresDoEmpreendimento === "function") {
+    return (
+      <div data-vk-ui="1" style={{ border: "1px solid rgba(38,36,33,0.14)", borderRadius: 16, padding: "16px", marginBottom: 20 }}>
+        <InvestidoresDoEmpreendimento cliente={cliente} obra={obraAtual} podeEditar={!!perm.podeGerenciarObra} podeAdministrar={!!(perm.isAdmin || perm.isMaster)}
+          isMobile={isMobile} quem={quemSou()} aoVoltar={() => setView("detalheObra")}
+          aoGravarCliente={(novo) => save((atual) => ({ ...atual, clientes: (atual.clientes || []).map((c) => (c && c.id === cliente.id
+            ? { ...c, investidores: novo.investidores || [], mutuoConfig: novo.mutuoConfig || c.mutuoConfig || null,
+                relatoriosInvestidores: novo.relatoriosInvestidores || [], prestacoesInvestidores: novo.prestacoesInvestidores || [] } : c)) }))} />
+      </div>
+    );
+  }
+
   if (view === "vendasObra" && obraSelecionada && typeof VendasDoEmpreendimento === "function") {
     return (
       <div data-vk-ui="1" style={{ border: "1px solid rgba(38,36,33,0.14)", borderRadius: 16, padding: "16px", marginBottom: 20 }}>
@@ -7204,6 +7216,17 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
                 {(() => { const r = typeof resumoDasVendas === "function" ? resumoDasVendas(obraAtual) : null;
                   if (!r || !r.unidades) return "Unidades e contas a receber";
                   return `${r.vendidas} de ${r.unidades} vendidas` + (r.aReceber > 0 ? ` · ${fmtMoedaCtr(r.aReceber)} a receber` : ""); })()}
+              </div>
+            </button>
+          )}
+          {typeof ehEmpreendimento === "function" && ehEmpreendimento(cliente) && typeof InvestidoresDoEmpreendimento === "function" && !perm.isCliente && (
+            <button data-vk-abrir-investidores="1" onClick={() => setView("investidoresObra")}
+              style={{ border: "1px solid rgba(38,36,33,0.14)", borderRadius: 16, padding: "20px", background: "#fff", cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", gap: 4, transition: "all 0.2s ease", fontFamily: "inherit" }}>
+              <div style={{ fontSize: 14, fontWeight: 700, color: "#111827", textAlign: "center" }}>Investidores</div>
+              <div style={{ fontSize: 11, color: "#4b5563", textAlign: "center" }}>
+                {(() => { const l = (typeof investidoresDoCliente === "function" ? investidoresDoCliente(cliente) : []).filter(x => !x.obraId || x.obraId === obraAtual.id);
+                  if (!l.length) return "Mútuo, contratos e portal";
+                  const t = mutuoTotais(l); return `${l.length} investidor${l.length > 1 ? "es" : ""} · ${fmtMoedaCtr(t.captado)} captado`; })()}
               </div>
             </button>
           )}

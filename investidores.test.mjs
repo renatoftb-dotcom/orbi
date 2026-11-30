@@ -1,0 +1,113 @@
+// Investidores do empreendimento (investidores.jsx) — node puro, sem framework.
+//   node investidores.test.mjs
+import { readFileSync } from "fs";
+import { fileURLToPath } from "url";
+import { dirname, join } from "path";
+import assert from "assert";
+
+const raiz = dirname(fileURLToPath(import.meta.url));
+const src = readFileSync(join(raiz, "src", "modules", "investidores.jsx"), "utf8");
+const a = src.indexOf("// ── Investidores: parte pura"), b = src.indexOf("// ── Investidores: fim da parte pura");
+if (a < 0 || b < 0) throw new Error("marcadores da parte pura não encontrados");
+const M = new Function(src.slice(a, b) + `
+  return { valorPorExtenso, dataPorExtenso, mtSomarMeses, mtDias, mutuoVencimento, mutuoQuitacaoEm, mutuoResumo, mutuoTotais,
+    documentoDoContrato, documentoDaNota, mutuoPendencias, novoInvestidor, clienteComInvestidor, clienteSemInvestidor, mtValor };`)();
+
+const testes = [];
+const teste = (nome, fn) => testes.push([nome, fn]);
+const texto = (doc) => doc.blocos.map((x) => x.x || (x.runs || []).map((r) => r.x).join("") || (x.linhas || []).join(" ")).join("\n");
+
+teste("valor por extenso", () => {
+  assert.strictEqual(M.valorPorExtenso(57500), "cinquenta e sete mil e quinhentos reais");
+  assert.strictEqual(M.valorPorExtenso(100000), "cem mil reais");
+  assert.strictEqual(M.valorPorExtenso(115000), "cento e quinze mil reais");
+  assert.strictEqual(M.valorPorExtenso(1234.56), "mil duzentos e trinta e quatro reais e cinquenta e seis centavos");
+  assert.strictEqual(M.valorPorExtenso(1), "um real");
+  assert.strictEqual(M.valorPorExtenso(0.5), "cinquenta centavos");
+  assert.strictEqual(M.valorPorExtenso(2000000), "dois milhões de reais");
+  assert.strictEqual(M.valorPorExtenso(1250300), "um milhão duzentos e cinquenta mil e trezentos reais");
+  assert.strictEqual(M.valorPorExtenso(80021), "oitenta mil e vinte e um reais");
+});
+
+teste("datas: 6 meses do crédito, prorrogação de até 2 meses, fim de mês", () => {
+  assert.strictEqual(M.mtSomarMeses("2026-08-31", 6), "2027-02-28");
+  assert.strictEqual(M.dataPorExtenso("2026-12-01"), "1 de dezembro de 2026");
+  assert.deepStrictEqual(M.mutuoVencimento({ dataCredito: "2026-12-10" }), { original: "2027-06-10", final: "2027-06-10" });
+  assert.deepStrictEqual(M.mutuoVencimento({ dataCredito: "2026-12-10", prorrogacaoMeses: 2 }), { original: "2027-06-10", final: "2027-08-10" });
+  assert.deepStrictEqual(M.mutuoVencimento({ dataCredito: "2026-12-10", prorrogacaoMeses: 5 }).final, "2027-08-10", "no máximo 8 meses");
+  assert.deepStrictEqual(M.mutuoVencimento({}), { original: "", final: "" });
+});
+
+teste("remuneração: 15% fixo; quitação antecipada proporcional a 180 dias, nunca acima de 15%", () => {
+  const inv = { valor: 100000, dataCredito: "2026-12-01" };
+  const q90 = M.mutuoQuitacaoEm(inv, M.mtSomarMeses("2026-12-01", 0).replace("2026-12-01", "2027-03-01"));
+  assert.strictEqual(q90.dias, 90);
+  assert.strictEqual(q90.pct, 7.5);
+  assert.deepStrictEqual([q90.remuneracao, q90.total], [7500, 107500]);
+  const tarde = M.mutuoQuitacaoEm(inv, "2027-07-20");
+  assert.deepStrictEqual([tarde.pct, tarde.total], [15, 115000]);
+  const r = M.mutuoResumo(inv, "2027-01-15");
+  assert.deepStrictEqual([r.valor, r.remuneracao, r.total, r.vencimento, r.situacao, r.diasRestantes], [100000, 15000, 115000, "2027-06-01", "ativo", 137]);
+  assert.strictEqual(M.mutuoResumo(inv, "2027-06-02").situacao, "vencido");
+  assert.strictEqual(M.mutuoResumo({ valor: 1000 }, "2027-01-01").situacao, "aguardando");
+  assert.strictEqual(M.mutuoResumo({ ...inv, quitadoEm: "2027-05-01", valorQuitado: "113.750,00" }, "2027-06-10").valorQuitado, 113750);
+});
+
+teste("totais do empreendimento", () => {
+  const t = M.mutuoTotais([{ valor: 100000, dataCredito: "2026-12-01" }, { valor: 50000 }, { valor: 20000, dataCredito: "2026-10-01", quitadoEm: "2027-03-01" }], "2027-01-10");
+  assert.deepStrictEqual([t.captado, t.aPagar, t.proximoVencimento, t.investidores], [120000, 115000, "2027-06-01", 3]);
+});
+
+teste("contrato preenchido: partes, valor, conta, data; sem fiador não sai a cláusula do fiador", () => {
+  const cfg = { sedeEndereco: "Rua Exemplo, 100, Cidade/UF", administradorCpf: "000.000.000-00", matricula: "1234", registroIncorporacao: "5", averbacaoAfetacao: "6",
+    cnpjAfetacao: "00.000.000/0001-00", contaAfetacao: { banco: "Banco Exemplo", agencia: "0001", conta: "12345-6" }, contatoMutuaria: "contato@exemplo.com" };
+  const inv = { nome: "Fulano de Tal", nacionalidade: "brasileiro", estadoCivil: "casado", profissao: "engenheiro", rg: "11.111.111-1", cpf: "111.111.111-11",
+    endereco: "Rua Teste, 1", email: "fulano@exemplo.com", valor: 100000, dataContrato: "2026-12-01", contaDevolucao: { banco: "Banco B", agencia: "2", conta: "3" } };
+  const t = texto(M.documentoDoContrato(inv, cfg));
+  assert.ok(t.includes("MUTUANTE: FULANO DE TAL, brasileiro, casado, engenheiro, portador(a) do RG nº 11.111.111-1"), t.slice(0, 600));
+  assert.ok(t.includes("R$ 100.000,00 (cem mil reais)"));
+  assert.ok(t.includes("banco Banco Exemplo, agência 0001, conta 12345-6"));
+  assert.ok(t.includes("nota promissória no valor de R$ 115.000,00"));
+  assert.ok(t.includes("Jacarezinho/PR, 1 de dezembro de 2026."));
+  assert.ok(t.includes("MUTUANTE fulano@exemplo.com; MUTUÁRIA contato@exemplo.com"));
+  assert.ok(!t.includes("INTERVENIENTE GARANTIDOR"));
+  assert.ok(!t.includes("cede fiduciariamente"));
+  assert.ok(!t.includes("[ ]"));
+  assert.deepStrictEqual(M.mutuoPendencias(inv, cfg), []);
+  // com fiador e unidade em garantia, as cláusulas aparecem numeradas
+  const doc2 = M.documentoDoContrato({ ...inv, garantidor: { nome: "Beltrano", qualificacao: "brasileiro, solteiro", cpf: "222" }, unidadeGarantia: "Casa 03" }, cfg);
+  const lis = doc2.blocos.filter((x) => x.t === "li").map((x) => x.n);
+  assert.deepStrictEqual(lis, [1, 2, 3]);
+  assert.ok(texto(doc2).includes("INTERVENIENTE GARANTIDOR: BELTRANO"));
+  // em branco: linha para preencher à mão, e a lista do que falta
+  const vazio = texto(M.documentoDoContrato({ nome: "X", valor: 0 }, {}));
+  assert.ok(vazio.includes("R$ ____________"));
+  assert.ok(M.mutuoPendencias({ nome: "X" }, {}).includes("CPF do investidor"));
+});
+
+teste("nota promissória: valor com 15%, vencimento 6 meses após o crédito, aval só se houver", () => {
+  const inv = { nome: "Fulano", cpf: "111", valor: 100000, dataContrato: "2026-12-01", dataCredito: "2026-12-03" };
+  const t = texto(M.documentoDaNota(inv, {}));
+  assert.ok(t.includes("Vencimento: 3 de junho de 2027"));
+  assert.ok(t.includes("R$ 115.000,00 (cento e quinze mil reais)"));
+  assert.ok(!t.includes("Avalista"));
+  assert.ok(texto(M.documentoDaNota({ ...inv, avalista: { nome: "Ciclano", cpf: "9" } }, {})).includes("Avalista: CICLANO"));
+});
+
+teste("cadastro: inclui, troca e tira investidor no empreendimento", () => {
+  const c0 = { id: "e1", nome: "Empreendimento Exemplo" };
+  const inv = { ...M.novoInvestidor("o1", () => "i1"), nome: "Fulano", valor: "57.500,00", prorrogacaoMeses: 9 };
+  const c1 = M.clienteComInvestidor(c0, inv);
+  assert.deepStrictEqual([c1.investidores.length, c1.investidores[0].valor, c1.investidores[0].prorrogacaoMeses], [1, 57500, 2]);
+  const c2 = M.clienteComInvestidor(c1, { ...c1.investidores[0], nome: "Fulano de Tal" });
+  assert.deepStrictEqual([c2.investidores.length, c2.investidores[0].nome], [1, "Fulano de Tal"]);
+  assert.strictEqual(M.clienteSemInvestidor(c2, "i1").investidores.length, 0);
+});
+
+let ok = 0, falhou = 0;
+for (const [nome, fn] of testes) {
+  try { fn(); ok++; console.log("  ok  " + nome); }
+  catch (e) { falhou++; console.log("  FALHOU  " + nome + "\n        " + (e && e.message)); }
+}
+console.log(`\n${ok}/${ok + falhou} passaram`);
+if (falhou) process.exit(1);

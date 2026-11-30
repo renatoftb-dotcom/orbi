@@ -632,7 +632,7 @@ function TelaTrocarSenhaObrigatoria({ usuario, onTrocada, onLogout, voluntaria }
         <div style={{ fontSize:13, color:"#4b5563", marginBottom:20, lineHeight:1.5 }}>
           {voluntaria
             ? "Escolha uma senha nova, com pelo menos 8 caracteres, que só você saiba. Ao trocar, os acessos abertos em outros aparelhos são encerrados."
-            : usuario?.perfil === "cliente"
+            : usuario?.perfil === "cliente" || usuario?.perfil === "investidor"
             ? "Este é o seu primeiro acesso. Digite a senha que o escritório te passou e escolha uma nova, que só você saiba."
             : "Sua senha foi resetada por um administrador. Para continuar, escolha uma senha nova que só você saiba."}
         </div>
@@ -969,7 +969,7 @@ export default function ModuloClientesFornecedores() {
   // Para as outras o item de menu não aparece.
   const [waPiloto, setWaPiloto] = useState(false);
   useEffect(() => {
-    if (!autenticado || !usuario || usuario.perfil === "master" || usuario.perfil === "cliente") { setWaPiloto(false); return; }
+    if (!autenticado || !usuario || usuario.perfil === "master" || usuario.perfil === "cliente" || usuario.perfil === "investidor") { setWaPiloto(false); return; }
     let vivo = true;
     waPilotoStatus().then(s => { if (vivo) setWaPiloto(!!s?.liberado); });
     return () => { vivo = false; };
@@ -1226,10 +1226,13 @@ export default function ModuloClientesFornecedores() {
   // Lê estado do localStorage como fonte primária pra evitar race condition.
   useEffect(() => {
     if (autenticado) {
+      // o investidor não carrega os dados do escritório: o portal dele busca
+      // só o que é dele (GET /api/investidor/portal)
+      if (usuario?.perfil === "investidor") { setLoading(false); return; }
       setLoading(true);
       loadData();
     }
-  }, [autenticado, usuario?.estado]);
+  }, [autenticado, usuario?.estado, usuario?.perfil]);
 
   useEffect(() => {
     if (aba === "projetos") setAba("projetos:etapas");
@@ -1686,6 +1689,18 @@ export default function ModuloClientesFornecedores() {
         }}
         onLogout={handleLogout}
       />
+      <DialogosHost />
+      <VersionWatcher />
+      {conflitoModal}
+      </>
+    );
+  }
+
+  // Investidor (mútuo do empreendimento): só o portal dele, nada do escritório.
+  if (usuario?.perfil === "investidor") {
+    return (
+      <>
+      <PortalInvestidor usuario={usuario} onLogout={handleLogout} isMobile={isMobile} />
       <DialogosHost />
       <VersionWatcher />
       {conflitoModal}

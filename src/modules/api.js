@@ -80,6 +80,20 @@ const api = {
     },
   },
 
+  // Investidores do empreendimento (mútuo): o login de cada um ao portal.
+  investidores: {
+    acesso: {
+      get:     (cid, inv)        => get(`/api/clientes/${cid}/investidores/${inv}/acesso`),
+      criar:   (cid, inv, email) => post(`/api/clientes/${cid}/investidores/${inv}/acesso`, { email }),
+      ativar:  (cid, inv, ativo) => put(`/api/clientes/${cid}/investidores/${inv}/acesso`, { ativo }),
+      resetar: (cid, inv)        => put(`/api/clientes/${cid}/investidores/${inv}/acesso`, { resetarSenha: true }),
+    },
+  },
+  // O que o investidor logado vê (só o portal dele).
+  investidor: {
+    portal: () => get("/api/investidor/portal"),
+  },
+
   fornecedores: {
     list:   ()       => get("/api/fornecedores"),
     save:   (f)      => post("/api/fornecedores", f),
