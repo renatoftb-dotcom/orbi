@@ -55,7 +55,7 @@ const modulo = new Function(`
            contratoPorItem, recalibrarItens, datasDosItens, previaEntreContratos,
            tituloCurtoConta, apoioCurtoConta, tituloConta, detalheConta,
            proximoNumeroContrato, servicoDoContrato, fluxoMensal,
-           registrarAto, registrosDaConta, textoDoAto, ultimoAto, contaPaga, contaEmAberto, CP_ATOS, contasDaEntrada, pedidoDaEntrada, comPadraoDaConta, trocarContaComPadrao, padraoDaContaObra, CONTA_POR_TIPO, papelJaLancado, gruposDeContasPorRef, casarPapelComContas, distribuirPapeisDoLote, ligacaoDoCsv, numeroDoArquivo, buscarContas, temPapel, FILTROS_PAPEL, pedidoEhNotaPaga, rotuloDoPedido, pedidoEhServico, palavraDoPedido, prestacaoDeContas, fisicoFinanceiroDaPrestacao, conferenciaDaPrestacao, fluxoDeRecebimento, custosMensais, recebimentosMensais, fluxoDeCaixaDaObra, obraDoEmpreendimento, resumoPorModulo, CP_COLUNAS_POR_MODULO, CP_FAIXAS_RECEB, prestacaoMensalDosModulos, cpDatasDosModulos, cpPercentualRealizado, contratosFirmes, cpPeriodoDireto, cpMarcosDoRecebimento, cpLinhasDosMarcos, cpMarcosManuais, cpMudarMarco, cpMoverMarco, contaNoRealizado, cpMarcosColidem, linhasDaBase, filtrarBase, tabelaDaBase, planilhaDaBase, proximoNumeroDePapel, numerarPapeisDasPagas, completarBase, linhasDaPlanilhaDaObra, cpDiaDoIdImportado, cpCarimboDeEntrada, textoDaCelula, alinhamentoDaCelula, filtrarPorColunas, valoresDaColuna, linhasDoEscritorio, linhasParaExportar, BASE_COLUNAS_ESCRITORIO, BASE_RELATORIO_ESCRITORIO,
+           registrarAto, registrosDaConta, textoDoAto, ultimoAto, contaPaga, contaEmAberto, CP_ATOS, contasDaEntrada, pedidoDaEntrada, comPadraoDaConta, trocarContaComPadrao, padraoDaContaObra, CONTA_POR_TIPO, papelJaLancado, gruposDeContasPorRef, casarPapelComContas, distribuirPapeisDoLote, ligacaoDoCsv, numeroDoArquivo, buscarContas, temPapel, FILTROS_PAPEL, pedidoEhNotaPaga, rotuloDoPedido, pedidoEhServico, palavraDoPedido, prestacaoDeContas, fisicoFinanceiroDaPrestacao, conferenciaDaPrestacao, fluxoDeRecebimento, custosMensais, recebimentosMensais, fluxoDeCaixaDaObra, obraDoEmpreendimento, resumoPorModulo, CP_COLUNAS_POR_MODULO, CP_FAIXAS_RECEB, prestacaoMensalDosModulos, cpDatasDosModulos, cpPercentualRealizado, contratosFirmes, cpPeriodoDireto, cpMarcosDoRecebimento, cpLinhasDosMarcos, cpMarcosManuais, cpMudarMarco, cpMoverMarco, contaNoRealizado, cpMarcosColidem, linhasDaBase, filtrarBase, tabelaDaBase, planilhaDaBase, proximoNumeroDePapel, numerarPapeisDasPagas, completarBase, linhasDaPlanilhaDaObra, cpDiaDoIdImportado, cpCarimboDeEntrada, resumoDaPrestacaoParaInvestidor, textoDaCelula, alinhamentoDaCelula, filtrarPorColunas, valoresDaColuna, linhasDoEscritorio, linhasParaExportar, BASE_COLUNAS_ESCRITORIO, BASE_RELATORIO_ESCRITORIO,
            CP_MAX_REGISTROS,
            recalibrarContasDoPedido, previaDatasDoPedido, numerarPedidosAntigos, numerarContas, proximaReferencia, cpMedicaoEmUmaData,
            ajustarValores, ajustesDeValorDoContrato, totalDaRecalibragem, conciliarValorDaConta,
@@ -3949,6 +3949,25 @@ teste("data do lançamento: o refeito leva o carimbo de quando o antigo entrou",
   assert.strictEqual(modulo.cpCarimboDeEntrada({ id: "x", criadoEm: "2026-10-01T12:00:00.000Z" }), "2026-10-01T12:00:00.000Z");
   assert.strictEqual(modulo.cpCarimboDeEntrada({ id: "imp_muk7wqx3_3972" }), "2026-09-27T19:34:48.903Z");
   assert.strictEqual(modulo.cpCarimboDeEntrada({ id: "ponte:o:conta:c" }), "");
+});
+
+teste("resumo da prestação para o investidor: números e séries, sem nota, fornecedor nem comprador", () => {
+  const dados = {
+    pc: { transacoes: [{ fornecedor: "Loja", papeis: [{ url: "x" }] }] }, ctPC: [{ comprador: "Fulano" }],
+    ffPC: { regime: "caixa", total: { estimado: 100, realizado: 40, aPagar: 10, saldo: 50 },
+      blocos: [{ titulo: "Materiais", noTotal: true, estimado: 60, realizado: 30, aPagar: 5, saldo: 25, linhas: [{ conta: "Cimento" }] }, { titulo: "Fora", noTotal: false, estimado: 1 }] },
+    cmPC: { regime: "caixa", series: ["pago"], meses: [{ chave: "2026-11", rotulo: "nov/26", pago: 40.004, vencido: 0, aberto: 10, custo: 0, extra: "x" }] },
+    rmPC: { meses: [{ chave: "2026-12", rotulo: "dez/26", recebido: 0, firme: 500, estimativa: 0 }], total: { recebido: 0 }, marcos: [{ chave: "2026-12", rotulo: "Sinal", dx: 3 }] },
+    fcPC: { mesHoje: "2026-11", total: { resultado: -10 }, linhas: [{ chave: "2026-11", rotulo: "nov/26", custoRealizado: 40, custoARealizar: 0, recebido: 0, recebimentoPrevisto: 0, resultado: -40, acumulado: -40 }] },
+    modulosPC: [{ id: "o1", nome: "Módulo 1", estimado: 100, realizado: 40, recebido: 0 }] };
+  const r = modulo.resumoDaPrestacaoParaInvestidor({ despesa: "caixa", entrada: "caixa", inicio: "2026-06-01" }, dados, "Módulo 1");
+  const txt = JSON.stringify(r);
+  assert.ok(!/Loja|Fulano|Cimento|papeis|extra/.test(txt), txt);
+  assert.deepStrictEqual(r.ff.blocos.map((b) => b.titulo), ["Materiais"]);
+  assert.strictEqual(r.cm.meses[0].pago, 40);
+  assert.deepStrictEqual(r.rm.marcos, [{ chave: "2026-12", rotulo: "Sinal", dx: 3 }]);
+  assert.strictEqual(r.fc.linhas[0].acumulado, -40);
+  assert.strictEqual(modulo.resumoDaPrestacaoParaInvestidor({}, { fcPC: { erro: "sem data" } }).fc, null);
 });
 
 console.log(`\n${passou} passou, ${falhou} falhou`);

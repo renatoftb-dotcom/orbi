@@ -4875,6 +4875,32 @@ function cpPercentualRealizado(mods) {
   const est = com.reduce((t, m) => t + Number(m.estimado), 0), real = com.reduce((t, m) => t + Number(m.realizado || 0), 0);
   return { porId, total: est > 0.004 ? Math.round(real / est * 1000) / 10 : null };
 }
+// O que da prestação vai para o portal do investidor: os números e as séries
+// dos gráficos, nada de nota, fornecedor, comprador ou papel. Guardado no
+// cadastro do empreendimento a cada prestação gerada.
+function resumoDaPrestacaoParaInvestidor(param, dados, nome) {
+  const p = param || {}, d = dados || {};
+  const red = (x) => Math.round((Number(x) || 0) * 100) / 100;
+  const ff = d.ffPC, cm = d.cmPC, rm = d.rmPC, fc = d.fcPC, mods = d.modulosPC;
+  const meses = (lista, campos) => (lista || []).map((m) => {
+    const o = { chave: m.chave, rotulo: m.rotulo };
+    for (const c of campos) o[c] = red(m[c]);
+    return o;
+  });
+  return {
+    nome: String(nome || ""),
+    param: { despesa: p.despesa || "caixa", entrada: p.entrada || "caixa", inicio: p.inicio || "", termino: p.termino || "", abrangencia: p.abrangencia || "modulo" },
+    ff: ff ? { regime: ff.regime, total: { estimado: red(ff.total.estimado), realizado: red(ff.total.realizado), aPagar: red(ff.total.aPagar), saldo: red(ff.total.saldo) },
+      blocos: (ff.blocos || []).filter((b) => b.noTotal).map((b) => ({ titulo: b.titulo, estimado: red(b.estimado), realizado: red(b.realizado), aPagar: red(b.aPagar), saldo: red(b.saldo) })) } : null,
+    cm: cm && (cm.meses || []).length ? { regime: cm.regime, series: cm.series, meses: meses(cm.meses, ["pago", "vencido", "aberto", "custo"]) } : null,
+    rm: rm && (rm.meses || []).length ? { meses: meses(rm.meses, ["recebido", "firme", "assinado", "assinar", "estimativa"]), total: { recebido: red((rm.total || {}).recebido) },
+      marcos: (rm.marcos || []).map((m) => ({ chave: m.chave, rotulo: m.rotulo, ...(m.dx ? { dx: m.dx } : {}), ...(m.dy ? { dy: m.dy } : {}) })) } : null,
+    fc: fc && !fc.erro ? { mesHoje: fc.mesHoje, total: { resultado: red(fc.total.resultado) },
+      linhas: (fc.linhas || []).map((l) => ({ chave: l.chave, rotulo: l.rotulo, custoRealizado: red(l.custoRealizado), custoARealizar: red(l.custoARealizar),
+        recebido: red(l.recebido), recebimentoPrevisto: red(l.recebimentoPrevisto), resultado: red(l.resultado), acumulado: red(l.acumulado) })) } : null,
+    modulos: (mods || []).map((m) => ({ id: m.id, nome: m.nome, estimado: red(m.estimado), realizado: red(m.realizado), recebido: red(m.recebido) })),
+  };
+}
 const cpPctTexto = (p) => (p == null ? "" : p.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%");
 // O quadro por módulo: o custo e o recebimento de cada um, lado a lado.
 // As colunas da tabela "Por módulo" (prévia e PDF): custo e vendas, nesta ordem.
@@ -6408,7 +6434,7 @@ function carregarExcelJS() {
   return cpCargaExcel;
 }
 
-function BaseDeDados({ obras, clientes, prestadores, insumos, lancamentos, isMobile, obraFixa, nomeDoArquivo, completar, doEscritorio, acoes, meioDoLancamento, modulos, nomeEmpreendimento, aoGuardarDatas, procura, marcosRecebimento, aoGuardarMarcos }) {
+function BaseDeDados({ obras, clientes, prestadores, insumos, lancamentos, isMobile, obraFixa, nomeDoArquivo, completar, doEscritorio, acoes, meioDoLancamento, modulos, nomeEmpreendimento, aoGuardarDatas, procura, marcosRecebimento, aoGuardarMarcos, aoGuardarPrestacao }) {
   // as linhas de chamada do gráfico de recebimentos (postas à mão na prévia);
   // a cópia local mostra a mudança na hora, o cadastro guarda
   const [marcosLocal, setMarcosLocal] = useState(null);
@@ -6649,6 +6675,15 @@ function BaseDeDados({ obras, clientes, prestadores, insumos, lancamentos, isMob
     setPrevia({ param: exibir, dados: dadosDaPrestacao(exibir) });
   }
   const [previa, setPrevia] = useState(null);
+  // gerou a prestação: os números e gráficos dela vão para o portal do
+  // investidor (a última gerada é a que ele vê)
+  function guardarParaInvestidores(pv) {
+    if (!aoGuardarPrestacao || !pv) return;
+    try {
+      const nome = (pv.dados && pv.dados.nomePC) || (obraDaPrestacao && obraDaPrestacao.nome) || "";
+      aoGuardarPrestacao(chaveDosMarcos(pv.param), resumoDaPrestacaoParaInvestidor(pv.param, pv.dados, nome));
+    } catch (e) { /* a prestação sai mesmo sem guardar o resumo */ }
+  }
   // de quem são as linhas de chamada: do empreendimento inteiro ou da obra
   function chaveDosMarcos(param) {
     if (param && param.abrangencia === "todos" && temModulos) return "todos";
@@ -7122,8 +7157,8 @@ function BaseDeDados({ obras, clientes, prestadores, insumos, lancamentos, isMob
         {previa && <PreviaDaPrestacao previa={previa} obra={previa.dados && previa.dados.nomePC ? { nome: previa.dados.nomePC } : obraDaPrestacao} isMobile={isMobile}
           aoVoltar={() => { setParamPC({ ...previa.param, erro: "" }); setPrevia(null); }}
           aoCancelar={() => setPrevia(null)}
-          aoGerar={() => { const p = previa.param; setPrevia(null); baixarPrestacao(p); }}
-          aoGerarPdf={() => { const p = previa.param; setPrevia(null); baixarPrestacao(p, { soPdf: true }); }}
+          aoGerar={() => { const p = previa.param; guardarParaInvestidores(previa); setPrevia(null); baixarPrestacao(p); }}
+          aoGerarPdf={() => { const p = previa.param; guardarParaInvestidores(previa); setPrevia(null); baixarPrestacao(p, { soPdf: true }); }}
           aoMudarMarco={aoGuardarMarcos ? mudarMarco : null} aoMoverMarco={aoGuardarMarcos ? moverMarco : null} />}
         {!doEscritorio && (
           <button type="button" data-vk-prestacao="1" onClick={abrirPrestacao} disabled={!filtradas.length || !!(prestando && prestando.fazendo)}

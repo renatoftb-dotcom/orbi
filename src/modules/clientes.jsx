@@ -7069,6 +7069,8 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
           modulos={ehEmpDoPainel ? obras : null} nomeEmpreendimento={(cliente && cliente.nome) || ""}
           procura={ehEmpDoPainel && cliente ? cliente.procura || null : null}
           marcosRecebimento={cliente ? cliente.marcosRecebimento || null : null}
+          aoGuardarPrestacao={perm.podeGerenciarObra && ehEmpDoPainel && cliente ? (chave, resumo) => save((atual) => ({ ...atual, clientes: (atual.clientes || []).map((c) => (c && c.id === cliente.id
+            ? { ...c, resumosPrestacao: { ...(c.resumosPrestacao || {}), [chave]: { ...resumo, chave, geradaEm: new Date().toISOString(), por: quemSou() } } } : c)) })) : null}
           aoGuardarMarcos={perm.podeGerenciarObra && cliente ? (chave, lista) => save((atual) => ({ ...atual, clientes: (atual.clientes || []).map((c) => (c && c.id === cliente.id
             ? { ...c, marcosRecebimento: { ...(c.marcosRecebimento || {}), [chave]: lista } } : c)) })) : null}
           aoGuardarDatas={perm.podeGerenciarObra ? (porObra, inicioEmp) => gravarObrasFrescas((minhas) => {

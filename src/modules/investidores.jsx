@@ -68,6 +68,13 @@ function mtSomarMeses(iso, n) {
   const ultimo = new Date(Date.UTC(alvo.getUTCFullYear(), alvo.getUTCMonth() + 1, 0)).getUTCDate();
   return alvo.getUTCFullYear() + "-" + String(alvo.getUTCMonth() + 1).padStart(2, "0") + "-" + String(Math.min(dia, ultimo)).padStart(2, "0");
 }
+function mtSomarDias(iso, n) {
+  const d = mtIso(iso);
+  if (!d) return "";
+  const t = new Date(d + "T12:00:00Z");
+  t.setUTCDate(t.getUTCDate() + n);
+  return t.toISOString().slice(0, 10);
+}
 function mtDias(de, ate) {
   const a = mtIso(de), b = mtIso(ate);
   if (!a || !b) return 0;
@@ -164,7 +171,8 @@ function mutuoResumo(inv, hoje) {
   const remuneracao = mtCent(valor * MUTUO_REMUNERACAO / 100);
   const venc = mutuoVencimento(i);
   const quitado = !!mtIso(i.quitadoEm);
-  const situacao = quitado ? "quitado" : !venc.final ? "aguardando" : h > venc.final ? "vencido" : "ativo";
+  // contrato assinado com o crédito marcado para depois de hoje: ainda aguarda
+  const situacao = quitado ? "quitado" : !venc.final || h < mtIso(i.dataCredito) ? "aguardando" : h > venc.final ? "vencido" : "ativo";
   return {
     valor, remuneracao, total: mtCent(valor + remuneracao),
     vencimentoOriginal: venc.original, vencimento: venc.final,
@@ -404,6 +412,32 @@ function pdfDoDocumento(JsPDF, doc) {
     pdf.text(`${doc.titulo || ""} — página ${p} de ${n}`, 105, 290, { align: "center" });
   }
   return pdf;
+}
+
+// A última prestação gerada que cobre o módulo do investidor (a do módulo ou
+// a do empreendimento inteiro) — a mesma escolha do backend no portal.
+function resumoDaPrestacaoDoInvestidor(cliente, obraId) {
+  const r = (cliente && cliente.resumosPrestacao) || {};
+  return Object.keys(r).filter((k) => !obraId || k === obraId || k === "todos").map((k) => r[k])
+    .filter((x) => x && typeof x === "object").sort((a, b) => String(b.geradaEm || "").localeCompare(String(a.geradaEm || "")))[0] || null;
+}
+// A curva do saldo do mútuo, para o gráfico: do crédito (o valor investido)
+// ao resgate, crescendo em linha reta até 15% em 180 dias e parada depois.
+function curvaDoMutuo(inv, hoje) {
+  const i = inv || {};
+  const credito = mtIso(i.dataCredito);
+  const venc = mutuoVencimento(i).final;
+  if (!credito || !venc) return null;
+  const valor = mtCent(mtValor(i.valor));
+  const fimRend = mtSomarDias(credito, MUTUO_BASE_DIAS);
+  const pontos = [{ data: credito, saldo: valor }];
+  if (fimRend < venc) pontos.push({ data: fimRend, saldo: mutuoQuitacaoEm(i, fimRend).total });
+  pontos.push({ data: venc, saldo: mutuoQuitacaoEm(i, venc).total });
+  const h = mtIso(hoje) || mtHoje();
+  const quitado = mtIso(i.quitadoEm);
+  const ref = quitado || (h < credito ? credito : h > venc ? venc : h);
+  return { pontos, hoje: { data: ref, saldo: quitado ? mtCent(mtValor(i.valorQuitado)) || mutuoQuitacaoEm(i, quitado).total : mutuoQuitacaoEm(i, ref).total },
+    inicio: credito, fim: venc, dias: Math.max(1, mtDias(credito, venc)) };
 }
 
 function novoInvestidor(obraId, novoId) {
@@ -919,6 +953,15 @@ function InvestidoresDoEmpreendimento({ cliente, obra, podeEditar, podeAdministr
           <div style={{ minWidth: 0, flex: "1 1 220px" }}>
             <div style={{ fontSize: 13, fontWeight: 700, color: "#111827" }}>Prestações de contas</div>
             <div style={{ fontSize: 12, color: "#4b5563", marginTop: 2 }}>Gere o PDF em Base de dados → Prestação de contas e publique aqui o arquivo que o investidor deve ver.</div>
+            {(() => {
+              const u = resumoDaPrestacaoDoInvestidor(cliente, obra && obra.id);
+              return (
+                <div data-vk-inv-ultima-prestacao="1" style={{ fontSize: 12, color: u ? "#047857" : "#6b7280", marginTop: 4 }}>
+                  {u ? `Na tela inicial do portal: números e gráficos da prestação gerada em ${mtDataBR(u.geradaEm)}${u.nome ? ` (${u.nome})` : ""}. Gerar outra atualiza.`
+                    : "Ao gerar a prestação de contas, os números e gráficos dela aparecem na tela inicial do portal."}
+                </div>
+              );
+            })()}
           </div>
           {podeEditar && !prestForm && <button data-vk-nova-prestacao="1" style={btn} onClick={() => setPrestForm({ periodo: "", erro: "" })}>+ Publicar PDF</button>}
         </div>
@@ -940,6 +983,120 @@ function InvestidoresDoEmpreendimento({ cliente, obra, podeEditar, podeAdministr
           </div>
         ))}
       </div>
+    </div>
+  );
+}
+
+// O saldo do mútuo no tempo: do valor investido ao valor do resgate.
+function GraficoDoMutuo({ inv, hoje, isMobile }) {
+  const c = curvaDoMutuo(inv, hoje);
+  if (!c) return null;
+  // no celular o desenho é mais estreito, para as letras saírem legíveis
+  const W = isMobile ? 360 : 640, H = isMobile ? 200 : 190, ML = 12, MR = 12, MT = 26, MB = 30;
+  const F = isMobile ? 0.95 : 1;
+  const v0 = c.pontos[0].saldo, v1 = c.pontos[c.pontos.length - 1].saldo;
+  const piso = v0 - (v1 - v0) * 0.35, teto = v1 + (v1 - v0) * 0.25;
+  const x = (data) => ML + (W - ML - MR) * Math.max(0, Math.min(1, mtDias(c.inicio, data) / c.dias));
+  const y = (v) => MT + (H - MT - MB) * (1 - (v - piso) / Math.max(1, teto - piso));
+  const linha = c.pontos.map((p) => `${x(p.data).toFixed(1)},${y(p.saldo).toFixed(1)}`).join(" ");
+  const area = `${x(c.inicio).toFixed(1)},${(H - MB).toFixed(1)} ${linha} ${x(c.fim).toFixed(1)},${(H - MB).toFixed(1)}`;
+  const hx = x(c.hoje.data), hy = y(c.hoje.saldo);
+  const curto = (v) => "R$ " + Math.round(v).toLocaleString("pt-BR");
+  const alinhar = (px) => (px < W * 0.25 ? "start" : px > W * 0.75 ? "end" : "middle");
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: "auto", display: "block" }} role="img" aria-label="Saldo do investimento do crédito ao resgate" data-vk-grafico-mutuo="1">
+      <polygon points={area} fill={MT_AZUL} opacity="0.08" />
+      <polyline points={linha} fill="none" stroke={MT_AZUL} strokeWidth="2.5" />
+      <line x1={hx} x2={hx} y1={MT - 6} y2={H - MB} stroke="#111827" strokeDasharray="3 3" strokeWidth="1" />
+      <circle cx={hx} cy={hy} r="5" fill="#111827" />
+      <text x={hx} y={MT - 10} textAnchor={alinhar(hx)} fontSize={12 * F} fontWeight="700" fill="#111827">{curto(c.hoje.saldo)} em {mtDataBR(c.hoje.data)}</text>
+      <circle cx={x(c.inicio)} cy={y(v0)} r="4" fill={MT_AZUL} />
+      <circle cx={x(c.fim)} cy={y(v1)} r="4" fill={MT_AZUL} />
+      {Math.abs(hx - x(c.fim)) > W * 0.2 && <text x={x(c.fim)} y={y(v1) - 9} textAnchor="end" fontSize={11.5 * F} fontWeight="600" fill={MT_AZUL}>{curto(v1)}</text>}
+      {Math.abs(hx - x(c.inicio)) > W * 0.2 && <text x={x(c.inicio) + 6} y={y(v0) - 9} textAnchor="start" fontSize={11.5 * F} fill="#374151">{curto(v0)}</text>}
+      <text x={x(c.inicio)} y={H - 10} textAnchor="start" fontSize={11 * F} fill="#6b7280">crédito {mtDataBR(c.inicio)}</text>
+      <text x={x(c.fim)} y={H - 10} textAnchor="end" fontSize={11 * F} fill="#6b7280">resgate {mtDataBR(c.fim)}</text>
+    </svg>
+  );
+}
+
+// Os números e gráficos da última prestação de contas, só para ler.
+function PainelDaPrestacao({ resumo, isMobile }) {
+  const r = resumo || {};
+  const ff = r.ff, cm = r.cm, rm = r.rm, fc = r.fc;
+  const comp = ff && ff.regime === "competencia";
+  const hoje = mtHoje();
+  const caixa = { border: "1px solid rgba(38,36,33,0.10)", borderRadius: 12, padding: isMobile ? "12px" : "14px 16px", background: "#fff", minWidth: 0 };
+  const sub = { fontSize: 13, fontWeight: 700, color: "#111827", marginBottom: 8 };
+  const pct = ff && ff.total.estimado > 0.004 ? Math.round(ff.total.realizado / ff.total.estimado * 1000) / 10 : null;
+  const legenda = (faixas, meses) => (
+    <div style={{ display: "flex", gap: 14, flexWrap: "wrap", fontSize: 11.5, color: "#374151", marginTop: 6 }}>
+      {faixas.filter((f) => (meses || []).some((m) => Number(m[f[0]]) > 0)).map((f) => (
+        <span key={f[0]}><span style={{ display: "inline-block", width: 10, height: 10, background: f[1], borderRadius: 2, marginRight: 5 }} />{f[2]}</span>
+      ))}
+    </div>
+  );
+  const num = (t, v, s, cor) => (
+    <div style={{ ...caixa, padding: "10px 12px" }}>
+      <div style={{ fontSize: 11.5, color: "#6b7280" }}>{t}</div>
+      <div style={{ fontSize: isMobile ? 15 : 16.5, fontWeight: 700, color: cor || "#111827", marginTop: 2 }}>{v}</div>
+      {s && <div style={{ fontSize: 11, color: "#6b7280", marginTop: 1 }}>{s}</div>}
+    </div>
+  );
+  const fxCusto = comp ? [["custo", MT_AZUL, "Custo realizado"]] : (typeof CP_FAIXAS !== "undefined" ? CP_FAIXAS : []);
+  const fxReceb = typeof CP_FAIXAS_RECEB !== "undefined" ? CP_FAIXAS_RECEB : [];
+  return (
+    <div style={{ display: "grid", gap: 12 }} data-vk-painel-prestacao="1">
+      {ff && (
+        <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(4, minmax(0, 1fr))", gap: 10 }}>
+          {num("Custo estimado da obra", mtBRL(ff.total.estimado))}
+          {num(comp ? "Custo realizado" : "Custo pago", mtBRL(ff.total.realizado), pct != null ? `${mtPct(pct)} do estimado` : "")}
+          {rm ? num("Vendas recebidas", mtBRL((rm.total || {}).recebido)) : num("A pagar", mtBRL(ff.total.aPagar))}
+          {fc ? num("Resultado projetado", mtBRL(fc.total.resultado), "", fc.total.resultado < 0 ? "#b91c1c" : "#166534") : num("Saldo do orçamento", mtBRL(ff.total.saldo))}
+        </div>
+      )}
+      {cm && typeof GraficoFluxoMensal === "function" && (
+        <div style={caixa}>
+          <div style={sub}>{comp ? "Custos realizados mês a mês" : "Custos mês a mês"}</div>
+          <GraficoFluxoMensal fluxo={{ meses: cm.meses }} hojeIso={hoje} series={cm.series} faixas={fxCusto} uid="inv-cm" />
+          {legenda(fxCusto, cm.meses)}
+        </div>
+      )}
+      {rm && typeof GraficoFluxoMensal === "function" && (
+        <div style={caixa}>
+          <div style={sub}>Recebimentos mês a mês</div>
+          <GraficoFluxoMensal fluxo={{ meses: rm.meses }} hojeIso={hoje} faixas={fxReceb} marcos={rm.marcos || []} uid="inv-rm" />
+          {legenda(fxReceb, rm.meses)}
+        </div>
+      )}
+      {fc && typeof GraficoSaldoAcumulado === "function" && (
+        <div style={caixa}>
+          <div style={sub}>Fluxo de caixa livre</div>
+          <div style={{ fontSize: 11.5, color: "#6b7280", marginTop: -4, marginBottom: 6 }}>Barras: o resultado de cada mês. Linha: o saldo acumulado do empreendimento.</div>
+          <div style={{ overflowX: "auto" }}><GraficoSaldoAcumulado linhas={fc.linhas} mesHoje={fc.mesHoje} /></div>
+        </div>
+      )}
+      {ff && ff.blocos && ff.blocos.length > 0 && (
+        <div style={caixa}>
+          <div style={sub}>Físico-financeiro</div>
+          <div style={{ display: "grid", gap: 8 }}>
+            {ff.blocos.map((b) => {
+              const f = b.estimado > 0.004 ? Math.max(0, Math.min(1, b.realizado / b.estimado)) : 0;
+              return (
+                <div key={b.titulo}>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 12.5, flexWrap: "wrap" }}>
+                    <span style={{ fontWeight: 600 }}>{b.titulo}</span>
+                    <span style={{ color: "#374151" }}>{mtBRL(b.realizado)} de {mtBRL(b.estimado)}</span>
+                  </div>
+                  <div style={{ height: 8, background: "#eef2f7", borderRadius: 99, marginTop: 4, overflow: "hidden" }}>
+                    <div style={{ width: `${(f * 100).toFixed(1)}%`, height: "100%", background: MT_AZUL }} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -1006,19 +1163,35 @@ function PortalInvestidor({ usuario, onLogout, isMobile, carregar }) {
 
             <div style={card} data-vk-portal-investimento="1">
               <h2 style={h2}>Meu investimento</h2>
-              <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(4, 1fr)", gap: 10 }}>
-                {tile("Valor investido", mtBRL(r.valor), inv.dataCredito ? `creditado em ${mtDataBR(inv.dataCredito)}` : "aguardando o crédito")}
-                {tile("A receber no vencimento", mtBRL(r.total), `inclui ${mtBRL(r.remuneracao)} (15%)`)}
-                {tile("Vencimento", r.vencimento ? mtDataBR(r.vencimento) : "—", r.vencimento ? (r.situacao === "ativo" ? `faltam ${r.diasRestantes} dias` : r.prorrogado ? "prorrogado" : "") : "conta 6 meses do crédito")}
-                {tile("Situação", MUTUO_SITUACAO[r.situacao], r.situacao === "quitado" ? `pago em ${mtDataBR(inv.quitadoEm)}` : "", { quitado: "#047857", vencido: "#b91c1c" }[r.situacao])}
-              </div>
-              <div style={{ fontSize: 12.5, color: "#374151", marginTop: 12, lineHeight: 1.55 }}>
-                Remuneração fixa de 15% sobre o valor, sem capitalização, paga junto com o principal no vencimento: 6 meses contados do crédito,
-                prorrogáveis uma única vez por até 2 meses, sem acréscimo{r.prorrogado ? ` (este mútuo foi prorrogado: o vencimento original era ${mtDataBR(r.vencimentoOriginal)})` : ""}.
-                {r.quitacaoHoje && ` Se a incorporadora quitar antes, a remuneração é proporcional aos dias: hoje seriam ${r.quitacaoHoje.dias} dias, ${mtPct(r.quitacaoHoje.pct)}, ${mtBRL(r.quitacaoHoje.total)} no total.`}
-                {r.situacao === "quitado" && ` Valor recebido: ${mtBRL(r.valorQuitado)}.`}
+              {(() => {
+                const hojeSaldo = r.situacao === "quitado" ? r.valorQuitado : r.situacao === "aguardando" ? r.valor : (mutuoQuitacaoEm(inv, r.situacao === "vencido" ? r.vencimento : hoje)).total;
+                const rendido = mtCent(hojeSaldo - r.valor);
+                return (
+                  <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(4, 1fr)", gap: 10 }}>
+                    {tile("Valor investido", mtBRL(r.valor), inv.dataCredito ? `saldo inicial em ${mtDataBR(inv.dataCredito)}` : "aguardando o crédito")}
+                    {tile(r.situacao === "quitado" ? "Valor recebido" : "Saldo até hoje", mtBRL(hojeSaldo), r.situacao === "quitado" ? `pago em ${mtDataBR(inv.quitadoEm)}` : r.situacao === "aguardando" ? "rende a partir do crédito" : `+ ${mtBRL(rendido)} em ${r.diasDecorridos} dias`, MT_AZUL)}
+                    {tile("No resgate", mtBRL(r.total), `inclui ${mtBRL(r.remuneracao)} (15%)`)}
+                    {tile("Data do resgate", r.vencimento ? mtDataBR(r.vencimento) : "—", r.situacao === "ativo" ? `faltam ${r.diasRestantes} dias` : MUTUO_SITUACAO[r.situacao], { quitado: "#047857", vencido: "#b91c1c" }[r.situacao])}
+                  </div>
+                );
+              })()}
+              {r.vencimento && <div style={{ marginTop: 12 }}><GraficoDoMutuo inv={inv} hoje={hoje} isMobile={isMobile} /></div>}
+              <div style={{ fontSize: 12.5, color: "#374151", marginTop: 10, lineHeight: 1.55 }}>
+                Remuneração fixa de 15% sobre o valor, sem juros sobre juros, paga junto com o principal no resgate: 6 meses contados do crédito,
+                prorrogáveis uma única vez por até 2 meses, sem acréscimo{r.prorrogado ? ` (este mútuo foi prorrogado: o resgate original era ${mtDataBR(r.vencimentoOriginal)})` : ""}.
+                O saldo até hoje é o que você receberia se a incorporadora quitasse hoje: a remuneração proporcional aos dias, 15% em 180 dias.
               </div>
             </div>
+
+            {d.prestacaoResumo && (
+              <div style={card} data-vk-portal-obra="1">
+                <h2 style={{ ...h2, marginBottom: 2 }}>A obra em números</h2>
+                <div style={{ fontSize: 12, color: "#6b7280", marginBottom: 12 }}>
+                  Da última prestação de contas{d.prestacaoResumo.nome ? ` (${d.prestacaoResumo.nome})` : ""}, gerada em {mtDataBR(d.prestacaoResumo.geradaEm)}.
+                </div>
+                <PainelDaPrestacao resumo={d.prestacaoResumo} isMobile={isMobile} />
+              </div>
+            )}
 
             <div style={card} data-vk-portal-documentos="1">
               <h2 style={h2}>Contrato e nota promissória</h2>

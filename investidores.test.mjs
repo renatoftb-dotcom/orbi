@@ -11,7 +11,7 @@ const a = src.indexOf("// ── Investidores: parte pura"), b = src.indexOf("//
 if (a < 0 || b < 0) throw new Error("marcadores da parte pura não encontrados");
 const M = new Function(src.slice(a, b) + `
   return { valorPorExtenso, dataPorExtenso, mtSomarMeses, mtDias, mutuoVencimento, mutuoQuitacaoEm, mutuoResumo, mutuoTotais,
-    documentoDoContrato, documentoDaNota, mutuoPendencias, novoInvestidor, clienteComInvestidor, clienteSemInvestidor, mtValor };`)();
+    documentoDoContrato, documentoDaNota, mutuoPendencias, novoInvestidor, clienteComInvestidor, clienteSemInvestidor, mtValor, curvaDoMutuo, resumoDaPrestacaoDoInvestidor };`)();
 
 const testes = [];
 const teste = (nome, fn) => testes.push([nome, fn]);
@@ -102,6 +102,18 @@ teste("cadastro: inclui, troca e tira investidor no empreendimento", () => {
   const c2 = M.clienteComInvestidor(c1, { ...c1.investidores[0], nome: "Fulano de Tal" });
   assert.deepStrictEqual([c2.investidores.length, c2.investidores[0].nome], [1, "Fulano de Tal"]);
   assert.strictEqual(M.clienteSemInvestidor(c2, "i1").investidores.length, 0);
+});
+
+teste("saldo no tempo: do valor investido ao resgate, parado depois dos 180 dias; última prestação do módulo", () => {
+  const inv = { valor: 100000, dataCredito: "2026-12-01", prorrogacaoMeses: 2 };
+  const c = M.curvaDoMutuo(inv, "2027-03-01");
+  assert.deepStrictEqual(c.pontos.map((p) => [p.data, p.saldo]), [["2026-12-01", 100000], ["2027-05-30", 115000], ["2027-08-01", 115000]]);
+  assert.deepStrictEqual([c.hoje.data, c.hoje.saldo], ["2027-03-01", 107500]);
+  assert.strictEqual(M.curvaDoMutuo({ valor: 1 }, "2027-01-01"), null);
+  const cli = { resumosPrestacao: { o1: { geradaEm: "2026-12-01T10:00:00Z", nome: "M1" }, todos: { geradaEm: "2026-12-05T10:00:00Z", nome: "Todos" }, o2: { geradaEm: "2026-12-09T10:00:00Z", nome: "M2" } } };
+  assert.strictEqual(M.resumoDaPrestacaoDoInvestidor(cli, "o1").nome, "Todos");
+  assert.strictEqual(M.resumoDaPrestacaoDoInvestidor(cli, "").nome, "M2");
+  assert.strictEqual(M.resumoDaPrestacaoDoInvestidor({}, "o1"), null);
 });
 
 let ok = 0, falhou = 0;
