@@ -564,7 +564,7 @@ function InvestidoresDoEmpreendimento({ cliente, obra, podeEditar, podeAdministr
   // acesso ao portal
   const mudarAcesso = (id, patch) => setAcesso((a) => ({ ...a, [id]: { ...(a[id] || {}), ...patch } }));
   async function carregarAcesso(inv) {
-    mudarAcesso(inv.id, { aberto: true, ocupado: true, erro: "", email: (acesso[inv.id] && acesso[inv.id].email) || inv.email || "" });
+    mudarAcesso(inv.id, { aberto: true, ocupado: true, erro: "", email: (acesso[inv.id] && acesso[inv.id].email) || inv.email || "", emTeste: true, senha: "" });
     try {
       const d = await api.investidores.acesso.get(cliente.id, inv.id);
       mudarAcesso(inv.id, { carregado: true, dados: d || null, ocupado: false });
@@ -572,20 +572,42 @@ function InvestidoresDoEmpreendimento({ cliente, obra, podeEditar, podeAdministr
   }
   async function criarAcesso(inv) {
     const a = acesso[inv.id] || {};
+    const email = String(a.email || "").trim();
+    if (!email.includes("@")) { mudarAcesso(inv.id, { erro: "Informe o e-mail do investidor." }); return; }
+    if (String(a.senha || "").length < 8) { mudarAcesso(inv.id, { erro: "A senha provisória precisa de pelo menos 8 caracteres." }); return; }
     mudarAcesso(inv.id, { ocupado: true, erro: "" });
     try {
-      const r = await api.investidores.acesso.criar(cliente.id, inv.id, String(a.email || "").trim());
-      mudarAcesso(inv.id, { ocupado: false, dados: r, senha: r.senha_temporaria || "" });
+      const r = await api.investidores.acesso.criar(cliente.id, inv.id, email, a.senha, a.emTeste !== false);
+      mudarAcesso(inv.id, { ocupado: false, dados: { ...r, em_teste: a.emTeste !== false }, senha: "", aviso: "Acesso criado com a senha provisória que você digitou." });
     } catch (e) { mudarAcesso(inv.id, { ocupado: false, erro: (e && e.message) || "Não consegui criar o acesso." }); }
   }
-  async function resetarAcesso(inv) {
-    const ok = await dialogo.confirmar({ titulo: "Gerar senha nova?", mensagem: "A senha atual deixa de valer e o investidor troca no primeiro acesso.", confirmar: "Gerar" });
+  async function trocarSenhaProvisoria(inv) {
+    const a = acesso[inv.id] || {};
+    if (String(a.senhaNova || "").length < 8) { mudarAcesso(inv.id, { erro: "A senha provisória precisa de pelo menos 8 caracteres." }); return; }
+    mudarAcesso(inv.id, { ocupado: true, erro: "" });
+    try {
+      await api.investidores.acesso.resetar(cliente.id, inv.id, a.senhaNova);
+      mudarAcesso(inv.id, { ocupado: false, senhaNova: "", trocando: false, aviso: "Senha provisória trocada." });
+    } catch (e) { mudarAcesso(inv.id, { ocupado: false, erro: (e && e.message) || "Não consegui trocar a senha." }); }
+  }
+  async function mudarTeste(inv, emTeste) {
+    const ok = await dialogo.confirmar(emTeste
+      ? { titulo: "Voltar o acesso para teste?", mensagem: "Você entra com a senha provisória sem precisar trocar. O investidor não deve usar o acesso enquanto estiver em teste.", confirmar: "Voltar para teste" }
+      : { titulo: "Liberar para o investidor?", mensagem: "No primeiro acesso, o investidor entra com a senha provisória e é obrigado a escolher uma senha nova, que só ele sabe. Depois disso você não entra mais com a senha provisória.", confirmar: "Liberar" });
     if (!ok) return;
     mudarAcesso(inv.id, { ocupado: true, erro: "" });
     try {
-      const r = await api.investidores.acesso.resetar(cliente.id, inv.id);
-      mudarAcesso(inv.id, { ocupado: false, senha: r.senha_temporaria || "" });
-    } catch (e) { mudarAcesso(inv.id, { ocupado: false, erro: (e && e.message) || "Não consegui gerar a senha." }); }
+      await api.investidores.acesso.emTeste(cliente.id, inv.id, emTeste);
+      const d = (acesso[inv.id] || {}).dados || {};
+      mudarAcesso(inv.id, { ocupado: false, dados: { ...d, em_teste: emTeste }, aviso: emTeste ? "Acesso em teste." : "Acesso liberado: envie o link ao investidor." });
+    } catch (e) { mudarAcesso(inv.id, { ocupado: false, erro: (e && e.message) || "Não consegui mudar o status." }); }
+  }
+  async function copiarLink(inv) {
+    const d = (acesso[inv.id] || {}).dados || {};
+    const base = typeof window !== "undefined" && window.location ? window.location.origin : "https://vicke.com.br";
+    const txt = `Portal do investidor — ${(cliente && cliente.nome) || "empreendimento"}\n${base}\nLogin: ${d.email || ""}\nNo primeiro acesso, entre com a senha provisória que te passei: o portal pede para você escolher uma senha nova.`;
+    try { await navigator.clipboard.writeText(txt); mudarAcesso(inv.id, { aviso: "Mensagem com o link copiada. A senha provisória vai à parte." }); }
+    catch (e) { dialogo.alertar({ titulo: "Copie a mensagem", mensagem: txt }); }
   }
   async function ligarAcesso(inv, ativo) {
     mudarAcesso(inv.id, { ocupado: true, erro: "" });
@@ -874,27 +896,56 @@ function InvestidoresDoEmpreendimento({ cliente, obra, podeEditar, podeAdministr
                       <div style={rot}>Acesso ao portal do investidor</div>
                       {ac.ocupado && <div style={{ fontSize: 12, color: "#6b7280" }}>Aguarde…</div>}
                       {ac.carregado && !ac.dados && (
-                        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
-                          <label style={{ display: "grid", gap: 3, flex: "1 1 220px" }}><span style={rot}>E-mail de login</span>
-                            <input style={inp} type="email" value={ac.email || ""} placeholder="Digite o e-mail do investidor" onChange={(e) => mudarAcesso(inv.id, { email: e.target.value })} /></label>
-                          <button style={btnP} disabled={ac.ocupado} onClick={() => criarAcesso(inv)}>Criar acesso</button>
+                        <div style={{ display: "grid", gap: 8 }}>
+                          <div style={grid("1.4fr 1fr")}>
+                            <label style={{ display: "grid", gap: 3 }}><span style={rot}>E-mail de login</span>
+                              <input style={inp} type="email" value={ac.email || ""} placeholder="Digite o e-mail do investidor" onChange={(e) => mudarAcesso(inv.id, { email: e.target.value, erro: "" })} /></label>
+                            <label style={{ display: "grid", gap: 3 }}><span style={rot}>Senha provisória</span>
+                              <input data-vk-inv-senha="1" style={inp} type="text" autoComplete="off" value={ac.senha || ""} placeholder="Digite a senha (mín. 8)" onChange={(e) => mudarAcesso(inv.id, { senha: e.target.value, erro: "" })} /></label>
+                          </div>
+                          <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12.5, cursor: "pointer" }}>
+                            <input type="checkbox" data-vk-inv-em-teste="1" checked={ac.emTeste !== false} onChange={(e) => mudarAcesso(inv.id, { emTeste: e.target.checked })} />
+                            Em teste <span style={{ color: "#6b7280" }}>— você entra com a senha provisória sem trocar; libera depois</span>
+                          </label>
+                          <button style={{ ...btnP, justifySelf: "start" }} disabled={ac.ocupado} onClick={() => criarAcesso(inv)}>Criar acesso</button>
                         </div>
                       )}
                       {ac.dados && (
-                        <div style={{ fontSize: 12.5, color: "#374151", display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                          <span style={{ flex: "1 1 220px" }}>{ac.dados.email} · {ac.dados.ativo === false ? "desativado" : "ativo"}{ac.dados.ultimo_login ? ` · último acesso ${mtDataBR(ac.dados.ultimo_login)}` : " · ainda não entrou"}</span>
-                          <button style={btn} disabled={ac.ocupado} onClick={() => resetarAcesso(inv)}>Gerar senha nova</button>
-                          <button style={btn} disabled={ac.ocupado} onClick={() => ligarAcesso(inv, ac.dados.ativo === false)}>{ac.dados.ativo === false ? "Reativar" : "Desativar"}</button>
+                        <div style={{ display: "grid", gap: 8 }}>
+                          <div style={{ fontSize: 12.5, color: "#374151", display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                            <span style={{ flex: "1 1 220px", minWidth: 0 }}>{ac.dados.email}
+                              <span data-vk-inv-status="1" style={{ marginLeft: 8, fontSize: 11, fontWeight: 700, borderRadius: 999, padding: "2px 8px",
+                                color: ac.dados.ativo === false ? "#6b7280" : ac.dados.em_teste ? "#b45309" : "#047857", background: ac.dados.ativo === false ? "#f3f4f6" : ac.dados.em_teste ? "#fef3c7" : "#dcfce7" }}>
+                                {ac.dados.ativo === false ? "Desativado" : ac.dados.em_teste ? "Em teste" : "Liberado"}</span>
+                              <span style={{ color: "#6b7280" }}>{ac.dados.ultimo_login ? ` · último acesso ${mtDataBR(ac.dados.ultimo_login)}` : " · ainda não entrou"}</span>
+                            </span>
+                          </div>
+                          <div style={{ fontSize: 12, color: "#4b5563" }}>
+                            {ac.dados.em_teste
+                              ? "Em teste: entre em vicke.com.br com este e-mail e a senha provisória para conferir o portal. Quando estiver pronto, libere e envie o link."
+                              : "Liberado: no primeiro acesso, o investidor entra com a senha provisória e escolhe uma nova, que só ele sabe."}
+                          </div>
+                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                            {ac.dados.em_teste
+                              ? <button data-vk-inv-liberar="1" style={btnP} disabled={ac.ocupado} onClick={() => mudarTeste(inv, false)}>Liberar para o investidor</button>
+                              : <button style={btn} disabled={ac.ocupado} onClick={() => mudarTeste(inv, true)}>Voltar para teste</button>}
+                            <button data-vk-inv-copiar="1" style={btn} onClick={() => copiarLink(inv)}>Copiar link de acesso</button>
+                            {!ac.trocando && <button style={btn} disabled={ac.ocupado} onClick={() => mudarAcesso(inv.id, { trocando: true, senhaNova: "", erro: "" })}>Trocar senha provisória</button>}
+                            <button style={btn} disabled={ac.ocupado} onClick={() => ligarAcesso(inv, ac.dados.ativo === false)}>{ac.dados.ativo === false ? "Reativar" : "Desativar"}</button>
+                          </div>
+                          {ac.trocando && (
+                            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
+                              <label style={{ display: "grid", gap: 3, flex: "1 1 200px" }}><span style={rot}>Nova senha provisória</span>
+                                <input style={inp} type="text" autoComplete="off" value={ac.senhaNova || ""} placeholder="Digite a senha (mín. 8)" onChange={(e) => mudarAcesso(inv.id, { senhaNova: e.target.value, erro: "" })} /></label>
+                              <button style={btnP} disabled={ac.ocupado} onClick={() => trocarSenhaProvisoria(inv)}>Salvar</button>
+                              <button style={{ ...btn, padding: "7px 14px" }} onClick={() => mudarAcesso(inv.id, { trocando: false, senhaNova: "" })}>Cancelar</button>
+                            </div>
+                          )}
                         </div>
                       )}
-                      {ac.senha && (
-                        <div style={{ fontSize: 12.5, background: "#fff", border: "1px solid #e5e7eb", borderRadius: 8, padding: 10 }}>
-                          Senha temporária (aparece só agora): <b style={{ fontFamily: "monospace", fontSize: 13 }}>{ac.senha}</b>
-                          <div style={{ color: "#6b7280", marginTop: 4 }}>Envie ao investidor junto com o endereço vicke.com.br. No primeiro acesso ele escolhe uma senha nova.</div>
-                        </div>
-                      )}
+                      {ac.aviso && <div style={{ fontSize: 12, color: "#047857" }}>{ac.aviso}</div>}
                       {ac.erro && <div style={{ fontSize: 12, color: "#b91c1c" }}>{ac.erro}</div>}
-                      <button style={{ ...btn, justifySelf: "start" }} onClick={() => mudarAcesso(inv.id, { aberto: false, senha: "" })}>Fechar</button>
+                      <button style={{ ...btn, justifySelf: "start" }} onClick={() => mudarAcesso(inv.id, { aberto: false, senha: "", senhaNova: "", aviso: "", trocando: false })}>Fechar</button>
                     </div>
                   )}
               </div>

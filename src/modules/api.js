@@ -84,9 +84,11 @@ const api = {
   investidores: {
     acesso: {
       get:     (cid, inv)        => get(`/api/clientes/${cid}/investidores/${inv}/acesso`),
-      criar:   (cid, inv, email) => post(`/api/clientes/${cid}/investidores/${inv}/acesso`, { email }),
+      // senha provisória digitada pelo escritório; emTeste: entra sem trocar
+      criar:   (cid, inv, email, senha, emTeste) => post(`/api/clientes/${cid}/investidores/${inv}/acesso`, { email, senha, emTeste: !!emTeste }),
       ativar:  (cid, inv, ativo) => put(`/api/clientes/${cid}/investidores/${inv}/acesso`, { ativo }),
-      resetar: (cid, inv)        => put(`/api/clientes/${cid}/investidores/${inv}/acesso`, { resetarSenha: true }),
+      emTeste: (cid, inv, emTeste) => put(`/api/clientes/${cid}/investidores/${inv}/acesso`, { emTeste: !!emTeste }),
+      resetar: (cid, inv, senha) => put(`/api/clientes/${cid}/investidores/${inv}/acesso`, { resetarSenha: true, ...(senha ? { senha } : {}) }),
     },
   },
   // O que o investidor logado vê (só o portal dele).
