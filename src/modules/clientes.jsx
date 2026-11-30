@@ -7144,7 +7144,8 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
           isMobile={isMobile} quem={quemSou()} aoVoltar={() => setView("detalheObra")}
           aoGravarCliente={(novo) => save((atual) => ({ ...atual, clientes: (atual.clientes || []).map((c) => (c && c.id === cliente.id
             ? { ...c, investidores: novo.investidores || [], mutuoConfig: novo.mutuoConfig || c.mutuoConfig || null,
-                relatoriosInvestidores: novo.relatoriosInvestidores || [], prestacoesInvestidores: novo.prestacoesInvestidores || [] } : c)) }))} />
+                relatoriosInvestidores: novo.relatoriosInvestidores || [], prestacoesInvestidores: novo.prestacoesInvestidores || [],
+                resumosPrestacao: { ...(c.resumosPrestacao || {}), ...(novo.resumosPrestacao || {}) } } : c)) }))} />
       </div>
     );
   }

@@ -64796,7 +64796,8 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
           isMobile={isMobile} quem={quemSou()} aoVoltar={() => setView("detalheObra")}
           aoGravarCliente={(novo) => save((atual) => ({ ...atual, clientes: (atual.clientes || []).map((c) => (c && c.id === cliente.id
             ? { ...c, investidores: novo.investidores || [], mutuoConfig: novo.mutuoConfig || c.mutuoConfig || null,
-                relatoriosInvestidores: novo.relatoriosInvestidores || [], prestacoesInvestidores: novo.prestacoesInvestidores || [] } : c)) }))} />
+                relatoriosInvestidores: novo.relatoriosInvestidores || [], prestacoesInvestidores: novo.prestacoesInvestidores || [],
+                resumosPrestacao: { ...(c.resumosPrestacao || {}), ...(novo.resumosPrestacao || {}) } } : c)) }))} />
       </div>
     );
   }
@@ -67192,10 +67193,17 @@ function valorPorExtenso(valor) {
   return saida || "zero reais";
 }
 
+// O dia em que o prazo começa a contar: o do crédito na conta (o contrato
+// conta dele); enquanto o crédito não é informado, o dia em que o
+// investimento foi lançado no VICKE.
+function mutuoInicio(inv) {
+  const i = inv || {};
+  return mtIso(i.dataCredito) || (typeof cpDiaLocal === "function" ? cpDiaLocal(i.criadoEm || i.atualizadoEm || "") : mtIso(i.criadoEm || i.atualizadoEm));
+}
 // O mútuo de um investidor: datas, valores e situação.
 function mutuoVencimento(inv) {
   const i = inv || {};
-  const credito = mtIso(i.dataCredito);
+  const credito = mutuoInicio(i);
   if (!credito) return { original: "", final: "" };
   const prorr = Math.max(0, Math.min(MUTUO_PRORROGACAO_MAX, Math.floor(Number(i.prorrogacaoMeses) || 0)));
   return { original: mtSomarMeses(credito, MUTUO_PRAZO_MESES), final: mtSomarMeses(credito, MUTUO_PRAZO_MESES + prorr) };
@@ -67205,7 +67213,7 @@ function mutuoVencimento(inv) {
 function mutuoQuitacaoEm(inv, dataIso) {
   const i = inv || {};
   const valor = mtCent(mtValor(i.valor));
-  const credito = mtIso(i.dataCredito);
+  const credito = mutuoInicio(i);
   const dias = credito && mtIso(dataIso) ? Math.max(0, mtDias(credito, dataIso)) : 0;
   const pct = Math.min(MUTUO_REMUNERACAO, MUTUO_REMUNERACAO * dias / MUTUO_BASE_DIAS);
   const remuneracao = mtCent(valor * pct / 100);
@@ -67219,13 +67227,15 @@ function mutuoResumo(inv, hoje) {
   const venc = mutuoVencimento(i);
   const quitado = !!mtIso(i.quitadoEm);
   // contrato assinado com o crédito marcado para depois de hoje: ainda aguarda
-  const situacao = quitado ? "quitado" : !venc.final || h < mtIso(i.dataCredito) ? "aguardando" : h > venc.final ? "vencido" : "ativo";
+  const inicio = mutuoInicio(i);
+  const situacao = quitado ? "quitado" : !venc.final || h < inicio ? "aguardando" : h > venc.final ? "vencido" : "ativo";
   return {
     valor, remuneracao, total: mtCent(valor + remuneracao),
     vencimentoOriginal: venc.original, vencimento: venc.final,
     prorrogado: venc.final && venc.final !== venc.original,
     situacao,
-    diasDecorridos: venc.final ? Math.max(0, mtDias(i.dataCredito, quitado ? i.quitadoEm : h)) : 0,
+    diasDecorridos: venc.final ? Math.max(0, mtDias(inicio, quitado ? i.quitadoEm : h)) : 0,
+    inicio, inicioPeloCredito: !!mtIso(i.dataCredito),
     diasRestantes: venc.final && !quitado ? Math.max(0, mtDias(h, venc.final)) : 0,
     quitacaoHoje: situacao === "ativo" ? mutuoQuitacaoEm(i, h) : null,
     valorQuitado: quitado ? mtCent(mtValor(i.valorQuitado)) : 0,
@@ -67472,7 +67482,7 @@ function resumoDaPrestacaoDoInvestidor(cliente, obraId) {
 // ao resgate, crescendo em linha reta até 15% em 180 dias e parada depois.
 function curvaDoMutuo(inv, hoje) {
   const i = inv || {};
-  const credito = mtIso(i.dataCredito);
+  const credito = mutuoInicio(i);
   const venc = mutuoVencimento(i).final;
   if (!credito || !venc) return null;
   const valor = mtCent(mtValor(i.valor));
@@ -67514,6 +67524,28 @@ function clienteSemInvestidor(cliente, id) {
 
 const MT_AZUL = typeof AZUL_VK !== "undefined" ? AZUL_VK : "#0474f4";
 
+// Os números e gráficos do módulo como estão agora, com os parâmetros
+// padrão da prestação (caixa, datas da obra): o que o portal mostra mesmo
+// antes de alguém gerar uma prestação. Usa as contas do contas-pagar.jsx.
+function resumoAoVivoDoModulo(obra, cliente) {
+  if (!obra || typeof resumoDaPrestacaoParaInvestidor !== "function" || typeof cpParametrosPadrao !== "function") return null;
+  const p = cpParametrosPadrao(obra);
+  const op = { inicio: p.inicio || "", termino: p.termino || "" };
+  const marcos = typeof cpMarcosManuais === "function" ? cpMarcosManuais((cliente || {}).marcosRecebimento, obra.id) : [];
+  const dados = {
+    ffPC: fisicoFinanceiroDaPrestacao(obra, { ...op, regime: p.despesa }),
+    cmPC: custosMensais(obra, { ...op, regime: p.despesa }),
+    rmPC: { ...recebimentosMensais(obra, { ...op, regime: p.entrada }), marcos },
+    fcPC: fluxoDeCaixaDaObra(obra, { ...op, regime: p.despesa }),
+  };
+  return resumoDaPrestacaoParaInvestidor({ ...p, abrangencia: "modulo" }, dados, obra.nome || "");
+}
+// o resumo guardado mudou? (sem as marcas de quando e de quem)
+function mtMesmoResumo(a, b) {
+  const limpo = (x) => { if (!x) return ""; const { geradaEm, por, chave, origem, ...r } = x; return JSON.stringify(r); };
+  return limpo(a) === limpo(b);
+}
+
 async function baixarDocumentoDoMutuo(qual, inv, cfg) {
   const JsPDF = typeof carregarJsPDF === "function" ? await carregarJsPDF() : (window.jspdf && window.jspdf.jsPDF);
   if (!JsPDF) throw new Error("A biblioteca de PDF ainda está carregando. Tente de novo em alguns segundos.");
@@ -67539,6 +67571,17 @@ function InvestidoresDoEmpreendimento({ cliente, obra, podeEditar, podeAdministr
   const [prestForm, setPrestForm] = useState(null); // { periodo, arquivo, enviando, erro }
   const [enviando, setEnviando] = useState("");
   const novoId = () => (typeof uid === "function" ? uid() : "i" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5));
+  // o portal mostra os números do módulo como estão: ao abrir esta tela,
+  // o resumo é refeito com as contas de agora e guardado se mudou
+  useEffect(() => {
+    if (!podeEditar || !obra || !cliente) return;
+    let novo = null;
+    try { novo = resumoAoVivoDoModulo(obra, cliente); } catch (e) { novo = null; }
+    if (!novo) return;
+    const atual = ((cliente.resumosPrestacao || {})[obra.id]) || null;
+    if (atual && atual.origem === "auto" && mtMesmoResumo(atual, novo)) return;
+    gravar({ ...cliente, resumosPrestacao: { ...(cliente.resumosPrestacao || {}), [obra.id]: { ...novo, chave: obra.id, origem: "auto", geradaEm: new Date().toISOString(), por: quem || "" } } });
+  }, [obra && obra.id]);
   const rot = { fontSize: 10.5, textTransform: "uppercase", letterSpacing: .4, color: "#6b7280", fontWeight: 600 };
   const inp = { ...(S.input || {}), width: "100%", boxSizing: "border-box" };
   const btn = { ...(S.btnSec || {}), padding: "5px 12px", fontSize: 12 };
@@ -67575,7 +67618,8 @@ function InvestidoresDoEmpreendimento({ cliente, obra, podeEditar, podeAdministr
     if (!String(f.nome || "").trim()) { setErro("Informe o nome do investidor."); return; }
     if (!(mtValor(f.valor) > 0)) { setErro("Informe o valor do mútuo."); return; }
     if (f.dataCredito && f.dataContrato && f.dataCredito < f.dataContrato) { setErro("O crédito não pode ser antes da data do contrato."); return; }
-    gravar(clienteComInvestidor(cliente, { ...f, obraId: f.obraId || (obra && obra.id) || "", atualizadoEm: new Date().toISOString(), atualizadoPor: quem || "" }));
+    const agora = new Date().toISOString();
+    gravar(clienteComInvestidor(cliente, { ...f, obraId: f.obraId || (obra && obra.id) || "", criadoEm: f.criadoEm || f.atualizadoEm || agora, atualizadoEm: agora, atualizadoPor: quem || "" }));
     setForm(null); setErro("");
   }
   async function excluirInvestidor(inv) {
@@ -68055,8 +68099,8 @@ function InvestidoresDoEmpreendimento({ cliente, obra, podeEditar, podeAdministr
               const u = resumoDaPrestacaoDoInvestidor(cliente, obra && obra.id);
               return (
                 <div data-vk-inv-ultima-prestacao="1" style={{ fontSize: 12, color: u ? "#047857" : "#6b7280", marginTop: 4 }}>
-                  {u ? `Na tela inicial do portal: números e gráficos da prestação gerada em ${mtDataBR(u.geradaEm)}${u.nome ? ` (${u.nome})` : ""}. Gerar outra atualiza.`
-                    : "Ao gerar a prestação de contas, os números e gráficos dela aparecem na tela inicial do portal."}
+                  {u ? `Na tela inicial do portal: números e gráficos ${u.origem === "auto" ? "do módulo, atualizados" : "da prestação gerada"} em ${mtDataBR(u.geradaEm)}${u.nome ? ` (${u.nome})` : ""}. Abrir esta tela ou gerar uma prestação atualiza.`
+                    : "Os números e gráficos do módulo aparecem na tela inicial do portal."}
                 </div>
               );
             })()}
@@ -68112,7 +68156,7 @@ function GraficoDoMutuo({ inv, hoje, isMobile }) {
       <circle cx={x(c.fim)} cy={y(v1)} r="4" fill={MT_AZUL} />
       {Math.abs(hx - x(c.fim)) > W * 0.2 && <text x={x(c.fim)} y={y(v1) - 9} textAnchor="end" fontSize={11.5 * F} fontWeight="600" fill={MT_AZUL}>{curto(v1)}</text>}
       {Math.abs(hx - x(c.inicio)) > W * 0.2 && <text x={x(c.inicio) + 6} y={y(v0) - 9} textAnchor="start" fontSize={11.5 * F} fill="#374151">{curto(v0)}</text>}
-      <text x={x(c.inicio)} y={H - 10} textAnchor="start" fontSize={11 * F} fill="#6b7280">crédito {mtDataBR(c.inicio)}</text>
+      <text x={x(c.inicio)} y={H - 10} textAnchor="start" fontSize={11 * F} fill="#6b7280">{mtIso((inv || {}).dataCredito) ? "crédito" : "lançamento"} {mtDataBR(c.inicio)}</text>
       <text x={x(c.fim)} y={H - 10} textAnchor="end" fontSize={11 * F} fill="#6b7280">resgate {mtDataBR(c.fim)}</text>
     </svg>
   );
@@ -68266,7 +68310,7 @@ function PortalInvestidor({ usuario, onLogout, isMobile, carregar }) {
                 const rendido = mtCent(hojeSaldo - r.valor);
                 return (
                   <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(4, 1fr)", gap: 10 }}>
-                    {tile("Valor investido", mtBRL(r.valor), inv.dataCredito ? `saldo inicial em ${mtDataBR(inv.dataCredito)}` : "aguardando o crédito")}
+                    {tile("Valor investido", mtBRL(r.valor), r.inicio ? `saldo inicial em ${mtDataBR(r.inicio)}` : "aguardando o crédito")}
                     {tile(r.situacao === "quitado" ? "Valor recebido" : "Saldo até hoje", mtBRL(hojeSaldo), r.situacao === "quitado" ? `pago em ${mtDataBR(inv.quitadoEm)}` : r.situacao === "aguardando" ? "rende a partir do crédito" : `+ ${mtBRL(rendido)} em ${r.diasDecorridos} dias`, MT_AZUL)}
                     {tile("No resgate", mtBRL(r.total), `inclui ${mtBRL(r.remuneracao)} (15%)`)}
                     {tile("Data do resgate", r.vencimento ? mtDataBR(r.vencimento) : "—", r.situacao === "ativo" ? `faltam ${r.diasRestantes} dias` : MUTUO_SITUACAO[r.situacao], { quitado: "#047857", vencido: "#b91c1c" }[r.situacao])}
@@ -68277,6 +68321,7 @@ function PortalInvestidor({ usuario, onLogout, isMobile, carregar }) {
               <div style={{ fontSize: 12.5, color: "#374151", marginTop: 10, lineHeight: 1.55 }}>
                 Remuneração fixa de 15% sobre o valor, sem juros sobre juros, paga junto com o principal no resgate: 6 meses contados do crédito,
                 prorrogáveis uma única vez por até 2 meses, sem acréscimo{r.prorrogado ? ` (este mútuo foi prorrogado: o resgate original era ${mtDataBR(r.vencimentoOriginal)})` : ""}.
+                {r.inicio && !r.inicioPeloCredito ? ` Enquanto o crédito não é confirmado, o prazo conta do lançamento do investimento, em ${mtDataBR(r.inicio)}.` : ""}{" "}
                 O saldo até hoje é o que você receberia se a incorporadora quitasse hoje: a remuneração proporcional aos dias, 15% em 180 dias.
               </div>
             </div>
@@ -68285,7 +68330,7 @@ function PortalInvestidor({ usuario, onLogout, isMobile, carregar }) {
               <div style={card} data-vk-portal-obra="1">
                 <h2 style={{ ...h2, marginBottom: 2 }}>A obra em números</h2>
                 <div style={{ fontSize: 12, color: "#6b7280", marginBottom: 12 }}>
-                  Da última prestação de contas{d.prestacaoResumo.nome ? ` (${d.prestacaoResumo.nome})` : ""}, gerada em {mtDataBR(d.prestacaoResumo.geradaEm)}.
+                  {d.prestacaoResumo.origem === "auto" ? "Números do empreendimento" : "Da última prestação de contas"}{d.prestacaoResumo.nome ? ` (${d.prestacaoResumo.nome})` : ""}, {d.prestacaoResumo.origem === "auto" ? "atualizados" : "gerada"} em {mtDataBR(d.prestacaoResumo.geradaEm)}.
                 </div>
                 <PainelDaPrestacao resumo={d.prestacaoResumo} isMobile={isMobile} />
               </div>

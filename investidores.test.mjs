@@ -11,7 +11,7 @@ const a = src.indexOf("// ── Investidores: parte pura"), b = src.indexOf("//
 if (a < 0 || b < 0) throw new Error("marcadores da parte pura não encontrados");
 const M = new Function(src.slice(a, b) + `
   return { valorPorExtenso, dataPorExtenso, mtSomarMeses, mtDias, mutuoVencimento, mutuoQuitacaoEm, mutuoResumo, mutuoTotais,
-    documentoDoContrato, documentoDaNota, mutuoPendencias, novoInvestidor, clienteComInvestidor, clienteSemInvestidor, mtValor, curvaDoMutuo, resumoDaPrestacaoDoInvestidor };`)();
+    documentoDoContrato, documentoDaNota, mutuoPendencias, novoInvestidor, clienteComInvestidor, clienteSemInvestidor, mtValor, curvaDoMutuo, resumoDaPrestacaoDoInvestidor, mutuoInicio };`)();
 
 const testes = [];
 const teste = (nome, fn) => testes.push([nome, fn]);
@@ -114,6 +114,16 @@ teste("saldo no tempo: do valor investido ao resgate, parado depois dos 180 dias
   assert.strictEqual(M.resumoDaPrestacaoDoInvestidor(cli, "o1").nome, "Todos");
   assert.strictEqual(M.resumoDaPrestacaoDoInvestidor(cli, "").nome, "M2");
   assert.strictEqual(M.resumoDaPrestacaoDoInvestidor({}, "o1"), null);
+});
+
+teste("sem o crédito informado, o prazo conta do lançamento no sistema; com ele, do crédito", () => {
+  const inv = { valor: 50000, criadoEm: "2026-12-01T14:00:00.000Z" };
+  assert.strictEqual(M.mutuoInicio(inv), "2026-12-01");
+  const r = M.mutuoResumo(inv, "2026-12-01");
+  assert.deepStrictEqual([r.vencimento, r.situacao, r.inicioPeloCredito], ["2027-06-01", "ativo", false]);
+  assert.strictEqual(M.mutuoResumo({ ...inv, dataCredito: "2026-12-10" }, "2026-12-05").situacao, "aguardando");
+  assert.strictEqual(M.mutuoResumo({ ...inv, dataCredito: "2026-12-10" }, "2026-12-11").vencimento, "2027-06-10");
+  assert.strictEqual(M.mutuoResumo({ valor: 1 }, "2026-12-01").situacao, "aguardando");
 });
 
 let ok = 0, falhou = 0;
