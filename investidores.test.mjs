@@ -114,6 +114,13 @@ teste("saldo no tempo: do valor investido ao resgate, parado depois dos 180 dias
   assert.strictEqual(M.resumoDaPrestacaoDoInvestidor(cli, "o1").nome, "Todos");
   assert.strictEqual(M.resumoDaPrestacaoDoInvestidor(cli, "").nome, "M2");
   assert.strictEqual(M.resumoDaPrestacaoDoInvestidor({}, "o1"), null);
+  // a prestação gerada vale mais que os números automáticos, mesmo mais novos
+  const cli2 = { resumosPrestacao: { o1: { geradaEm: "2026-12-01T10:00:00Z", nome: "Prestação", origem: "prestacao" }, "auto:o1": { geradaEm: "2026-12-20T10:00:00Z", nome: "Auto", origem: "auto" } } };
+  assert.strictEqual(M.resumoDaPrestacaoDoInvestidor(cli2, "o1").nome, "Prestação");
+  // sem prestação, o automático
+  assert.strictEqual(M.resumoDaPrestacaoDoInvestidor({ resumosPrestacao: { "auto:o1": cli2.resumosPrestacao["auto:o1"] } }, "o1").nome, "Auto");
+  // automático antigo, gravado na chave da obra, conta como automático
+  assert.strictEqual(M.resumoDaPrestacaoDoInvestidor({ resumosPrestacao: { o1: { geradaEm: "2026-12-20T10:00:00Z", nome: "Velho", origem: "auto" }, todos: { geradaEm: "2026-11-01T10:00:00Z", nome: "Todos" } } }, "o1").nome, "Todos");
 });
 
 teste("sem o crédito informado, o prazo conta do lançamento no sistema; com ele, do crédito", () => {

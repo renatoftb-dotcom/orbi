@@ -423,12 +423,17 @@ function pdfDoDocumento(JsPDF, doc) {
   return pdf;
 }
 
-// A última prestação gerada que cobre o módulo do investidor (a do módulo ou
-// a do empreendimento inteiro) — a mesma escolha do backend no portal.
+// O que o portal mostra na "obra em números" — a mesma escolha do backend:
+// a última PRESTAÇÃO gerada que cobre o módulo do investidor (a do módulo ou
+// a do empreendimento inteiro); enquanto nenhuma foi gerada, os números
+// automáticos do módulo (chave "auto:<obra>").
 function resumoDaPrestacaoDoInvestidor(cliente, obraId) {
   const r = (cliente && cliente.resumosPrestacao) || {};
-  return Object.keys(r).filter((k) => !obraId || k === obraId || k === "todos").map((k) => r[k])
-    .filter((x) => x && typeof x === "object").sort((a, b) => String(b.geradaEm || "").localeCompare(String(a.geradaEm || "")))[0] || null;
+  const recentes = (lista) => lista.filter((x) => x && typeof x === "object").sort((a, b) => String(b.geradaEm || "").localeCompare(String(a.geradaEm || "")));
+  const ehAuto = (k) => k.indexOf("auto:") === 0 || (r[k] && r[k].origem === "auto");
+  const prest = recentes(Object.keys(r).filter((k) => !ehAuto(k) && (!obraId || k === obraId || k === "todos")).map((k) => r[k]));
+  const auto = recentes(Object.keys(r).filter((k) => ehAuto(k) && (!obraId || k === "auto:" + obraId || k === obraId)).map((k) => r[k]));
+  return prest[0] || auto[0] || null;
 }
 // A curva do saldo do mútuo, para o gráfico: do crédito (o valor investido)
 // ao resgate, crescendo em linha reta até 15% em 180 dias e parada depois.
@@ -530,9 +535,17 @@ function InvestidoresDoEmpreendimento({ cliente, obra, podeEditar, podeAdministr
     let novo = null;
     try { novo = resumoAoVivoDoModulo(obra, cliente); } catch (e) { novo = null; }
     if (!novo) return;
-    const atual = ((cliente.resumosPrestacao || {})[obra.id]) || null;
-    if (atual && atual.origem === "auto" && mtMesmoResumo(atual, novo)) return;
-    gravar({ ...cliente, resumosPrestacao: { ...(cliente.resumosPrestacao || {}), [obra.id]: { ...novo, chave: obra.id, origem: "auto", geradaEm: new Date().toISOString(), por: quem || "" } } });
+    // chave própria ("auto:<obra>"): nunca pisa na prestação gerada, que
+    // fica na chave da obra (ou "todos")
+    const chave = "auto:" + obra.id;
+    const guardados = { ...(cliente.resumosPrestacao || {}) };
+    // versão anterior gravava o automático na chave da obra: sai de lá
+    const antigoNaChaveDaObra = guardados[obra.id] && guardados[obra.id].origem === "auto";
+    if (antigoNaChaveDaObra) delete guardados[obra.id];
+    const atual = guardados[chave] || null;
+    if (!antigoNaChaveDaObra && atual && mtMesmoResumo(atual, novo)) return;
+    guardados[chave] = { ...novo, chave, origem: "auto", geradaEm: new Date().toISOString(), por: quem || "" };
+    gravar({ ...cliente, resumosPrestacao: guardados });
   }, [obra && obra.id]);
   const rot = { fontSize: 10.5, textTransform: "uppercase", letterSpacing: .4, color: "#6b7280", fontWeight: 600 };
   const inp = { ...(S.input || {}), width: "100%", boxSizing: "border-box" };
@@ -1051,7 +1064,9 @@ function InvestidoresDoEmpreendimento({ cliente, obra, podeEditar, podeAdministr
               const u = resumoDaPrestacaoDoInvestidor(cliente, obra && obra.id);
               return (
                 <div data-vk-inv-ultima-prestacao="1" style={{ fontSize: 12, color: u ? "#047857" : "#6b7280", marginTop: 4 }}>
-                  {u ? `Na tela inicial do portal: números e gráficos ${u.origem === "auto" ? "do módulo, atualizados" : "da prestação gerada"} em ${mtDataBR(u.geradaEm)}${u.nome ? ` (${u.nome})` : ""}. Abrir esta tela ou gerar uma prestação atualiza.`
+                  {u ? (u.origem === "auto"
+                    ? `Na tela inicial do portal: números e gráficos do módulo, atualizados em ${mtDataBR(u.geradaEm)}. Ao gerar uma prestação de contas, passa a mostrar a dela.`
+                    : `Na tela inicial do portal: números e gráficos da prestação gerada em ${mtDataBR(u.geradaEm)}${u.nome ? ` (${u.nome})` : ""}. Gerar outra atualiza.`)
                     : "Os números e gráficos do módulo aparecem na tela inicial do portal."}
                 </div>
               );
