@@ -3960,10 +3960,17 @@ teste("resumo da prestação para o investidor: números e séries, sem nota, fo
     rmPC: { meses: [{ chave: "2026-12", rotulo: "dez/26", recebido: 0, firme: 500, estimativa: 0 }], total: { recebido: 0 }, marcos: [{ chave: "2026-12", rotulo: "Sinal", dx: 3 }] },
     fcPC: { mesHoje: "2026-11", total: { resultado: -10 }, linhas: [{ chave: "2026-11", rotulo: "nov/26", custoRealizado: 40, custoARealizar: 0, recebido: 0, recebimentoPrevisto: 0, resultado: -40, acumulado: -40 }] },
     modulosPC: [{ id: "o1", nome: "Módulo 1", estimado: 100, realizado: 40, recebido: 0 }] };
-  const r = modulo.resumoDaPrestacaoParaInvestidor({ despesa: "caixa", entrada: "caixa", inicio: "2026-06-01" }, dados, "Módulo 1");
+  dados.ctPC = [{ unidade: "Módulo 1 · Casa 01", comprador: "Fulano", total: 200, recebido: 50, aReceber: 150, financiamento: 100, financiamentoEm: "2027-04-01", pendente: true }];
+  dados.prPC = { total: 12, ultimos7: 3, de: "2026-10-01", ate: "2026-11-30", porStatus: [{ status: "Novo", n: 5 }], meses: [{ mes: "2026-11", n: 7, acumulado: 12 }], serie: [{ iso: "x", nome: "Fulano" }] };
+  const r = modulo.resumoDaPrestacaoParaInvestidor({ despesa: "caixa", entrada: "caixa", inicio: "2026-06-01" }, dados, "Módulo 1", { ffModulos: { o1: { nome: "Módulo 1", ff: dados.ffPC } } });
   const txt = JSON.stringify(r);
-  assert.ok(!/Loja|Fulano|Cimento|papeis|extra/.test(txt), txt);
-  assert.deepStrictEqual(r.ff.blocos.map((b) => b.titulo), ["Materiais"]);
+  assert.ok(!/Loja|Fulano|papeis|extra/.test(txt), txt);
+  // as contas do físico-financeiro vão (é o custo conta a conta), com o grupo fora do custo marcado
+  assert.deepStrictEqual(r.ff.blocos.map((b) => [b.titulo, b.noTotal]), [["Materiais", true], ["Fora", false]]);
+  assert.strictEqual(r.ff.blocos[0].linhas[0].conta, "Cimento");
+  assert.strictEqual(r.ffModulos.o1.ff.total.realizado, 40);
+  assert.deepStrictEqual(r.contratos, [{ unidade: "Casa 01", total: 200, recebido: 50, aReceber: 150, financiamento: 100, financiamentoEm: "2027-04-01", pendente: true }]);
+  assert.deepStrictEqual([r.procura.total, r.procura.meses], [12, [{ mes: "2026-11", n: 7 }]]);
   assert.strictEqual(r.cm.meses[0].pago, 40);
   assert.deepStrictEqual(r.rm.marcos, [{ chave: "2026-12", rotulo: "Sinal", dx: 3 }]);
   assert.strictEqual(r.fc.linhas[0].acumulado, -40);

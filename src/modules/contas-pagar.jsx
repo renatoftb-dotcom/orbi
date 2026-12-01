@@ -4876,29 +4876,47 @@ function cpPercentualRealizado(mods) {
   return { porId, total: est > 0.004 ? Math.round(real / est * 1000) / 10 : null };
 }
 // O que da prestação vai para o portal do investidor: os números e as séries
-// dos gráficos, nada de nota, fornecedor, comprador ou papel. Guardado no
-// cadastro do empreendimento a cada prestação gerada.
-function resumoDaPrestacaoParaInvestidor(param, dados, nome) {
-  const p = param || {}, d = dados || {};
-  const red = (x) => Math.round((Number(x) || 0) * 100) / 100;
+// dos gráficos, o físico-financeiro conta a conta (do empreendimento e de
+// cada módulo), o quadro por módulo, os contratos sem o nome do comprador e
+// a procura em números. Nada de nota, fornecedor, comprador ou papel.
+// Guardado no cadastro do empreendimento a cada prestação gerada.
+function resumoDaPrestacaoParaInvestidor(param, dados, nome, extras) {
+  const p = param || {}, d = dados || {}, x = extras || {};
+  const red = (v) => Math.round((Number(v) || 0) * 100) / 100;
   const ff = d.ffPC, cm = d.cmPC, rm = d.rmPC, fc = d.fcPC, mods = d.modulosPC;
   const meses = (lista, campos) => (lista || []).map((m) => {
     const o = { chave: m.chave, rotulo: m.rotulo };
     for (const c of campos) o[c] = red(m[c]);
     return o;
   });
+  const resumoFF = (f) => (f ? { regime: f.regime, total: { estimado: red(f.total.estimado), realizado: red(f.total.realizado), aPagar: red(f.total.aPagar), saldo: red(f.total.saldo) },
+    blocos: (f.blocos || []).map((b) => ({ titulo: b.titulo, noTotal: !!b.noTotal, estimado: red(b.estimado), realizado: red(b.realizado), aPagar: red(b.aPagar), saldo: red(b.saldo),
+      linhas: (b.linhas || []).map((l) => ({ conta: l.conta, estimado: red(l.estimado), realizado: red(l.realizado), aPagar: red(l.aPagar), saldo: red(l.saldo) })) })) } : null);
+  const ffModulos = {};
+  for (const id of Object.keys(x.ffModulos || {})) {
+    const m = x.ffModulos[id];
+    if (m && m.ff) ffModulos[id] = { nome: m.nome || "", ff: resumoFF(m.ff) };
+  }
+  const pr = d.prPC;
   return {
     nome: String(nome || ""),
     param: { despesa: p.despesa || "caixa", entrada: p.entrada || "caixa", inicio: p.inicio || "", termino: p.termino || "", abrangencia: p.abrangencia || "modulo" },
-    ff: ff ? { regime: ff.regime, total: { estimado: red(ff.total.estimado), realizado: red(ff.total.realizado), aPagar: red(ff.total.aPagar), saldo: red(ff.total.saldo) },
-      blocos: (ff.blocos || []).filter((b) => b.noTotal).map((b) => ({ titulo: b.titulo, estimado: red(b.estimado), realizado: red(b.realizado), aPagar: red(b.aPagar), saldo: red(b.saldo) })) } : null,
+    ff: resumoFF(ff),
+    ffModulos,
     cm: cm && (cm.meses || []).length ? { regime: cm.regime, series: cm.series, meses: meses(cm.meses, ["pago", "vencido", "aberto", "custo"]) } : null,
     rm: rm && (rm.meses || []).length ? { meses: meses(rm.meses, ["recebido", "firme", "assinado", "assinar", "estimativa"]), total: { recebido: red((rm.total || {}).recebido) },
       marcos: (rm.marcos || []).map((m) => ({ chave: m.chave, rotulo: m.rotulo, ...(m.dx ? { dx: m.dx } : {}), ...(m.dy ? { dy: m.dy } : {}) })) } : null,
-    fc: fc && !fc.erro ? { mesHoje: fc.mesHoje, total: { resultado: red(fc.total.resultado) },
+    fc: fc && !fc.erro ? { mesHoje: fc.mesHoje, total: { custoRealizado: red(fc.total.custoRealizado), custoARealizar: red(fc.total.custoARealizar), recebido: red(fc.total.recebido),
+      recebimentoPrevisto: red(fc.total.recebimentoPrevisto), resultado: red(fc.total.resultado) },
       linhas: (fc.linhas || []).map((l) => ({ chave: l.chave, rotulo: l.rotulo, custoRealizado: red(l.custoRealizado), custoARealizar: red(l.custoARealizar),
         recebido: red(l.recebido), recebimentoPrevisto: red(l.recebimentoPrevisto), resultado: red(l.resultado), acumulado: red(l.acumulado) })) } : null,
-    modulos: (mods || []).map((m) => ({ id: m.id, nome: m.nome, estimado: red(m.estimado), realizado: red(m.realizado), recebido: red(m.recebido) })),
+    modulos: (mods || []).map((m) => ({ id: m.id, nome: m.nome, estimado: red(m.estimado), realizado: red(m.realizado), aPagar: red(m.aPagar), saldo: red(m.saldo),
+      vendasEstimadas: red(m.vendasEstimadas), recebido: red(m.recebido), aReceber: red(m.aReceber) })),
+    // os contratos de venda, sem o comprador (é dado dele, não do investidor)
+    contratos: (d.ctPC || []).map((c) => ({ unidade: String(c.unidade || "").split(" · ").pop(), total: red(c.total), recebido: red(c.recebido), aReceber: red(c.aReceber),
+      financiamento: red(c.financiamento), financiamentoEm: c.financiamentoEm || "", pendente: !!c.pendente })),
+    procura: pr ? { total: Number(pr.total) || 0, ultimos7: Number(pr.ultimos7) || 0, de: pr.de || "", ate: pr.ate || "",
+      porStatus: (pr.porStatus || []).map((s) => ({ status: s.status, n: Number(s.n) || 0 })), meses: (pr.meses || []).map((m) => ({ mes: m.mes, n: Number(m.n) || 0 })) } : null,
   };
 }
 const cpPctTexto = (p) => (p == null ? "" : p.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%");
@@ -6681,7 +6699,19 @@ function BaseDeDados({ obras, clientes, prestadores, insumos, lancamentos, isMob
     if (!aoGuardarPrestacao || !pv) return;
     try {
       const nome = (pv.dados && pv.dados.nomePC) || (obraDaPrestacao && obraDaPrestacao.nome) || "";
-      aoGuardarPrestacao(chaveDosMarcos(pv.param), resumoDaPrestacaoParaInvestidor(pv.param, pv.dados, nome));
+      // o físico-financeiro de cada módulo, para o investidor ver o dele
+      const ffModulos = {};
+      const todos = !!(pv.param && pv.param.abrangencia === "todos" && temModulos);
+      if (todos) {
+        for (const m of listaModulos) {
+          if (!m || !m.id) continue;
+          const dm = ((pv.param.datasModulos || {})[m.id]) || {};
+          ffModulos[m.id] = { nome: m.nome || "", ff: fisicoFinanceiroDaPrestacao(m, { inicio: dm.inicio || "", termino: dm.termino || "", regime: pv.param.despesa }) };
+        }
+      } else if (obraDaPrestacao && pv.dados && pv.dados.ffPC) {
+        ffModulos[obraDaPrestacao.id] = { nome: obraDaPrestacao.nome || "", ff: pv.dados.ffPC };
+      }
+      aoGuardarPrestacao(chaveDosMarcos(pv.param), resumoDaPrestacaoParaInvestidor(pv.param, pv.dados, nome, { ffModulos }));
     } catch (e) { /* a prestação sai mesmo sem guardar o resumo */ }
   }
   // de quem são as linhas de chamada: do empreendimento inteiro ou da obra
