@@ -534,10 +534,9 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
     const tipoObraLower = (data.tipoObra || "").toLowerCase();
     const prefixo = txtPrefixoDaObra(tipoObraLower);
     const calc = data.calculo || {};
-    // Só serviços diversos, sem cômodos: a descrição gravada no orçamento.
-    if (temDiv && !(data.comodos || []).some(c => (c.qtd || 0) > 0) && !(data.grupoQtds && calc.blocosCom)) {
-      return data.resumoDescritivo || "";
-    }
+    // Só serviços diversos: o serviço e o que ele atende.
+    const soDiversos = txtDescricaoDosDiversos({ ...data, diversos: diversosLista });
+    if (soDiversos) return soDiversos;
     // Caso comercial (conjunto comercial com grupoQtds)
     if (data.grupoQtds && calc.blocosCom) {
       const partes = [];

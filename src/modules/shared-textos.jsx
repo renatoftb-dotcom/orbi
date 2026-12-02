@@ -199,7 +199,7 @@ const TXT_SERVICOS_DIVERSOS = [
       "Processo protocolado e matrículas individuais das unidades abertas",
     ],
     obs: "Pressupõe a obra concluída, com habite-se. Não inclui emolumentos e taxas do Registro de Imóveis nem custas de certidões.",
-    prazo: "Instituição de Condomínio: protocolo no Registro de Imóveis em até 30 dias úteis após o recebimento de toda a documentação; o registro segue o prazo do cartório.",
+    prazo: "Instituição de Condomínio: protocolo no Registro de Imóveis em até 30 dias úteis após o recebimento de toda documentação regularizada; o registro segue o prazo do cartório.",
   },
   {
     id: "regularizacao",
@@ -532,6 +532,65 @@ function txtNumeroExtenso(n, genero) {
   return n >= 1 && n <= 10 ? lista[n] : String(n);
 }
 
+// ─── Descrição quando a proposta é só de serviços diversos ───
+// Sem arquitetura, engenharia e marcenaria, a referência descreve o serviço
+// e o que ele atende, não uma obra a projetar:
+//   "Instituição de condomínio para 3 galpões existentes, totalizando 660,00m²."
+// O tipo de obra dá o qualificador: existente(s), a construir, a reformar.
+// Devolve null quando a proposta tem projeto (aí vale a descrição da obra).
+function txtDescricaoDosDiversos(data) {
+  const d = data || {};
+  const div = txtDiversosDe(d);
+  if (!div.length || d.incluiArq !== false || d.incluiEng || d.incluiMarcenaria) return null;
+  const minuscula = (s) => String(s || "").trim().split(/\s+/).map((w, i) => (i === 0 ? w : (/^[A-ZÀ-Ú0-9]{2,}$/.test(w) ? w : w.toLowerCase()))).join(" ");
+  const nomes = div.map((x, i) => { const t = minuscula(x.nome); return i === 0 ? t : t.charAt(0).toLowerCase() + t.slice(1); });
+  const serv = txtLista(nomes);
+  const t = String(d.tipoObra || "").toLowerCase();
+  const qual = t.includes("existente") ? ["existente", "existentes"]
+    : t.includes("reforma") ? ["a reformar", "a reformar"]
+    : ["a construir", "a construir"];
+  const n2 = (v) => Number(v || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const m2 = (v) => n2(v) + "m²";
+  const c = d.calculo || {};
+  const total = Number(c.areaTot || c.areaTotal || 0);
+  let obj;
+  if (d.grupoQtds && c.blocosCom) {
+    // Conjunto comercial: lojas, âncoras, apartamentos e galpões
+    const tipos = [["Por Loja", "Loja", "loja", "lojas"], ["Espaço Âncora", "Âncora", "espaço âncora", "espaços âncora"],
+      ["Por Apartamento", "Apartamento", "apartamento", "apartamentos"], ["Galpao", "Galpão", "galpão", "galpões"]];
+    const ativos = tipos.map(([k, lb, sg, pl]) => {
+      const n = Number(d.grupoQtds[k]) || 0; const b = c.blocosCom.find((x) => x.label === lb);
+      return (n > 0 && b) ? { n, nome: n !== 1 ? pl : sg, area: (Number(b.area1) || 0) * n } : null;
+    }).filter(Boolean);
+    if (ativos.length === 1) {
+      const a = ativos[0];
+      obj = `${a.n} ${a.nome} ${qual[a.n !== 1 ? 1 : 0]}`;
+    } else if (ativos.length > 1) {
+      obj = `conjunto comercial ${qual[0]} com ${txtLista(ativos.map((a) => `${a.n} ${a.nome} (${m2(a.area)})`))}`;
+    } else {
+      obj = `conjunto comercial ${qual[0]}`;
+    }
+    if (total > 0) obj += `, totalizando ${m2(total)}`;
+  } else if (String(d.tipoProjeto || "").toLowerCase().indexOf("empreendimento") >= 0) {
+    const nU = c.nRep || 1, pav = Number(d.qtdPavimentos || 0);
+    obj = `empreendimento ${qual[0]}`
+      + (pav > 0 ? ` com ${pav} pavimento${pav !== 1 ? "s" : ""}` : "")
+      + (nU > 1 ? `, ${nU} unidades` : "")
+      + (total > 0 ? `, totalizando ${m2(total)} de área construída` : "");
+  } else {
+    const ed = txtEdificacao(d);
+    const nU = c.nRep || 1;
+    const areaU = Number(c.areaTotal || c.areaTot || 0);
+    if (nU > 1) {
+      obj = `${txtNumeroExtenso(nU, ed.um)} ${ed.plural} ${ed.tipPlural} ${qual[1]}`
+        + (areaU > 0 ? `, com ${m2(areaU)} por unidade, totalizando ${m2(Math.round(areaU * nU * 100) / 100)} de área construída` : "");
+    } else {
+      obj = `${ed.um} ${ed.nome} ${ed.tip} ${qual[0]}` + (areaU > 0 ? `, com ${m2(areaU)} de área construída` : "");
+    }
+  }
+  return `${serv} para ${obj}.`;
+}
+
 // ─── Helper de descrição dinâmica do projeto ─────────────────
 
 // Gera uma frase descritiva dinâmica do projeto (ex: "Construção nova de
@@ -550,10 +609,9 @@ function txtComputarDescricaoProjeto(data) {
   const prefixo = txtPrefixoDaObra(tipoObraLower);
   const calc = data.calculo || {};
 
-  // Só serviços diversos, sem cômodos: a descrição gravada no orçamento.
-  if (txtDiversosDe(data).length && !(data.comodos || []).some(c => (c.qtd || 0) > 0) && !(data.grupoQtds && calc.blocosCom)) {
-    return data.resumoDescritivo || "";
-  }
+  // Só serviços diversos: o serviço e o que ele atende.
+  const soDiversos = txtDescricaoDosDiversos(data);
+  if (soDiversos) return soDiversos;
 
   // Caso comercial (conjunto comercial com grupoQtds)
   if (data.grupoQtds && calc.blocosCom) {

@@ -34,7 +34,7 @@ const txSrc = ler("shared-textos.jsx");
 const X = new Function(txSrc + `
   return { txtEscopoPadraoDoOrcamento, txtNaoInclusosPadraoDoOrcamento, txtPrazoPadraoDoOrcamento,
     txtEscopoAjustarMarcenaria, txtFraseDoEscopo, txtFormatarEscopoComoTexto, TXT_DEFAULT_ESCOPO_ETAPAS, TXT_DEFAULT_PRAZO,
-    TXT_SERVICOS_DIVERSOS, txtServicoDiverso, txtDiversosDe, txtEscopoAjustarDiversos, txtAberturaDoEscopo, txtComputarDescricaoProjeto, txtPrefixoDaObra };`)();
+    TXT_SERVICOS_DIVERSOS, txtServicoDiverso, txtDiversosDe, txtEscopoAjustarDiversos, txtAberturaDoEscopo, txtComputarDescricaoProjeto, txtPrefixoDaObra, txtDescricaoDosDiversos };`)();
 
 const efArq = ler("escritorio-financeiro.jsx");
 const F = new Function(efArq.slice(0, efArq.indexOf("// UI — daqui para baixo")) +
@@ -403,8 +403,19 @@ teste("17. Diversos: valor digitado soma no total; escopo, frase, prazos e não 
   assert.strictEqual(X.txtEscopoAjustarDiversos(com, div), com, "não duplica");
   const sem = X.txtEscopoAjustarDiversos(com, [div[0]]);
   assert.ok(!/Projeto de Interiores/.test(sem) && /Incorporação de Condomínio/.test(sem));
-  // descrição: só diversos, sem cômodos → a gravada no orçamento
-  assert.strictEqual(X.txtComputarDescricaoProjeto({ diversos: [div[0]], comodos: [], resumoDescritivo: "Prestação de serviços de incorporação de condomínio." }), "Prestação de serviços de incorporação de condomínio.");
+  // descrição: só diversos → o serviço e o que ele atende
+  const inst = [{ id: "instituicao", nome: "Instituição de Condomínio", valor: 5000 }];
+  const galpoes = { tipoObra: "Existente", tipoProjeto: "Conj. Comercial", incluiArq: false, incluiEng: false, diversos: inst,
+    grupoQtds: { Galpao: 3 }, calculo: { areaTot: 660, blocosCom: [{ label: "Galpão", area1: 220 }] }, comodos: [{ nome: "Galpão", qtd: 1 }] };
+  assert.strictEqual(X.txtComputarDescricaoProjeto(galpoes), "Instituição de condomínio para 3 galpões existentes, totalizando 660,00m².");
+  assert.strictEqual(X.txtComputarDescricaoProjeto({ ...galpoes, grupoQtds: { Galpao: 2, "Por Loja": 4 }, calculo: { areaTot: 840, blocosCom: [{ label: "Galpão", area1: 220 }, { label: "Loja", area1: 100 }] } }),
+    "Instituição de condomínio para conjunto comercial existente com 4 lojas (400,00m²) e 2 galpões (440,00m²), totalizando 840,00m².");
+  assert.strictEqual(X.txtComputarDescricaoProjeto({ tipoObra: "Construção nova", tipoProjeto: "Residencial", tipologia: "Térreo", incluiArq: false, diversos: [div[0], div[1]], calculo: { areaTotal: 120, nRep: 2 } }),
+    "Incorporação de condomínio e projeto de interiores para duas residências térreas a construir, com 120,00m² por unidade, totalizando 240,00m² de área construída.");
+  assert.strictEqual(X.txtComputarDescricaoProjeto({ tipoObra: "Existente", tipoProjeto: "Residencial", incluiArq: false, diversos: [{ id: "regularizacao", nome: "Regularização de Imóvel", valor: 1 }], calculo: { areaTotal: 95, nRep: 1 } }),
+    "Regularização de imóvel para uma residência térrea existente, com 95,00m² de área construída.");
+  // com projeto na proposta, a descrição continua sendo a da obra
+  assert.ok(/^Edificação existente: /.test(X.txtComputarDescricaoProjeto({ ...galpoes, incluiArq: true })));
 });
 
 teste("tela: botão Diversos ao lado da Marcenaria abre a janela; pagamento e proposta recebem os serviços", () => {

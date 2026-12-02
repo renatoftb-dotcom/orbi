@@ -8943,10 +8943,14 @@ function FormOrcamentoProjetoTeste({ onSalvar, orcBase, clienteNome, clienteWA, 
   function gerarProposta() {
     if (!calculo) return;
     const resumoDescritivo = (() => {
-      // Só serviços diversos, sem cômodos: a descrição é dos serviços.
-      if (!temComodos && diversosValidos.length) {
-        return `Prestação de serviços de ${txtLista(diversosValidos.map(d => String(d.nome).trim().replace(/^./, (c) => c.toLowerCase())))}${referencia ? ` — ${referencia}` : ""}.`;
-      }
+      // Só serviços diversos: o serviço e o que ele atende
+      // ("Instituição de condomínio para 3 galpões existentes, …").
+      const soDiversos = txtDescricaoDosDiversos({
+        tipoObra, tipoProjeto, tipologia, calculo, qtdPavimentos,
+        grupoQtds: isComercial ? grupoQtds : null,
+        incluiArq, incluiEng, incluiMarcenaria, diversos: diversosValidos,
+      });
+      if (soDiversos) return soDiversos;
       const fmtN2 = v => v.toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2});
       const fmtArea = v => v > 0 ? fmtN2(v)+"m²" : null;
       // Prefixo "Construção nova de" ou "Reforma de"
