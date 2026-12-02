@@ -190,7 +190,7 @@ function TemplateEdicao({ data, escritorio, onVoltar, onProsseguir, onPular, mod
     tx.apresentacao !== undefined ? tx.apresentacao : TPL_DEFAULT_APRESENTACAO
   );
   const [escopo, setEscopo] = useState(
-    tx.escopo !== undefined ? tx.escopo : txtFormatarEscopoComoTexto(txtEscopoPadraoDoOrcamento(safeData))
+    tx.escopo !== undefined ? txtEscopoAjustarDiversos(tx.escopo, txtDiversosDe(safeData)) : txtFormatarEscopoComoTexto(txtEscopoPadraoDoOrcamento(safeData))
   );
   const [naoInclusos, setNaoInclusos] = useState(
     tx.naoInclusos !== undefined ? tx.naoInclusos : txtFormatarListaComoTexto(txtNaoInclusosPadraoDoOrcamento(safeData))
@@ -218,6 +218,9 @@ function TemplateEdicao({ data, escritorio, onVoltar, onProsseguir, onPular, mod
   );
   // Marcenaria: 60% da arquitetura calculada (editável aqui)
   const incluiMarcV = !!safeData.incluiMarcenaria;
+  // Serviços diversos: valor vem do orçamento (botão Diversos), só leitura aqui
+  const diversosV = txtDiversosDe(safeData);
+  const valorDivN = diversosV.reduce((t, d) => t + (Number(d.valor) || 0), 0);
   const [valorMarc, setValorMarc] = useState(
     tv.valorMarc != null ? Number(tv.valorMarc)
       : (calcRef.precoMarc != null ? Number(calcRef.precoMarc) : orcPrecoMarcenaria(calcRef.precoArq))
@@ -837,6 +840,13 @@ function TemplateEdicao({ data, escritorio, onVoltar, onProsseguir, onPular, mod
               <div style={{ fontSize: 11.5, color: "#9ca3af", marginTop: 4 }}>Calculado: 60% da arquitetura</div>
             </div>
           )}
+          {diversosV.map(d => (
+            <div key={d.id} data-vk-tpl-valor-diverso={d.id}>
+              <label style={labelTextarea}>{d.nome}</label>
+              <div style={{ fontSize: 15, fontWeight: 600, color: "#262421", padding: "8px 0" }}>{fmtBRL(Number(d.valor) || 0)}</div>
+              <div style={{ fontSize: 11.5, color: "#9ca3af", marginTop: 0 }}>Altere em Diversos, no orçamento</div>
+            </div>
+          ))}
         </div>
 
         {/* Total dinâmico — atualiza inline conforme o usuário edita */}
@@ -847,7 +857,7 @@ function TemplateEdicao({ data, escritorio, onVoltar, onProsseguir, onPular, mod
         }}>
           <span style={{ fontSize: 13, color: "#6b7280", fontWeight: 500 }}>Total</span>
           <span style={{ fontSize: 18, color: "#262421", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
-            {fmtBRL(((safeData.incluiArq !== false) ? (Number(valorArq) || 0) : 0) + (safeData.incluiEng ? (Number(valorEng) || 0) : 0) + (incluiMarcV ? (Number(valorMarc) || 0) : 0))}
+            {fmtBRL(((safeData.incluiArq !== false) ? (Number(valorArq) || 0) : 0) + (safeData.incluiEng ? (Number(valorEng) || 0) : 0) + (incluiMarcV ? (Number(valorMarc) || 0) : 0) + valorDivN)}
           </span>
         </div>
       </div>
@@ -1020,9 +1030,9 @@ function TemplateEdicao({ data, escritorio, onVoltar, onProsseguir, onPular, mod
           const valorArqN  = Number(valorArq) || 0;
           const valorEngN  = Number(valorEng) || 0;
           const valorMarcN = incluiMarcV ? (Number(valorMarc) || 0) : 0;
-          const valorPacN  = (incluiArqV ? valorArqN : 0) + (incluiEngV ? valorEngN : 0) + valorMarcN;
-          const valorApenasN = incluiArqV ? valorArqN : incluiEngV ? valorEngN : valorMarcN;
-          const qtdPartes = [incluiArqV, incluiEngV, incluiMarcV].filter(Boolean).length;
+          const valorPacN  = (incluiArqV ? valorArqN : 0) + (incluiEngV ? valorEngN : 0) + valorMarcN + valorDivN;
+          const valorApenasN = incluiArqV ? valorArqN : incluiEngV ? valorEngN : incluiMarcV ? valorMarcN : (diversosV.length ? (Number(diversosV[0].valor) || 0) : 0);
+          const qtdPartes = [incluiArqV, incluiEngV, incluiMarcV].filter(Boolean).length + diversosV.length;
 
           // Ordem fixa das formas, igual Etapa 5
           const ordemFormas = ["antecipado", "parcelas", "final", "etapa"];
@@ -1172,6 +1182,7 @@ function TemplateEdicao({ data, escritorio, onVoltar, onProsseguir, onPular, mod
           const temIso = isoladasTpl.size > 0;
           let pctTotal = 0, valorTotal = 0, qtdEtapasMostradas = 0;
           if (incluiMarcV) { valorTotal += valorMarcN; qtdEtapasMostradas++; }
+          valorTotal += valorDivN; qtdEtapasMostradas += diversosV.length;
           if (temIso) {
             etapasFiltradas.forEach(e => {
               if (e.eng && isoladasTpl.has(5)) {
@@ -1185,7 +1196,7 @@ function TemplateEdicao({ data, escritorio, onVoltar, onProsseguir, onPular, mod
               if (!e.eng) pctTotal += e.pct;
               qtdEtapasMostradas++;
             });
-            valorTotal = (incluiArqV ? valorArqN : 0) + (incluiEngV ? valorEngN : 0) + valorMarcN;
+            valorTotal = (incluiArqV ? valorArqN : 0) + (incluiEngV ? valorEngN : 0) + valorMarcN + valorDivN;
           }
           const mostraEtUnica = qtdEtapasMostradas >= 1;
           const mostraCompletas = qtdEtapasMostradas >= 2;
@@ -1203,6 +1214,7 @@ function TemplateEdicao({ data, escritorio, onVoltar, onProsseguir, onPular, mod
           const tituloApenas = incluiArqV ? "Apenas Arquitetura"
                             : incluiEngV ? "Apenas Engenharia"
                             : incluiMarcV ? "Apenas Marcenaria"
+                            : diversosV.length ? "Apenas " + diversosV[0].nome
                             : "Apenas Arquitetura";
 
           return (
@@ -1294,6 +1306,19 @@ function TemplateEdicao({ data, escritorio, onVoltar, onProsseguir, onPular, mod
                         <span></span>
                       </div>
                     )}
+                    {diversosV.map(d => (
+                      <div key={d.id} className="vk-tpl-fp2-etapa-row incluida eng" data-vk-tpl-etapa-diverso={d.id}>
+                        <span className="vk-tpl-fp2-checkbox" style={{ opacity: 0.5, cursor: "default" }} title="Incluído — tire em Diversos no orçamento">
+                          <span className="vk-tpl-fp2-checkbox-inner">✓</span>
+                        </span>
+                        <span>
+                          <input type="text" className="vk-tpl-fp2-etapa-nome" value={d.nome} readOnly />
+                        </span>
+                        <span style={{ textAlign: "center", color: "#9ca3af" }}>—</span>
+                        <span className="vk-tpl-fp2-etapa-valor">{fmtBRLfp(Math.round((Number(d.valor) || 0) * 100) / 100)}</span>
+                        <span></span>
+                      </div>
+                    ))}
                     {incluiArqV && (
                       <div style={{ padding: "8px 14px" }}>
                         <button type="button" onClick={adicionarEtapaTpl}

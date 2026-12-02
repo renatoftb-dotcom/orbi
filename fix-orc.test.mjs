@@ -28,12 +28,13 @@ const O = new Function(mesclar + "\n" + puroOrc + `
   return { orcHojeLocal, orcSomarMeses, orcDividirIgual, orcGerarParcelasIguais, orcRedimensionarParcelas,
     orcRemoverParcelaIgual, orcCascataParcela, orcTemParcelaSemValor, orcMaiorNumeroUsado, proximoIdOrcamento,
     orcValoresBase, orcValorTotal, orcOpcoesDoGanho, orcStatusAoSalvarRascunho, orcMesclarComAtual,
-    orcConferencia, orcEtapasDaConferencia, orcPrecoMarcenaria };`)();
+    orcConferencia, orcEtapasDaConferencia, orcPrecoMarcenaria, orcSomaDiversos, orcParseValorDiverso };`)();
 
 const txSrc = ler("shared-textos.jsx");
 const X = new Function(txSrc + `
   return { txtEscopoPadraoDoOrcamento, txtNaoInclusosPadraoDoOrcamento, txtPrazoPadraoDoOrcamento,
-    txtEscopoAjustarMarcenaria, txtFraseDoEscopo, txtFormatarEscopoComoTexto, TXT_DEFAULT_ESCOPO_ETAPAS, TXT_DEFAULT_PRAZO };`)();
+    txtEscopoAjustarMarcenaria, txtFraseDoEscopo, txtFormatarEscopoComoTexto, TXT_DEFAULT_ESCOPO_ETAPAS, TXT_DEFAULT_PRAZO,
+    TXT_SERVICOS_DIVERSOS, txtServicoDiverso, txtDiversosDe, txtEscopoAjustarDiversos, txtAberturaDoEscopo, txtComputarDescricaoProjeto };`)();
 
 const efArq = ler("escritorio-financeiro.jsx");
 const F = new Function(efArq.slice(0, efArq.indexOf("// UI — daqui para baixo")) +
@@ -227,8 +228,8 @@ teste("11. Lista/ordenação/ganho não somam engenharia (ou arquitetura) que fi
   // proposta antiga sem arqEdit/engEdit: o calculo tem precoEng, mas a proposta não incluía
   const prop = { incluiEng: false, calculo: { precoArq: 2000, precoEng: 800 } };
   assert.strictEqual(O.orcValorTotal({ propostas: [prop] }), 2000);
-  assert.deepStrictEqual(O.orcValoresBase({}, prop), { arq: 2000, eng: 0, marc: 0 });
-  assert.deepStrictEqual(O.orcValoresBase({ incluiArq: false, resultado: { precoArq: 1, precoEng: 9 } }, null), { arq: 0, eng: 9, marc: 0 });
+  assert.deepStrictEqual(O.orcValoresBase({}, prop), { arq: 2000, eng: 0, marc: 0, div: 0 });
+  assert.deepStrictEqual(O.orcValoresBase({ incluiArq: false, resultado: { precoArq: 1, precoEng: 9 } }, null), { arq: 0, eng: 9, marc: 0, div: 0 });
   assert.strictEqual(O.orcValorTotal({ propostas: [{ ...prop, valorTotalExibido: 2345 }] }), 2345, "valor exibido continua mandando");
   assert.ok(/orcValoresBase\(orc, ultPropImp\)/.test(orcSrc), "o modal de ganho usa orcValoresBase");
   assert.strictEqual((orcSrc.match(/const valorTotal = orcValorTotal\(orc\);/g) || []).length, 2, "card e linha da tabela");
@@ -311,12 +312,12 @@ teste("16. Marcenaria: 60% da arq calculada; entra no total/ganho só se incluí
   assert.strictEqual(O.orcPrecoMarcenaria(1234.56), 740.74);
   // raiz sem precoMarc (orçamento antigo): calcula na hora; só soma se incluída
   const orc = { incluiMarcenaria: true, resultado: { precoArq: 10000, precoEng: 3000 } };
-  assert.deepStrictEqual(O.orcValoresBase(orc, null), { arq: 10000, eng: 3000, marc: 6000 });
+  assert.deepStrictEqual(O.orcValoresBase(orc, null), { arq: 10000, eng: 3000, marc: 6000, div: 0 });
   assert.strictEqual(O.orcValorTotal(orc), 19000);
   assert.strictEqual(O.orcValorTotal({ ...orc, incluiMarcenaria: false }), 13000);
   // só marcenaria: arq e eng de fora
   const soMarc = { incluiArq: false, incluiEng: false, incluiMarcenaria: true, resultado: { precoArq: 10000, precoEng: 3000, precoMarc: 6000 } };
-  assert.deepStrictEqual(O.orcValoresBase(soMarc, null), { arq: 0, eng: 0, marc: 6000 });
+  assert.deepStrictEqual(O.orcValoresBase(soMarc, null), { arq: 0, eng: 0, marc: 6000, div: 0 });
   // proposta: valor do template (marcEdit) manda; arq editada não mexe na marcenaria
   const prop = { incluiMarcenaria: true, arqEdit: 9000, calculo: { precoArq: 10000, precoEng: 0 } };
   assert.strictEqual(O.orcValoresBase({}, prop).marc, 6000);
@@ -354,6 +355,65 @@ teste("16. Marcenaria: 60% da arq calculada; entra no total/ganho só se incluí
   // escopo do modelo: bloco da marcenaria fica ao sincronizar com as etapas
   const sinc = E.sincronizarEscopoComEtapas([{ etapaId: 1 }, { etapaId: "marc", isMarc: true }], [{ id: 1 }]);
   assert.ok(sinc.some((b) => b.isMarc));
+});
+
+teste("17. Diversos: valor digitado soma no total; escopo, frase, prazos e não inclusos com os serviços", () => {
+  // catálogo com os quatro serviços pedidos, cada um com descritivo completo
+  assert.deepStrictEqual(X.TXT_SERVICOS_DIVERSOS.map((s) => s.nome),
+    ["Incorporação de Condomínio", "Instituição de Condomínio", "Regularização de Imóvel", "Projeto de Interiores"]);
+  X.TXT_SERVICOS_DIVERSOS.forEach((s) => assert.ok(s.objetivo && s.itens.length && s.entregaveis.length && s.prazo, s.id));
+  // valor digitado
+  assert.strictEqual(O.orcParseValorDiverso("12.500,50"), 12500.5);
+  assert.strictEqual(O.orcParseValorDiverso("8500.25"), 8500.25);
+  assert.strictEqual(O.orcParseValorDiverso(""), 0);
+  // total: soma ao projeto; sem nome não conta
+  const div = [{ id: "incorporacao", nome: "Incorporação de Condomínio", valor: 8000 }, { id: "interiores", nome: "Projeto de Interiores", valor: 4000 }, { id: "x", nome: " ", valor: 999 }];
+  const orc = { incluiEng: false, diversos: div, resultado: { precoArq: 10000, precoEng: 3000 } };
+  assert.deepStrictEqual(O.orcValoresBase(orc, null), { arq: 10000, eng: 0, marc: 0, div: 12000 });
+  assert.strictEqual(O.orcValorTotal(orc), 22000);
+  // só diversos (sem projeto)
+  const so = { incluiArq: false, incluiEng: false, diversos: [div[0]], resultado: { precoArq: 10000 } };
+  assert.strictEqual(O.orcValorTotal(so), 8000);
+  // proposta guarda a própria lista
+  assert.strictEqual(O.orcValoresBase(orc, { incluiArq: false, incluiEng: false, calculo: {}, diversos: [div[1]] }).div, 4000);
+  // conferência: só diversos já é escopo e dispensa cômodos
+  const conf = (x) => O.orcConferencia(x);
+  const so2 = conf({ incluiArq: false, incluiEng: false, temDiversos: true, temComodos: false, total: 8000 });
+  assert.strictEqual(so2.find((c) => c.id === "escopo").ok, true);
+  assert.strictEqual(so2.find((c) => c.id === "comodos").ok, true);
+  // ganho: rótulo do extra
+  assert.strictEqual(O.orcOpcoesDoGanho({}, null, false, false, [], true, "Incorporação de Condomínio").blocoLabel, "Apenas Incorporação de Condomínio");
+  // textos do Template
+  const esc = X.txtEscopoPadraoDoOrcamento({ incluiArq: true, diversos: div });
+  assert.strictEqual(esc[esc.length - 1].titulo, (X.TXT_DEFAULT_ESCOPO_ETAPAS.length + 2) + ". Projeto de Interiores");
+  assert.deepStrictEqual(X.txtEscopoPadraoDoOrcamento({ incluiArq: false, diversos: [div[0]] }).map((b) => b.titulo), ["1. Incorporação de Condomínio"]);
+  assert.ok(!X.txtNaoInclusosPadraoDoOrcamento({ diversos: div }).some((l) => /interiores/i.test(l)));
+  assert.ok(X.txtNaoInclusosPadraoDoOrcamento({ diversos: [div[0]] }).some((l) => /interiores/i.test(l)));
+  const pr = X.txtPrazoPadraoDoOrcamento({ incluiArq: false, incluiEng: false, diversos: [div[0]] });
+  assert.ok(pr.length === 1 && /^Incorporação de Condomínio:/.test(pr[0]), pr.join(" | "));
+  assert.strictEqual(X.txtFraseDoEscopo(true, false, false, div), "o projeto arquitetônico, a incorporação imobiliária do condomínio e o projeto de interiores");
+  assert.strictEqual(X.txtAberturaDoEscopo(false, [div[0]]), "O serviço compreende");
+  assert.strictEqual(X.txtAberturaDoEscopo(true, [div[0]]), "O projeto compreenderá");
+  // escopo salvo no Template: ganha os blocos que faltam, sem duplicar; serviço retirado sai
+  const texto = X.txtFormatarEscopoComoTexto(X.TXT_DEFAULT_ESCOPO_ETAPAS);
+  assert.strictEqual(X.txtEscopoAjustarDiversos(texto, []), texto);
+  const com = X.txtEscopoAjustarDiversos(texto, div);
+  assert.ok(com.includes((X.TXT_DEFAULT_ESCOPO_ETAPAS.length + 1) + ". Incorporação de Condomínio"));
+  assert.ok(com.includes((X.TXT_DEFAULT_ESCOPO_ETAPAS.length + 2) + ". Projeto de Interiores"));
+  assert.strictEqual(X.txtEscopoAjustarDiversos(com, div), com, "não duplica");
+  const sem = X.txtEscopoAjustarDiversos(com, [div[0]]);
+  assert.ok(!/Projeto de Interiores/.test(sem) && /Incorporação de Condomínio/.test(sem));
+  // descrição: só diversos, sem cômodos → a gravada no orçamento
+  assert.strictEqual(X.txtComputarDescricaoProjeto({ diversos: [div[0]], comodos: [], resumoDescritivo: "Prestação de serviços de incorporação de condomínio." }), "Prestação de serviços de incorporação de condomínio.");
+});
+
+teste("tela: botão Diversos ao lado da Marcenaria abre a janela; pagamento e proposta recebem os serviços", () => {
+  assert.ok(/label:"Marcenaria"   \},\s*\]\.map[\s\S]{0,2500}data-vk-orc-diversos[^>]*onClick=\{\(\) => setModalDiversos\(true\)\}/.test(orcSrc));
+  const modal = orcSrc.slice(orcSrc.indexOf("function ModalServicosDiversos"), orcSrc.indexOf("function ModalNovoOrcamento"));
+  assert.ok(modal.includes(">Cancelar<") && modal.includes(">Salvar<") && !/onClick=\{aoCancelar\}[^>]*position:\s*"fixed"/.test(modal));
+  assert.ok(!/data-vk-modal-diversos[^>]*onClick/.test(modal), "clique fora não fecha");
+  assert.ok(orcSrc.includes("diversos={diversosValidos.map("));
+  assert.ok(mpSrc.includes("diversos={divParaPagamento}") && mpSrc.includes("diversos: diversosLista,"));
 });
 
 for (const [nome, fn] of testes) {

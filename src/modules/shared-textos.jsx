@@ -147,6 +147,130 @@ function txtPrazoMarcenaria(incluiArq) {
   return incluiArq ? TXT_PRAZO_MARCENARIA_COM_ARQ : TXT_PRAZO_MARCENARIA;
 }
 
+// ─── Serviços diversos (botão "Diversos" do orçamento) ──────
+// Serviços avulsos que entram na proposta sozinhos ou junto do projeto.
+// Valor digitado na hora (sem imposto); o descritivo abaixo é o padrão e
+// pode ser ajustado no orçamento. `frase` é como o serviço entra na frase
+// de abertura do escopo; `prazo`, a linha dele em "Prazos".
+const TXT_SERVICOS_DIVERSOS = [
+  {
+    id: "incorporacao",
+    nome: "Incorporação de Condomínio",
+    frase: "a incorporação imobiliária do condomínio",
+    objetivo: "Preparar e registrar a incorporação imobiliária do empreendimento no Registro de Imóveis (art. 32 da Lei 4.591/64), permitindo a comercialização das unidades autônomas ainda durante a construção.",
+    itens: [
+      "Análise da documentação do terreno, do incorporador e do projeto aprovado",
+      "Cálculo das áreas e das frações ideais conforme a ABNT NBR 12721 (Quadros I a VIII)",
+      "Avaliação do custo global da obra e do custo de cada unidade, com base no CUB",
+      "Elaboração do memorial descritivo das unidades autônomas e das áreas comuns",
+      "Minuta da convenção de condomínio",
+      "Montagem do processo com os documentos e certidões exigidos pela Lei 4.591/64",
+      "Protocolo no Registro de Imóveis e acompanhamento até o registro",
+      "Atendimento às exigências (notas devolutivas) do cartório",
+    ],
+    entregaveis: [
+      "Quadros de áreas da NBR 12721 com responsabilidade técnica",
+      "Memorial descritivo de incorporação",
+      "Minuta da convenção de condomínio",
+      "Processo completo protocolado no Registro de Imóveis",
+      "Incorporação registrada na matrícula do imóvel",
+    ],
+    obs: "Não inclui emolumentos e taxas do Registro de Imóveis, custas de certidões nem honorários advocatícios, quando necessários.",
+    prazo: "Incorporação de Condomínio: protocolo no Registro de Imóveis em até 30 dias úteis após o recebimento de toda a documentação; o registro segue o prazo do cartório.",
+  },
+  {
+    id: "instituicao",
+    nome: "Instituição de Condomínio",
+    frase: "a instituição do condomínio",
+    objetivo: "Registrar a instituição e a especificação do condomínio da edificação concluída, com a abertura de uma matrícula para cada unidade autônoma.",
+    itens: [
+      "Análise da matrícula, do habite-se e do projeto aprovado",
+      "Conferência das áreas construídas com o que foi executado",
+      "Cálculo das áreas privativas, das áreas comuns e das frações ideais conforme a ABNT NBR 12721",
+      "Elaboração do memorial de instituição e especificação do condomínio",
+      "Minuta da convenção de condomínio, quando ainda não houver",
+      "Montagem do processo e protocolo no Registro de Imóveis",
+      "Atendimento às exigências do cartório até a abertura das matrículas",
+    ],
+    entregaveis: [
+      "Quadros de áreas da NBR 12721 com responsabilidade técnica",
+      "Memorial de instituição e especificação do condomínio",
+      "Minuta da convenção de condomínio",
+      "Processo protocolado e matrículas individuais das unidades abertas",
+    ],
+    obs: "Pressupõe a obra concluída, com habite-se. Não inclui emolumentos e taxas do Registro de Imóveis nem custas de certidões.",
+    prazo: "Instituição de Condomínio: protocolo no Registro de Imóveis em até 30 dias úteis após o recebimento de toda a documentação; o registro segue o prazo do cartório.",
+  },
+  {
+    id: "regularizacao",
+    nome: "Regularização de Imóvel",
+    frase: "a regularização do imóvel",
+    objetivo: "Regularizar a edificação existente junto à Prefeitura e ao Registro de Imóveis, adequando a documentação ao que foi efetivamente construído.",
+    itens: [
+      "Vistoria e levantamento métrico da edificação existente",
+      "Análise da matrícula, do cadastro municipal e da legislação urbanística aplicável",
+      "Elaboração do projeto de regularização (como construído) conforme exigência municipal",
+      "Montagem da documentação e protocolo na Prefeitura",
+      "Acompanhamento do processo e atendimento a comunique-se",
+      "Apoio na obtenção do habite-se e na averbação da construção na matrícula",
+    ],
+    entregaveis: [
+      "Levantamento cadastral da edificação",
+      "Projeto de regularização com plantas, cortes, fachadas e quadro de áreas",
+      "Documentação técnica com responsabilidade técnica",
+      "Processo protocolado e acompanhado até a aprovação",
+    ],
+    obs: "Não inclui taxas municipais, multas, emolumentos de cartório, CND da obra nem obras de adequação que a Prefeitura venha a exigir.",
+    prazo: "Regularização de Imóvel: protocolo na Prefeitura em até 30 dias úteis após o levantamento; a aprovação segue o prazo do órgão.",
+  },
+  {
+    id: "interiores",
+    nome: "Projeto de Interiores",
+    frase: "o projeto de interiores",
+    objetivo: "Desenvolver o projeto dos ambientes internos, definindo layout, materiais, revestimentos, iluminação e mobiliário, com o detalhamento necessário para orçamento e execução.",
+    itens: [
+      "Briefing e levantamento das necessidades de uso de cada ambiente",
+      "Levantamento métrico e fotográfico dos ambientes, quando existentes",
+      "Estudo de layout e de circulação",
+      "Conceito estético: paleta de cores, materiais e referências",
+      "Especificação de revestimentos de piso e parede, forros e pinturas",
+      "Projeto de iluminação e de pontos elétricos dos ambientes",
+      "Especificação de mobiliário, louças, metais e objetos de decoração",
+      "Ajustes conforme alinhamento com o cliente",
+    ],
+    entregaveis: [
+      "Planta de layout e de mobiliário",
+      "Planta de forro e de iluminação",
+      "Planta de pontos elétricos e hidráulicos dos ambientes",
+      "Paginação de pisos e revestimentos",
+      "Vistas e elevações dos ambientes",
+      "Imagens 3D dos ambientes",
+      "Memorial de especificações com lista de compras",
+    ],
+    obs: "Não inclui o projeto de marcenaria (móveis planejados), salvo se contratado em conjunto, nem a execução ou o acompanhamento da obra.",
+    prazo: "Projeto de Interiores: 30 dias úteis após a contratação.",
+  },
+];
+function txtServicoDiverso(id) {
+  return TXT_SERVICOS_DIVERSOS.find(s => s.id === id) || null;
+}
+// Os serviços diversos de um orçamento/proposta, só os que têm nome.
+function txtDiversosDe(d) {
+  const l = (d && Array.isArray(d.diversos)) ? d.diversos : [];
+  return l.filter(x => x && String(x.nome || "").trim());
+}
+// Bloco de escopo de um serviço diverso, no formato dos blocos das etapas.
+function txtEscopoDoDiverso(x, numero) {
+  const nome = String(x.nome || "").trim();
+  return {
+    titulo: numero ? `${numero}. ${nome}` : nome,
+    objetivo: x.objetivo || "",
+    itens: Array.isArray(x.itens) ? x.itens.filter(Boolean) : [],
+    entregaveis: Array.isArray(x.entregaveis) ? x.entregaveis.filter(Boolean) : [],
+    obs: x.obs || "",
+  };
+}
+
 // Separador entre blocos do escopo em texto (o mesmo que o modelo divide).
 const TXT_SEPARADOR_ESCOPO = "\n\n────────\n\n";
 
@@ -154,19 +278,55 @@ const TXT_SEPARADOR_ESCOPO = "\n\n────────\n\n";
 // marcenaria, o resultado é exatamente o de antes.
 function txtEscopoPadraoDoOrcamento(d) {
   const x = d || {};
-  if (!x.incluiMarcenaria) return TXT_DEFAULT_ESCOPO_ETAPAS;
+  const div = txtDiversosDe(x);
+  if (!x.incluiMarcenaria && !div.length) return TXT_DEFAULT_ESCOPO_ETAPAS;
   const lista = x.incluiArq !== false ? [...TXT_DEFAULT_ESCOPO_ETAPAS] : [];
-  lista.push({ ...TXT_DEFAULT_ESCOPO_MARCENARIA, titulo: `${lista.length + 1}. ${TXT_DEFAULT_ESCOPO_MARCENARIA.titulo}` });
+  if (x.incluiMarcenaria) lista.push({ ...TXT_DEFAULT_ESCOPO_MARCENARIA, titulo: `${lista.length + 1}. ${TXT_DEFAULT_ESCOPO_MARCENARIA.titulo}` });
+  div.forEach(s => lista.push(txtEscopoDoDiverso(s, lista.length + 1)));
   return lista;
 }
+// Interiores contratado não pode sair também em "não inclusos".
+function txtTiraDosNaoInclusos(lista, d) {
+  const div = txtDiversosDe(d);
+  const temInteriores = div.some(s => s.id === "interiores" || /interiores/i.test(s.nome));
+  return lista.filter(s => !((d && d.incluiMarcenaria) && /marcenaria/i.test(s)) && !(temInteriores && /interiores/i.test(s)));
+}
 function txtNaoInclusosPadraoDoOrcamento(d) {
-  if (!(d && d.incluiMarcenaria)) return TXT_DEFAULT_NAO_INCLUSOS;
-  return TXT_DEFAULT_NAO_INCLUSOS.filter(s => !/marcenaria/i.test(s));
+  if (!(d && d.incluiMarcenaria) && !txtDiversosDe(d).length) return TXT_DEFAULT_NAO_INCLUSOS;
+  return txtTiraDosNaoInclusos(TXT_DEFAULT_NAO_INCLUSOS, d);
 }
 function txtPrazoPadraoDoOrcamento(d) {
-  if (!(d && d.incluiMarcenaria)) return TXT_DEFAULT_PRAZO;
-  const lista = d.incluiArq !== false ? [...TXT_DEFAULT_PRAZO] : TXT_DEFAULT_PRAZO.filter(p => !/arquitet/i.test(p));
-  return [...lista, txtPrazoMarcenaria(d.incluiArq !== false)];
+  const div = txtDiversosDe(d);
+  if (!(d && d.incluiMarcenaria) && !div.length) return TXT_DEFAULT_PRAZO;
+  let lista = d.incluiArq !== false ? [...TXT_DEFAULT_PRAZO] : TXT_DEFAULT_PRAZO.filter(p => !/arquitet/i.test(p));
+  if (d.incluiEng === false) lista = lista.filter(p => !/engenharia/i.test(p));
+  if (d.incluiMarcenaria) lista.push(txtPrazoMarcenaria(d.incluiArq !== false));
+  div.forEach(s => { const t = s.prazo || (txtServicoDiverso(s.id) || {}).prazo; if (t) lista.push(t); });
+  return lista;
+}
+
+// Escopo em texto (Template) x serviços diversos escolhidos depois de o
+// texto ter sido salvo: acrescenta no fim o bloco de cada serviço que falta
+// e tira o bloco de um serviço do catálogo que saiu da proposta.
+function txtEscopoAjustarDiversos(texto, diversos) {
+  if (!texto || typeof texto !== "string") return texto;
+  const lista = (diversos || []).filter(x => x && String(x.nome || "").trim());
+  const tituloDe = (b) => String(txtTrimBlocoEscopo(b.trim()).split("\n")[0] || "").replace(/^\d+\.\s*/, "").trim().toLowerCase();
+  let blocos = texto.split(/\n+─{4,}\n+/g);
+  const nomesEscolhidos = new Set(lista.map(x => String(x.nome).trim().toLowerCase()));
+  const nomesCatalogo = TXT_SERVICOS_DIVERSOS.map(s => s.nome.toLowerCase());
+  const antes = blocos.length;
+  blocos = blocos.filter(b => { const t = tituloDe(b); return !(nomesCatalogo.includes(t) && !nomesEscolhidos.has(t)); });
+  let mudou = blocos.length !== antes;
+  const presentes = new Set(blocos.map(tituloDe));
+  let out = blocos.join(TXT_SEPARADOR_ESCOPO);
+  lista.forEach(x => {
+    if (presentes.has(String(x.nome).trim().toLowerCase())) return;
+    const n = out.split(/\n+─{4,}\n+/g).filter(b => txtTrimBlocoEscopo(b.trim())).length + 1;
+    out = out.replace(/\s+$/, "") + TXT_SEPARADOR_ESCOPO + txtFormatarEscopoComoTexto([txtEscopoDoDiverso(x, n)]);
+    mudou = true;
+  });
+  return mudou ? out : texto;
 }
 
 // Escopo em texto (Template) x marcenaria ligada/desligada depois de o
@@ -189,12 +349,23 @@ function txtEscopoAjustarMarcenaria(texto, incluiMarc) {
 
 // "o projeto arquitetônico, engenharia complementar (...) e o projeto de
 // marcenaria" — a frase de abertura do escopo com o que entrou.
-function txtFraseDoEscopo(incluiArq, incluiEng, incluiMarc) {
+function txtFraseDoEscopo(incluiArq, incluiEng, incluiMarc, diversos) {
   return txtLista([
     incluiArq ? "o projeto arquitetônico" : "",
     incluiEng ? "engenharia complementar (estrutural, elétrico e hidrossanitário)" : "",
     incluiMarc ? "o projeto de marcenaria (móveis planejados)" : "",
+    ...(diversos || []).filter(x => x && String(x.nome || "").trim()).map(x => {
+      const cat = txtServicoDiverso(x.id);
+      return (cat && cat.nome === x.nome) ? cat.frase : String(x.nome).trim();
+    }),
   ]);
+}
+// Abertura da seção de escopo: "O projeto compreenderá" com projeto na
+// proposta; só serviços diversos, "Os serviços compreendem".
+function txtAberturaDoEscopo(temProjeto, diversos) {
+  const n = (diversos || []).filter(x => x && String(x.nome || "").trim()).length;
+  if (temProjeto) return "O projeto compreenderá";
+  return n > 1 ? "Os serviços compreendem" : "O serviço compreende";
 }
 
 const TXT_DEFAULT_ACEITE =
@@ -368,6 +539,11 @@ function txtComputarDescricaoProjeto(data) {
   const tipoObraLower = (data.tipoObra || "").toLowerCase();
   const prefixo = tipoObraLower.includes("reforma") ? "Reforma de " : "Construção nova de ";
   const calc = data.calculo || {};
+
+  // Só serviços diversos, sem cômodos: a descrição gravada no orçamento.
+  if (txtDiversosDe(data).length && !(data.comodos || []).some(c => (c.qtd || 0) > 0) && !(data.grupoQtds && calc.blocosCom)) {
+    return data.resumoDescritivo || "";
+  }
 
   // Caso comercial (conjunto comercial com grupoQtds)
   if (data.grupoQtds && calc.blocosCom) {

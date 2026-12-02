@@ -435,6 +435,9 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
   const engCI = incluiEng ? engEdit : 0;
   const marcAtiva = !!incluiMarcenaria;
   const marcCI = marcAtiva ? (Number(marcEdit) || 0) : 0;
+  // Serviços diversos (Incorporação, Regularização...): proposta travada >
+  // dados do orçamento. Valor digitado no orçamento, sem imposto.
+  const diversosLista = txtDiversosDe((lockEdicao && snap && Array.isArray(snap.diversos)) ? snap : safeData);
 
   // Helper: converte valor SEM imposto -> COM imposto (inside calculation)
   // valor_bruto = liquido / (1 - aliq/100). Se temImposto=false, retorna o valor direto.
@@ -446,8 +449,15 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
     ? Math.round(v * (1 - aliqImp/100) * 100) / 100
     : v;
 
+  // Diversos: cada serviço com e sem imposto
+  const divCalc = diversosLista.map(d => ({ ...d, si: Number(d.valor) || 0, ci: comImposto(Number(d.valor) || 0) }));
+  const temDiv = divCalc.length > 0;
+  const divSI = Math.round(divCalc.reduce((t, d) => t + d.si, 0) * 100) / 100;
+  const divCIEdit = Math.round(divCalc.reduce((t, d) => t + d.ci, 0) * 100) / 100;
+  const divParaPagamento = divCalc.map(d => ({ id: d.id, nome: d.nome, valor: d.ci }));
+
   // Recalcula totais com valores editados
-  const totSIEdit   = Math.round((arqCI + engCI + marcCI) * 100) / 100;
+  const totSIEdit   = Math.round((arqCI + engCI + marcCI + divSI) * 100) / 100;
   const totCIEdit   = comImposto(totSIEdit);
   const impostoEdit = temImposto ? Math.round((totCIEdit - totSIEdit) * 100) / 100 : 0;
   // Base das etapas = só arquitetura com imposto
@@ -474,7 +484,7 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
   // Com isolamento: eng entra apenas se eng estiver isolada
   const engSI           = engAtiva ? engCI : 0;
   const totSIBase       = temIsoladas
-    ? Math.round((arqIsoladaSI + engSI + marcCI) * 100) / 100
+    ? Math.round((arqIsoladaSI + engSI + marcCI + divSI) * 100) / 100
     : totSIEdit;
 
   // Total do pacote em modo etapas — usado tanto no preview quanto no pagamento
@@ -484,7 +494,7 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
     const etapasArqAtivas = etapasPct.filter(e => e.id !== 5 && (!temIsoladas || idsIsolados.has(e.id)));
     const pctAtivo = etapasArqAtivas.reduce((s,e)=>s+Number(e.pct),0);
     // arqCIEdit = arq TOTAL com imposto (base dos cálculos por etapa no preview)
-    return Math.round((arqCIEdit * pctAtivo / 100 + (engAtiva ? engCIEdit : 0) + (marcAtiva ? marcCIEdit : 0)) * 100) / 100;
+    return Math.round((arqCIEdit * pctAtivo / 100 + (engAtiva ? engCIEdit : 0) + (marcAtiva ? marcCIEdit : 0) + divCIEdit) * 100) / 100;
   })();
   // Subtotal apenas das etapas de arquitetura (sem eng) — para oferecer opção "Apenas Arquitetura"
   const subTotalArqEtapas = (() => {
@@ -505,8 +515,16 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
       : (!incluiArq && engAtiva)
         ? "Proposta Comercial de Projetos de Engenharia"
         : "Proposta Comercial";
+  // Com serviços diversos: "Proposta Comercial de Projeto de Arquitetura e
+  // Incorporação de Condomínio" — projetos primeiro, depois os serviços.
+  const subTituloComDiversos = (() => {
+    if (!temDiv) return null;
+    const proj = [incluiArq && "Arquitetura", engAtiva && "Engenharia", marcAtiva && "Marcenaria"].filter(Boolean);
+    const partes = [proj.length ? (proj.length > 1 ? "Projetos de " : "Projeto de ") + txtLista(proj) : "", ...divCalc.map(d => d.nome)];
+    return "Proposta Comercial de " + txtLista(partes);
+  })();
   // Valor final (edição manual ou default)
-  const subTituloFinal = subTituloEdit !== null ? subTituloEdit : subTituloDefault;
+  const subTituloFinal = subTituloEdit !== null ? subTituloEdit : (subTituloComDiversos || subTituloDefault);
 
   // Resumo descritivo dinâmico (prefixo "Construção nova de" / "Reforma de")
   // Recalcula sempre que tipoObra mudar, a partir dos dados originais do projeto
@@ -516,6 +534,10 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
     const tipoObraLower = (data.tipoObra || "").toLowerCase();
     const prefixo = tipoObraLower.includes("reforma") ? "Reforma de " : "Construção nova de ";
     const calc = data.calculo || {};
+    // Só serviços diversos, sem cômodos: a descrição gravada no orçamento.
+    if (temDiv && !(data.comodos || []).some(c => (c.qtd || 0) > 0) && !(data.grupoQtds && calc.blocosCom)) {
+      return data.resumoDescritivo || "";
+    }
     // Caso comercial (conjunto comercial com grupoQtds)
     if (data.grupoQtds && calc.blocosCom) {
       const partes = [];
@@ -650,7 +672,8 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
       return true;
     });
     // Engenharia e marcenaria no fim, numeradas em sequência.
-    const ordenados = [...blocos.filter(b => !b.isEng && !b.isMarc), ...blocos.filter(b => b.isEng), ...blocos.filter(b => b.isMarc)];
+    const blocosDiv = divCalc.map(d => ({ etapaId: "div:" + d.id, ...txtEscopoDoDiverso(d), isEng: false, isDiv: true }));
+    const ordenados = [...blocos.filter(b => !b.isEng && !b.isMarc), ...blocos.filter(b => b.isEng), ...blocos.filter(b => b.isMarc), ...blocosDiv];
     return ordenados.map((b, i) => {
       const semNum = String(b.titulo || "").replace(/^\d+\.\s*/, "");
       return { ...b, tituloNum: `${i + 1}. ${semNum}` };
@@ -662,6 +685,9 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
     setEscopoState(prev => prev.map(b => b.etapaId === etapaId ? { ...b, [campo]: valor } : b));
   }
 
+  // Interiores contratado em Diversos não sai também em "não inclusos"
+  const temInteriores = divCalc.some(d => d.id === "interiores" || /interiores/i.test(d.nome));
+  const prazosDiversos = divCalc.map(d => d.prazo || (txtServicoDiverso(d.id) || {}).prazo).filter(Boolean);
     // Itens fixos — simples string ou { label, sub } para texto menor
   const naoInclFixos = [
     // Grupo: Projetos (agrupados em sequência)
@@ -669,7 +695,7 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
     "Projeto de prevenção de incêndio",
     "Projeto de automação",
     "Projeto de paisagismo",
-    "Projeto de interiores",
+    ...(!temInteriores ? ["Projeto de interiores"] : []),
     ...(!incluiMarcenaria ? ["Projeto de Marcenaria (Móveis internos)"] : []),
     "Projeto estrutural de estruturas metálicas",
     "Projeto estrutural de muros de contenção (>1m)",
@@ -705,12 +731,14 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
        ...(incluiArq ? ["Prazo estimado para entrega do Projeto Arquitetônico: 30 dias úteis após contratação."] : []),
        ...(engAtiva ? ["Prazo estimado para entrega dos Projetos de Engenharia: 30 dias úteis após aprovação na prefeitura."] : []),
        ...(marcAtiva ? [txtPrazoMarcenaria(incluiArq)] : []),
+       ...prazosDiversos,
       ]
     : [
        ...(incluiArq || engAtiva ? ["Prazo de 30 dias úteis por etapa, contados após conclusão e aprovação de cada etapa pelo cliente."] : []),
        ...(incluiArq || engAtiva ? ["Concluída e aprovada cada etapa, inicia-se automaticamente o prazo da etapa seguinte."] : []),
        ...(engAtiva ? ["Projetos de Engenharia: 30 dias úteis após aprovação do projeto na Prefeitura."] : []),
        ...(marcAtiva ? [txtPrazoMarcenaria(incluiArq)] : []),
+       ...prazosDiversos,
       ];
 
   // Overrides do Template de Edição (Fase 5+). Quando o usuário editou os
@@ -719,15 +747,23 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
   // com bullets ("• item") em arrays estruturados pro modelo renderizar.
   // Com a marcenaria na proposta, ela não pode sair também em "não inclusos".
   const naoInclTpl = (txTpl.naoInclusos && txTpl.naoInclusos.trim())
-    ? txtParseListaDeTexto(txTpl.naoInclusos).filter(l => !(marcAtiva && /marcenaria/i.test(l))).map(l => ({ label: l, sub: null }))
+    ? txtParseListaDeTexto(txTpl.naoInclusos).filter(l => !(marcAtiva && /marcenaria/i.test(l)) && !(temInteriores && /interiores/i.test(l))).map(l => ({ label: l, sub: null }))
     : null;
+  // Prazo de um serviço diverso que entrou depois do Template salvo: vai no fim.
   const prazoTpl = (txTpl.prazo && txTpl.prazo.trim())
-    ? txtParseListaDeTexto(txTpl.prazo)
+    ? (() => {
+        const l = txtParseListaDeTexto(txTpl.prazo);
+        prazosDiversos.forEach(p => {
+          const chave = String(p.split(":")[0] || "").trim().toLowerCase();
+          if (chave && !l.some(x => x.toLowerCase().startsWith(chave))) l.push(p);
+        });
+        return l;
+      })()
     : null;
   const aceiteTpl = (txTpl.aceite && txTpl.aceite.trim()) ? txTpl.aceite : null;
   const apresentacaoTpl = (txTpl.apresentacao && txTpl.apresentacao.trim()) ? txTpl.apresentacao : null;
   const observacoesTpl = (txTpl.observacoes && txTpl.observacoes.trim()) ? txTpl.observacoes : null;
-  const escopoTextoTpl = (txTpl.escopo && txTpl.escopo.trim()) ? txtEscopoAjustarMarcenaria(txTpl.escopo, marcAtiva) : null;
+  const escopoTextoTpl = (txTpl.escopo && txTpl.escopo.trim()) ? txtEscopoAjustarDiversos(txtEscopoAjustarMarcenaria(txTpl.escopo, marcAtiva), divCalc) : null;
   // Fase 7: quando o template tem escopo preenchido, edição inline do escopo
   // no preview vira read-only (a fonte canônica é o Template). Botões +/×
   // adicionam/removem items também são escondidos. Quando o template é pulado
@@ -807,6 +843,8 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
       valorArqExibido: incluiArq ? (isPadrao ? arqCIEdit : subTotalArqEtapas) : 0,
       valorEngExibido: engAtiva ? engCIEdit : 0,
       valorMarcExibido: marcAtiva ? marcCIEdit : 0,
+      diversos: diversosLista,
+      valorDiversosExibido: divCIEdit,
       valorTotalExibido: isPadrao
         ? (totCIEdit)
         : totalPacoteEtapas,
@@ -1657,6 +1695,12 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
                 <div style={D.destaqueNum}>{fmtV(marcCI)}</div>
               </div>
             )}
+            {divCalc.map((d, i) => (
+              <div key={d.id} data-vk-prev-destaque-diverso={d.id} style={(incluiArq || incluiEng || marcAtiva || i > 0) ? D.destaqueVlrLight : D.destaqueVlr}>
+                <div style={D.destaqueLbl}>{d.nome}</div>
+                <div style={D.destaqueNum}>{fmtV(d.si)}</div>
+              </div>
+            ))}
             {/* Linha sutil de total — formato muda conforme tem imposto ou não */}
             {temImposto ? (
               <div style={D.totalSubtle}>
@@ -1665,7 +1709,7 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
                 Total com impostos — <span style={D.totalSubtleB}>{fmtV(totCIEdit)}</span>
               </div>
             ) : (
-              ([incluiArq, incluiEng, marcAtiva].filter(Boolean).length >= 2) && (
+              ([incluiArq, incluiEng, marcAtiva].filter(Boolean).length + divCalc.length >= 2) && (
                 <div style={D.totalSubtle}>
                   Total sem impostos — <span style={D.totalSubtleB}>{fmtV(totSIEdit)}</span>
                 </div>
@@ -1684,6 +1728,7 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
               incluiEng={incluiEng}
               valorMarc={marcCIEdit}
               incluiMarc={marcAtiva}
+              diversos={divParaPagamento}
               accent="#fbbf24"
               pixTexto={null}
             />
@@ -1700,7 +1745,7 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
             {/* ESCOPO DOS SERVIÇOS — estrutura rica (Versão B do mockup) */}
             <div style={D.secTit}>Escopo dos serviços</div>
             <div style={D.secTexto}>
-              O projeto compreenderá {txtFraseDoEscopo(incluiArq, incluiEng, marcAtiva)}, conforme detalhado abaixo:
+              {txtAberturaDoEscopo(incluiArq || incluiEng || marcAtiva, divCalc)} {txtFraseDoEscopo(incluiArq, incluiEng, marcAtiva, divCalc)}, conforme detalhado abaixo:
             </div>
 
             {/* ESCOPO — Quando o usuário editou o escopo no Template de Edição
@@ -2037,6 +2082,8 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
           /* Bloco "Valores dos projetos" — Arq + Eng lado a lado em mobile.
              Reduz só o padding direito da coluna pra evitar estouro horizontal. */
           .vk-prev-valores-grid > div { padding-right: 8px !important; }
+          /* A linha divisória (div vazia de 0.5px) não ganha esse padding */
+          .vk-prev-valores-grid > div:empty { padding: 0 !important; }
           /* Arq + Eng + Marcenaria não cabem lado a lado: uma embaixo da outra */
           .vk-prev-valores-3 { grid-template-columns: 1fr !important; row-gap: 10px !important; }
           .vk-prev-valores-3 > div { padding-left: 0 !important; }
@@ -2217,7 +2264,7 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
             <div style={{ fontSize:10, color:LT, marginTop:3, letterSpacing:"0.04em" }}><TextoEditavel valor={subTituloFinal} onChange={setSubTituloEdit} style={{ fontSize:10 }} /></div>
           </div>
           <div style={{ textAlign:"right" }}>
-            {incluiArq && (engAtiva || marcAtiva) && (
+            {incluiArq && (engAtiva || marcAtiva || temDiv) && (
               <>
                 <div style={{ display:"flex", alignItems:"baseline", justifyContent:"flex-end", gap:6 }}>
                   <span style={{ fontSize:10, color:LT }}>Apenas Arquitetura</span>
@@ -2305,7 +2352,7 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
         </div>
         <div>
 
-          <div className={"vk-prev-valores-grid" + ([incluiArq, engAtiva, marcAtiva].filter(Boolean).length >= 3 ? " vk-prev-valores-3" : "")} style={{ display:"grid", gridTemplateColumns: Array([incluiArq, engAtiva, marcAtiva].filter(Boolean).length || 1).fill("1fr").join(" 0.5px "), gap:0, marginBottom:12 }}>
+          <div className={"vk-prev-valores-grid" + ([incluiArq, engAtiva, marcAtiva].filter(Boolean).length + divCalc.length >= 3 ? " vk-prev-valores-3" : "")} style={{ display:"grid", gridTemplateColumns: Array([incluiArq, engAtiva, marcAtiva].filter(Boolean).length + divCalc.length || 1).fill("1fr").join(" 0.5px "), gap:0, marginBottom:12 }}>
             {incluiArq && <div style={{ paddingRight:20 }}>
               <div style={tag}>Arquitetura</div>
               <div style={{ fontSize:20, fontWeight:600, color:C }}>
@@ -2362,6 +2409,18 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
                 <span title={valoresVemTpl ? "Editado pelo Template" : "60% da arquitetura calculada — edite no Template"}>{fmtV(marcCI)}</span>
               </div>
             </div>}
+            {divCalc.map((d, i) => {
+              const antes = incluiArq || engAtiva || marcAtiva || i > 0;
+              return [
+                antes ? <div key={d.id + ":ln"} style={{ background:LN }} /> : null,
+                <div key={d.id} data-vk-prev-valor-diverso={d.id} style={{ paddingLeft: antes ? 20 : 0 }}>
+                  <div style={tag}>{d.nome}{antes && <span style={{ fontSize:10, color:LT, textTransform:"none", letterSpacing:0 }}> (Opcional)</span>}</div>
+                  <div style={{ fontSize:20, fontWeight:600, color:C }}>
+                    <span title="Valor definido em Diversos, no orçamento">{fmtV(d.si)}</span>
+                  </div>
+                </div>,
+              ];
+            })}
           </div>
           {/* Resumo informativo de impostos. Desde o Deploy 1 da refatoração
               de pagamento, o toggle e o input de alíquota vivem APENAS no
@@ -2394,6 +2453,7 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
             incluiEng={incluiEng}
             valorMarc={marcCIEdit}
             incluiMarc={marcAtiva}
+            diversos={divParaPagamento}
             accent="#111"
             pixTexto={pixEdit}
           />
@@ -2462,7 +2522,7 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
               <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:6, gap:8 }}>
                 <div style={{ display:"flex", alignItems:"baseline", gap:4, flex:1, minWidth:0 }}>
                   <span style={{ fontSize:13, fontWeight:600, color:C, whiteSpace:"nowrap" }}>{numPrefix}</span>
-                  {escopoLocked ? (
+                  {(escopoLocked || bloco.isDiv) ? (
                     <span style={{ flex:1, minWidth:0, fontSize:13, fontWeight:600, color:C }}>{tituloTexto}</span>
                   ) : (
                     <InputControlado
@@ -2473,7 +2533,7 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
                     />
                   )}
                 </div>
-                {!escopoLocked && (
+                {!(escopoLocked || bloco.isDiv) && (
                   <span
                     onClick={() => setEscopoState(prev => prev.filter(b => b.etapaId !== bloco.etapaId))}
                     title="Remover bloco"
@@ -2531,13 +2591,13 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
                   {bloco.objetivo !== undefined && <>
                     <div style={tag}>Objetivo</div>
                     <TextoEditavel valor={bloco.objetivo} onChange={v => setEscopoBloco(bloco.etapaId, "objetivo", v)}
-                      readonly={escopoLocked}
+                      readonly={(escopoLocked || bloco.isDiv)}
                       style={{ fontSize:13, color:MD, lineHeight:1.7, display:"block" }} multiline={true} />
                   </>}
                   {bloco.itens !== undefined && <>
                     <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:2 }}>
                       <div style={tag}>Serviços inclusos</div>
-                      {!escopoLocked && (
+                      {!(escopoLocked || bloco.isDiv) && (
                         <span onClick={() => setEscopoBloco(bloco.etapaId, "itens", [...(bloco.itens||[]), "Novo item"])}
                           title="Adicionar item"
                           className="no-print"
@@ -2551,9 +2611,9 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
                         <TextoEditavel valor={it} onChange={v => {
                           const arr = [...bloco.itens]; arr[j] = v;
                           setEscopoBloco(bloco.etapaId, "itens", arr);
-                        }} readonly={escopoLocked}
+                        }} readonly={(escopoLocked || bloco.isDiv)}
                           style={{ fontSize:13, color:MD, lineHeight:1.6, flex:1 }} />
-                        {!escopoLocked && (
+                        {!(escopoLocked || bloco.isDiv) && (
                           <span onClick={() => setEscopoBloco(bloco.etapaId, "itens", bloco.itens.filter((_,k)=>k!==j))}
                             className="no-print"
                             style={{ fontSize:10, color:"#d1d5db", cursor:"pointer", marginLeft:4, flexShrink:0, paddingTop:2 }}>✕</span>
@@ -2564,7 +2624,7 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
                   {bloco.entregaveis !== undefined && <>
                     <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:2, marginTop:6 }}>
                       <div style={tag}>Entregáveis</div>
-                      {!escopoLocked && (
+                      {!(escopoLocked || bloco.isDiv) && (
                         <span onClick={() => setEscopoBloco(bloco.etapaId, "entregaveis", [...(bloco.entregaveis||[]), "Novo entregável"])}
                           title="Adicionar entregável"
                           className="no-print"
@@ -2578,9 +2638,9 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
                         <TextoEditavel valor={it} onChange={v => {
                           const arr = [...bloco.entregaveis]; arr[j] = v;
                           setEscopoBloco(bloco.etapaId, "entregaveis", arr);
-                        }} readonly={escopoLocked}
+                        }} readonly={(escopoLocked || bloco.isDiv)}
                           style={{ fontSize:13, color:MD, lineHeight:1.6, flex:1 }} />
-                        {!escopoLocked && (
+                        {!(escopoLocked || bloco.isDiv) && (
                           <span onClick={() => setEscopoBloco(bloco.etapaId, "entregaveis", bloco.entregaveis.filter((_,k)=>k!==j))}
                             className="no-print"
                             style={{ fontSize:10, color:"#d1d5db", cursor:"pointer", marginLeft:4, flexShrink:0, paddingTop:2 }}>✕</span>
@@ -2590,7 +2650,7 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
                   </>}
                   {bloco.obs !== undefined && <div style={{ fontSize:12, color:LT, marginTop:8, lineHeight:1.6, fontStyle:"italic" }}>
                     <TextoEditavel valor={bloco.obs} onChange={v => setEscopoBloco(bloco.etapaId, "obs", v)}
-                      readonly={escopoLocked}
+                      readonly={(escopoLocked || bloco.isDiv)}
                       style={{ fontSize:12, color:LT, fontStyle:"italic" }} multiline={true} />
                   </div>}
                 </>

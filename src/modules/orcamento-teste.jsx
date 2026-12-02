@@ -227,7 +227,24 @@ function orcValoresBase(orc, prop) {
     eng = res.precoEng || 0;
     marc = res.precoMarc != null ? res.precoMarc : orcPrecoMarcenaria(res.precoArq);
   }
-  return { arq: incArq ? (Number(arq) || 0) : 0, eng: incEng ? (Number(eng) || 0) : 0, marc: incMarc ? (Number(marc) || 0) : 0 };
+  // Serviços diversos (Incorporação, Regularização...): valor digitado, sem imposto
+  const divLista = (prop && Array.isArray(prop.diversos)) ? prop.diversos : (Array.isArray(o.diversos) ? o.diversos : []);
+  const div = orcSomaDiversos(divLista);
+  return { arq: incArq ? (Number(arq) || 0) : 0, eng: incEng ? (Number(eng) || 0) : 0, marc: incMarc ? (Number(marc) || 0) : 0, div };
+}
+
+// Soma (sem imposto) dos serviços diversos que têm nome.
+function orcSomaDiversos(lista) {
+  return Math.round((lista || []).filter(x => x && String(x.nome || "").trim())
+    .reduce((s, x) => s + (Number(x.valor) || 0), 0) * 100) / 100;
+}
+// "1.234,56" / "1234.56" / 1234.56 → 1234.56
+function orcParseValorDiverso(v) {
+  if (typeof v === "number") return isFinite(v) ? v : 0;
+  let t = String(v == null ? "" : v).replace(/[^\d.,-]/g, "");
+  if (t.includes(",")) t = t.replace(/\./g, "").replace(",", ".");
+  const n = parseFloat(t);
+  return isFinite(n) ? Math.round(n * 100) / 100 : 0;
 }
 
 // Valor total do orçamento na lista (tabela, card, ordenação): o que o
@@ -237,13 +254,13 @@ function orcValorTotal(orc) {
   const ult = props.length > 0 ? props[props.length - 1] : null;
   if (ult && ult.valorTotalExibido != null) return ult.valorTotalExibido;
   const v = orcValoresBase(orc, ult);
-  return v.arq + v.eng + v.marc;
+  return v.arq + v.eng + v.marc + v.div;
 }
 
 // Desconto, nº de parcelas e rótulo que o modal de Ganho propõe — da versão
 // ESCOLHIDA como fechada (`prop`), não da última: com v1 e v2 enviadas e a
 // v1 aceita, o fechamento tem de sair das condições da v1.
-function orcOpcoesDoGanho(orc, prop, inclArq, inclEng, etapas, inclMarc) {
+function orcOpcoesDoGanho(orc, prop, inclArq, inclEng, etapas, inclMarc, rotuloExtra = "Marcenaria") {
   const o = orc || {};
   const tipoPgto = (prop && prop.tipoPgto) || o.tipoPagamento || o.tipoPgto || "padrao";
   const pick = (...vals) => { for (const v of vals) if (v != null) return v; return 0; };
@@ -257,7 +274,7 @@ function orcOpcoesDoGanho(orc, prop, inclArq, inclEng, etapas, inclMarc) {
     return {
       descAntecipado: ehPacote ? descPac : descArq,
       qtdParcelado:   ehPacote ? parcPac : parcArq,
-      blocoLabel:     ehPacote ? "Pacote Completo" : (inclArq ? "Apenas Arquitetura" : inclEng ? "Apenas Engenharia" : inclMarc ? "Apenas Marcenaria" : "Apenas Arquitetura"),
+      blocoLabel:     ehPacote ? "Pacote Completo" : (inclArq ? "Apenas Arquitetura" : inclEng ? "Apenas Engenharia" : inclMarc ? "Apenas " + rotuloExtra : "Apenas Arquitetura"),
     };
   }
   // Tipo "etapas": se TODAS etapas marcadas → pacote (Ctrt Pacote); se subset → etapa a etapa (Ctrt Etapa)
@@ -312,9 +329,9 @@ function orcConferencia(e) {
   const desc = Math.max(Number(x.descArq) || 0, Number(x.descPac) || 0);
   return [
     { id: "ref", etapa: 1, bloqueia: true, ok: tem(x.referencia), texto: "Referência do projeto" },
-    { id: "escopo", etapa: 1, bloqueia: true, ok: !!(x.incluiArq || x.incluiEng || x.incluiMarcenaria), texto: "Arquitetura, Engenharia ou Marcenaria incluída" },
+    { id: "escopo", etapa: 1, bloqueia: true, ok: !!(x.incluiArq || x.incluiEng || x.incluiMarcenaria || x.temDiversos), texto: "Arquitetura, Engenharia, Marcenaria ou um serviço de Diversos incluído" },
     { id: "definicoes", etapa: 1, bloqueia: true, ok: x.definicoesOk !== false, texto: "Tipo de obra, projeto, padrão e tamanho" },
-    { id: "comodos", etapa: 2, bloqueia: true, ok: !!x.temComodos && Number(x.total) > 0, texto: "Cômodos e valor calculado" },
+    { id: "comodos", etapa: 2, bloqueia: true, ok: (!!x.temComodos || !!x.temDiversos) && Number(x.total) > 0, texto: "Cômodos e valor calculado" },
     { id: "formas", etapa: 3, bloqueia: true, ok: (x.formas || []).length > 0, texto: "Pelo menos uma forma de pagamento" },
     { id: "desconto", etapa: 3, bloqueia: false, ok: desc <= 15, texto: desc > 15 ? `Desconto de ${desc}% — confira` : "Desconto até 15%" },
     { id: "cidade", etapa: 4, bloqueia: true, ok: tem(x.cidade), texto: "Cidade do escritório (sai no cabeçalho)" },
@@ -1216,6 +1233,7 @@ const SERVICO_DOT_COLORS = {
   arq: "#334155", // slate-700
   eng: "#64748b", // slate-500
   mar: "#94a3b8", // slate-400
+  div: "#cbd5e1", // slate-300
 };
 
 // ─── Componente: ring de probabilidade (SVG circular com % no centro) ───
@@ -1316,6 +1334,7 @@ function ServicosDots({ orc, textColor = "#6b7280", sepColor = "#d1d5db" }) {
   if (orc.incluiArq)        items.push({ key: "arq", label: "Arq",  color: SERVICO_DOT_COLORS.arq });
   if (orc.incluiEng)        items.push({ key: "eng", label: "Eng",  color: SERVICO_DOT_COLORS.eng });
   if (orc.incluiMarcenaria) items.push({ key: "mar", label: "Marc", color: SERVICO_DOT_COLORS.mar });
+  if (txtDiversosDe(orc).length) items.push({ key: "div", label: "Div", color: SERVICO_DOT_COLORS.div });
   if (items.length === 0)   items.push({ key: "arq", label: "Arq",  color: SERVICO_DOT_COLORS.arq }); // fallback
   const nodes = [];
   items.forEach((it, i) => {
@@ -2568,6 +2587,110 @@ function OrcRowHeader({ showCliente = true, sort, setSort, filtrosCol, setFiltro
   );
 }
 
+// ─── Modal "Diversos": serviços avulsos do orçamento ──────────────────
+// Lista o catálogo (TXT_SERVICOS_DIVERSOS). Cada serviço marcado precisa de
+// valor (sem imposto); o descritivo vem do padrão e pode ser ajustado.
+// Fecha só por Cancelar/✕ ou Salvar — clique fora não fecha.
+function ModalServicosDiversos({ inicial, aoSalvar, aoCancelar }) {
+  const fmtCampo = (v) => (Number(v) > 0 ? Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "");
+  const [lista, setLista] = useState(() => TXT_SERVICOS_DIVERSOS.map(cat => {
+    const atual = (inicial || []).find(x => x && x.id === cat.id);
+    const base = atual || cat;
+    return {
+      id: cat.id, marcado: !!atual, aberto: false,
+      nome: base.nome || cat.nome,
+      valor: atual ? fmtCampo(atual.valor) : "",
+      objetivo: base.objetivo != null ? base.objetivo : cat.objetivo,
+      itensTxt: (Array.isArray(base.itens) ? base.itens : cat.itens).join("\n"),
+      entregaveisTxt: (Array.isArray(base.entregaveis) ? base.entregaveis : cat.entregaveis).join("\n"),
+      obs: base.obs != null ? base.obs : cat.obs,
+      prazo: base.prazo != null ? base.prazo : cat.prazo,
+    };
+  }));
+  const [erro, setErro] = useState("");
+  const muda = (id, campo, valor) => setLista(l => l.map(x => x.id === id ? { ...x, [campo]: valor } : x));
+  const restaurar = (id) => {
+    const cat = txtServicoDiverso(id);
+    if (!cat) return;
+    setLista(l => l.map(x => x.id === id ? { ...x, nome: cat.nome, objetivo: cat.objetivo, itensTxt: cat.itens.join("\n"), entregaveisTxt: cat.entregaveis.join("\n"), obs: cat.obs, prazo: cat.prazo } : x));
+  };
+  const linhas = (t) => String(t || "").split("\n").map(l => l.trim().replace(/^[•\-*]\s*/, "").trim()).filter(Boolean);
+  function salvar() {
+    const marcados = lista.filter(x => x.marcado);
+    const semValor = marcados.filter(x => !(orcParseValorDiverso(x.valor) > 0));
+    if (semValor.length) { setErro(`Informe o valor de ${txtLista(semValor.map(x => x.nome || "serviço"))}.`); return; }
+    const semNome = marcados.filter(x => !String(x.nome || "").trim());
+    if (semNome.length) { setErro("Todo serviço marcado precisa de nome."); return; }
+    aoSalvar(marcados.map(x => ({
+      id: x.id, nome: String(x.nome).trim(), valor: orcParseValorDiverso(x.valor),
+      objetivo: String(x.objetivo || "").trim(), itens: linhas(x.itensTxt), entregaveis: linhas(x.entregaveisTxt),
+      obs: String(x.obs || "").trim(), prazo: String(x.prazo || "").trim(),
+    })));
+  }
+  const lbl = { fontSize: 11, color: "#6b7280", textTransform: "uppercase", letterSpacing: 0.5, fontWeight: 600, marginBottom: 4, display: "block" };
+  const inp = { width: "100%", boxSizing: "border-box", padding: "8px 10px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 13, color: "#262421", fontFamily: "inherit", outline: "none", background: "#fff" };
+  return (
+    <div data-vk-modal-diversos style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.4)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000, padding: 16 }}>
+      <div style={{ background: "#fff", borderRadius: 16, width: "100%", maxWidth: 620, maxHeight: "92vh", display: "flex", flexDirection: "column", boxShadow: "0 20px 40px rgba(0,0,0,0.15)", overflow: "hidden" }}>
+        <div style={{ padding: "18px 20px 12px", borderBottom: "1px solid #f3f4f6", display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
+          <div>
+            <div style={{ fontSize: 17, fontWeight: 700, color: "#262421" }}>Diversos</div>
+            <div style={{ fontSize: 12.5, color: "#6b7280", marginTop: 2 }}>Marque os serviços que entram no orçamento e digite o valor de cada um (sem imposto).</div>
+          </div>
+          <button type="button" onClick={aoCancelar} aria-label="Fechar" style={{ background: "none", border: "none", color: "#9ca3af", fontSize: 18, cursor: "pointer", fontFamily: "inherit", padding: "2px 6px", lineHeight: 1 }}>✕</button>
+        </div>
+        <div style={{ padding: "12px 20px", overflowY: "auto", display: "grid", gap: 10 }}>
+          {lista.map(x => (
+            <div key={x.id} data-vk-diverso={x.id} style={{ border: "1px solid " + (x.marcado ? "#262421" : "#e5e7eb"), borderRadius: 12, padding: "10px 12px" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", flex: "1 1 220px", minWidth: 0 }}>
+                  <input type="checkbox" checked={x.marcado} onChange={e => { muda(x.id, "marcado", e.target.checked); setErro(""); }} style={{ width: 17, height: 17, accentColor: "#262421", flexShrink: 0 }} />
+                  <span style={{ fontSize: 14, fontWeight: x.marcado ? 600 : 500, color: "#262421" }}>{txtServicoDiverso(x.id).nome}</span>
+                </label>
+                {x.marcado && (
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, flex: "0 1 180px" }}>
+                    <span style={{ fontSize: 13, color: "#6b7280" }}>R$</span>
+                    <input inputMode="decimal" value={x.valor} placeholder="Digite o valor"
+                      onChange={e => { muda(x.id, "valor", e.target.value); setErro(""); }}
+                      onBlur={e => { const v = orcParseValorDiverso(e.target.value); muda(x.id, "valor", v > 0 ? fmtCampo(v) : e.target.value); }}
+                      style={{ ...inp, textAlign: "right" }} />
+                  </div>
+                )}
+              </div>
+              {x.marcado && (
+                <div style={{ marginTop: 8 }}>
+                  <button type="button" onClick={() => muda(x.id, "aberto", !x.aberto)}
+                    style={{ background: "none", border: "none", padding: 0, color: "#0474f4", fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>
+                    {x.aberto ? "▾ Ocultar descritivo" : "▸ Ver e editar o descritivo"}
+                  </button>
+                  {x.aberto && (
+                    <div style={{ display: "grid", gap: 10, marginTop: 10 }}>
+                      <div><span style={lbl}>Nome na proposta</span><input value={x.nome} placeholder="Digite o nome" onChange={e => muda(x.id, "nome", e.target.value)} style={inp} /></div>
+                      <div><span style={lbl}>Objetivo</span><textarea rows={3} value={x.objetivo} placeholder="Digite o objetivo" onChange={e => muda(x.id, "objetivo", e.target.value)} style={{ ...inp, resize: "vertical" }} /></div>
+                      <div><span style={lbl}>Inclui (um por linha)</span><textarea rows={6} value={x.itensTxt} placeholder="Digite os itens" onChange={e => muda(x.id, "itensTxt", e.target.value)} style={{ ...inp, resize: "vertical" }} /></div>
+                      <div><span style={lbl}>Entregáveis (um por linha)</span><textarea rows={4} value={x.entregaveisTxt} placeholder="Digite os entregáveis" onChange={e => muda(x.id, "entregaveisTxt", e.target.value)} style={{ ...inp, resize: "vertical" }} /></div>
+                      <div><span style={lbl}>Observação</span><textarea rows={2} value={x.obs} placeholder="Digite a observação" onChange={e => muda(x.id, "obs", e.target.value)} style={{ ...inp, resize: "vertical" }} /></div>
+                      <div><span style={lbl}>Prazo</span><textarea rows={2} value={x.prazo} placeholder="Digite o prazo" onChange={e => muda(x.id, "prazo", e.target.value)} style={{ ...inp, resize: "vertical" }} /></div>
+                      <div><button type="button" onClick={() => restaurar(x.id)} style={{ background: "none", border: "none", padding: 0, color: "#6b7280", fontSize: 12, textDecoration: "underline", cursor: "pointer", fontFamily: "inherit" }}>Restaurar texto padrão</button></div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+        <div style={{ padding: "12px 20px 16px", borderTop: "1px solid #f3f4f6", display: "grid", gap: 8 }}>
+          {erro && <div style={{ fontSize: 12.5, color: "#b91c1c" }}>{erro}</div>}
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+            <button type="button" onClick={aoCancelar} style={{ padding: "9px 16px", borderRadius: 10, border: "1px solid #d1d5db", background: "#fff", color: "#374151", fontSize: 13.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>Cancelar</button>
+            <button type="button" data-vk-diversos-salvar onClick={salvar} style={{ padding: "9px 18px", borderRadius: 10, border: "1px solid #262421", background: "#262421", color: "#fff", fontSize: 13.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>Salvar</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ─── Modal de Novo Orçamento (escolha de cliente) ──
 function ModalNovoOrcamento({ clientes, busca, setBusca, onSelecionar, onFechar, onCadastrarNovo }) {
   // Busca por telefone não é nome: só leva para o cadastro o que tem letra.
@@ -2865,7 +2988,12 @@ function ModalConfirmarGanho({ orc, onClose, onConfirmar, indiceVersao, aoTrocar
   // Precisamos dos valores LÍQUIDOS pra aplicar comImp() corretamente.
   // orcValoresBase zera a parte que não foi incluída na proposta: o cálculo
   // guarda precoEng mesmo com a engenharia de fora, e o ganho a somava.
-  const { arq: baseArq, eng: baseEng, marc: baseMarc } = orcValoresBase(orc, ultPropImp);
+  // Serviços diversos entram junto da marcenaria (linha "extra", fora das
+  // etapas da arquitetura); o rótulo diz o que entrou.
+  const { arq: baseArq, eng: baseEng, marc: baseMarcSo, div: baseDiv } = orcValoresBase(orc, ultPropImp);
+  const baseMarc = Math.round((baseMarcSo + baseDiv) * 100) / 100;
+  const fonteDiversos = (ultPropImp && Array.isArray(ultPropImp.diversos)) ? ultPropImp : orc;
+  const rotuloExtra = txtLista([baseMarcSo > 0 && "Marcenaria", ...txtDiversosDe(fonteDiversos).map(x => x.nome)]) || "Marcenaria";
 
   // ── Estados principais ──
   const [incluirImposto, setIncluirImposto] = useState(temImpostoOrc);   // começa marcado se orçamento tem imposto
@@ -2925,7 +3053,7 @@ function ModalConfirmarGanho({ orc, onClose, onConfirmar, indiceVersao, aoTrocar
     const totalEngCI = orcEng;
     // Marcenaria não é etapa de arquitetura: entra como linha própria no fim
     // (id "marc"), quando fez parte da proposta.
-    const linhaMarc = temMarc ? [{ id: "marc", nome: "Projeto de Marcenaria", pct: 0, valor: orcMarc, marcado: true }] : [];
+    const linhaMarc = temMarc ? [{ id: "marc", nome: (baseDiv > 0 ? rotuloExtra : "Projeto de Marcenaria"), pct: 0, valor: orcMarc, marcado: true }] : [];
     return etapasOrc
       // Filtros:
       // • Engenharia (id=5): só aparece se o orc tem Eng (temEng)
@@ -2969,7 +3097,7 @@ function ModalConfirmarGanho({ orc, onClose, onConfirmar, indiceVersao, aoTrocar
   // Prioridade: proposta enviada > raiz do orçamento > fallback.
   // Da versão escolhida como fechada (ultPropImp = propostas[iProp]), não da
   // última — ver orcOpcoesDoGanho.
-  const opcoesOrcamento = orcOpcoesDoGanho(orc, ultPropImp, inclArq, inclEng, etapas, inclMarc);
+  const opcoesOrcamento = orcOpcoesDoGanho(orc, ultPropImp, inclArq, inclEng, etapas, inclMarc, rotuloExtra);
 
   // ── Cálculos derivados ──
   // No tipo "etapas": propTotal = soma das etapas MARCADAS (valor editável)
@@ -3392,7 +3520,7 @@ function ModalConfirmarGanho({ orc, onClose, onConfirmar, indiceVersao, aoTrocar
                   const atual = i === iProp;
                   const valor = p.valorTotalExibido != null
                     ? p.valorTotalExibido
-                    : (() => { const v = orcValoresBase(orc, p); return v.arq + v.eng + v.marc; })();
+                    : (() => { const v = orcValoresBase(orc, p); return v.arq + v.eng + v.marc + v.div; })();
                   return (
                     <button key={i} type="button" onClick={() => aoTrocarVersao && aoTrocarVersao(i)}
                       style={{ flex:"1 1 160px", textAlign:"left", cursor: atual ? "default" : "pointer",
@@ -3512,7 +3640,7 @@ function ModalConfirmarGanho({ orc, onClose, onConfirmar, indiceVersao, aoTrocar
                 {[
                   { key:"arq", label:"Arquitetura", valor:orcArq, marcado:inclArq, disponivel:temArq },
                   { key:"eng", label:"Engenharia",  valor:orcEng, marcado:inclEng, disponivel:temEng },
-                  ...(temMarc ? [{ key:"marc", label:"Marcenaria", valor:orcMarc, marcado:inclMarc, disponivel:true }] : []),
+                  ...(temMarc ? [{ key:"marc", label:rotuloExtra, valor:orcMarc, marcado:inclMarc, disponivel:true }] : []),
                 ].map(item => {
                   const bord = !item.disponivel ? "#e5e7eb" : (item.marcado ? "#262421" : "#e5e7eb");
                   return (
@@ -3718,7 +3846,7 @@ function ModalConfirmarGanho({ orc, onClose, onConfirmar, indiceVersao, aoTrocar
             )}
             {fecMarc > 0 && (
               <div style={{ display:"flex", justifyContent:"space-between", fontSize:12.5, padding:"3px 0", color:"#374151" }}>
-                <span>Marcenaria</span><span>{fmtBRL(fecMarc)}</span>
+                <span>{rotuloExtra}</span><span>{fmtBRL(fecMarc)}</span>
               </div>
             )}
             {inclEng && (
@@ -3798,7 +3926,7 @@ function ModalConfirmarGanho({ orc, onClose, onConfirmar, indiceVersao, aoTrocar
                   <table style={{ width:"100%", borderCollapse:"collapse", minWidth: fecEng > 0 ? 520 : 320 }}>
                     <thead><tr style={{ background:"#f9fafb" }}>
                       <th style={{ ...th, textAlign:"left" }}>Parcela</th>
-                      <th style={th}>{fecMarc > 0 ? (fecArq > 0 ? "Arquitetura + Marcenaria" : "Marcenaria") : "Arquitetura"}</th>
+                      <th style={th}>{fecMarc > 0 ? (fecArq > 0 ? "Arquitetura + " + rotuloExtra : rotuloExtra) : "Arquitetura"}</th>
                       {fecEng > 0 && <th style={th}>Engenharia</th>}
                       {fecEng > 0 && <th style={th}>Parceiros (custo)</th>}
                       {fecEng > 0 && <th style={th}>Reserva eng.</th>}
@@ -4110,13 +4238,15 @@ function AreaDetalhe({ calculo, fmtNum }) {
   );
 }
 
-function ResumoDetalhes({ calculo, fmtNum, C, temImposto, aliqImp }) {
+function ResumoDetalhes({ calculo, fmtNum, C, temImposto, aliqImp, diversos = [] }) {
   const [arqAberto, setArqAberto] = useState(false);
   const [engAberto, setEngAberto] = useState(false);
   const fmt2   = (v) => v.toLocaleString("pt-BR", { style:"currency", currency:"BRL" });
   const hasRep = calculo.nRep > 1;
   const precoMarc = Number(calculo.precoMarc) || 0;
-  const totalGeral = calculo.precoArq + calculo.precoEng + precoMarc;
+  const listaDiv = txtDiversosDe({ diversos });
+  const totalDiv = orcSomaDiversos(listaDiv);
+  const totalGeral = calculo.precoArq + calculo.precoEng + precoMarc + totalDiv;
   const m2Total = calculo.areaTot > 0 ? Math.round(totalGeral / calculo.areaTot * 100) / 100 : 0;
 
   // Imposto inside-out: total já é o líquido; bruto = liquido / (1 - aliq/100)
@@ -4260,6 +4390,19 @@ function ResumoDetalhes({ calculo, fmtNum, C, temImposto, aliqImp }) {
               <span style={{ fontSize:12, color:"#828a98" }}>{Math.round(ORC_FATOR_MARCENARIA * 100)}% da arquitetura</span>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* DIVERSOS — valor digitado de cada serviço */}
+      {listaDiv.length > 0 && (
+        <div data-vk-resumo-diversos style={{ paddingTop:14, marginTop:14, borderTop:"2px solid #d1d5db", display:"grid", gap:8 }}>
+          <span style={{ fontSize:12, color:"#6b7280", textTransform:"uppercase", letterSpacing:1, fontWeight:600 }}>Diversos</span>
+          {listaDiv.map((d) => (
+            <div key={d.id} style={{ display:"flex", alignItems:"center", justifyContent:"space-between", gap:8, flexWrap:"wrap" }}>
+              <span style={{ fontSize:13, color:"#374151" }}>{d.nome}</span>
+              <span style={{ fontSize:14.5, fontWeight:700, color:"#262421" }}>{fmt2(Number(d.valor) || 0)}</span>
+            </div>
+          ))}
         </div>
       )}
     </>
@@ -5084,8 +5227,11 @@ function NumStepper({ valor, onChange, min = 0, max = 100, step = 1, width = 56,
 //   accent: cor accent do template ('#111' Editorial, '#fbbf24' Direto)
 //   incluiEng: se Engenharia faz parte do escopo (passado pra cálculo)
 //   pixTexto: texto do PIX (string ou null) — exibido embaixo da tabela
-function BlocoFormaPagamentoView({ formaPagamento, valorArq, valorEng, incluiArq = true, incluiEng, valorMarc = 0, incluiMarc = false, accent, pixTexto }) {
+function BlocoFormaPagamentoView({ formaPagamento, valorArq, valorEng, incluiArq = true, incluiEng, valorMarc = 0, incluiMarc = false, diversos = [], accent, pixTexto }) {
   if (!formaPagamento) return null;
+  // Serviços diversos: [{ id, nome, valor }] com o valor já como o cliente vê
+  const listaDiv = (diversos || []).filter(d => d && String(d.nome || "").trim());
+  const valorDiv = listaDiv.reduce((s, d) => s + (Number(d.valor) || 0), 0);
   const fp = formaPagamento;
   const formas        = fp.formas        || [];
   const contratacoes  = fp.contratacoes  || ['arq','pac'];
@@ -5114,7 +5260,7 @@ function BlocoFormaPagamentoView({ formaPagamento, valorArq, valorEng, incluiArq
   //                    incluiArq=false e incluiEng=true → mostra só "Apenas Engenharia"
   // Marcenaria (linha própria, 60% da arq): conta como mais uma parte do
   // pacote; sozinha, a coluna vira "Apenas Marcenaria".
-  const qtdPartes  = [incluiArq, incluiEng, incluiMarc].filter(Boolean).length;
+  const qtdPartes  = [incluiArq, incluiEng, incluiMarc].filter(Boolean).length + listaDiv.length;
   const showPacote = contratacoes.includes('pac') && qtdPartes >= 2;
   const showArq    = contratacoes.includes('arq') && qtdPartes >= 1;
   const temAntecipado = formas.includes('antecipado');
@@ -5127,6 +5273,7 @@ function BlocoFormaPagamentoView({ formaPagamento, valorArq, valorEng, incluiArq
   const labelApenas = incluiArq ? 'Apenas Arquitetura'
                     : incluiEng ? 'Apenas Engenharia'
                     : incluiMarc ? 'Apenas Marcenaria'
+                    : listaDiv.length ? 'Apenas ' + listaDiv[0].nome
                     : 'Apenas Arquitetura';
 
   // Coluna que recebe o badge "Recomendado": Pacote tem prioridade,
@@ -5135,11 +5282,11 @@ function BlocoFormaPagamentoView({ formaPagamento, valorArq, valorEng, incluiArq
     ? (showPacote ? 'pac' : (showArq ? 'arq' : null))
     : null;
 
-  const valorPac = (incluiArq ? valorArq : 0) + (incluiEng ? valorEng : 0) + (incluiMarc ? valorMarc : 0);
+  const valorPac = (incluiArq ? valorArq : 0) + (incluiEng ? valorEng : 0) + (incluiMarc ? valorMarc : 0) + valorDiv;
 
   // Patch (Toggle Arq/Eng): quando arq está OFF e eng está ON, a coluna
   // "arq" representa "Apenas Engenharia" e seu valor deve ser valorEng.
-  const valorApenas = incluiArq ? valorArq : (incluiEng ? valorEng : (incluiMarc ? valorMarc : 0));
+  const valorApenas = incluiArq ? valorArq : (incluiEng ? valorEng : (incluiMarc ? valorMarc : (listaDiv.length ? (Number(listaDiv[0].valor) || 0) : 0)));
 
   // Helpers de formatação BR
   const fmtBRL = v => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -5364,7 +5511,8 @@ function BlocoFormaPagamentoView({ formaPagamento, valorArq, valorEng, incluiArq
     if (!temPorEtapa) return null;
     // Marcenaria entra como linha fixa no fim da tabela (não é etapa da arq).
     const etapas = [...(etapaCfg.etapas || []).filter(e => !e.marc),
-      ...(incluiMarc ? [{ id: 'marc', nome: 'Projeto de Marcenaria', pct: 0, marc: true }] : [])];
+      ...(incluiMarc ? [{ id: 'marc', nome: 'Projeto de Marcenaria', pct: 0, marc: true }] : []),
+      ...listaDiv.map(d => ({ id: 'div:' + d.id, nome: d.nome, pct: 0, marc: true, div: true, valorFixo: Number(d.valor) || 0 }))];
     const isoladasArr = etapaCfg.isoladas || [];
     const isoladasSet = new Set(isoladasArr);
     // Patch 1: novos parâmetros (defaults 5/2 etapa a etapa, 10/4 etapas completas)
@@ -5381,7 +5529,7 @@ function BlocoFormaPagamentoView({ formaPagamento, valorArq, valorEng, incluiArq
     let pctTotal = 0;
     let qtdEtapasMostradas = 0;
     etapas.forEach(e => {
-      if (e.marc) { valorTotal += valorMarc; qtdEtapasMostradas++; return; }
+      if (e.marc) { valorTotal += (e.div ? e.valorFixo : valorMarc); qtdEtapasMostradas++; return; }
       if (e.eng) {
         if (!incluiEng) return; // eng OFF → ignora etapa de eng
         if (!temIso || isoladasSet.has(5)) {
@@ -5397,7 +5545,7 @@ function BlocoFormaPagamentoView({ formaPagamento, valorArq, valorEng, incluiArq
         }
       }
     });
-    if (!temIso) valorTotal = (incluiArq ? valorArq : 0) + (incluiEng ? valorEng : 0) + (incluiMarc ? valorMarc : 0);
+    if (!temIso) valorTotal = (incluiArq ? valorArq : 0) + (incluiEng ? valorEng : 0) + (incluiMarc ? valorMarc : 0) + valorDiv;
 
     // Decide quais cards aparecer
     const mostraEtapaUnica   = qtdEtapasMostradas >= 1; // etapa a etapa sempre aparece (≥1)
@@ -5451,7 +5599,7 @@ function BlocoFormaPagamentoView({ formaPagamento, valorArq, valorEng, incluiArq
             if (!et.eng && !incluiArq) return false;
             return isoladasSet.size === 0 || isoladasSet.has(et.id);
           }).map(et => {
-            const valor = et.marc ? valorMarc : et.eng ? valorEng : valorArq * (et.pct / 100);
+            const valor = et.div ? et.valorFixo : et.marc ? valorMarc : et.eng ? valorEng : valorArq * (et.pct / 100);
             const fixa = et.eng || et.marc;
             return (
               <div key={et.id} className="vk-bfp-etapas-grid" style={{
@@ -5465,7 +5613,7 @@ function BlocoFormaPagamentoView({ formaPagamento, valorArq, valorEng, incluiArq
                 <span>
                   {et.nome}
                   {et.eng && <span style={{ fontSize: 10, color: '#9ca3af' }}> · Estrutural · Elétrico · Hidrossanitário</span>}
-                  {et.marc && <span style={{ fontSize: 10, color: '#9ca3af' }}> · Composição interna · Materiais · Iluminação</span>}
+                  {et.marc && !et.div && <span style={{ fontSize: 10, color: '#9ca3af' }}> · Composição interna · Materiais · Iluminação</span>}
                 </span>
                 <span style={{ textAlign: 'center', color: fixa ? '#9ca3af' : '#6b7280' }}>
                   {fixa ? '—' : `${et.pct}%`}
@@ -5668,6 +5816,8 @@ function EtapaFormaPagamento({
   valorArq, valorEng, incluiArq, incluiEng,
   // Marcenaria: linha própria (60% da arquitetura calculada)
   valorMarc = 0, incluiMarc = false,
+  // Serviços diversos: [{ id, nome, valor }] — linhas fixas, como a marcenaria
+  diversos = [],
   // Estado controlado pelo Form pai (single source of truth)
   formasSelecionadas, setFormasSelecionadas,
   contratacoesSelecionadas, setContratacoesSelecionadas,
@@ -5689,10 +5839,12 @@ function EtapaFormaPagamento({
   const [erroSelecao, setErroSelecao] = useState(false);
   const [erroValidacao, setErroValidacao] = useState('');
 
-  const valorPac = (incluiArq ? valorArq : 0) + (incluiEng ? valorEng : 0) + (incluiMarc ? valorMarc : 0);
-  // Coluna "Apenas ...": a primeira parte incluída (Arq, senão Eng, senão Marcenaria)
-  const valorApenas = incluiArq ? valorArq : incluiEng ? valorEng : incluiMarc ? valorMarc : 0;
-  const qtdPartes = [incluiArq, incluiEng, incluiMarc].filter(Boolean).length;
+  const listaDiv = (diversos || []).filter(d => d && String(d.nome || "").trim());
+  const valorDiv = listaDiv.reduce((s, d) => s + (Number(d.valor) || 0), 0);
+  const valorPac = (incluiArq ? valorArq : 0) + (incluiEng ? valorEng : 0) + (incluiMarc ? valorMarc : 0) + valorDiv;
+  // Coluna "Apenas ...": a primeira parte incluída (Arq, senão Eng, senão Marcenaria, senão o 1º diverso)
+  const valorApenas = incluiArq ? valorArq : incluiEng ? valorEng : incluiMarc ? valorMarc : (listaDiv.length ? (Number(listaDiv[0].valor) || 0) : 0);
+  const qtdPartes = [incluiArq, incluiEng, incluiMarc].filter(Boolean).length + listaDiv.length;
 
   // ── Tela 1: Seleção de formas ─────────────────────────────────
   function toggleForma(formaId) {
@@ -5763,7 +5915,7 @@ function EtapaFormaPagamento({
       // Garante pelo menos 'arq' selecionado pra não ficar vazio
       setContratacoesSelecionadas(novo.length === 0 ? ['arq'] : novo);
     }
-  }, [incluiArq, incluiEng, incluiMarc]);
+  }, [incluiArq, incluiEng, incluiMarc, listaDiv.length]);
 
   // Estilos compartilhados — alinhados com o onboarding
   // O container usa className 'vk-fp-container' (definido no <style>) para
@@ -6048,6 +6200,7 @@ function EtapaFormaPagamento({
     let qtdEtapasMostradas = 0;
     if (temIso) {
       if (incluiMarc) { valorTotal += valorMarc; qtdEtapasMostradas++; }
+      valorTotal += valorDiv; qtdEtapasMostradas += listaDiv.length;
       etapas.forEach(e => {
         // Patch (Toggle Arq/Eng): respeita incluiArq/incluiEng também aqui
         if (e.eng && !incluiEng) return;
@@ -6070,8 +6223,9 @@ function EtapaFormaPagamento({
         if (!e.eng) pctTotal += e.pct;
         qtdEtapasMostradas++;
       });
-      valorTotal = (incluiArq ? valorArq : 0) + (incluiEng ? valorEng : 0) + (incluiMarc ? valorMarc : 0);
+      valorTotal = (incluiArq ? valorArq : 0) + (incluiEng ? valorEng : 0) + (incluiMarc ? valorMarc : 0) + valorDiv;
       if (incluiMarc) qtdEtapasMostradas++;
+      qtdEtapasMostradas += listaDiv.length;
     }
 
     // Patch: decide quais blocos de configuração mostrar baseado na quantidade
@@ -6172,6 +6326,20 @@ function EtapaFormaPagamento({
               <span></span>
             </div>
           )}
+          {/* Diversos: linhas fixas, uma por serviço */}
+          {listaDiv.map(d => (
+            <div key={d.id} className="vk-fp-etapa-row incluida eng" data-vk-fp-etapa-diverso={d.id}>
+              <span className="vk-fp-checkbox" style={{ opacity: 0.5, cursor: 'default' }} title="Incluído — tire em Diversos no orçamento">
+                <span className="vk-fp-checkbox-inner">✓</span>
+              </span>
+              <span>
+                <input type="text" className="vk-fp-etapa-nome" value={d.nome} readOnly />
+              </span>
+              <span style={{ textAlign: 'center', color: '#d1d5db' }}>—</span>
+              <span className="vk-fp-etapa-valor">{fmtBRL_FP(Math.round((Number(d.valor) || 0) * 100) / 100)}</span>
+              <span></span>
+            </div>
+          ))}
 
           {/* Patch (Toggle Arq/Eng): esconde "+ Adicionar etapa" quando arq OFF,
               já que esse botão só cria etapas de arquitetura. */}
@@ -6586,8 +6754,9 @@ function EtapaFormaPagamento({
           const tituloApenas = incluiArq ? 'Apenas Arquitetura'
                              : incluiEng ? 'Apenas Engenharia'
                              : incluiMarc ? 'Apenas Marcenaria'
+                             : listaDiv.length ? 'Apenas ' + listaDiv[0].nome
                              : 'Apenas Arquitetura';
-          const partesPacote = [incluiArq && 'Arquitetura', incluiEng && 'Engenharia', incluiMarc && 'Marcenaria'].filter(Boolean);
+          const partesPacote = [incluiArq && 'Arquitetura', incluiEng && 'Engenharia', incluiMarc && 'Marcenaria', ...listaDiv.map(d => d.nome)].filter(Boolean);
           const apenasNome = tituloApenas.replace('Apenas ', '');
           return (
             <div style={{ marginTop: 28, ...S.fadeIn }}>
@@ -6608,7 +6777,7 @@ function EtapaFormaPagamento({
                     <span>ou</span>
                     <span style={{ flex: 1, height: 0, borderTop: '0.5px solid #e5e7eb' }}></span>
                   </div>
-                  {renderCardContratacao('pac', 'Pacote ' + [incluiArq && 'Arq', incluiEng && 'Eng', incluiMarc && 'Marcenaria'].filter(Boolean).join(' + '))}
+                  {renderCardContratacao('pac', 'Pacote ' + [incluiArq && 'Arq', incluiEng && 'Eng', incluiMarc && 'Marcenaria', ...listaDiv.map(d => d.nome)].filter(Boolean).join(' + '))}
                 </>
               )}
             </div>
@@ -6920,6 +7089,7 @@ function FormOrcamentoProjetoTeste({ onSalvar, orcBase, clienteNome, clienteWA, 
     incluiArq: orcBase.incluiArq !== false,
     incluiEng: orcBase.incluiEng !== false,
     incluiMarcenaria: orcBase.incluiMarcenaria || false,
+    diversos: Array.isArray(orcBase.diversos) ? orcBase.diversos : [],
     grupoQtds: orcBase.grupoQtds || null,
     resumoDescritivo: orcBase.resumoDescritivo || "",
     escritorio: esc, // Escritório também no modo "ver proposta"
@@ -6970,6 +7140,10 @@ function FormOrcamentoProjetoTeste({ onSalvar, orcBase, clienteNome, clienteWA, 
   const [incluiArq,        setIncluiArq]        = useState(orcBase?.incluiArq        !== false);
   const [incluiEng,        setIncluiEng]        = useState(orcBase?.incluiEng        !== false);
   const [incluiMarcenaria, setIncluiMarcenaria] = useState(orcBase?.incluiMarcenaria || false);
+  // Serviços diversos (botão "Diversos"): [{ id, nome, valor, objetivo, itens, entregaveis, obs, prazo }]
+  const [diversos, setDiversos] = useState(Array.isArray(orcBase?.diversos) ? orcBase.diversos : []);
+  const [modalDiversos, setModalDiversos] = useState(false);
+  const diversosValidos = txtDiversosDe({ diversos });
 
   // ─── Etapa 5: Forma de Pagamento (Deploy 2) ───
   // formasSelecionadas: quais formas o usuário marcou (na Tela 1 da Etapa 5)
@@ -8158,6 +8332,16 @@ function FormOrcamentoProjetoTeste({ onSalvar, orcBase, clienteNome, clienteWA, 
         [data-vk-orc-toolbar] > div[style*="border-left"] input {
           width: 56px !important;
         }
+        /* Botão Diversos no mesmo tamanho dos chips */
+        [data-vk-orc-toolbar] > button[data-vk-orc-diversos] {
+          font-size: 12px !important;
+          padding: 5px 11px !important;
+          line-height: 1.2 !important;
+          font-weight: 500 !important;
+        }
+        [data-vk-orc-toolbar] > button[data-vk-orc-diversos][data-ativo="0"] { color: #828a98 !important; }
+        [data-vk-orc-toolbar] > button[data-vk-orc-diversos][data-ativo="0"]::before { content: "+ "; }
+        [data-vk-orc-toolbar] > button[data-vk-orc-diversos][data-ativo="1"]::before { content: "✓ "; font-weight: 600; }
 
         /* ── Cabeçalho da identificação ── */
         [data-vk-orc-id-header] { margin-bottom: 12px !important; max-width: 100% !important; }
@@ -8751,7 +8935,7 @@ function FormOrcamentoProjetoTeste({ onSalvar, orcBase, clienteNome, clienteWA, 
 
   const fmtNum = (v) => v.toLocaleString("pt-BR", { minimumFractionDigits:2, maximumFractionDigits:2 });
 
-  const modalTotSI   = calculo ? Math.round(((incluiArq?calculo.precoArq:0) + (incluiEng?calculo.precoEng:0) + (incluiMarcenaria?(calculo.precoMarc||0):0))*100)/100 : 0;
+  const modalTotSI   = calculo ? Math.round(((incluiArq?calculo.precoArq:0) + (incluiEng?calculo.precoEng:0) + (incluiMarcenaria?(calculo.precoMarc||0):0) + orcSomaDiversos(diversosValidos))*100)/100 : 0;
   const modalTotCI   = temImposto && modalTotSI > 0 ? Math.round(modalTotSI/(1-aliqImp/100)*100)/100 : modalTotSI;
   const modalImposto = temImposto ? Math.round((modalTotCI - modalTotSI)*100)/100 : 0;
 
@@ -8759,6 +8943,10 @@ function FormOrcamentoProjetoTeste({ onSalvar, orcBase, clienteNome, clienteWA, 
   function gerarProposta() {
     if (!calculo) return;
     const resumoDescritivo = (() => {
+      // Só serviços diversos, sem cômodos: a descrição é dos serviços.
+      if (!temComodos && diversosValidos.length) {
+        return `Prestação de serviços de ${txtLista(diversosValidos.map(d => String(d.nome).trim().replace(/^./, (c) => c.toLowerCase())))}${referencia ? ` — ${referencia}` : ""}.`;
+      }
       const fmtN2 = v => v.toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2});
       const fmtArea = v => v > 0 ? fmtN2(v)+"m²" : null;
       // Prefixo "Construção nova de" ou "Reforma de"
@@ -8818,6 +9006,7 @@ function FormOrcamentoProjetoTeste({ onSalvar, orcBase, clienteNome, clienteWA, 
       grupoQtds: isComercial ? grupoQtds : null,
       calculo,
       incluiArq, incluiEng, incluiMarcenaria,
+      diversos: diversosValidos,
       etapasIsoladas: Array.from(etapasIsoladas),
       tipoPgto, temImposto, aliqImp,
       descArq, parcArq, descPacote, parcPacote,
@@ -8864,6 +9053,7 @@ function FormOrcamentoProjetoTeste({ onSalvar, orcBase, clienteNome, clienteWA, 
       grupoQtds: isComercial ? grupoQtds : null,
       grupoParams: isComercial ? grupoParams : null,
       incluiArq, incluiEng, incluiMarcenaria,
+      diversos: diversosValidos,
       etapasIsoladas: Array.from(etapasIsoladas),
       resultado: { ...calculo, precoArq: calculo?.precoArq || 0, precoEng: calculo?.precoEng || 0, precoMarc: calculo?.precoMarc || 0, areaTotal: calculo?.areaTotal || 0 },
       tipoPgto, temImposto, aliqImp,
@@ -8880,7 +9070,7 @@ function FormOrcamentoProjetoTeste({ onSalvar, orcBase, clienteNome, clienteWA, 
   // ── Passo a passo e conferência (as cinco etapas) ──
   const definicoesOk = !!(tipoObra && tipoProjeto && (isComercial || (padrao && tipologia && tamanho)));
   const conferencia = orcConferencia({
-    referencia, incluiArq, incluiEng, incluiMarcenaria, definicoesOk, temComodos, total: modalTotCI,
+    referencia, incluiArq, incluiEng, incluiMarcenaria, temDiversos: diversosValidos.length > 0, definicoesOk, temComodos, total: modalTotCI,
     formas: formasSelecionadas, descArq, descPac: descPacote,
     cidade: esc.cidade, responsavel: _respPrimeiro && _respPrimeiro.nome, cau: _respPrimeiro && _respPrimeiro.cau,
     logo: esc.logo, whatsapp: clienteWA,
@@ -9092,6 +9282,7 @@ function FormOrcamentoProjetoTeste({ onSalvar, orcBase, clienteNome, clienteWA, 
           incluiEng={incluiEng}
           valorMarc={propostaData.calculo?.precoMarc != null ? propostaData.calculo.precoMarc : orcPrecoMarcenaria(propostaData.calculo?.precoArq)}
           incluiMarc={!!incluiMarcenaria}
+          diversos={diversosValidos.map(d => ({ id: d.id, nome: d.nome, valor: Number(d.valor) || 0 }))}
           formasSelecionadas={formasSelecionadas}
           setFormasSelecionadas={setFormasSelecionadas}
           contratacoesSelecionadas={contratacoesSelecionadas}
@@ -9355,6 +9546,17 @@ function FormOrcamentoProjetoTeste({ onSalvar, orcBase, clienteNome, clienteWA, 
           </label>
         ))}
 
+        {/* Diversos: serviços avulsos (Incorporação, Instituição, Regularização,
+            Interiores), sozinhos ou junto do projeto. */}
+        <button type="button" data-vk-orc-diversos data-ativo={diversosValidos.length ? "1" : "0"} onClick={() => setModalDiversos(true)}
+          style={{ display:"flex", alignItems:"center", gap:6, cursor:"pointer", fontFamily:"inherit",
+            fontSize:14, fontWeight: diversosValidos.length ? 600 : 400,
+            color: diversosValidos.length ? "#fff" : "#262421",
+            background: diversosValidos.length ? "#262421" : "#fff",
+            border:"1px solid " + (diversosValidos.length ? "#262421" : "#d0d4db"), borderRadius:999, padding:"4px 12px" }}>
+          Diversos{diversosValidos.length ? ` · ${diversosValidos.length}` : ""}
+        </button>
+
         {/* Toggle Imposto + input de alíquota (só quando ligado) */}
         <label onClick={() => setTemImposto(v => !v)} style={{ display:"flex", alignItems:"center", gap:8, cursor:"pointer", userSelect:"none" }}>
           <span style={{
@@ -9502,6 +9704,25 @@ function FormOrcamentoProjetoTeste({ onSalvar, orcBase, clienteNome, clienteWA, 
           </div>
         )}
       </div>
+
+      {/* Serviços diversos escolhidos: nome e valor; clique para editar */}
+      {diversosValidos.length > 0 && (
+        <div data-vk-orc-diversos-lista style={{ display:"flex", flexWrap:"wrap", gap:6, margin:"-6px 0 14px", maxWidth:1100 }}>
+          {diversosValidos.map(d => (
+            <button key={d.id} type="button" onClick={() => setModalDiversos(true)}
+              style={{ fontSize:12, color:"#374151", background:"#f3f4f6", border:"1px solid #e5e7eb", borderRadius:8, padding:"4px 10px", cursor:"pointer", fontFamily:"inherit", textAlign:"left" }}>
+              {d.nome} · <strong>{(Number(d.valor) || 0).toLocaleString("pt-BR", { style:"currency", currency:"BRL" })}</strong>
+            </button>
+          ))}
+        </div>
+      )}
+      {modalDiversos && (
+        <ModalServicosDiversos
+          inicial={diversos}
+          aoCancelar={() => setModalDiversos(false)}
+          aoSalvar={(lista) => { setDiversos(lista); setModalDiversos(false); }}
+        />
+      )}
 
       {/* ── Fluxo sequencial: shell 2 colunas, card central + trilha lateral direita ── */}
       {(() => {
@@ -10368,7 +10589,7 @@ function FormOrcamentoProjetoTeste({ onSalvar, orcBase, clienteNome, clienteWA, 
 
           {/* Resumo Cálculo — só aparece quando tem cômodos */}
           <div data-vk-orc-resumo-col style={{ position:"sticky", top:24 }}>
-            {temComodos && calculo && (
+            {(temComodos || diversosValidos.length > 0) && calculo && (
               <div>
                 <div style={C.resumoBox}>
                   <div style={C.resumoHdr}>Resumo Cálculo</div>
@@ -10380,7 +10601,7 @@ function FormOrcamentoProjetoTeste({ onSalvar, orcBase, clienteNome, clienteWA, 
                     precoM2Arq: incluiArq ? calculo.precoM2Arq : 0,
                     precoM2Eng: incluiEng ? calculo.precoM2Eng : 0,
                     precoMarc:  incluiMarcenaria ? calculo.precoMarc : 0,
-                  }} fmtNum={fmtNum} C={C} temImposto={temImposto} aliqImp={aliqImp} />
+                  }} fmtNum={fmtNum} C={C} temImposto={temImposto} aliqImp={aliqImp} diversos={diversosValidos} />
                 </div>
                 <button
                   data-tutorial-id="botao-definir-pagamento"
