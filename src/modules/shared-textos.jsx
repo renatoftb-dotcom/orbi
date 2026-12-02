@@ -506,6 +506,16 @@ function txtDescricaoEmpreendimento(data, ctx) {
   return frase;
 }
 
+// Abertura da descrição do projeto conforme o tipo de obra:
+// "Construção nova de uma residência…", "Reforma de uma residência…",
+// "Edificação existente: uma residência…".
+function txtPrefixoDaObra(tipoObra) {
+  const t = String(tipoObra || "").toLowerCase();
+  if (t.includes("reforma")) return "Reforma de ";
+  if (t.includes("existente")) return "Edificação existente: ";
+  return "Construção nova de ";
+}
+
 // "a, b e c" — a vírgula separa, o "e" fecha.
 function txtLista(itens) {
   const l = (itens || []).filter(Boolean);
@@ -537,7 +547,7 @@ function txtComputarDescricaoProjeto(data) {
   const fmtN2 = v => v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const fmtArea = v => v > 0 ? fmtN2(v) + "m²" : null;
   const tipoObraLower = (data.tipoObra || "").toLowerCase();
-  const prefixo = tipoObraLower.includes("reforma") ? "Reforma de " : "Construção nova de ";
+  const prefixo = txtPrefixoDaObra(tipoObraLower);
   const calc = data.calculo || {};
 
   // Só serviços diversos, sem cômodos: a descrição gravada no orçamento.

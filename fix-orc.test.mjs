@@ -34,7 +34,7 @@ const txSrc = ler("shared-textos.jsx");
 const X = new Function(txSrc + `
   return { txtEscopoPadraoDoOrcamento, txtNaoInclusosPadraoDoOrcamento, txtPrazoPadraoDoOrcamento,
     txtEscopoAjustarMarcenaria, txtFraseDoEscopo, txtFormatarEscopoComoTexto, TXT_DEFAULT_ESCOPO_ETAPAS, TXT_DEFAULT_PRAZO,
-    TXT_SERVICOS_DIVERSOS, txtServicoDiverso, txtDiversosDe, txtEscopoAjustarDiversos, txtAberturaDoEscopo, txtComputarDescricaoProjeto };`)();
+    TXT_SERVICOS_DIVERSOS, txtServicoDiverso, txtDiversosDe, txtEscopoAjustarDiversos, txtAberturaDoEscopo, txtComputarDescricaoProjeto, txtPrefixoDaObra };`)();
 
 const efArq = ler("escritorio-financeiro.jsx");
 const F = new Function(efArq.slice(0, efArq.indexOf("// UI — daqui para baixo")) +
@@ -414,6 +414,15 @@ teste("tela: botão Diversos ao lado da Marcenaria abre a janela; pagamento e pr
   assert.ok(!/data-vk-modal-diversos[^>]*onClick/.test(modal), "clique fora não fecha");
   assert.ok(orcSrc.includes("diversos={diversosValidos.map("));
   assert.ok(mpSrc.includes("diversos={divParaPagamento}") && mpSrc.includes("diversos: diversosLista,"));
+});
+
+teste("18. Tipo de obra Existente: opção na pergunta e descrição \"Edificação existente: …\"", () => {
+  assert.ok(orcSrc.includes('tipoObra:    ["Construção nova", "Reforma", "Existente"]'));
+  assert.strictEqual(X.txtPrefixoDaObra("Existente"), "Edificação existente: ");
+  assert.strictEqual(X.txtPrefixoDaObra("Reforma"), "Reforma de ");
+  assert.strictEqual(X.txtPrefixoDaObra("Construção nova"), "Construção nova de ");
+  const d = X.txtComputarDescricaoProjeto({ tipoObra: "Existente", tipoProjeto: "Residencial", tipologia: "Térreo", calculo: { areaTotal: 120, nRep: 1 }, comodos: [{ nome: "Sala", qtd: 1 }] });
+  assert.ok(/^Edificação existente: uma residência térrea, com 120,00m²/.test(d), d);
 });
 
 for (const [nome, fn] of testes) {

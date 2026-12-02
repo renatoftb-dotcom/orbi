@@ -7494,7 +7494,7 @@ function FormOrcamentoProjetoTeste({ onSalvar, orcBase, clienteNome, clienteWA, 
   }, [trilhaHPop?.key]);
 
   const OPCOES = {
-    tipoObra:    ["Construção nova", "Reforma"],
+    tipoObra:    ["Construção nova", "Reforma", "Existente"],
     tipoProjeto: ["Residencial", "Clínica", "Conj. Comercial", "Galpão", "Empreendimento"],
     padrao:      ["Alto", "Médio", "Baixo"],
     // Térreo = 1 pavimento, Sobrado = 2. "Multipavimento" é o termo que o
@@ -8951,7 +8951,7 @@ function FormOrcamentoProjetoTeste({ onSalvar, orcBase, clienteNome, clienteWA, 
       const fmtArea = v => v > 0 ? fmtN2(v)+"m²" : null;
       // Prefixo "Construção nova de" ou "Reforma de"
       const tipoObraLower = (tipoObra || "").toLowerCase();
-      const prefixo = tipoObraLower.includes("reforma") ? "Reforma de " : "Construção nova de ";
+      const prefixo = txtPrefixoDaObra(tipoObraLower);
       // Helper: minúscula na primeira letra (para encaixar após "de ")
       const toLowerFirst = s => s.length > 0 ? s.charAt(0).toLowerCase() + s.slice(1) : s;
       if (isComercial && calculo?.isComercial) {
@@ -9743,7 +9743,7 @@ function FormOrcamentoProjetoTeste({ onSalvar, orcBase, clienteNome, clienteWA, 
         const LABELS_EXT = { referencia: "Referência", ...LABELS };
         const TITLES = {
           referencia:  "Dê uma referência a esse projeto",
-          tipoObra:    "Construção nova ou reforma?",
+          tipoObra:    "Construção nova, reforma ou existente?",
           tipoProjeto: "Qual o tipo de projeto?",
           padrao:      "Qual o padrão construtivo?",
           tipologia:   "Qual a tipologia?",
@@ -9751,7 +9751,7 @@ function FormOrcamentoProjetoTeste({ onSalvar, orcBase, clienteNome, clienteWA, 
         };
         const HINTS = {
           referencia:  "Ex: nome da casa, endereço ou bairro.",
-          tipoObra:    "Define se é construção nova ou reforma de algo existente.",
+          tipoObra:    "Define se é construção nova, reforma de algo existente ou uma edificação existente, sem obra.",
           tipoProjeto: "Cada tipo destrava um conjunto diferente de cômodos e variáveis.",
           padrao:      "Define o índice de preço base do projeto.",
           tipologia:   "Térreo (1 pavimento) ou sobrado (2+ pavimentos).",

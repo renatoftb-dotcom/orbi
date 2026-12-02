@@ -532,7 +532,7 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
     const fmtN2 = v => v.toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2});
     const fmtArea = v => v > 0 ? fmtN2(v)+"m²" : null;
     const tipoObraLower = (data.tipoObra || "").toLowerCase();
-    const prefixo = tipoObraLower.includes("reforma") ? "Reforma de " : "Construção nova de ";
+    const prefixo = txtPrefixoDaObra(tipoObraLower);
     const calc = data.calculo || {};
     // Só serviços diversos, sem cômodos: a descrição gravada no orçamento.
     if (temDiv && !(data.comodos || []).some(c => (c.qtd || 0) > 0) && !(data.grupoQtds && calc.blocosCom)) {
