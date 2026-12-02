@@ -68366,16 +68366,19 @@ function mtVistaDoPainel(resumo, sel) {
   const pm = (r.porModulo || {})[sel] || null;
   const fm = (r.ffModulos || {})[sel] || null;
   const linha = mods.find((m) => m.id === sel) || null;
-  return { ff: (pm && pm.ff) || (fm && fm.ff) || null, cm: pm ? pm.cm || null : null, rm: pm ? pm.rm || null : null, fc: pm ? pm.fc || null : null,
+  // sem nada do módulo além da linha do quadro "Por módulo": os totais dela
+  const ffDaLinha = linha ? { regime: (r.ff || {}).regime || "caixa", blocos: [], total: { estimado: Number(linha.estimado) || 0, realizado: Number(linha.realizado) || 0,
+    aPagar: Number(linha.aPagar) || 0, saldo: linha.saldo != null ? Number(linha.saldo) || 0 : (Number(linha.estimado) || 0) - (Number(linha.realizado) || 0) } } : null;
+  return { ff: (pm && pm.ff) || (fm && fm.ff) || ffDaLinha, cm: pm ? pm.cm || null : null, rm: pm ? pm.rm || null : null, fc: pm ? pm.fc || null : null,
     contratos: pm ? pm.contratos || [] : [], nome: (pm && pm.nome) || (fm && fm.nome) || (linha && linha.nome) || "Módulo",
-    todos: false, completo: !!pm, linha };
+    todos: false, completo: !!pm, linha, atualizadoEm: (pm && pm.atualizadoEm) || "" };
 }
 // A escolha que abre: o módulo do investidor, quando há números dele
 function mtEscolhaInicial(resumo, obraId) {
   const r = resumo || {};
   const varios = (r.modulos || []).length > 1;
   if (!varios || !obraId) return "todos";
-  return ((r.porModulo || {})[obraId] || (r.ffModulos || {})[obraId]) ? obraId : "todos";
+  return ((r.porModulo || {})[obraId] || (r.ffModulos || {})[obraId] || (r.modulos || []).some((m) => m && m.id === obraId)) ? obraId : "todos";
 }
 
 // Os números e gráficos da última prestação de contas, só para ler. Com
@@ -68395,7 +68398,8 @@ function PainelDaPrestacao({ resumo, isMobile, obraId }) {
   const ffDestaque = ff;
   const nomeModulo = varios ? vista.nome : ((mods.find((m) => m.id === obraId) || {}).nome || r.nome || "");
   const escolher = (id) => setSel(id);
-  const temNumeros = (id) => !!((r.porModulo || {})[id] || (r.ffModulos || {})[id]);
+  // todo módulo do quadro pode ser escolhido (no mínimo, com os totais da linha dele)
+  const temNumeros = (id) => !!((r.porModulo || {})[id] || (r.ffModulos || {})[id] || mods.some((m) => m.id === id));
   const caixa = { border: "1px solid rgba(38,36,33,0.10)", borderRadius: 12, padding: isMobile ? "12px" : "14px 16px", background: "#fff", minWidth: 0 };
   const sub = { fontSize: 13.5, fontWeight: 700, color: "#111827", marginBottom: 8 };
   const nota = { fontSize: 11.5, color: "#6b7280", marginTop: -4, marginBottom: 8, lineHeight: 1.45 };
@@ -68437,8 +68441,11 @@ function PainelDaPrestacao({ resumo, isMobile, obraId }) {
       )}
       {varios && !vista.todos && !vista.completo && (
         <div style={{ fontSize: 12, color: "#92400e", background: "#fffbeb", border: "1px solid #fde68a", borderRadius: 10, padding: "8px 12px" }}>
-          Desta prestação de contas há, do módulo, o físico-financeiro e o resumo. Os gráficos e o fluxo de caixa do módulo aparecem a partir da próxima prestação gerada.
+          Desta prestação de contas há, do módulo, só o resumo{(r.ffModulos || {})[sel] ? " e o físico-financeiro" : ""}. Os gráficos e o fluxo de caixa do módulo aparecem a partir da próxima prestação gerada.
         </div>
+      )}
+      {varios && !vista.todos && vista.atualizadoEm && (
+        <div style={{ fontSize: 12, color: "#4b5563" }}>Números deste módulo atualizados em {mtDataBR(vista.atualizadoEm)}.</div>
       )}
       {ff && (
         <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(5, minmax(0, 1fr))", gap: 10 }}>

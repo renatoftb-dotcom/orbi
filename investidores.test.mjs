@@ -158,6 +158,12 @@ teste("portal: o investidor escolhe o módulo e vê todos os números dele", () 
   // módulo 2 de prestação antiga: só o físico-financeiro e a linha do quadro
   const m2 = P.mtVistaDoPainel(resumo, "m2");
   assert.deepStrictEqual([m2.ff.total.realizado, m2.cm, m2.fc, m2.contratos.length, m2.completo, m2.linha.recebido], [5, null, null, 0, false, 2]);
+  // prestação mais antiga: módulo só com a linha do quadro → os totais dela
+  const m3 = P.mtVistaDoPainel({ ...resumo, modulos: [...resumo.modulos, { id: "m3", nome: "Módulo 3", estimado: 80, realizado: 20, recebido: 0 }] }, "m3");
+  assert.deepStrictEqual([m3.ff.total.estimado, m3.ff.total.realizado, m3.ff.total.saldo, m3.ff.blocos.length, m3.completo], [80, 20, 60, 0, false]);
+  // completado com os números automáticos do módulo: traz a data
+  const m4 = P.mtVistaDoPainel({ ...resumo, porModulo: { m1: { ...resumo.porModulo.m1, atualizadoEm: "2026-12-02T10:00:00Z" } } }, "m1");
+  assert.strictEqual(m4.atualizadoEm, "2026-12-02T10:00:00Z");
 });
 
 teste("portal: o link curto do papel baixa com &baixar=1", () => {
