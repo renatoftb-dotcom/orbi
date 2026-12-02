@@ -90,6 +90,8 @@ const api = {
       emTeste: (cid, inv, emTeste) => put(`/api/clientes/${cid}/investidores/${inv}/acesso`, { emTeste: !!emTeste }),
       resetar: (cid, inv, senha) => put(`/api/clientes/${cid}/investidores/${inv}/acesso`, { resetarSenha: true, ...(senha ? { senha } : {}) }),
     },
+    // o portal exatamente como o investidor vê (só admin do escritório)
+    portal: (cid, inv) => get(`/api/clientes/${cid}/investidores/${inv}/portal`),
   },
   // O que o investidor logado vê (só o portal dele).
   investidor: {

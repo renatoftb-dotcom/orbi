@@ -3135,6 +3135,8 @@ const api = {
       emTeste: (cid, inv, emTeste) => put(`/api/clientes/${cid}/investidores/${inv}/acesso`, { emTeste: !!emTeste }),
       resetar: (cid, inv, senha) => put(`/api/clientes/${cid}/investidores/${inv}/acesso`, { resetarSenha: true, ...(senha ? { senha } : {}) }),
     },
+    // o portal exatamente como o investidor vê (só admin do escritório)
+    portal: (cid, inv) => get(`/api/clientes/${cid}/investidores/${inv}/portal`),
   },
   // O que o investidor logado vê (só o portal dele).
   investidor: {
@@ -67631,6 +67633,7 @@ function InvestidoresDoEmpreendimento({ cliente, obra, podeEditar, podeAdministr
   const [relForm, setRelForm] = useState(null);   // { id?, mes, titulo, texto, fotos, enviando, erro }
   const [prestForm, setPrestForm] = useState(null); // { periodo, arquivo, enviando, erro }
   const [docForm, setDocForm] = useState(null);     // { titulo, categoria, escopo, enviando, erro }
+  const [vendoPortal, setVendoPortal] = useState(null); // investidor cujo portal está aberto
   const [enviando, setEnviando] = useState("");
   const novoId = () => (typeof uid === "function" ? uid() : "i" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5));
   // o portal mostra os números do módulo como estão: ao abrir esta tela,
@@ -67872,6 +67875,13 @@ function InvestidoresDoEmpreendimento({ cliente, obra, podeEditar, podeAdministr
 
   return (
     <div data-vk-investidores="1" style={{ display: "grid", gap: 14 }}>
+      {/* o portal do investidor, exatamente como ele vê, sem a senha dele */}
+      {vendoPortal && (
+        <div data-vk-inv-portal-visualizacao="1" style={{ position: "fixed", inset: 0, zIndex: 950, background: "#fafafb", overflowY: "auto" }}>
+          <PortalInvestidor usuario={{}} isMobile={isMobile} visualizacao onLogout={() => setVendoPortal(null)}
+            carregar={() => api.investidores.portal(cliente.id, vendoPortal.id)} />
+        </div>
+      )}
       {aoVoltar && <button onClick={aoVoltar} style={{ background: "none", border: "none", padding: 0, color: "#4b5563", cursor: "pointer", fontFamily: "inherit", fontSize: 12, justifySelf: "start" }}>← Voltar</button>}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap" }}>
         <div style={{ minWidth: 0, flex: "1 1 240px" }}>
@@ -68019,6 +68029,7 @@ function InvestidoresDoEmpreendimento({ cliente, obra, podeEditar, podeAdministr
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                 <button data-vk-inv-contrato="1" style={btn} onClick={() => baixar("contrato", inv)}>Contrato (PDF)</button>
                 <button data-vk-inv-nota="1" style={btn} onClick={() => baixar("nota", inv)}>Nota promissória (PDF)</button>
+                {podeAdministrar && <button data-vk-inv-ver-portal="1" style={{ ...btn, color: MT_AZUL, borderColor: MT_AZUL }} onClick={() => setVendoPortal(inv)}>Ver o portal dele</button>}
                 {podeEditar && <button style={btn} onClick={() => { setErro(""); setForm({ ...novoInvestidor(inv.obraId), ...inv, valor: inv.valor ? Number(inv.valor).toFixed(2).replace(".", ",") : "",
                   contaDevolucao: { ...novoInvestidor().contaDevolucao, ...(inv.contaDevolucao || {}) }, garantidor: { ...novoInvestidor().garantidor, ...(inv.garantidor || {}) },
                   avalista: { ...novoInvestidor().avalista, ...(inv.avalista || {}) } }); }}>Editar</button>}
@@ -68597,7 +68608,7 @@ function mtLinkParaBaixar(url) {
 }
 
 // ── O portal do investidor (login perfil "investidor") ─────────
-function PortalInvestidor({ usuario, onLogout, isMobile, carregar }) {
+function PortalInvestidor({ usuario, onLogout, isMobile, carregar, visualizacao }) {
   const [estado, setEstado] = useState({ carregando: true, erro: "", dados: null });
   const [fotoAberta, setFotoAberta] = useState(null);
   const [pdfAberto, setPdfAberto] = useState(null); // { titulo, url }
@@ -68639,8 +68650,13 @@ function PortalInvestidor({ usuario, onLogout, isMobile, carregar }) {
           <div style={{ fontSize: 12, color: "#4b5563", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             {d ? [d.empreendimento, d.modulo].filter(Boolean).join(" · ") : (usuario && usuario.empresa_nome) || ""}</div>
         </div>
-        <button onClick={onLogout} style={btn}>Sair</button>
+        <button onClick={onLogout} style={btn}>{visualizacao ? "Fechar" : "Sair"}</button>
       </div>
+      {visualizacao && (
+        <div data-vk-portal-aviso-escritorio="1" style={{ background: "#fffbeb", borderBottom: "1px solid #fde68a", color: "#92400e", fontSize: 12.5, padding: isMobile ? "8px 16px" : "8px 28px" }}>
+          Visualização do escritório: é exatamente o que {inv && inv.nome ? String(inv.nome).split(" ")[0] : "o investidor"} vê no portal, com os dados gravados agora.
+        </div>
+      )}
       <div style={{ maxWidth: 980, margin: "0 auto", padding: pad, display: "grid", gap: 16 }}>
         {estado.carregando && <div style={{ ...card, color: "#4b5563", fontSize: 13 }}>Carregando…</div>}
         {estado.erro && (
