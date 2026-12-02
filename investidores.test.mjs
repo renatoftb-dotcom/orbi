@@ -178,7 +178,7 @@ teste("portal: físico-financeiro com realizado = pago + a pagar, sem o grupo fo
   assert.strictEqual(P.mtFFRealizado(null), null);
 });
 
-teste("portal: módulos que não começaram (e não são o do investidor) viram \"Módulos Futuros\", somados", () => {
+teste("portal: o que não é \"Módulo N\" (Lotes Alvará, Infraestrutura) vira \"Módulos Futuros\", somado", () => {
   const ff = (e, r, linhas) => ({ regime: "caixa", total: { estimado: e, realizado: r, aPagar: 0, saldo: e - r }, blocos: [{ titulo: "MATERIAL", noTotal: true, estimado: e, realizado: r, aPagar: 0, saldo: e - r, linhas }] });
   const resumo = {
     modulos: [{ id: "m1", nome: "Módulo 1", inicio: "2026-06-01", estimado: 300, realizado: 150 }, { id: "la", nome: "Lotes Alvará", estimado: 100, realizado: 40, recebido: 0 },
@@ -189,11 +189,11 @@ teste("portal: módulos que não começaram (e não são o do investidor) viram 
       inf: { nome: "Infraestrutura", ff: ff(50, 10, [{ conta: "Taxas", estimado: 50, realizado: 10, aPagar: 0, saldo: 40 }]),
         fc: { mesHoje: "2026-12", total: { resultado: -10 }, linhas: [{ chave: "pre", rotulo: "Pré-obra", resultado: -5 }, { chave: "2026-11", rotulo: "nov/26", resultado: -5 }] }, contratos: [] },
     } };
-  const fut = P.mtModulosFuturos(resumo, "m1", "2026-12-02").map((m) => m.id);
-  assert.deepStrictEqual(fut, ["la", "inf", "m2"]);
-  // quando o Módulo 2 começar, sai dos futuros
-  assert.deepStrictEqual(P.mtModulosFuturos(resumo, "m1", "2027-04-02").map((m) => m.id), ["la", "inf"]);
-  const v = P.mtVistaDoPainel(resumo, "futuros", "m1", "2027-04-02");
+  // os Módulos 1 a 4 ficam cada um com o seu botão
+  assert.deepStrictEqual(P.mtModulosFuturos(resumo, "m1").map((m) => m.id), ["la", "inf"]);
+  // o módulo do investidor nunca entra na soma, mesmo sem "Módulo" no nome
+  assert.deepStrictEqual(P.mtModulosFuturos(resumo, "la").map((m) => m.id), ["inf"]);
+  const v = P.mtVistaDoPainel(resumo, "futuros", "m1");
   assert.deepStrictEqual([v.ff.total.estimado, v.ff.total.realizado, v.ff.blocos[0].linhas[0].realizado], [150, 50, 50]);
   assert.deepStrictEqual(v.fc.linhas.map((l) => [l.chave, l.resultado, l.acumulado]), [["pre", -5, -5], ["2026-11", -45, -50]]);
   assert.deepStrictEqual([v.linha.estimado, v.linha.realizado, v.nome, v.futuros], [150, 50, "Módulos Futuros", true]);

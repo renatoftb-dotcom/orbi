@@ -68577,11 +68577,11 @@ function FisicoFinanceiroDoPortal({ ff, isMobile, notas, estEtapas, obraIds }) {
   );
 }
 
-// Módulos futuros: os que não são o do investidor e cuja obra ainda não
-// começou (sem data de início, ou início depois de hoje). Viram um botão só.
-function mtModulosFuturos(resumo, obraId, hoje) {
-  const h = hoje || new Date().toISOString().slice(0, 10);
-  return ((resumo || {}).modulos || []).filter((m) => m && m.id !== obraId && !(m.inicio && String(m.inicio).slice(0, 10) <= h));
+// Módulos futuros: o que não é um "Módulo N" (Lotes Alvará, Infraestrutura)
+// vira um botão só; os Módulos 1, 2, 3 e 4 ficam cada um com o seu. O
+// módulo do investidor nunca entra na soma.
+function mtModulosFuturos(resumo, obraId) {
+  return ((resumo || {}).modulos || []).filter((m) => m && m.id !== obraId && !/m[oó]dulo\s*\d/i.test(String(m.nome || "")));
 }
 // Soma de vários módulos: físico-financeiro conta a conta, séries mês a mês
 // (o acumulado do fluxo de caixa é refeito) e os contratos juntos.
@@ -68714,6 +68714,35 @@ function PainelDaPrestacao({ resumo, isMobile, obraId }) {
   const reg = (x) => (x === "competencia" ? "competência" : "caixa");
   // os números do topo são da escolha (o módulo, a soma ou o empreendimento)
   const recebido = vista.rm ? (vista.rm.total || {}).recebido : (vista.linha ? vista.linha.recebido : 0);
+  // o quadro "Por módulo" (no empreendimento, logo depois do físico-financeiro;
+  // num módulo, embaixo, com o resto das informações do empreendimento)
+  const quadroPorModulo = () => (
+        <div style={caixa} data-vk-portal-modulos="1">
+          <div style={sub}>Por módulo</div>
+          <div style={nota}>Toque num módulo para ver todos os números dele.</div>
+          <div style={{ overflowX: "auto" }}>
+            <table style={{ width: "100%", minWidth: 720, borderCollapse: "collapse" }}>
+              <thead><tr>{["Módulo", "% realizado", "Custo estimado", "Custo realizado", "Vendas estimadas", "Vendas recebidas", "Vendas a receber"].map((t, j) =>
+                <th key={t} style={{ ...th, textAlign: j > 1 ? "right" : "left" }}>{t}</th>)}</tr></thead>
+              <tbody>
+                {[...mods.filter((m) => !idsFuturos.has(m.id)), ...(futuros.length ? [mtVistaDoPainel(r, "futuros", obraId).linha] : [])].map((m) => (
+                  <tr key={m.id} onClick={() => { if (m.id === "futuros" || temNumeros(m.id)) escolher(m.id); }}
+                    style={{ ...(m.id === obraId ? { background: "#eef5ff" } : {}), cursor: (m.id === "futuros" || temNumeros(m.id)) ? "pointer" : "default" }}>
+                    <td style={{ ...td, fontWeight: m.id === obraId ? 700 : 400 }}>{m.nome}</td>
+                    <td style={td}>{pctDe(realDe(m), m.estimado) != null ? mtPct(pctDe(realDe(m), m.estimado)) : "—"}</td>
+                    {[m.estimado, realDe(m), m.vendasEstimadas, m.recebido, m.aReceber].map((v, j) => <td key={j} style={{ ...td, textAlign: "right" }}>{mtBRL(v)}</td>)}
+                  </tr>
+                ))}
+                <tr style={{ background: "#f6f8fb" }}>
+                  <td style={{ ...td, fontWeight: 700 }}>Empreendimento</td>
+                  <td style={{ ...td, fontWeight: 700 }}>{(() => { const e = mods.reduce((t, m) => t + m.estimado, 0), q = mods.reduce((t, m) => t + realDe(m), 0); return pctDe(q, e) != null ? mtPct(pctDe(q, e)) : "—"; })()}</td>
+                  {["estimado", "realizado", "vendasEstimadas", "recebido", "aReceber"].map((k) => <td key={k} style={{ ...td, textAlign: "right", fontWeight: 700 }}>{mtBRL(mods.reduce((t, m) => t + (k === "realizado" ? realDe(m) : (Number(m[k]) || 0)), 0))}</td>)}
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+  );
   const chip = (ativo) => ({ border: `1px solid ${ativo ? MT_AZUL : "#d1d5db"}`, background: ativo ? MT_AZUL : "#fff", color: ativo ? "#fff" : "#111827",
     borderRadius: 999, padding: "6px 14px", fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" });
   return (
@@ -68765,33 +68794,7 @@ function PainelDaPrestacao({ resumo, isMobile, obraId }) {
         </div>
       )}
 
-      {varios && vista.todos && (
-        <div style={caixa} data-vk-portal-modulos="1">
-          <div style={sub}>Por módulo</div>
-          <div style={nota}>Toque num módulo para ver todos os números dele.</div>
-          <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", minWidth: 720, borderCollapse: "collapse" }}>
-              <thead><tr>{["Módulo", "% realizado", "Custo estimado", "Custo realizado", "Vendas estimadas", "Vendas recebidas", "Vendas a receber"].map((t, j) =>
-                <th key={t} style={{ ...th, textAlign: j > 1 ? "right" : "left" }}>{t}</th>)}</tr></thead>
-              <tbody>
-                {[...mods.filter((m) => !idsFuturos.has(m.id)), ...(futuros.length ? [mtVistaDoPainel(r, "futuros", obraId).linha] : [])].map((m) => (
-                  <tr key={m.id} onClick={() => { if (m.id === "futuros" || temNumeros(m.id)) escolher(m.id); }}
-                    style={{ ...(m.id === obraId ? { background: "#eef5ff" } : {}), cursor: (m.id === "futuros" || temNumeros(m.id)) ? "pointer" : "default" }}>
-                    <td style={{ ...td, fontWeight: m.id === obraId ? 700 : 400 }}>{m.nome}</td>
-                    <td style={td}>{pctDe(realDe(m), m.estimado) != null ? mtPct(pctDe(realDe(m), m.estimado)) : "—"}</td>
-                    {[m.estimado, realDe(m), m.vendasEstimadas, m.recebido, m.aReceber].map((v, j) => <td key={j} style={{ ...td, textAlign: "right" }}>{mtBRL(v)}</td>)}
-                  </tr>
-                ))}
-                <tr style={{ background: "#f6f8fb" }}>
-                  <td style={{ ...td, fontWeight: 700 }}>Empreendimento</td>
-                  <td style={{ ...td, fontWeight: 700 }}>{(() => { const e = mods.reduce((t, m) => t + m.estimado, 0), q = mods.reduce((t, m) => t + realDe(m), 0); return pctDe(q, e) != null ? mtPct(pctDe(q, e)) : "—"; })()}</td>
-                  {["estimado", "realizado", "vendasEstimadas", "recebido", "aReceber"].map((k) => <td key={k} style={{ ...td, textAlign: "right", fontWeight: 700 }}>{mtBRL(mods.reduce((t, m) => t + (k === "realizado" ? realDe(m) : (Number(m[k]) || 0)), 0))}</td>)}
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
+      {varios && vista.todos && quadroPorModulo()}
 
       {cm && typeof GraficoFluxoMensal === "function" && (
         <div style={caixa}>
@@ -68866,6 +68869,12 @@ function PainelDaPrestacao({ resumo, isMobile, obraId }) {
         </div>
       )}
 
+      {varios && !vista.todos && (
+        <div style={{ fontSize: 14, fontWeight: 700, color: "#111827", marginTop: 8, paddingTop: 12, borderTop: "1px solid #e5e7eb" }} data-vk-portal-do-empreendimento="1">
+          {String(r.nome || "Empreendimento").replace(/\s+—\s+todos os módulos$/i, "")}
+        </div>
+      )}
+      {varios && !vista.todos && quadroPorModulo()}
       {r.procura && r.procura.total > 0 && (
         <div style={caixa} data-vk-portal-procura="1">
           <div style={sub}>Procura</div>
