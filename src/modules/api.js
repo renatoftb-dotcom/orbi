@@ -96,6 +96,8 @@ const api = {
   // O que o investidor logado vê (só o portal dele).
   investidor: {
     portal: () => get("/api/investidor/portal"),
+    // o investidor completa RG, endereço, telefone e a conta para a devolução
+    dados: (d) => put("/api/investidor/dados", d),
   },
 
   fornecedores: {

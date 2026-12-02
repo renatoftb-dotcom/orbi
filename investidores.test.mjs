@@ -17,7 +17,8 @@ const M = new Function(src.slice(a, b) + `
 const fatia = (de, ate) => { const i = src.indexOf(de), j = src.indexOf(ate, i); if (i < 0 || j < 0) throw new Error("trecho não encontrado: " + de); return src.slice(i, j); };
 const P = new Function(fatia("function mtModulosFuturos", "// Os números e gráficos da última prestação") + fatia("function mtLinkParaBaixar", "// ── O portal do investidor")
   + fatia("function mtFFRealizado", "// A relação de custo por nota de uma conta")
-  + "\nreturn { mtVistaDoPainel, mtEscolhaInicial, mtLinkParaBaixar, mtFFRealizado, mtFFPorEtapa, mtModulosFuturos, mtSomarVistas };")();
+  + fatia("const MT_DADOS_DO_INVESTIDOR", "// O link curto do papel")
+  + "\nreturn { mtVistaDoPainel, mtEscolhaInicial, mtLinkParaBaixar, mtFFRealizado, mtFFPorEtapa, mtModulosFuturos, mtSomarVistas, mtDadosQueFaltam };")();
 
 const testes = [];
 const teste = (nome, fn) => testes.push([nome, fn]);
@@ -205,6 +206,12 @@ teste("portal: físico-financeiro por etapa — estimado da etapa e realizado = 
   assert.deepStrictEqual(m1.linhas.map((l) => [l.etapaId, l.estimado, l.realizado, l.saldo]), [["fundacao", 1000, 300, 700], ["", 0, 50, -50]]);
   assert.deepStrictEqual(m1.total, { estimado: 1000, realizado: 350, saldo: 650 });
   assert.strictEqual(P.mtFFPorEtapa(est, notas, null).total.realizado, 420);
+});
+
+teste("portal: os dados que o investidor completa (RG, endereço, telefone, conta)", () => {
+  assert.deepStrictEqual(P.mtDadosQueFaltam({ nome: "A", cpf: "1" }), ["RG", "endereço", "telefone", "banco", "agência", "conta"]);
+  assert.deepStrictEqual(P.mtDadosQueFaltam({ rg: "1", endereco: "Rua", telefone: "14", contaDevolucao: { banco: "B", agencia: "1", conta: " " } }), ["conta"]);
+  assert.deepStrictEqual(P.mtDadosQueFaltam({ rg: "1", endereco: "Rua", telefone: "14", contaDevolucao: { banco: "B", agencia: "1", conta: "2" } }), []);
 });
 
 teste("portal: o link curto do papel baixa com &baixar=1", () => {
