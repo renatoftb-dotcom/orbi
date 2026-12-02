@@ -1217,44 +1217,86 @@ function GraficoDoMutuo({ inv, hoje, isMobile }) {
 
 // O físico-financeiro conta a conta: cada grupo com a barra do realizado e,
 // embaixo, as contas (realizado de estimado, a pagar e saldo).
-function FisicoFinanceiroDoPortal({ ff, isMobile }) {
+// Realizado no portal = pago + a pagar (o que já foi comprado conta como
+// realizado); saldo = estimado − realizado. Linha a linha, bloco a bloco e
+// no total.
+function mtFFRealizado(ff) {
   if (!ff) return null;
-  const comp = ff.regime === "competencia";
-  const barra = (real, est, cor) => {
-    const f = est > 0.004 ? Math.max(0, Math.min(1, real / est)) : (real > 0.004 ? 1 : 0);
-    return (
-      <div style={{ height: 8, background: "#eef2f7", borderRadius: 99, overflow: "hidden" }}>
-        <div style={{ width: `${(f * 100).toFixed(1)}%`, height: "100%", background: cor || MT_AZUL }} />
-      </div>
-    );
+  const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
+  const real = (x) => r2((Number(x && x.realizado) || 0) + (Number(x && x.aPagar) || 0));
+  const comSaldo = (x) => { const rl = real(x); return { estimado: r2(x && x.estimado), realizado: rl, saldo: r2((Number(x && x.estimado) || 0) - rl) }; };
+  return {
+    regime: ff.regime,
+    total: comSaldo(ff.total),
+    blocos: (ff.blocos || []).filter((b) => b.noTotal !== false).map((b) => ({ titulo: b.titulo, ...comSaldo(b),
+      linhas: (b.linhas || []).map((l) => ({ conta: l.conta, ...comSaldo(l) })) })),
   };
-  const pct = (real, est) => (est > 0.004 ? mtPct(Math.round(real / est * 1000) / 10) : "");
+}
+
+// O físico-financeiro no portal, como o da tela do módulo: o cartão do
+// custo total com o anel do percentual realizado e o quadro conta a conta
+// (estimado, realizado, saldo).
+function FisicoFinanceiroDoPortal({ ff, isMobile }) {
+  const f = mtFFRealizado(ff);
+  if (!f) return null;
+  const prog = typeof progressoCusto === "function" ? progressoCusto(f.total)
+    : { medivel: f.total.estimado > 0, pct: f.total.estimado > 0 ? Math.round(f.total.realizado / f.total.estimado * 100) : 0, arco: 0, acima: f.total.realizado > f.total.estimado, resta: f.total.saldo };
+  const num = (v) => (Math.abs(v) < 0.005 ? "—" : mtBRL(v));
+  const grade = { display: "grid", gridTemplateColumns: isMobile ? "minmax(0,1fr) 92px 92px" : "minmax(180px, 1fr) 150px 150px 150px", gap: 8, alignItems: "center" };
+  const celula = { fontSize: 12.5, textAlign: "right", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" };
+  const cab = { fontSize: 10, color: "#6b7280", textTransform: "uppercase", letterSpacing: 0.4, fontWeight: 600 };
   return (
-    <div style={{ display: "grid", gap: 14 }}>
-      {(ff.blocos || []).filter((b) => b.noTotal !== false).map((b) => (
-        <div key={b.titulo} style={{ display: "grid", gap: 6 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 13, flexWrap: "wrap" }}>
-            <span style={{ fontWeight: 700 }}>{b.titulo}</span>
-            <span style={{ color: "#374151" }}><b style={{ fontWeight: 700 }}>{mtBRL(b.realizado)}</b> de {mtBRL(b.estimado)}{pct(b.realizado, b.estimado) ? ` · ${pct(b.realizado, b.estimado)}` : ""}</span>
+    <div style={{ display: "grid", gap: 14 }} data-vk-portal-ff="1">
+      <div style={{ border: "1px solid rgba(38,36,33,0.14)", borderRadius: 14, padding: isMobile ? 14 : "16px 18px", display: "flex", alignItems: "center", gap: 18, flexWrap: "wrap" }}>
+        <div style={{ flex: 1, minWidth: 190 }}>
+          <div style={{ fontSize: 13.5, fontWeight: 700, color: "#111827", marginBottom: 8 }}>Custo total realizado</div>
+          <div style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "4px 14px", alignItems: "baseline" }}>
+            <span style={{ fontSize: 12, color: "#4b5563" }}>Estimado</span>
+            <span style={{ fontSize: 14, fontWeight: 600, color: "#111827", fontVariantNumeric: "tabular-nums" }}>{num(f.total.estimado)}</span>
+            <span style={{ fontSize: 12, color: "#4b5563" }}>Realizado</span>
+            <span style={{ fontSize: 14, fontWeight: 600, color: "#111827", fontVariantNumeric: "tabular-nums" }}>{num(f.total.realizado)}</span>
+            {prog.medivel && (
+              <>
+                <span style={{ fontSize: 12, color: "#4b5563" }}>{prog.acima ? "Passou em" : "Falta"}</span>
+                <span style={{ fontSize: 14, fontWeight: 600, color: prog.acima ? "#dc2626" : "#111827", fontVariantNumeric: "tabular-nums" }}>{num(Math.abs(prog.resta))}</span>
+              </>
+            )}
           </div>
-          {barra(b.realizado, b.estimado)}
-          <div style={{ display: "grid", gap: 4, paddingLeft: isMobile ? 6 : 12, borderLeft: "2px solid #eef2f7", marginTop: 2 }}>
-            {(b.linhas || []).map((l) => (
-              <div key={l.conta} style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "minmax(0, 1.4fr) minmax(0, 2fr)", gap: isMobile ? 2 : 10, fontSize: 12, alignItems: "center" }}>
-                <span style={{ color: "#111827", minWidth: 0 }}>{l.conta}</span>
-                <span style={{ color: "#4b5563", textAlign: isMobile ? "left" : "right" }}>
-                  {mtBRL(l.realizado)} de {mtBRL(l.estimado)}
-                  {!comp && l.aPagar > 0.004 ? ` · a pagar ${mtBRL(l.aPagar)}` : ""}
-                  {` · saldo `}<span style={{ color: l.saldo < -0.004 ? "#b91c1c" : "#4b5563" }}>{mtBRL(l.saldo)}</span>
-                </span>
+        </div>
+        {typeof AnelCusto === "function" && <AnelCusto progresso={prog} tamanho={isMobile ? 92 : 112} />}
+      </div>
+
+      <div style={{ border: "1px solid rgba(38,36,33,0.12)", borderRadius: 12, overflow: "hidden" }}>
+        <div style={{ ...grade, padding: "8px 12px", borderBottom: "1px solid rgba(38,36,33,0.10)" }}>
+          <span style={cab}>Conta</span>
+          <span style={{ ...cab, textAlign: "right" }}>Estimado</span>
+          <span style={{ ...cab, textAlign: "right" }}>Realizado</span>
+          {!isMobile && <span style={{ ...cab, textAlign: "right" }}>Saldo</span>}
+        </div>
+        {f.blocos.map((b) => (
+          <div key={b.titulo}>
+            <div style={{ ...grade, padding: "7px 12px", background: "#fafafa", borderTop: "1px solid rgba(38,36,33,0.10)" }}>
+              <span style={{ fontSize: 11.5, fontWeight: 700, color: "#111827" }}>{b.titulo}</span>
+              <span style={{ ...celula, fontWeight: 700 }}>{num(b.estimado)}</span>
+              <span style={{ ...celula, fontWeight: 700 }}>{num(b.realizado)}</span>
+              {!isMobile && <span style={{ ...celula, fontWeight: 700, color: b.saldo < -0.005 ? "#dc2626" : "#4b5563" }}>{num(b.saldo)}</span>}
+            </div>
+            {b.linhas.map((l) => (
+              <div key={l.conta} style={{ ...grade, padding: "6px 12px", borderTop: "1px solid rgba(38,36,33,0.06)" }}>
+                <span style={{ fontSize: 12.5, color: "#4b5563", minWidth: 0 }}>{l.conta}</span>
+                <span style={{ ...celula, color: "#6b7280" }}>{num(l.estimado)}</span>
+                <span style={{ ...celula, color: "#111827" }}>{num(l.realizado)}</span>
+                {!isMobile && <span style={{ ...celula, color: l.saldo < -0.005 ? "#dc2626" : "#6b7280" }}>{num(l.saldo)}</span>}
               </div>
             ))}
           </div>
+        ))}
+        <div style={{ ...grade, padding: "8px 12px", background: "#fafafa", borderTop: "1px solid rgba(38,36,33,0.10)" }}>
+          <span style={{ fontSize: 11.5, fontWeight: 700, color: "#111827" }}>TOTAL DA OBRA</span>
+          <span style={{ ...celula, fontWeight: 700 }}>{num(f.total.estimado)}</span>
+          <span style={{ ...celula, fontWeight: 700 }}>{num(f.total.realizado)}</span>
+          {!isMobile && <span style={{ ...celula, fontWeight: 700, color: f.total.saldo < -0.005 ? "#dc2626" : "#4b5563" }}>{num(f.total.saldo)}</span>}
         </div>
-      ))}
-      <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 13, flexWrap: "wrap", borderTop: "1px solid #eef2f7", paddingTop: 10 }}>
-        <span style={{ fontWeight: 700 }}>Custo da obra</span>
-        <span><b>{mtBRL(ff.total.realizado)}</b> de {mtBRL(ff.total.estimado)}{!comp && ff.total.aPagar > 0.004 ? ` · a pagar ${mtBRL(ff.total.aPagar)}` : ""} · saldo {mtBRL(ff.total.saldo)}</span>
       </div>
     </div>
   );
@@ -1306,6 +1348,8 @@ function PainelDaPrestacao({ resumo, isMobile, obraId }) {
   const nomeModulo = varios ? vista.nome : ((mods.find((m) => m.id === obraId) || {}).nome || r.nome || "");
   const escolher = (id) => setSel(id);
   // todo módulo do quadro pode ser escolhido (no mínimo, com os totais da linha dele)
+  // realizado = pago + a pagar (o já comprado conta como realizado)
+  const realDe = (m) => (Number(m && m.realizado) || 0) + (Number(m && m.aPagar) || 0);
   const temNumeros = (id) => !!((r.porModulo || {})[id] || (r.ffModulos || {})[id] || mods.some((m) => m.id === id));
   const caixa = { border: "1px solid rgba(38,36,33,0.10)", borderRadius: 12, padding: isMobile ? "12px" : "14px 16px", background: "#fff", minWidth: 0 };
   const sub = { fontSize: 13.5, fontWeight: 700, color: "#111827", marginBottom: 8 };
@@ -1341,7 +1385,7 @@ function PainelDaPrestacao({ resumo, isMobile, obraId }) {
           <button type="button" data-vk-portal-ver="todos" style={chip(sel === "todos")} onClick={() => escolher("todos")}>Empreendimento</button>
           {mods.filter((m) => temNumeros(m.id)).map((m) => (
             <button key={m.id} type="button" data-vk-portal-ver={m.id} style={chip(sel === m.id)} onClick={() => escolher(m.id)}>
-              {m.nome}{m.id === obraId ? " (seu)" : ""}
+              {m.nome}
             </button>
           ))}
         </div>
@@ -1355,10 +1399,10 @@ function PainelDaPrestacao({ resumo, isMobile, obraId }) {
         <div style={{ fontSize: 12, color: "#4b5563" }}>Números deste módulo atualizados em {mtDataBR(vista.atualizadoEm)}.</div>
       )}
       {ff && (
-        <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(5, minmax(0, 1fr))", gap: 10 }}>
+        <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(4, minmax(0, 1fr))", gap: 10 }}>
           {num(varios ? (vista.todos ? "Custo estimado (empreendimento)" : `Custo estimado (${nomeModulo})`) : "Custo estimado da obra", mtBRL(ff.total.estimado))}
-          {num(comp ? "Custo realizado" : "Custo pago", mtBRL(ff.total.realizado), pctDe(ff.total.realizado, ff.total.estimado) != null ? `${mtPct(pctDe(ff.total.realizado, ff.total.estimado))} do estimado` : "")}
-          {!comp && num("A pagar", mtBRL(ff.total.aPagar), "já comprado, ainda não pago", MT_AZUL)}
+          {(() => { const rl = (Number(ff.total.realizado) || 0) + (Number(ff.total.aPagar) || 0);
+            return num("Custo realizado", mtBRL(rl), pctDe(rl, ff.total.estimado) != null ? `${mtPct(pctDe(rl, ff.total.estimado))} do estimado` : ""); })()}
           {(rm || vista.linha) && num("Vendas recebidas", mtBRL(recebido))}
           {fc && num("Resultado projetado", mtBRL(fc.total.resultado), "", fc.total.resultado < 0 ? "#b91c1c" : "#166534")}
         </div>
@@ -1370,13 +1414,7 @@ function PainelDaPrestacao({ resumo, isMobile, obraId }) {
             <span style={{ ...sub, marginBottom: 0 }}>Físico-financeiro{nomeModulo ? ` — ${nomeModulo}` : ""}</span>
             {ehDele && <span style={{ fontSize: 11, fontWeight: 700, color: MT_AZUL, background: "#eef5ff", borderRadius: 999, padding: "2px 8px" }}>onde está o seu investimento</span>}
           </div>
-          <div style={nota}>Quanto do custo estimado já foi realizado, conta a conta (regime de {reg(ffDestaque.regime)}).</div>
-          <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(4, minmax(0, 1fr))", gap: 10, marginBottom: 14 }}>
-            {num("Estimado", mtBRL(ffDestaque.total.estimado))}
-            {num(ffDestaque.regime === "competencia" ? "Realizado" : "Pago", mtBRL(ffDestaque.total.realizado), pctDe(ffDestaque.total.realizado, ffDestaque.total.estimado) != null ? `${mtPct(pctDe(ffDestaque.total.realizado, ffDestaque.total.estimado))} do estimado` : "")}
-            {num("A pagar", mtBRL(ffDestaque.total.aPagar))}
-            {num("Saldo do orçamento", mtBRL(ffDestaque.total.saldo), "", ffDestaque.total.saldo < -0.004 ? "#b91c1c" : null)}
-          </div>
+          <div style={nota}>Quanto do custo estimado já foi realizado, conta a conta. Realizado = pago + a pagar (o que já foi comprado).</div>
           <FisicoFinanceiroDoPortal ff={ffDestaque} isMobile={isMobile} />
         </div>
       )}
@@ -1393,15 +1431,15 @@ function PainelDaPrestacao({ resumo, isMobile, obraId }) {
                 {mods.map((m) => (
                   <tr key={m.id} onClick={() => { if (temNumeros(m.id)) escolher(m.id); }}
                     style={{ ...(m.id === obraId ? { background: "#eef5ff" } : {}), cursor: temNumeros(m.id) ? "pointer" : "default" }}>
-                    <td style={{ ...td, fontWeight: m.id === obraId ? 700 : 400 }}>{m.nome}{m.id === obraId ? " (seu)" : ""}</td>
-                    <td style={td}>{pctDe(m.realizado, m.estimado) != null ? mtPct(pctDe(m.realizado, m.estimado)) : "—"}</td>
-                    {[m.estimado, m.realizado, m.vendasEstimadas, m.recebido, m.aReceber].map((v, j) => <td key={j} style={{ ...td, textAlign: "right" }}>{mtBRL(v)}</td>)}
+                    <td style={{ ...td, fontWeight: m.id === obraId ? 700 : 400 }}>{m.nome}</td>
+                    <td style={td}>{pctDe(realDe(m), m.estimado) != null ? mtPct(pctDe(realDe(m), m.estimado)) : "—"}</td>
+                    {[m.estimado, realDe(m), m.vendasEstimadas, m.recebido, m.aReceber].map((v, j) => <td key={j} style={{ ...td, textAlign: "right" }}>{mtBRL(v)}</td>)}
                   </tr>
                 ))}
                 <tr style={{ background: "#f6f8fb" }}>
                   <td style={{ ...td, fontWeight: 700 }}>Empreendimento</td>
-                  <td style={{ ...td, fontWeight: 700 }}>{(() => { const e = mods.reduce((t, m) => t + m.estimado, 0), q = mods.reduce((t, m) => t + m.realizado, 0); return pctDe(q, e) != null ? mtPct(pctDe(q, e)) : "—"; })()}</td>
-                  {["estimado", "realizado", "vendasEstimadas", "recebido", "aReceber"].map((k) => <td key={k} style={{ ...td, textAlign: "right", fontWeight: 700 }}>{mtBRL(mods.reduce((t, m) => t + (Number(m[k]) || 0), 0))}</td>)}
+                  <td style={{ ...td, fontWeight: 700 }}>{(() => { const e = mods.reduce((t, m) => t + m.estimado, 0), q = mods.reduce((t, m) => t + realDe(m), 0); return pctDe(q, e) != null ? mtPct(pctDe(q, e)) : "—"; })()}</td>
+                  {["estimado", "realizado", "vendasEstimadas", "recebido", "aReceber"].map((k) => <td key={k} style={{ ...td, textAlign: "right", fontWeight: 700 }}>{mtBRL(mods.reduce((t, m) => t + (k === "realizado" ? realDe(m) : (Number(m[k]) || 0)), 0))}</td>)}
                 </tr>
               </tbody>
             </table>

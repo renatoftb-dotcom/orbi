@@ -16,7 +16,8 @@ const M = new Function(src.slice(a, b) + `
 // o painel do portal: a escolha do módulo e o link de baixar
 const fatia = (de, ate) => { const i = src.indexOf(de), j = src.indexOf(ate, i); if (i < 0 || j < 0) throw new Error("trecho não encontrado: " + de); return src.slice(i, j); };
 const P = new Function(fatia("function mtVistaDoPainel", "// Os números e gráficos da última prestação") + fatia("function mtLinkParaBaixar", "// ── O portal do investidor")
-  + "\nreturn { mtVistaDoPainel, mtEscolhaInicial, mtLinkParaBaixar };")();
+  + fatia("function mtFFRealizado", "// O físico-financeiro no portal")
+  + "\nreturn { mtVistaDoPainel, mtEscolhaInicial, mtLinkParaBaixar, mtFFRealizado };")();
 
 const testes = [];
 const teste = (nome, fn) => testes.push([nome, fn]);
@@ -164,6 +165,16 @@ teste("portal: o investidor escolhe o módulo e vê todos os números dele", () 
   // completado com os números automáticos do módulo: traz a data
   const m4 = P.mtVistaDoPainel({ ...resumo, porModulo: { m1: { ...resumo.porModulo.m1, atualizadoEm: "2026-12-02T10:00:00Z" } } }, "m1");
   assert.strictEqual(m4.atualizadoEm, "2026-12-02T10:00:00Z");
+});
+
+teste("portal: físico-financeiro com realizado = pago + a pagar, sem o grupo fora do custo", () => {
+  const f = P.mtFFRealizado({ regime: "caixa", total: { estimado: 1000, realizado: 300, aPagar: 50, saldo: 650 },
+    blocos: [{ titulo: "Materiais", noTotal: true, estimado: 600, realizado: 250, aPagar: 50, linhas: [{ conta: "Material", estimado: 600, realizado: 250, aPagar: 50 }] },
+      { titulo: "Receitas", noTotal: false, estimado: 9, realizado: 9 }] });
+  assert.deepStrictEqual(f.total, { estimado: 1000, realizado: 350, saldo: 650 });
+  assert.deepStrictEqual(f.blocos.map((b) => [b.titulo, b.realizado, b.saldo]), [["Materiais", 300, 300]]);
+  assert.deepStrictEqual(f.blocos[0].linhas[0], { conta: "Material", estimado: 600, realizado: 300, saldo: 300 });
+  assert.strictEqual(P.mtFFRealizado(null), null);
 });
 
 teste("portal: o link curto do papel baixa com &baixar=1", () => {
