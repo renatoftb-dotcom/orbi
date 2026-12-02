@@ -1779,7 +1779,7 @@ function PortalInvestidor({ usuario, onLogout, isMobile, carregar, visualizacao 
           <>
             <div>
               <div style={{ fontSize: isMobile ? 17 : 20, fontWeight: 700 }}>Olá, {String(inv.nome || "").split(" ")[0]}</div>
-              <div style={{ fontSize: 13, color: "#4b5563", marginTop: 2 }}>Aqui estão o seu mútuo com {d.empresa || "a incorporadora"}, os números da obra, os projetos e documentos, os relatórios mensais e as prestações de contas.</div>
+              <div style={{ fontSize: 13, color: "#4b5563", marginTop: 2 }}>Aqui estão o seu mútuo com {d.empresa || "a incorporadora"}, os números da obra e os projetos e documentos.</div>
             </div>
 
             <div style={card} data-vk-portal-investimento="1">
@@ -1861,9 +1861,10 @@ function PortalInvestidor({ usuario, onLogout, isMobile, carregar, visualizacao 
               })}
             </div>
 
+            {/* só aparece com relatório publicado (vazio, não diz nada ao investidor) */}
+            {(d.relatorios || []).length > 0 && (
             <div style={card} data-vk-portal-relatorios="1">
               <h2 style={h2}>Relatórios mensais da obra</h2>
-              {(d.relatorios || []).length === 0 && <div style={{ fontSize: 12.5, color: "#6b7280" }}>O primeiro relatório aparece aqui assim que for publicado.</div>}
               <div style={{ display: "grid", gap: 14 }}>
                 {[...(d.relatorios || [])].sort((a, b) => String(b.mes).localeCompare(String(a.mes))).map((rel) => (
                   <div key={rel.id} style={{ borderTop: "1px solid #f1f5f9", paddingTop: 12 }}>
@@ -1882,10 +1883,11 @@ function PortalInvestidor({ usuario, onLogout, isMobile, carregar, visualizacao 
                 ))}
               </div>
             </div>
+            )}
 
+            {(d.prestacoes || []).length > 0 && (
             <div style={card} data-vk-portal-prestacoes="1">
               <h2 style={h2}>Prestações de contas</h2>
-              {(d.prestacoes || []).length === 0 && <div style={{ fontSize: 12.5, color: "#6b7280" }}>As prestações de contas aparecem aqui assim que forem publicadas.</div>}
               <div style={{ display: "grid", gap: 6 }}>
                 {(d.prestacoes || []).map((p) => (
                   <div key={p.id} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 12.5 }}>
@@ -1895,6 +1897,7 @@ function PortalInvestidor({ usuario, onLogout, isMobile, carregar, visualizacao 
                 ))}
               </div>
             </div>
+            )}
             <div style={{ fontSize: 11.5, color: "#9ca3af", textAlign: "center" }}>Os links dos papéis valem 15 minutos; se um vencer, recarregue a página.</div>
           </>
         )}
