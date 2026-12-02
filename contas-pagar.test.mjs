@@ -55,7 +55,7 @@ const modulo = new Function(`
            contratoPorItem, recalibrarItens, datasDosItens, previaEntreContratos,
            tituloCurtoConta, apoioCurtoConta, tituloConta, detalheConta,
            proximoNumeroContrato, servicoDoContrato, fluxoMensal,
-           registrarAto, registrosDaConta, textoDoAto, ultimoAto, contaPaga, contaEmAberto, CP_ATOS, contasDaEntrada, pedidoDaEntrada, comPadraoDaConta, trocarContaComPadrao, padraoDaContaObra, CONTA_POR_TIPO, papelJaLancado, gruposDeContasPorRef, casarPapelComContas, distribuirPapeisDoLote, ligacaoDoCsv, numeroDoArquivo, buscarContas, temPapel, FILTROS_PAPEL, pedidoEhNotaPaga, rotuloDoPedido, pedidoEhServico, palavraDoPedido, prestacaoDeContas, fisicoFinanceiroDaPrestacao, conferenciaDaPrestacao, fluxoDeRecebimento, custosMensais, recebimentosMensais, fluxoDeCaixaDaObra, obraDoEmpreendimento, resumoPorModulo, CP_COLUNAS_POR_MODULO, CP_FAIXAS_RECEB, prestacaoMensalDosModulos, cpDatasDosModulos, cpPercentualRealizado, contratosFirmes, cpPeriodoDireto, cpMarcosDoRecebimento, cpLinhasDosMarcos, cpMarcosManuais, cpMudarMarco, cpMoverMarco, contaNoRealizado, cpMarcosColidem, linhasDaBase, filtrarBase, tabelaDaBase, planilhaDaBase, proximoNumeroDePapel, numerarPapeisDasPagas, completarBase, linhasDaPlanilhaDaObra, cpDiaDoIdImportado, cpCarimboDeEntrada, resumoDaPrestacaoParaInvestidor, textoDaCelula, alinhamentoDaCelula, filtrarPorColunas, valoresDaColuna, linhasDoEscritorio, linhasParaExportar, BASE_COLUNAS_ESCRITORIO, BASE_RELATORIO_ESCRITORIO,
+           registrarAto, registrosDaConta, textoDoAto, ultimoAto, contaPaga, contaEmAberto, CP_ATOS, contasDaEntrada, pedidoDaEntrada, comPadraoDaConta, trocarContaComPadrao, padraoDaContaObra, CONTA_POR_TIPO, papelJaLancado, gruposDeContasPorRef, casarPapelComContas, distribuirPapeisDoLote, ligacaoDoCsv, numeroDoArquivo, buscarContas, temPapel, FILTROS_PAPEL, pedidoEhNotaPaga, rotuloDoPedido, pedidoEhServico, palavraDoPedido, prestacaoDeContas, fisicoFinanceiroDaPrestacao, conferenciaDaPrestacao, fluxoDeRecebimento, custosMensais, recebimentosMensais, fluxoDeCaixaDaObra, obraDoEmpreendimento, resumoPorModulo, CP_COLUNAS_POR_MODULO, CP_FAIXAS_RECEB, prestacaoMensalDosModulos, cpDatasDosModulos, cpPercentualRealizado, contratosFirmes, cpPeriodoDireto, cpMarcosDoRecebimento, cpLinhasDosMarcos, cpMarcosManuais, cpMudarMarco, cpMoverMarco, contaNoRealizado, cpMarcosColidem, linhasDaBase, filtrarBase, tabelaDaBase, planilhaDaBase, proximoNumeroDePapel, numerarPapeisDasPagas, completarBase, linhasDaPlanilhaDaObra, cpDiaDoIdImportado, cpCarimboDeEntrada, resumoDaPrestacaoParaInvestidor, cpNotasParaInvestidor, textoDaCelula, alinhamentoDaCelula, filtrarPorColunas, valoresDaColuna, linhasDoEscritorio, linhasParaExportar, BASE_COLUNAS_ESCRITORIO, BASE_RELATORIO_ESCRITORIO,
            CP_MAX_REGISTROS,
            recalibrarContasDoPedido, previaDatasDoPedido, numerarPedidosAntigos, numerarContas, proximaReferencia, cpMedicaoEmUmaData,
            ajustarValores, ajustesDeValorDoContrato, totalDaRecalibragem, conciliarValorDaConta,
@@ -3970,7 +3970,9 @@ teste("resumo da prestação para o investidor: números e séries, sem nota, fo
   assert.strictEqual(r.ff.blocos[0].linhas[0].conta, "Cimento");
   assert.strictEqual(r.ffModulos.o1.ff.total.realizado, 40);
   assert.deepStrictEqual(r.contratos, [{ unidade: "Casa 01", total: 200, recebido: 50, aReceber: 150, financiamento: 100, financiamentoEm: "2027-04-01", pendente: true }]);
-  assert.deepStrictEqual([r.procura.total, r.procura.meses], [12, [{ mes: "2026-11", n: 7 }]]);
+  assert.deepStrictEqual([r.procura.total, r.procura.meses], [12, [{ mes: "2026-11", n: 7, acumulado: 12 }]]);
+  // a série do gráfico de cadastros vai só com a contagem de cada dia
+  assert.deepStrictEqual(r.procura.serie, [{ iso: "x", n: 0, acumulado: 0 }]);
   assert.strictEqual(r.cm.meses[0].pago, 40);
   assert.deepStrictEqual(r.rm.marcos, [{ chave: "2026-12", rotulo: "Sinal", dx: 3 }]);
   assert.strictEqual(r.fc.linhas[0].acumulado, -40);
@@ -3998,6 +4000,20 @@ teste("resumo para o investidor: cada módulo com todos os números (para escolh
   assert.deepStrictEqual([r.porModulo.o2.cm, r.porModulo.o2.rm, r.porModulo.o2.fc, r.porModulo.o2.contratos], [null, null, null, []]);
   // o físico-financeiro de cada módulo continua em ffModulos (portal antigo)
   assert.strictEqual(r.ffModulos.o2.ff.total.realizado, 5);
+});
+
+teste("relação de custo por nota para o portal: conta, etapa, compra, fornecedor e papéis; estimado por etapa", () => {
+  const obra = { id: "o1", estimativaPL: [{ contaId: "material", valor: 1000, etapaId: "fundacao" }, { contaId: "material", valor: 500, etapaId: "" }, { contaId: "venda_imovel", valor: 9999 }],
+    contasPagar: [
+      { id: "a", contaId: "material", etapaId: "fundacao", valor: 300, pago: true, valorPago: 300, pagoEm: "2026-10-05", compraEm: "2026-09-20", favorecido: "Loja", descricao: "Cimento", doc: "101",
+        anexos: [{ url: "https://x/101.pdf", nome: "101.pdf" }] },
+      { id: "b", contaId: "material", valor: 120, pago: false, vencimento: "2026-12-10", favorecido: "Loja 2", descricao: "Areia", parcela: 1, parcelasTotal: 2 },
+      { id: "v", contaId: "venda_imovel", vendaId: "x", valor: 5000, pago: true },
+    ] };
+  const r = modulo.cpNotasParaInvestidor([obra]);
+  assert.deepStrictEqual(r.notas.map((n) => [n.id, n.obraId, n.contaId, n.etapaId, n.data, n.fornecedor, n.valor, n.pago, n.parcela, n.papeis.length]),
+    [["a", "o1", "material", "fundacao", "2026-09-20", "Loja", 300, true, "", 1], ["b", "o1", "material", "", "2026-12-10", "Loja 2", 120, false, "1/2", 0]]);
+  assert.deepStrictEqual(r.estEtapas.map((e) => [e.etapaId, e.estimado]).sort(), [["", 500], ["fundacao", 1000]]);
 });
 
 console.log(`\n${passou} passou, ${falhou} falhou`);

@@ -4891,7 +4891,7 @@ function resumoDaPrestacaoParaInvestidor(param, dados, nome, extras) {
   });
   const resumoFF = (f) => (f ? { regime: f.regime, total: { estimado: red(f.total.estimado), realizado: red(f.total.realizado), aPagar: red(f.total.aPagar), saldo: red(f.total.saldo) },
     blocos: (f.blocos || []).map((b) => ({ titulo: b.titulo, noTotal: !!b.noTotal, estimado: red(b.estimado), realizado: red(b.realizado), aPagar: red(b.aPagar), saldo: red(b.saldo),
-      linhas: (b.linhas || []).map((l) => ({ conta: l.conta, estimado: red(l.estimado), realizado: red(l.realizado), aPagar: red(l.aPagar), saldo: red(l.saldo) })) })) } : null);
+      linhas: (b.linhas || []).map((l) => ({ ...(l.contaId ? { contaId: l.contaId } : {}), conta: l.conta, estimado: red(l.estimado), realizado: red(l.realizado), aPagar: red(l.aPagar), saldo: red(l.saldo) })) })) } : null);
   const resumoCM = (c) => (c && (c.meses || []).length ? { regime: c.regime, series: c.series, meses: meses(c.meses, ["pago", "vencido", "aberto", "custo"]) } : null);
   const resumoRM = (r) => (r && (r.meses || []).length ? { meses: meses(r.meses, ["recebido", "firme", "assinado", "assinar", "estimativa"]), total: { recebido: red((r.total || {}).recebido) },
     marcos: (r.marcos || []).map((m) => ({ chave: m.chave, rotulo: m.rotulo, ...(m.dx ? { dx: m.dx } : {}), ...(m.dy ? { dy: m.dy } : {}) })) } : null);
@@ -4912,7 +4912,7 @@ function resumoDaPrestacaoParaInvestidor(param, dados, nome, extras) {
   for (const id of Object.keys(x.porModulo || {})) {
     const m = x.porModulo[id];
     if (!m) continue;
-    porModulo[id] = { nome: m.nome || "", ff: resumoFF(m.ffPC), cm: resumoCM(m.cmPC), rm: resumoRM(m.rmPC), fc: resumoFC(m.fcPC), contratos: resumoCT(m.ctPC) };
+    porModulo[id] = { nome: m.nome || "", ff: resumoFF(m.ffPC), cm: resumoCM(m.cmPortal || m.cmPC), rm: resumoRM(m.rmPC), fc: resumoFC(m.fcPC), contratos: resumoCT(m.ctPC) };
     if (!ffModulos[id] && porModulo[id].ff) ffModulos[id] = { nome: porModulo[id].nome, ff: porModulo[id].ff };
   }
   const pr = d.prPC;
@@ -4922,15 +4922,60 @@ function resumoDaPrestacaoParaInvestidor(param, dados, nome, extras) {
     ff: resumoFF(ff),
     ffModulos,
     porModulo,
-    cm: resumoCM(cm),
+    // no portal o custo mês a mês sai por competência (quando a compra foi feita)
+    cm: resumoCM(x.cmPortal || cm),
     rm: resumoRM(rm),
     fc: resumoFC(fc),
-    modulos: (mods || []).map((m) => ({ id: m.id, nome: m.nome, estimado: red(m.estimado), realizado: red(m.realizado), aPagar: red(m.aPagar), saldo: red(m.saldo),
+    modulos: (mods || []).map((m) => ({ id: m.id, nome: m.nome, inicio: m.inicio || "", estimado: red(m.estimado), realizado: red(m.realizado), aPagar: red(m.aPagar), saldo: red(m.saldo),
       vendasEstimadas: red(m.vendasEstimadas), recebido: red(m.recebido), aReceber: red(m.aReceber) })),
     contratos: resumoCT(d.ctPC),
     procura: pr ? { total: Number(pr.total) || 0, ultimos7: Number(pr.ultimos7) || 0, de: pr.de || "", ate: pr.ate || "",
-      porStatus: (pr.porStatus || []).map((s) => ({ status: s.status, n: Number(s.n) || 0 })), meses: (pr.meses || []).map((m) => ({ mes: m.mes, n: Number(m.n) || 0 })) } : null,
+      porStatus: (pr.porStatus || []).map((s) => ({ status: s.status, n: Number(s.n) || 0 })), meses: (pr.meses || []).map((m) => ({ mes: m.mes, n: Number(m.n) || 0, acumulado: Number(m.acumulado) || 0 })),
+      // o gráfico dos cadastros (acumulado e por dia): só a contagem de cada dia
+      serie: (pr.serie || []).map((d) => ({ iso: d.iso, n: Number(d.n) || 0, acumulado: Number(d.acumulado) || 0 })),
+      melhorDia: pr.melhorDia ? { iso: pr.melhorDia.iso, n: Number(pr.melhorDia.n) || 0 } : null } : null,
+    // a relação de custo por nota (o que soma no realizado: pago + a pagar)
+    // e o estimado por etapa, para o físico-financeiro por etapa
+    notas: Array.isArray(x.notas) ? x.notas : [],
+    estEtapas: Array.isArray(x.estEtapas) ? x.estEtapas : [],
   };
+}
+// A relação de custo por nota de cada módulo, para o portal do investidor:
+// cada conta a pagar que entra no custo da obra (o realizado do portal é
+// pago + a pagar), com conta, etapa, data da compra, fornecedor e os papéis
+// anexados. E o estimado de cada módulo por etapa.
+function cpNotasParaInvestidor(obras, opcoes) {
+  const o = opcoes || {};
+  const plano = o.plano || (typeof PLANO_CONTAS !== "undefined" ? PLANO_CONTAS : []);
+  const red = (x) => Math.round(x * 100) / 100;
+  const gruposNoTotal = new Set(cpGruposDoFF().filter((g) => g.sinal < 0 && g.entra_no_resultado !== false).map((g) => g.id));
+  const contaDe = (id) => plano.find((c) => c && c.id === id) || null;
+  const noCusto = (id) => { const c = contaDe(id); return !!c && gruposNoTotal.has(c.grupo) && !cpContaForaDoFF(id, plano); };
+  const etapas = typeof ETAPAS_OBRA !== "undefined" ? ETAPAS_OBRA : [];
+  const nomeEtapa = (id) => (id ? ((etapas.find((e) => e && e.id === id) || {}).nome || id) : "Sem etapa");
+  const notas = [], estEtapas = [];
+  for (const ob of (obras || []).filter(Boolean)) {
+    const pedidos = cpDatasDosPedidos(ob);
+    for (const c of cpContasDoCusto(ob, plano)) {
+      const k = c.contaId || "mo_diversos";
+      if (!noCusto(k)) continue;
+      const etapaId = etapaDoPlanejamento(c.etapa || c.etapaId || "");
+      notas.push({ id: c.id, obraId: ob.id || "", contaId: k, conta: (contaDe(k) || {}).nome || k, etapaId, etapa: nomeEtapa(etapaId),
+        data: cpDataDaDespesa(c, "competencia", pedidos), fornecedor: String(c.favorecido || ""), descricao: String(c.descricao || ""), doc: String(c.doc || ""),
+        parcela: Number(c.parcelasTotal) > 1 ? `${c.parcela}/${c.parcelasTotal}` : (c.parcelaCartao ? `${c.parcelaCartao.k}/${c.parcelaCartao.de}` : ""),
+        valor: cpValorLancado(c), pago: !!c.pago,
+        papeis: (Array.isArray(c.anexos) ? c.anexos : []).filter((a) => a && a.url).map((a) => ({ url: a.url, nome: String(a.nome || "") })) });
+    }
+    const porEtapa = {};
+    for (const i of (ob.estimativaPL || [])) {
+      if (!i || !noCusto(i.contaId)) continue;
+      const e = etapaDoPlanejamento(i.etapaId || "");
+      porEtapa[e] = red((porEtapa[e] || 0) + (Number(i.valor) || 0));
+    }
+    for (const e of Object.keys(porEtapa)) estEtapas.push({ obraId: ob.id || "", etapaId: e, nome: nomeEtapa(e), estimado: porEtapa[e] });
+  }
+  notas.sort((a, b) => String(a.data).localeCompare(String(b.data)) || b.valor - a.valor);
+  return { notas, estEtapas };
 }
 const cpPctTexto = (p) => (p == null ? "" : p.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%");
 // O quadro por módulo: o custo e o recebimento de cada um, lado a lado.
@@ -5990,11 +6035,13 @@ function JanelaParametrosPrestacao({ valor, obra, aoMudar, aoCancelar, aoGerar, 
 // ── UI — a prévia da prestação ───────────────────────────────────
 // Os números e os gráficos, antes de baixar os comprovantes (que demora).
 // Confirmada, gera o pacote. Voltar reabre os parâmetros; Cancelar fecha.
-function GraficoSaldoAcumulado({ linhas, mesHoje }) {
+function GraficoSaldoAcumulado({ linhas, mesHoje, marcos }) {
   if (!linhas || !linhas.length) return null;
   // barras: o resultado do mês (azul / vermelho vivo); linha: o saldo
-  // acumulado do dinheiro, com o valor em cada ponto
-  const LARG = 40, ESPACO = 16, ALT = 170, TOPO = 22;
+  // acumulado do dinheiro, com o valor em cada ponto. Com linhas de chamada
+  // (marcos), o texto de cada uma no alto do mês, com um tracejado.
+  const chamadas = (marcos || []).filter((m) => m && m.chave && linhas.some((l) => l.chave === m.chave));
+  const LARG = 40, ESPACO = 16, ALT = 170, TOPO = chamadas.length ? 44 : 22;
   const vals = linhas.reduce((t, l) => t.concat([l.resultado, l.acumulado]), []);
   const maxPos = Math.max(0, ...vals), maxNeg = Math.max(0, ...vals.map((v) => -v));
   const tot = Math.max(1, maxPos + maxNeg);
@@ -6021,6 +6068,15 @@ function GraficoSaldoAcumulado({ linhas, mesHoje }) {
             );
           })}
           <line x1="0" y1={base + 0.5} x2={largura} y2={base + 0.5} stroke="rgba(38,36,33,0.25)" strokeWidth="1" />
+          {chamadas.map((m) => {
+            const i = linhas.findIndex((l) => l.chave === m.chave);
+            return (
+              <g key={"m" + m.chave} data-vk-chamada-fc={m.chave}>
+                <line x1={cx(i)} x2={cx(i)} y1={18} y2={TOPO + ALT} stroke="#9ca3af" strokeDasharray="3 3" strokeWidth="1" />
+                <text x={cx(i)} y={12} textAnchor="middle" fontSize="10.5" fontWeight="600" fill="#374151" stroke="#fff" strokeWidth="3" paintOrder="stroke">{m.rotulo}</text>
+              </g>
+            );
+          })}
           <polyline fill="none" stroke={NAVY} strokeWidth="2.2" strokeLinejoin="round" points={linhas.map((l, i) => `${cx(i)},${base - esc(l.acumulado)}`).join(" ")} />
           {linhas.map((l, i) => {
             const py = base - esc(l.acumulado);
@@ -6726,15 +6782,27 @@ function BaseDeDados({ obras, clientes, prestadores, insumos, lancamentos, isMob
             porModulo[m.id] = { nome: m.nome || "",
               ffPC: fisicoFinanceiroDaPrestacao(m, { ...opM, regime: pv.param.despesa }),
               cmPC: custosMensais(m, { ...opM, regime: pv.param.despesa }),
+              cmPortal: custosMensais(m, { ...opM, regime: "competencia" }),
               rmPC: { ...recebimentosMensais(m, { ...opM, regime: pv.param.entrada }), marcos: cpMarcosManuais(marcosAtuais, m.id) },
               fcPC: fluxoDeCaixaDaObra(m, { ...opM, regime: pv.param.despesa }),
               ctPC: contratosFirmes(m) };
           } catch (e) { /* módulo sem os números completos: fica de fora da escolha */ }
         }
       } else if (obraDaPrestacao && pv.dados) {
-        porModulo[obraDaPrestacao.id] = { nome: obraDaPrestacao.nome || "", ...pv.dados };
+        let cmPortal = null;
+        try { cmPortal = custosMensais(obraDaPrestacao, { inicio: pv.param.inicio || "", termino: pv.param.termino || "", regime: "competencia" }); } catch (e) { cmPortal = null; }
+        porModulo[obraDaPrestacao.id] = { nome: obraDaPrestacao.nome || "", ...pv.dados, cmPortal };
       }
-      aoGuardarPrestacao(chaveDosMarcos(pv.param), resumoDaPrestacaoParaInvestidor(pv.param, pv.dados, nome, { porModulo }));
+      // o custo mês a mês do portal por competência, e a relação por nota
+      let cmPortal = null;
+      try {
+        cmPortal = todos
+          ? prestacaoMensalDosModulos(listaModulos, { despesa: "competencia", entrada: pv.param.entrada, datas: pv.param.datasModulos, inicio: pv.param.inicioEmp || "" }).cm
+          : (porModulo[(obraDaPrestacao || {}).id] || {}).cmPortal || null;
+      } catch (e) { cmPortal = null; }
+      let notasInv = { notas: [], estEtapas: [] };
+      try { notasInv = cpNotasParaInvestidor(todos ? listaModulos : [obraDaPrestacao]); } catch (e) { /* sem a relação por nota */ }
+      aoGuardarPrestacao(chaveDosMarcos(pv.param), resumoDaPrestacaoParaInvestidor(pv.param, pv.dados, nome, { porModulo, cmPortal, notas: notasInv.notas, estEtapas: notasInv.estEtapas }));
     } catch (e) { /* a prestação sai mesmo sem guardar o resumo */ }
   }
   // de quem são as linhas de chamada: do empreendimento inteiro ou da obra

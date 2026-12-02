@@ -41808,7 +41808,7 @@ function resumoDaPrestacaoParaInvestidor(param, dados, nome, extras) {
   });
   const resumoFF = (f) => (f ? { regime: f.regime, total: { estimado: red(f.total.estimado), realizado: red(f.total.realizado), aPagar: red(f.total.aPagar), saldo: red(f.total.saldo) },
     blocos: (f.blocos || []).map((b) => ({ titulo: b.titulo, noTotal: !!b.noTotal, estimado: red(b.estimado), realizado: red(b.realizado), aPagar: red(b.aPagar), saldo: red(b.saldo),
-      linhas: (b.linhas || []).map((l) => ({ conta: l.conta, estimado: red(l.estimado), realizado: red(l.realizado), aPagar: red(l.aPagar), saldo: red(l.saldo) })) })) } : null);
+      linhas: (b.linhas || []).map((l) => ({ ...(l.contaId ? { contaId: l.contaId } : {}), conta: l.conta, estimado: red(l.estimado), realizado: red(l.realizado), aPagar: red(l.aPagar), saldo: red(l.saldo) })) })) } : null);
   const resumoCM = (c) => (c && (c.meses || []).length ? { regime: c.regime, series: c.series, meses: meses(c.meses, ["pago", "vencido", "aberto", "custo"]) } : null);
   const resumoRM = (r) => (r && (r.meses || []).length ? { meses: meses(r.meses, ["recebido", "firme", "assinado", "assinar", "estimativa"]), total: { recebido: red((r.total || {}).recebido) },
     marcos: (r.marcos || []).map((m) => ({ chave: m.chave, rotulo: m.rotulo, ...(m.dx ? { dx: m.dx } : {}), ...(m.dy ? { dy: m.dy } : {}) })) } : null);
@@ -41829,7 +41829,7 @@ function resumoDaPrestacaoParaInvestidor(param, dados, nome, extras) {
   for (const id of Object.keys(x.porModulo || {})) {
     const m = x.porModulo[id];
     if (!m) continue;
-    porModulo[id] = { nome: m.nome || "", ff: resumoFF(m.ffPC), cm: resumoCM(m.cmPC), rm: resumoRM(m.rmPC), fc: resumoFC(m.fcPC), contratos: resumoCT(m.ctPC) };
+    porModulo[id] = { nome: m.nome || "", ff: resumoFF(m.ffPC), cm: resumoCM(m.cmPortal || m.cmPC), rm: resumoRM(m.rmPC), fc: resumoFC(m.fcPC), contratos: resumoCT(m.ctPC) };
     if (!ffModulos[id] && porModulo[id].ff) ffModulos[id] = { nome: porModulo[id].nome, ff: porModulo[id].ff };
   }
   const pr = d.prPC;
@@ -41839,15 +41839,60 @@ function resumoDaPrestacaoParaInvestidor(param, dados, nome, extras) {
     ff: resumoFF(ff),
     ffModulos,
     porModulo,
-    cm: resumoCM(cm),
+    // no portal o custo mês a mês sai por competência (quando a compra foi feita)
+    cm: resumoCM(x.cmPortal || cm),
     rm: resumoRM(rm),
     fc: resumoFC(fc),
-    modulos: (mods || []).map((m) => ({ id: m.id, nome: m.nome, estimado: red(m.estimado), realizado: red(m.realizado), aPagar: red(m.aPagar), saldo: red(m.saldo),
+    modulos: (mods || []).map((m) => ({ id: m.id, nome: m.nome, inicio: m.inicio || "", estimado: red(m.estimado), realizado: red(m.realizado), aPagar: red(m.aPagar), saldo: red(m.saldo),
       vendasEstimadas: red(m.vendasEstimadas), recebido: red(m.recebido), aReceber: red(m.aReceber) })),
     contratos: resumoCT(d.ctPC),
     procura: pr ? { total: Number(pr.total) || 0, ultimos7: Number(pr.ultimos7) || 0, de: pr.de || "", ate: pr.ate || "",
-      porStatus: (pr.porStatus || []).map((s) => ({ status: s.status, n: Number(s.n) || 0 })), meses: (pr.meses || []).map((m) => ({ mes: m.mes, n: Number(m.n) || 0 })) } : null,
+      porStatus: (pr.porStatus || []).map((s) => ({ status: s.status, n: Number(s.n) || 0 })), meses: (pr.meses || []).map((m) => ({ mes: m.mes, n: Number(m.n) || 0, acumulado: Number(m.acumulado) || 0 })),
+      // o gráfico dos cadastros (acumulado e por dia): só a contagem de cada dia
+      serie: (pr.serie || []).map((d) => ({ iso: d.iso, n: Number(d.n) || 0, acumulado: Number(d.acumulado) || 0 })),
+      melhorDia: pr.melhorDia ? { iso: pr.melhorDia.iso, n: Number(pr.melhorDia.n) || 0 } : null } : null,
+    // a relação de custo por nota (o que soma no realizado: pago + a pagar)
+    // e o estimado por etapa, para o físico-financeiro por etapa
+    notas: Array.isArray(x.notas) ? x.notas : [],
+    estEtapas: Array.isArray(x.estEtapas) ? x.estEtapas : [],
   };
+}
+// A relação de custo por nota de cada módulo, para o portal do investidor:
+// cada conta a pagar que entra no custo da obra (o realizado do portal é
+// pago + a pagar), com conta, etapa, data da compra, fornecedor e os papéis
+// anexados. E o estimado de cada módulo por etapa.
+function cpNotasParaInvestidor(obras, opcoes) {
+  const o = opcoes || {};
+  const plano = o.plano || (typeof PLANO_CONTAS !== "undefined" ? PLANO_CONTAS : []);
+  const red = (x) => Math.round(x * 100) / 100;
+  const gruposNoTotal = new Set(cpGruposDoFF().filter((g) => g.sinal < 0 && g.entra_no_resultado !== false).map((g) => g.id));
+  const contaDe = (id) => plano.find((c) => c && c.id === id) || null;
+  const noCusto = (id) => { const c = contaDe(id); return !!c && gruposNoTotal.has(c.grupo) && !cpContaForaDoFF(id, plano); };
+  const etapas = typeof ETAPAS_OBRA !== "undefined" ? ETAPAS_OBRA : [];
+  const nomeEtapa = (id) => (id ? ((etapas.find((e) => e && e.id === id) || {}).nome || id) : "Sem etapa");
+  const notas = [], estEtapas = [];
+  for (const ob of (obras || []).filter(Boolean)) {
+    const pedidos = cpDatasDosPedidos(ob);
+    for (const c of cpContasDoCusto(ob, plano)) {
+      const k = c.contaId || "mo_diversos";
+      if (!noCusto(k)) continue;
+      const etapaId = etapaDoPlanejamento(c.etapa || c.etapaId || "");
+      notas.push({ id: c.id, obraId: ob.id || "", contaId: k, conta: (contaDe(k) || {}).nome || k, etapaId, etapa: nomeEtapa(etapaId),
+        data: cpDataDaDespesa(c, "competencia", pedidos), fornecedor: String(c.favorecido || ""), descricao: String(c.descricao || ""), doc: String(c.doc || ""),
+        parcela: Number(c.parcelasTotal) > 1 ? `${c.parcela}/${c.parcelasTotal}` : (c.parcelaCartao ? `${c.parcelaCartao.k}/${c.parcelaCartao.de}` : ""),
+        valor: cpValorLancado(c), pago: !!c.pago,
+        papeis: (Array.isArray(c.anexos) ? c.anexos : []).filter((a) => a && a.url).map((a) => ({ url: a.url, nome: String(a.nome || "") })) });
+    }
+    const porEtapa = {};
+    for (const i of (ob.estimativaPL || [])) {
+      if (!i || !noCusto(i.contaId)) continue;
+      const e = etapaDoPlanejamento(i.etapaId || "");
+      porEtapa[e] = red((porEtapa[e] || 0) + (Number(i.valor) || 0));
+    }
+    for (const e of Object.keys(porEtapa)) estEtapas.push({ obraId: ob.id || "", etapaId: e, nome: nomeEtapa(e), estimado: porEtapa[e] });
+  }
+  notas.sort((a, b) => String(a.data).localeCompare(String(b.data)) || b.valor - a.valor);
+  return { notas, estEtapas };
 }
 const cpPctTexto = (p) => (p == null ? "" : p.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%");
 // O quadro por módulo: o custo e o recebimento de cada um, lado a lado.
@@ -42907,11 +42952,13 @@ function JanelaParametrosPrestacao({ valor, obra, aoMudar, aoCancelar, aoGerar, 
 // ── UI — a prévia da prestação ───────────────────────────────────
 // Os números e os gráficos, antes de baixar os comprovantes (que demora).
 // Confirmada, gera o pacote. Voltar reabre os parâmetros; Cancelar fecha.
-function GraficoSaldoAcumulado({ linhas, mesHoje }) {
+function GraficoSaldoAcumulado({ linhas, mesHoje, marcos }) {
   if (!linhas || !linhas.length) return null;
   // barras: o resultado do mês (azul / vermelho vivo); linha: o saldo
-  // acumulado do dinheiro, com o valor em cada ponto
-  const LARG = 40, ESPACO = 16, ALT = 170, TOPO = 22;
+  // acumulado do dinheiro, com o valor em cada ponto. Com linhas de chamada
+  // (marcos), o texto de cada uma no alto do mês, com um tracejado.
+  const chamadas = (marcos || []).filter((m) => m && m.chave && linhas.some((l) => l.chave === m.chave));
+  const LARG = 40, ESPACO = 16, ALT = 170, TOPO = chamadas.length ? 44 : 22;
   const vals = linhas.reduce((t, l) => t.concat([l.resultado, l.acumulado]), []);
   const maxPos = Math.max(0, ...vals), maxNeg = Math.max(0, ...vals.map((v) => -v));
   const tot = Math.max(1, maxPos + maxNeg);
@@ -42938,6 +42985,15 @@ function GraficoSaldoAcumulado({ linhas, mesHoje }) {
             );
           })}
           <line x1="0" y1={base + 0.5} x2={largura} y2={base + 0.5} stroke="rgba(38,36,33,0.25)" strokeWidth="1" />
+          {chamadas.map((m) => {
+            const i = linhas.findIndex((l) => l.chave === m.chave);
+            return (
+              <g key={"m" + m.chave} data-vk-chamada-fc={m.chave}>
+                <line x1={cx(i)} x2={cx(i)} y1={18} y2={TOPO + ALT} stroke="#9ca3af" strokeDasharray="3 3" strokeWidth="1" />
+                <text x={cx(i)} y={12} textAnchor="middle" fontSize="10.5" fontWeight="600" fill="#374151" stroke="#fff" strokeWidth="3" paintOrder="stroke">{m.rotulo}</text>
+              </g>
+            );
+          })}
           <polyline fill="none" stroke={NAVY} strokeWidth="2.2" strokeLinejoin="round" points={linhas.map((l, i) => `${cx(i)},${base - esc(l.acumulado)}`).join(" ")} />
           {linhas.map((l, i) => {
             const py = base - esc(l.acumulado);
@@ -43643,15 +43699,27 @@ function BaseDeDados({ obras, clientes, prestadores, insumos, lancamentos, isMob
             porModulo[m.id] = { nome: m.nome || "",
               ffPC: fisicoFinanceiroDaPrestacao(m, { ...opM, regime: pv.param.despesa }),
               cmPC: custosMensais(m, { ...opM, regime: pv.param.despesa }),
+              cmPortal: custosMensais(m, { ...opM, regime: "competencia" }),
               rmPC: { ...recebimentosMensais(m, { ...opM, regime: pv.param.entrada }), marcos: cpMarcosManuais(marcosAtuais, m.id) },
               fcPC: fluxoDeCaixaDaObra(m, { ...opM, regime: pv.param.despesa }),
               ctPC: contratosFirmes(m) };
           } catch (e) { /* módulo sem os números completos: fica de fora da escolha */ }
         }
       } else if (obraDaPrestacao && pv.dados) {
-        porModulo[obraDaPrestacao.id] = { nome: obraDaPrestacao.nome || "", ...pv.dados };
+        let cmPortal = null;
+        try { cmPortal = custosMensais(obraDaPrestacao, { inicio: pv.param.inicio || "", termino: pv.param.termino || "", regime: "competencia" }); } catch (e) { cmPortal = null; }
+        porModulo[obraDaPrestacao.id] = { nome: obraDaPrestacao.nome || "", ...pv.dados, cmPortal };
       }
-      aoGuardarPrestacao(chaveDosMarcos(pv.param), resumoDaPrestacaoParaInvestidor(pv.param, pv.dados, nome, { porModulo }));
+      // o custo mês a mês do portal por competência, e a relação por nota
+      let cmPortal = null;
+      try {
+        cmPortal = todos
+          ? prestacaoMensalDosModulos(listaModulos, { despesa: "competencia", entrada: pv.param.entrada, datas: pv.param.datasModulos, inicio: pv.param.inicioEmp || "" }).cm
+          : (porModulo[(obraDaPrestacao || {}).id] || {}).cmPortal || null;
+      } catch (e) { cmPortal = null; }
+      let notasInv = { notas: [], estEtapas: [] };
+      try { notasInv = cpNotasParaInvestidor(todos ? listaModulos : [obraDaPrestacao]); } catch (e) { /* sem a relação por nota */ }
+      aoGuardarPrestacao(chaveDosMarcos(pv.param), resumoDaPrestacaoParaInvestidor(pv.param, pv.dados, nome, { porModulo, cmPortal, notas: notasInv.notas, estEtapas: notasInv.estEtapas }));
     } catch (e) { /* a prestação sai mesmo sem guardar o resumo */ }
   }
   // de quem são as linhas de chamada: do empreendimento inteiro ou da obra
@@ -67601,7 +67669,11 @@ function resumoAoVivoDoModulo(obra, cliente) {
   };
   if (typeof contratosFirmes === "function") dados.ctPC = contratosFirmes(obra);
   if (typeof procuraResumo === "function" && cliente && cliente.procura) dados.prPC = procuraResumo(cliente.procura);
-  return resumoDaPrestacaoParaInvestidor({ ...p, abrangencia: "modulo" }, dados, obra.nome || "", { ffModulos: { [obra.id]: { nome: obra.nome || "", ff: dados.ffPC } } });
+  let cmPortal = null, notasInv = { notas: [], estEtapas: [] };
+  try { cmPortal = custosMensais(obra, { ...op, regime: "competencia" }); } catch (e) { cmPortal = null; }
+  try { if (typeof cpNotasParaInvestidor === "function") notasInv = cpNotasParaInvestidor([obra]); } catch (e) { /* sem a relação por nota */ }
+  return resumoDaPrestacaoParaInvestidor({ ...p, abrangencia: "modulo" }, dados, obra.nome || "", { ffModulos: { [obra.id]: { nome: obra.nome || "", ff: dados.ffPC } },
+    cmPortal, notas: notasInv.notas, estEtapas: notasInv.estEtapas });
 }
 // o resumo guardado mudou? (sem as marcas de quando e de quem)
 function mtMesmoResumo(a, b) {
@@ -68333,22 +68405,119 @@ function mtFFRealizado(ff) {
     regime: ff.regime,
     total: comSaldo(ff.total),
     blocos: (ff.blocos || []).filter((b) => b.noTotal !== false).map((b) => ({ titulo: b.titulo, ...comSaldo(b),
-      linhas: (b.linhas || []).map((l) => ({ conta: l.conta, ...comSaldo(l) })) })),
+      linhas: (b.linhas || []).map((l) => ({ ...(l.contaId ? { contaId: l.contaId } : {}), conta: l.conta, ...comSaldo(l) })) })),
   };
 }
 
+// O físico-financeiro por etapa: o estimado de cada etapa (dos módulos da
+// escolha) e o realizado = a soma das notas da etapa (pago + a pagar).
+function mtFFPorEtapa(estEtapas, notas, obraIds) {
+  const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
+  const dos = (x) => !obraIds || obraIds.indexOf(x.obraId) >= 0;
+  const por = {};
+  for (const e of (estEtapas || []).filter(dos)) {
+    const k = e.etapaId || "";
+    por[k] = por[k] || { etapaId: k, nome: e.nome || "Sem etapa", estimado: 0, realizado: 0 };
+    por[k].estimado = r2(por[k].estimado + (Number(e.estimado) || 0));
+  }
+  for (const n of (notas || []).filter(dos)) {
+    const k = n.etapaId || "";
+    por[k] = por[k] || { etapaId: k, nome: n.etapa || "Sem etapa", estimado: 0, realizado: 0 };
+    por[k].realizado = r2(por[k].realizado + (Number(n.valor) || 0));
+  }
+  const lista = typeof ETAPAS_OBRA !== "undefined" ? ETAPAS_OBRA : [];
+  const ordem = (id) => { if (id === "prestadores") return 997; const i = lista.findIndex((e) => e && e.id === id); return id ? (i < 0 ? 996 : i) : 999; };
+  const linhas = Object.values(por).filter((l) => l.estimado || l.realizado).map((l) => ({ ...l, saldo: r2(l.estimado - l.realizado) }))
+    .sort((a, b) => ordem(a.etapaId) - ordem(b.etapaId));
+  const soma = (k) => r2(linhas.reduce((t, l) => t + l[k], 0));
+  return { linhas, total: { estimado: soma("estimado"), realizado: soma("realizado"), saldo: soma("saldo") } };
+}
+
+// A relação de custo por nota de uma conta ou etapa: data, fornecedor, o
+// que foi, valor (marca o que está a pagar) e os papéis para ver e baixar.
+function NotasDoPortal({ notas, isMobile }) {
+  const lista = notas || [];
+  if (!lista.length) return <div style={{ fontSize: 12, color: "#6b7280", padding: "6px 12px 10px 30px" }}>Nenhuma nota lançada.</div>;
+  const dia = (iso) => { const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[3]}/${m[2]}/${m[1].slice(2)}` : "—"; };
+  const lk = { fontSize: 11.5, color: MT_AZUL, textDecoration: "none", fontWeight: 600, whiteSpace: "nowrap" };
+  return (
+    <div data-vk-portal-notas="1" style={{ background: "#fcfcfd", padding: isMobile ? "4px 10px 8px 16px" : "4px 12px 8px 30px", display: "grid", gap: 0 }}>
+      {lista.map((n, k) => (
+        <div key={n.id || k} style={{ display: "grid", gridTemplateColumns: isMobile ? "minmax(0,1fr) auto" : "64px minmax(0,1.3fr) minmax(0,1.6fr) 120px minmax(90px,auto)",
+          gap: isMobile ? "2px 10px" : 10, alignItems: "center", padding: "6px 0", borderTop: k ? "1px solid rgba(38,36,33,0.06)" : "none", fontSize: 12 }}>
+          {isMobile ? (
+            <>
+              <span style={{ color: "#111827", minWidth: 0 }}><b style={{ fontWeight: 600 }}>{n.fornecedor || "—"}</b>
+                <span style={{ color: "#6b7280" }}> · {dia(n.data)}{n.descricao ? ` · ${n.descricao}` : ""}{n.doc ? ` · nº ${n.doc}` : ""}{n.parcela ? ` · ${n.parcela}` : ""}</span></span>
+              <span style={{ textAlign: "right", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{mtBRL(n.valor)}{!n.pago && <div style={{ fontSize: 10.5, color: MT_AZUL }}>a pagar</div>}</span>
+            </>
+          ) : (
+            <>
+              <span style={{ color: "#6b7280", fontVariantNumeric: "tabular-nums" }}>{dia(n.data)}</span>
+              <span style={{ color: "#111827", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={n.fornecedor}>{n.fornecedor || "—"}</span>
+              <span style={{ color: "#4b5563", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={n.descricao}>
+                {n.descricao || "—"}{n.doc ? ` · nº ${n.doc}` : ""}{n.parcela ? ` · ${n.parcela}` : ""}</span>
+              <span style={{ textAlign: "right", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums", color: "#111827" }}>
+                {mtBRL(n.valor)}{!n.pago && <span style={{ fontSize: 10.5, color: MT_AZUL, marginLeft: 4 }}>a pagar</span>}</span>
+            </>
+          )}
+          <span style={{ display: "flex", gap: 10, justifyContent: isMobile ? "flex-start" : "flex-end", flexWrap: "wrap", gridColumn: isMobile ? "1 / -1" : "auto" }}>
+            {(n.papeis || []).length === 0 && <span style={{ fontSize: 11, color: "#9ca3af" }}>sem papel</span>}
+            {(n.papeis || []).map((p, j) => (
+              <span key={j} style={{ display: "inline-flex", gap: 8 }}>
+                <a style={lk} href={p.url} target="_blank" rel="noopener noreferrer">{(n.papeis.length > 1 ? `Nota ${j + 1}` : "Ver nota")}</a>
+                <a style={lk} href={mtLinkParaBaixar(p.url)} target="_blank" rel="noopener noreferrer" download data-vk-portal-baixar-nota="1">Baixar</a>
+              </span>
+            ))}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 // O físico-financeiro no portal, como o da tela do módulo: o cartão do
-// custo total com o anel do percentual realizado e o quadro conta a conta
-// (estimado, realizado, saldo).
-function FisicoFinanceiroDoPortal({ ff, isMobile }) {
+// custo total com o anel do percentual realizado e o quadro por conta ou
+// por etapa (estimado, realizado, saldo). Clicar numa linha abre a relação
+// de custo por nota, com os papéis para baixar.
+function FisicoFinanceiroDoPortal({ ff, isMobile, notas, estEtapas, obraIds }) {
+  const [visao, setVisao] = useState("conta");
+  const [aberta, setAberta] = useState("");
   const f = mtFFRealizado(ff);
   if (!f) return null;
+  const dos = (n) => !obraIds || obraIds.indexOf(n.obraId) >= 0;
+  const minhasNotas = (notas || []).filter(dos);
+  const temNotas = minhasNotas.length > 0;
+  const porEtapa = (estEtapas || []).length || temNotas ? mtFFPorEtapa(estEtapas, notas, obraIds) : null;
+  const vendoEtapa = visao === "etapa" && porEtapa && porEtapa.linhas.length > 0;
   const prog = typeof progressoCusto === "function" ? progressoCusto(f.total)
     : { medivel: f.total.estimado > 0, pct: f.total.estimado > 0 ? Math.round(f.total.realizado / f.total.estimado * 100) : 0, arco: 0, acima: f.total.realizado > f.total.estimado, resta: f.total.saldo };
   const num = (v) => (Math.abs(v) < 0.005 ? "—" : mtBRL(v));
   const grade = { display: "grid", gridTemplateColumns: isMobile ? "minmax(0,1fr) 92px 92px" : "minmax(180px, 1fr) 150px 150px 150px", gap: 8, alignItems: "center" };
   const celula = { fontSize: 12.5, textAlign: "right", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" };
   const cab = { fontSize: 10, color: "#6b7280", textTransform: "uppercase", letterSpacing: 0.4, fontWeight: 600 };
+  const botao = (ativo) => ({ fontFamily: "inherit", fontSize: 12, padding: "5px 12px", borderRadius: 8, cursor: "pointer",
+    border: `1px solid ${ativo ? MT_AZUL : "rgba(38,36,33,0.16)"}`, background: ativo ? "#eef5ff" : "#fff", color: ativo ? MT_AZUL : "#4b5563", fontWeight: ativo ? 600 : 500 });
+  const notasDaConta = (l) => minhasNotas.filter((n) => (l.contaId ? n.contaId === l.contaId : n.conta === l.conta));
+  const notasDaEtapa = (l) => minhasNotas.filter((n) => (n.etapaId || "") === (l.etapaId || ""));
+  const seta = (abre) => <span style={{ display: "inline-block", width: 12, color: "#9ca3af", fontSize: 9, transform: abre ? "rotate(90deg)" : "none", transition: "transform .15s" }}>▶</span>;
+  const linha = (chave, nome, l, lista) => {
+    const abrivel = lista.length > 0;
+    const abre = aberta === chave;
+    return (
+      <div key={chave}>
+        <div data-vk-portal-ff-linha={chave} onClick={() => abrivel && setAberta(abre ? "" : chave)}
+          style={{ ...grade, padding: "6px 12px", borderTop: "1px solid rgba(38,36,33,0.06)", cursor: abrivel ? "pointer" : "default" }}>
+          <span style={{ fontSize: 12.5, color: "#4b5563", minWidth: 0 }}>{abrivel && seta(abre)}{nome}
+            {abrivel && <span style={{ fontSize: 10.5, color: "#9ca3af" }}> · {lista.length} {lista.length === 1 ? "nota" : "notas"}</span>}</span>
+          <span style={{ ...celula, color: "#6b7280" }}>{num(l.estimado)}</span>
+          <span style={{ ...celula, color: "#111827" }}>{num(l.realizado)}</span>
+          {!isMobile && <span style={{ ...celula, color: l.saldo < -0.005 ? "#dc2626" : "#6b7280" }}>{num(l.saldo)}</span>}
+        </div>
+        {abre && <NotasDoPortal notas={lista} isMobile={isMobile} />}
+      </div>
+    );
+  };
   return (
     <div style={{ display: "grid", gap: 14 }} data-vk-portal-ff="1">
       <div style={{ border: "1px solid rgba(38,36,33,0.14)", borderRadius: 14, padding: isMobile ? 14 : "16px 18px", display: "flex", alignItems: "center", gap: 18, flexWrap: "wrap" }}>
@@ -68371,13 +68540,18 @@ function FisicoFinanceiroDoPortal({ ff, isMobile }) {
       </div>
 
       <div style={{ border: "1px solid rgba(38,36,33,0.12)", borderRadius: 12, overflow: "hidden" }}>
+        <div style={{ display: "flex", gap: 6, padding: "10px 12px 0", flexWrap: "wrap", alignItems: "center" }}>
+          <button type="button" data-vk-portal-ff-visao="conta" style={botao(!vendoEtapa)} onClick={() => { setVisao("conta"); setAberta(""); }}>Por conta</button>
+          {porEtapa && porEtapa.linhas.length > 0 && <button type="button" data-vk-portal-ff-visao="etapa" style={botao(vendoEtapa)} onClick={() => { setVisao("etapa"); setAberta(""); }}>Por etapa</button>}
+          {temNotas && <span style={{ fontSize: 11.5, color: "#6b7280", marginLeft: "auto" }}>Clique numa linha para ver as notas</span>}
+        </div>
         <div style={{ ...grade, padding: "8px 12px", borderBottom: "1px solid rgba(38,36,33,0.10)" }}>
-          <span style={cab}>Conta</span>
+          <span style={cab}>{vendoEtapa ? "Etapa" : "Conta"}</span>
           <span style={{ ...cab, textAlign: "right" }}>Estimado</span>
           <span style={{ ...cab, textAlign: "right" }}>Realizado</span>
           {!isMobile && <span style={{ ...cab, textAlign: "right" }}>Saldo</span>}
         </div>
-        {f.blocos.map((b) => (
+        {vendoEtapa ? porEtapa.linhas.map((l) => linha("e:" + (l.etapaId || "sem"), l.nome, l, notasDaEtapa(l))) : f.blocos.map((b) => (
           <div key={b.titulo}>
             <div style={{ ...grade, padding: "7px 12px", background: "#fafafa", borderTop: "1px solid rgba(38,36,33,0.10)" }}>
               <span style={{ fontSize: 11.5, fontWeight: 700, color: "#111827" }}>{b.titulo}</span>
@@ -68385,34 +68559,83 @@ function FisicoFinanceiroDoPortal({ ff, isMobile }) {
               <span style={{ ...celula, fontWeight: 700 }}>{num(b.realizado)}</span>
               {!isMobile && <span style={{ ...celula, fontWeight: 700, color: b.saldo < -0.005 ? "#dc2626" : "#4b5563" }}>{num(b.saldo)}</span>}
             </div>
-            {b.linhas.map((l) => (
-              <div key={l.conta} style={{ ...grade, padding: "6px 12px", borderTop: "1px solid rgba(38,36,33,0.06)" }}>
-                <span style={{ fontSize: 12.5, color: "#4b5563", minWidth: 0 }}>{l.conta}</span>
-                <span style={{ ...celula, color: "#6b7280" }}>{num(l.estimado)}</span>
-                <span style={{ ...celula, color: "#111827" }}>{num(l.realizado)}</span>
-                {!isMobile && <span style={{ ...celula, color: l.saldo < -0.005 ? "#dc2626" : "#6b7280" }}>{num(l.saldo)}</span>}
-              </div>
-            ))}
+            {b.linhas.map((l) => linha("c:" + (l.contaId || l.conta), l.conta, l, notasDaConta(l)))}
           </div>
         ))}
-        <div style={{ ...grade, padding: "8px 12px", background: "#fafafa", borderTop: "1px solid rgba(38,36,33,0.10)" }}>
-          <span style={{ fontSize: 11.5, fontWeight: 700, color: "#111827" }}>TOTAL DA OBRA</span>
-          <span style={{ ...celula, fontWeight: 700 }}>{num(f.total.estimado)}</span>
-          <span style={{ ...celula, fontWeight: 700 }}>{num(f.total.realizado)}</span>
-          {!isMobile && <span style={{ ...celula, fontWeight: 700, color: f.total.saldo < -0.005 ? "#dc2626" : "#4b5563" }}>{num(f.total.saldo)}</span>}
-        </div>
+        {(() => { const t = vendoEtapa ? porEtapa.total : f.total; return (
+          <div style={{ ...grade, padding: "8px 12px", background: "#fafafa", borderTop: "1px solid rgba(38,36,33,0.10)" }}>
+            <span style={{ fontSize: 11.5, fontWeight: 700, color: "#111827" }}>TOTAL DA OBRA</span>
+            <span style={{ ...celula, fontWeight: 700 }}>{num(t.estimado)}</span>
+            <span style={{ ...celula, fontWeight: 700 }}>{num(t.realizado)}</span>
+            {!isMobile && <span style={{ ...celula, fontWeight: 700, color: t.saldo < -0.005 ? "#dc2626" : "#4b5563" }}>{num(t.saldo)}</span>}
+          </div>); })()}
       </div>
     </div>
   );
 }
 
-// O que o painel mostra para a escolha feita: o empreendimento inteiro
-// ("todos") ou um módulo, com todos os números dele. Prestação gerada antes
-// dos números por módulo: do módulo só há o físico-financeiro e a linha do
-// quadro (completo = false).
-function mtVistaDoPainel(resumo, sel) {
+// Módulos futuros: os que não são o do investidor e cuja obra ainda não
+// começou (sem data de início, ou início depois de hoje). Viram um botão só.
+function mtModulosFuturos(resumo, obraId, hoje) {
+  const h = hoje || new Date().toISOString().slice(0, 10);
+  return ((resumo || {}).modulos || []).filter((m) => m && m.id !== obraId && !(m.inicio && String(m.inicio).slice(0, 10) <= h));
+}
+// Soma de vários módulos: físico-financeiro conta a conta, séries mês a mês
+// (o acumulado do fluxo de caixa é refeito) e os contratos juntos.
+function mtSomarVistas(vistas, nome) {
+  const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
+  const somaCampos = (alvo, x, campos) => { for (const c of campos) alvo[c] = r2((alvo[c] || 0) + (Number(x && x[c]) || 0)); };
+  const ordem = (a, b) => { const pa = /^\d{4}-\d{2}/.test(a) ? 1 : 0, pb = /^\d{4}-\d{2}/.test(b) ? 1 : 0; return pa - pb || String(a).localeCompare(String(b)); };
+  const CF = ["estimado", "realizado", "aPagar", "saldo"];
+  const ffs = vistas.map((v) => v.ff).filter(Boolean);
+  let ff = null;
+  if (ffs.length) {
+    ff = { regime: ffs[0].regime, total: {}, blocos: [] };
+    for (const f of ffs) {
+      somaCampos(ff.total, f.total, CF);
+      for (const b of f.blocos || []) {
+        let bb = ff.blocos.find((x) => x.titulo === b.titulo);
+        if (!bb) { bb = { titulo: b.titulo, noTotal: b.noTotal, linhas: [] }; ff.blocos.push(bb); }
+        somaCampos(bb, b, CF);
+        for (const l of b.linhas || []) {
+          let ll = bb.linhas.find((x) => x.conta === l.conta);
+          if (!ll) { ll = { conta: l.conta }; bb.linhas.push(ll); }
+          somaCampos(ll, l, CF);
+        }
+      }
+    }
+  }
+  const somaMeses = (listas, campos) => {
+    const por = {}, rot = {};
+    for (const lista of listas) for (const m of lista || []) { por[m.chave] = por[m.chave] || {}; rot[m.chave] = m.rotulo; somaCampos(por[m.chave], m, campos); }
+    return Object.keys(por).sort(ordem).map((k) => ({ chave: k, rotulo: rot[k], ...por[k] }));
+  };
+  const cms = vistas.map((v) => v.cm).filter(Boolean), rms = vistas.map((v) => v.rm).filter(Boolean), fcs = vistas.map((v) => v.fc).filter(Boolean);
+  const cm = cms.length ? { regime: cms[0].regime, series: cms[0].series, meses: somaMeses(cms.map((c) => c.meses), ["pago", "vencido", "aberto", "custo"]) } : null;
+  const rm = rms.length ? { meses: somaMeses(rms.map((c) => c.meses), ["recebido", "firme", "assinado", "assinar", "estimativa"]),
+    total: { recebido: r2(rms.reduce((t, c) => t + (Number((c.total || {}).recebido) || 0), 0)) }, marcos: [] } : null;
+  let fc = null;
+  if (fcs.length) {
+    const CL = ["custoRealizado", "custoARealizar", "recebido", "recebimentoPrevisto", "resultado"];
+    let acum = 0;
+    const linhas = somaMeses(fcs.map((c) => c.linhas), CL).map((l) => { acum = r2(acum + (l.resultado || 0)); return { ...l, acumulado: acum }; });
+    const total = {};
+    for (const c of fcs) somaCampos(total, c.total, CL);
+    fc = { mesHoje: fcs[0].mesHoje, linhas, total };
+  }
+  return { ff, cm, rm, fc, contratos: [].concat(...vistas.map((v) => v.contratos || [])), nome: nome || "Módulos Futuros",
+    todos: false, completo: vistas.every((v) => v.completo), futuros: true };
+}
+function mtVistaDoPainel(resumo, sel, obraId, hoje) {
   const r = resumo || {};
   const mods = r.modulos || [];
+  if (sel === "futuros") {
+    const fut = mtModulosFuturos(r, obraId, hoje);
+    const v = mtSomarVistas(fut.map((m) => mtVistaDoPainel(r, m.id)), "Módulos Futuros");
+    const soma = (k) => fut.reduce((t, m) => t + (Number(m[k]) || 0), 0);
+    return { ...v, linha: { id: "futuros", nome: "Módulos Futuros", estimado: soma("estimado"), realizado: soma("realizado"), aPagar: soma("aPagar"),
+      vendasEstimadas: soma("vendasEstimadas"), recebido: soma("recebido"), aReceber: soma("aReceber") }, modulosFuturos: fut };
+  }
   if (!sel || sel === "todos") {
     return { ff: r.ff || null, cm: r.cm || null, rm: r.rm || null, fc: r.fc || null, contratos: r.contratos || [], nome: r.nome || "", todos: true, completo: true };
   }
@@ -68443,9 +68666,17 @@ function PainelDaPrestacao({ resumo, isMobile, obraId }) {
   const mods = r.modulos || [];
   const varios = mods.length > 1;
   const [sel, setSel] = useState(() => mtEscolhaInicial(r, obraId));
-  const vista = mtVistaDoPainel(r, varios ? sel : "todos");
-  const ff = vista.ff, cm = vista.cm, rm = vista.rm, fc = vista.fc;
-  const comp = ff && ff.regime === "competencia";
+  const futuros = varios ? mtModulosFuturos(r, obraId) : [];
+  const idsFuturos = new Set(futuros.map((m) => m.id));
+  const vista = mtVistaDoPainel(r, varios ? sel : "todos", obraId);
+  const ff = vista.ff, cm = vista.cm;
+  // recebimentos e fluxo de caixa: sempre o fluxo completo do empreendimento
+  // (todos os módulos), com as linhas de chamada
+  const rm = varios ? (r.rm || vista.rm) : vista.rm, fc = varios ? (r.fc || vista.fc) : vista.fc;
+  const doEmpreendimento = varios && !vista.todos && !!(r.rm || r.fc);
+  const marcos = (rm && rm.marcos) || [];
+  const obraIdsDaVista = !varios || vista.todos ? null : (vista.futuros ? futuros.map((m) => m.id) : [sel]);
+  const comp = cm && cm.regime === "competencia";
   const hoje = mtHoje();
   const ehDele = varios ? sel === obraId : !!obraId;
   const ffDestaque = ff;
@@ -68475,10 +68706,11 @@ function PainelDaPrestacao({ resumo, isMobile, obraId }) {
   );
   const th = { padding: "6px 8px", fontWeight: 600, color: "#fff", background: "#1e3a5f", whiteSpace: "nowrap", fontSize: 11.5 };
   const td = { padding: "5px 8px", whiteSpace: "nowrap", fontSize: 11.5, borderBottom: "1px solid #f1f5f9" };
-  const fxCusto = comp ? [["custo", MT_AZUL, "Custo realizado"]] : (typeof CP_FAIXAS !== "undefined" ? CP_FAIXAS : []);
+  const fxCusto = comp ? [["custo", MT_AZUL, "Custo (competência)"]] : (typeof CP_FAIXAS !== "undefined" ? CP_FAIXAS : []);
   const fxReceb = typeof CP_FAIXAS_RECEB !== "undefined" ? CP_FAIXAS_RECEB : [];
   const reg = (x) => (x === "competencia" ? "competência" : "caixa");
-  const recebido = rm ? (rm.total || {}).recebido : (vista.linha ? vista.linha.recebido : 0);
+  // os números do topo são da escolha (o módulo, a soma ou o empreendimento)
+  const recebido = vista.rm ? (vista.rm.total || {}).recebido : (vista.linha ? vista.linha.recebido : 0);
   const chip = (ativo) => ({ border: `1px solid ${ativo ? MT_AZUL : "#d1d5db"}`, background: ativo ? MT_AZUL : "#fff", color: ativo ? "#fff" : "#111827",
     borderRadius: 999, padding: "6px 14px", fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" });
   return (
@@ -68487,16 +68719,23 @@ function PainelDaPrestacao({ resumo, isMobile, obraId }) {
         <div data-vk-portal-escolha="1" style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
           <span style={{ fontSize: 12.5, color: "#4b5563", marginRight: 2 }}>Ver os números de</span>
           <button type="button" data-vk-portal-ver="todos" style={chip(sel === "todos")} onClick={() => escolher("todos")}>Empreendimento</button>
-          {mods.filter((m) => temNumeros(m.id)).map((m) => (
+          {mods.filter((m) => temNumeros(m.id) && !idsFuturos.has(m.id)).map((m) => (
             <button key={m.id} type="button" data-vk-portal-ver={m.id} style={chip(sel === m.id)} onClick={() => escolher(m.id)}>
               {m.nome}
             </button>
           ))}
+          {futuros.length > 0 && (
+            <button type="button" data-vk-portal-ver="futuros" style={chip(sel === "futuros")} onClick={() => escolher("futuros")}
+              title={futuros.map((m) => m.nome).join(", ")}>Módulos Futuros</button>
+          )}
         </div>
+      )}
+      {varios && vista.futuros && (
+        <div style={{ fontSize: 12, color: "#4b5563" }}>Somados: {futuros.map((m) => m.nome).join(", ")}.</div>
       )}
       {varios && !vista.todos && !vista.completo && (
         <div style={{ fontSize: 12, color: "#92400e", background: "#fffbeb", border: "1px solid #fde68a", borderRadius: 10, padding: "8px 12px" }}>
-          Desta prestação de contas há, do módulo, só o resumo{(r.ffModulos || {})[sel] ? " e o físico-financeiro" : ""}. Os gráficos e o fluxo de caixa do módulo aparecem a partir da próxima prestação gerada.
+          Desta prestação de contas há, {vista.futuros ? "desses módulos" : "do módulo"}, só o resumo{(r.ffModulos || {})[sel] ? " e o físico-financeiro" : ""}. Os gráficos e o fluxo de caixa {vista.futuros ? "deles" : "do módulo"} aparecem a partir da próxima prestação gerada.
         </div>
       )}
       {varios && !vista.todos && vista.atualizadoEm && (
@@ -68507,8 +68746,8 @@ function PainelDaPrestacao({ resumo, isMobile, obraId }) {
           {num(varios ? (vista.todos ? "Custo estimado (empreendimento)" : `Custo estimado (${nomeModulo})`) : "Custo estimado da obra", mtBRL(ff.total.estimado))}
           {(() => { const rl = (Number(ff.total.realizado) || 0) + (Number(ff.total.aPagar) || 0);
             return num("Custo realizado", mtBRL(rl), pctDe(rl, ff.total.estimado) != null ? `${mtPct(pctDe(rl, ff.total.estimado))} do estimado` : ""); })()}
-          {(rm || vista.linha) && num("Vendas recebidas", mtBRL(recebido))}
-          {fc && num("Resultado projetado", mtBRL(fc.total.resultado), "", fc.total.resultado < 0 ? "#b91c1c" : "#166534")}
+          {(vista.rm || vista.linha) && num("Vendas recebidas", mtBRL(recebido))}
+          {vista.fc && vista.fc.total && num("Resultado projetado", mtBRL(vista.fc.total.resultado), "", vista.fc.total.resultado < 0 ? "#b91c1c" : "#166534")}
         </div>
       )}
 
@@ -68519,7 +68758,7 @@ function PainelDaPrestacao({ resumo, isMobile, obraId }) {
             {ehDele && <span style={{ fontSize: 11, fontWeight: 700, color: MT_AZUL, background: "#eef5ff", borderRadius: 999, padding: "2px 8px" }}>onde está o seu investimento</span>}
           </div>
           <div style={nota}>Quanto do custo estimado já foi realizado, conta a conta. Realizado = pago + a pagar (o que já foi comprado).</div>
-          <FisicoFinanceiroDoPortal ff={ffDestaque} isMobile={isMobile} />
+          <FisicoFinanceiroDoPortal key={String(sel)} ff={ffDestaque} isMobile={isMobile} notas={r.notas || []} estEtapas={r.estEtapas || []} obraIds={obraIdsDaVista} />
         </div>
       )}
 
@@ -68532,9 +68771,9 @@ function PainelDaPrestacao({ resumo, isMobile, obraId }) {
               <thead><tr>{["Módulo", "% realizado", "Custo estimado", "Custo realizado", "Vendas estimadas", "Vendas recebidas", "Vendas a receber"].map((t, j) =>
                 <th key={t} style={{ ...th, textAlign: j > 1 ? "right" : "left" }}>{t}</th>)}</tr></thead>
               <tbody>
-                {mods.map((m) => (
-                  <tr key={m.id} onClick={() => { if (temNumeros(m.id)) escolher(m.id); }}
-                    style={{ ...(m.id === obraId ? { background: "#eef5ff" } : {}), cursor: temNumeros(m.id) ? "pointer" : "default" }}>
+                {[...mods.filter((m) => !idsFuturos.has(m.id)), ...(futuros.length ? [mtVistaDoPainel(r, "futuros", obraId).linha] : [])].map((m) => (
+                  <tr key={m.id} onClick={() => { if (m.id === "futuros" || temNumeros(m.id)) escolher(m.id); }}
+                    style={{ ...(m.id === obraId ? { background: "#eef5ff" } : {}), cursor: (m.id === "futuros" || temNumeros(m.id)) ? "pointer" : "default" }}>
                     <td style={{ ...td, fontWeight: m.id === obraId ? 700 : 400 }}>{m.nome}</td>
                     <td style={td}>{pctDe(realDe(m), m.estimado) != null ? mtPct(pctDe(realDe(m), m.estimado)) : "—"}</td>
                     {[m.estimado, realDe(m), m.vendasEstimadas, m.recebido, m.aReceber].map((v, j) => <td key={j} style={{ ...td, textAlign: "right" }}>{mtBRL(v)}</td>)}
@@ -68553,24 +68792,25 @@ function PainelDaPrestacao({ resumo, isMobile, obraId }) {
 
       {cm && typeof GraficoFluxoMensal === "function" && (
         <div style={caixa}>
-          <div style={sub}>{comp ? "Custos realizados mês a mês" : "Custos mês a mês"}</div>
+          <div style={sub}>{comp ? "Custos mês a mês (competência)" : "Custos mês a mês"}</div>
+          {comp && <div style={nota}>Cada custo no mês em que a compra foi feita.</div>}
           <GraficoFluxoMensal fluxo={{ meses: cm.meses }} hojeIso={hoje} series={cm.series} faixas={fxCusto} uid={"inv-cm-" + String(sel).replace(/[^a-z0-9]/gi, "")} />
           {legenda(fxCusto, cm.meses)}
         </div>
       )}
       {rm && typeof GraficoFluxoMensal === "function" && (
         <div style={caixa}>
-          <div style={sub}>Recebimentos mês a mês</div>
+          <div style={sub}>Recebimentos mês a mês{doEmpreendimento ? " — empreendimento (todos os módulos)" : ""}</div>
           <div style={nota}>Contratos realizados e vendas estimadas, baseadas na procura e nos novos cadastros de clientes.</div>
-          <GraficoFluxoMensal fluxo={{ meses: rm.meses }} hojeIso={hoje} faixas={fxReceb} marcos={rm.marcos || []} uid={"inv-rm-" + String(sel).replace(/[^a-z0-9]/gi, "")} />
+          <GraficoFluxoMensal fluxo={{ meses: rm.meses }} hojeIso={hoje} faixas={fxReceb} marcos={marcos} uid="inv-rm" />
           {legenda(fxReceb, rm.meses)}
         </div>
       )}
       {fc && typeof GraficoSaldoAcumulado === "function" && (
         <div style={caixa}>
-          <div style={sub}>Fluxo de caixa livre</div>
-          <div style={nota}>Barras: o resultado de cada mês. Linha: o saldo acumulado {vista.todos ? "do empreendimento" : "do módulo"} — a dinâmica entre os períodos de investimento e de vendas.</div>
-          <div style={{ overflowX: "auto" }}><GraficoSaldoAcumulado linhas={fc.linhas} mesHoje={fc.mesHoje} /></div>
+          <div style={sub}>Fluxo de caixa livre{doEmpreendimento ? " — empreendimento (todos os módulos)" : ""}</div>
+          <div style={nota}>Barras: o resultado de cada mês. Linha: o saldo acumulado {varios || vista.todos ? "do empreendimento" : "da obra"} — a dinâmica entre os períodos de investimento e de vendas.</div>
+          <div style={{ overflowX: "auto" }}><GraficoSaldoAcumulado linhas={fc.linhas} mesHoje={fc.mesHoje} marcos={marcos} /></div>
           <details style={{ marginTop: 10 }}>
             <summary style={{ cursor: "pointer", fontSize: 12.5, fontWeight: 600, color: "#374151" }}>Ver mês a mês</summary>
             <div style={{ overflowX: "auto", marginTop: 8 }}>
@@ -68623,7 +68863,7 @@ function PainelDaPrestacao({ resumo, isMobile, obraId }) {
         </div>
       )}
 
-      {vista.todos && r.procura && r.procura.total > 0 && (
+      {r.procura && r.procura.total > 0 && (
         <div style={caixa} data-vk-portal-procura="1">
           <div style={sub}>Procura</div>
           <div style={nota}>Cadastros de interessados pelo site{r.procura.de ? `, de ${mtDataBR(r.procura.de)} a ${mtDataBR(r.procura.ate)}` : ""}.</div>
@@ -68632,9 +68872,12 @@ function PainelDaPrestacao({ resumo, isMobile, obraId }) {
             {num("Últimos 7 dias", String(r.procura.ultimos7))}
             {(r.procura.porStatus || []).filter((x) => x.n > 0).slice(0, 2).map((x) => <div key={x.status} style={{ display: "grid" }}>{num(x.status, String(x.n))}</div>)}
           </div>
+          {(r.procura.serie || []).length > 0 && typeof GraficoProcura === "function" && (
+            <div style={{ marginTop: 12 }}><GraficoProcura resumo={r.procura} /></div>
+          )}
         </div>
       )}
-      <div style={{ fontSize: 11.5, color: "#6b7280" }}>Despesas no regime de {reg((r.param || {}).despesa)}, entradas no regime de {reg((r.param || {}).entrada)}. A lista das notas e os comprovantes estão no PDF da prestação de contas.</div>
+      <div style={{ fontSize: 11.5, color: "#6b7280" }}>Despesas no regime de {reg((r.param || {}).despesa)}, entradas no regime de {reg((r.param || {}).entrada)}. {(r.notas || []).length ? "Clique numa conta ou etapa do físico-financeiro para ver as notas e baixar os papéis." : "A lista das notas e os comprovantes estão no PDF da prestação de contas."}</div>
     </div>
   );
 }

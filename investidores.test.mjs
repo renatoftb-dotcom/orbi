@@ -15,9 +15,9 @@ const M = new Function(src.slice(a, b) + `
 
 // o painel do portal: a escolha do módulo e o link de baixar
 const fatia = (de, ate) => { const i = src.indexOf(de), j = src.indexOf(ate, i); if (i < 0 || j < 0) throw new Error("trecho não encontrado: " + de); return src.slice(i, j); };
-const P = new Function(fatia("function mtVistaDoPainel", "// Os números e gráficos da última prestação") + fatia("function mtLinkParaBaixar", "// ── O portal do investidor")
-  + fatia("function mtFFRealizado", "// O físico-financeiro no portal")
-  + "\nreturn { mtVistaDoPainel, mtEscolhaInicial, mtLinkParaBaixar, mtFFRealizado };")();
+const P = new Function(fatia("function mtModulosFuturos", "// Os números e gráficos da última prestação") + fatia("function mtLinkParaBaixar", "// ── O portal do investidor")
+  + fatia("function mtFFRealizado", "// A relação de custo por nota de uma conta")
+  + "\nreturn { mtVistaDoPainel, mtEscolhaInicial, mtLinkParaBaixar, mtFFRealizado, mtFFPorEtapa, mtModulosFuturos, mtSomarVistas };")();
 
 const testes = [];
 const teste = (nome, fn) => testes.push([nome, fn]);
@@ -175,6 +175,36 @@ teste("portal: físico-financeiro com realizado = pago + a pagar, sem o grupo fo
   assert.deepStrictEqual(f.blocos.map((b) => [b.titulo, b.realizado, b.saldo]), [["Materiais", 300, 300]]);
   assert.deepStrictEqual(f.blocos[0].linhas[0], { conta: "Material", estimado: 600, realizado: 300, saldo: 300 });
   assert.strictEqual(P.mtFFRealizado(null), null);
+});
+
+teste("portal: módulos que não começaram (e não são o do investidor) viram \"Módulos Futuros\", somados", () => {
+  const ff = (e, r, linhas) => ({ regime: "caixa", total: { estimado: e, realizado: r, aPagar: 0, saldo: e - r }, blocos: [{ titulo: "MATERIAL", noTotal: true, estimado: e, realizado: r, aPagar: 0, saldo: e - r, linhas }] });
+  const resumo = {
+    modulos: [{ id: "m1", nome: "Módulo 1", inicio: "2026-06-01", estimado: 300, realizado: 150 }, { id: "la", nome: "Lotes Alvará", estimado: 100, realizado: 40, recebido: 0 },
+      { id: "inf", nome: "Infraestrutura", estimado: 50, realizado: 10, recebido: 0 }, { id: "m2", nome: "Módulo 2", inicio: "2027-04-01", estimado: 200, realizado: 0 }],
+    porModulo: {
+      la: { nome: "Lotes Alvará", ff: ff(100, 40, [{ conta: "Taxas", estimado: 100, realizado: 40, aPagar: 0, saldo: 60 }]),
+        fc: { mesHoje: "2026-12", total: { resultado: -40 }, linhas: [{ chave: "2026-11", rotulo: "nov/26", resultado: -40 }] }, contratos: [] },
+      inf: { nome: "Infraestrutura", ff: ff(50, 10, [{ conta: "Taxas", estimado: 50, realizado: 10, aPagar: 0, saldo: 40 }]),
+        fc: { mesHoje: "2026-12", total: { resultado: -10 }, linhas: [{ chave: "pre", rotulo: "Pré-obra", resultado: -5 }, { chave: "2026-11", rotulo: "nov/26", resultado: -5 }] }, contratos: [] },
+    } };
+  const fut = P.mtModulosFuturos(resumo, "m1", "2026-12-02").map((m) => m.id);
+  assert.deepStrictEqual(fut, ["la", "inf", "m2"]);
+  // quando o Módulo 2 começar, sai dos futuros
+  assert.deepStrictEqual(P.mtModulosFuturos(resumo, "m1", "2027-04-02").map((m) => m.id), ["la", "inf"]);
+  const v = P.mtVistaDoPainel(resumo, "futuros", "m1", "2027-04-02");
+  assert.deepStrictEqual([v.ff.total.estimado, v.ff.total.realizado, v.ff.blocos[0].linhas[0].realizado], [150, 50, 50]);
+  assert.deepStrictEqual(v.fc.linhas.map((l) => [l.chave, l.resultado, l.acumulado]), [["pre", -5, -5], ["2026-11", -45, -50]]);
+  assert.deepStrictEqual([v.linha.estimado, v.linha.realizado, v.nome, v.futuros], [150, 50, "Módulos Futuros", true]);
+});
+
+teste("portal: físico-financeiro por etapa — estimado da etapa e realizado = soma das notas, do módulo escolhido", () => {
+  const est = [{ obraId: "m1", etapaId: "fundacao", nome: "Fundação", estimado: 1000 }, { obraId: "m2", etapaId: "fundacao", nome: "Fundação", estimado: 500 }];
+  const notas = [{ obraId: "m1", etapaId: "fundacao", etapa: "Fundação", valor: 300 }, { obraId: "m1", etapaId: "", etapa: "Sem etapa", valor: 50 }, { obraId: "m2", etapaId: "fundacao", valor: 70 }];
+  const m1 = P.mtFFPorEtapa(est, notas, ["m1"]);
+  assert.deepStrictEqual(m1.linhas.map((l) => [l.etapaId, l.estimado, l.realizado, l.saldo]), [["fundacao", 1000, 300, 700], ["", 0, 50, -50]]);
+  assert.deepStrictEqual(m1.total, { estimado: 1000, realizado: 350, saldo: 650 });
+  assert.strictEqual(P.mtFFPorEtapa(est, notas, null).total.realizado, 420);
 });
 
 teste("portal: o link curto do papel baixa com &baixar=1", () => {
