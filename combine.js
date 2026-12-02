@@ -72,6 +72,8 @@ const ORDER = [
   // typeof PropostaPreview !== "undefined" check passe na inicialização
   // (ordem importa pra const declarations).
   "modelo-padrao.jsx",
+  // proposta-word.jsx: "Gerar Word" — a proposta da tela em .docx editável
+  "proposta-word.jsx",
   "modelos-registry.jsx",
   // template-edicao.jsx vem antes de orcamento-teste.jsx pq esta usa
   // <TemplateEdicao /> diretamente.

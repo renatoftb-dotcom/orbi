@@ -182,6 +182,8 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
   // Estado do modal de confirmação de salvar + aviso de proposta salva
   const [confirmSalvar, setConfirmSalvar] = useState(false);
   const [propostaInfo, setPropostaInfo] = useState(propostaReadOnly || null);
+  // "Gerar Word" em andamento (estado aqui em cima: hooks antes do return cedo)
+  const [gerandoWord, setGerandoWord] = useState(false);
 
   // Com a proposta já salva, a pessoa terminou: "Voltar" a leva para os
   // projetos do cliente, com a proposta lá. Enquanto ela ainda está montando
@@ -1152,6 +1154,23 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
     } catch(e) { console.error(e); dialogo.alertar({ titulo: "Erro ao gerar PDF", mensagem: e.message, tipo: "erro" }); }
   };
 
+  // "Gerar Word": a proposta como está na tela, em .docx editável
+  const baixarWord = async (ev) => {
+    if (gerandoWord) return;
+    const raiz = ev && ev.currentTarget && ev.currentTarget.closest(".vk-prev-editorial, .vk-prev-direto");
+    setGerandoWord(true);
+    try {
+      // espera o "Gerando…" aparecer antes de ler a tela
+      await new Promise((r) => setTimeout(r, 30));
+      await gerarWordDaProposta(raiz, `proposta-${(clienteNome || "cliente").replace(/[^a-zA-Z0-9]/g, "_")}`);
+    } catch (e) {
+      console.error("[gerar-word]", e);
+      if (typeof dialogo !== "undefined" && dialogo.alertar) dialogo.alertar({ titulo: "Não foi possível gerar o Word", mensagem: String((e && e.message) || e), tipo: "erro" });
+    } finally {
+      setGerandoWord(false);
+    }
+  };
+
   // Dispatcher: decide entre Puppeteer (novo, espelho da preview) e
   // Legacy (jsPDF, hard-coded). Ver bloco de comentários acima das
   // duas funções pra detalhes da estratégia.
@@ -1538,6 +1557,11 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
               ✎ Editar
             </button>
           )}
+          <button type="button" data-vk-gerar-word="1" disabled={gerandoWord} onClick={baixarWord}
+            title="Baixa a proposta em Word (.docx) para editar"
+            style={{ background:"#fff", border:"1px solid rgba(38,36,33,0.2)", borderRadius: 12, padding:"7px 14px", fontSize:13, fontWeight:500, cursor: gerandoWord ? "wait" : "pointer", opacity: gerandoWord ? 0.6 : 1, fontFamily:"inherit", color:"#262421" }}>
+            {gerandoWord ? "Gerando…" : "Gerar Word"}
+          </button>
           {(propostaInfo || lockEdicao) ? (
             <button data-tutorial-id="botao-gerar-pdf" onClick={handlePdf} style={{ background:"#111", border:"none", borderRadius: 12, padding:"8px 22px", fontSize:13, fontWeight:600, cursor:"pointer", fontFamily:"inherit", color:"#fff" }}>
               Gerar PDF
@@ -2138,7 +2162,7 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
 
         {/* Aviso de proposta salva (após salvar) — não mostrar se já tem lockEdicao */}
         {!lockEdicao && propostaInfo && (
-          <div style={{
+          <div className="no-print" style={{
             background:"#f0fdf4", border:"1px solid #bbf7d0", borderRadius: 12,
             padding:"10px 14px", marginBottom:16,
             display:"flex", alignItems:"center", justifyContent:"space-between", gap:12,
@@ -2184,6 +2208,11 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
               ✎ Editar
             </button>
           )}
+          <button type="button" data-vk-gerar-word="1" disabled={gerandoWord} onClick={baixarWord}
+            title="Baixa a proposta em Word (.docx) para editar"
+            style={{ background:"#fff", border:"1px solid rgba(38,36,33,0.2)", borderRadius: 12, padding:"7px 14px", fontSize:13, fontWeight:500, cursor: gerandoWord ? "wait" : "pointer", opacity: gerandoWord ? 0.6 : 1, fontFamily:"inherit", color:"#262421" }}>
+            {gerandoWord ? "Gerando…" : "Gerar Word"}
+          </button>
           {(propostaInfo || lockEdicao) ? (
             <button data-tutorial-id="botao-gerar-pdf" onClick={handlePdf} style={{ background:C, border:"none", borderRadius: 12, padding:"8px 22px", fontSize:13, fontWeight:600, cursor:"pointer", fontFamily:"inherit", color:"#fff" }}>
               Gerar PDF
