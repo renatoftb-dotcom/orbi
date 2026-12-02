@@ -3977,5 +3977,28 @@ teste("resumo da prestação para o investidor: números e séries, sem nota, fo
   assert.strictEqual(modulo.resumoDaPrestacaoParaInvestidor({}, { fcPC: { erro: "sem data" } }).fc, null);
 });
 
+teste("resumo para o investidor: cada módulo com todos os números (para escolher no portal)", () => {
+  const ff = (r) => ({ regime: "caixa", total: { estimado: 100, realizado: r, aPagar: 0, saldo: 100 - r }, blocos: [] });
+  const porModulo = {
+    o1: { nome: "Módulo 1", ffPC: ff(40), cmPC: { regime: "caixa", series: ["pago"], meses: [{ chave: "2026-11", rotulo: "nov/26", pago: 40 }] },
+      rmPC: { meses: [{ chave: "2026-12", rotulo: "dez/26", recebido: 10 }], total: { recebido: 10 }, marcos: [] },
+      fcPC: { mesHoje: "2026-11", total: { custoRealizado: 40, custoARealizar: 60, recebido: 10, recebimentoPrevisto: 200, resultado: 110 }, linhas: [] },
+      ctPC: [{ unidade: "Módulo 1 · Casa 01", comprador: "Fulano", total: 200, recebido: 10, aReceber: 190 }] },
+    o2: { nome: "Módulo 2", ffPC: ff(5) },
+  };
+  const r = modulo.resumoDaPrestacaoParaInvestidor({ abrangencia: "todos" }, { ffPC: ff(45) }, "Todos", { porModulo });
+  assert.deepStrictEqual(Object.keys(r.porModulo), ["o1", "o2"]);
+  assert.strictEqual(r.porModulo.o1.ff.total.realizado, 40);
+  assert.strictEqual(r.porModulo.o1.cm.meses[0].pago, 40);
+  assert.strictEqual(r.porModulo.o1.rm.total.recebido, 10);
+  assert.strictEqual(r.porModulo.o1.fc.total.resultado, 110);
+  assert.deepStrictEqual(r.porModulo.o1.contratos.map((c) => c.unidade), ["Casa 01"]);
+  assert.ok(!/Fulano/.test(JSON.stringify(r)));
+  // módulo sem séries: só o físico-financeiro, o resto vazio
+  assert.deepStrictEqual([r.porModulo.o2.cm, r.porModulo.o2.rm, r.porModulo.o2.fc, r.porModulo.o2.contratos], [null, null, null, []]);
+  // o físico-financeiro de cada módulo continua em ffModulos (portal antigo)
+  assert.strictEqual(r.ffModulos.o2.ff.total.realizado, 5);
+});
+
 console.log(`\n${passou} passou, ${falhou} falhou`);
 if (falhou) process.exit(1);

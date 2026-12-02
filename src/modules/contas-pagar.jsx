@@ -4892,10 +4892,28 @@ function resumoDaPrestacaoParaInvestidor(param, dados, nome, extras) {
   const resumoFF = (f) => (f ? { regime: f.regime, total: { estimado: red(f.total.estimado), realizado: red(f.total.realizado), aPagar: red(f.total.aPagar), saldo: red(f.total.saldo) },
     blocos: (f.blocos || []).map((b) => ({ titulo: b.titulo, noTotal: !!b.noTotal, estimado: red(b.estimado), realizado: red(b.realizado), aPagar: red(b.aPagar), saldo: red(b.saldo),
       linhas: (b.linhas || []).map((l) => ({ conta: l.conta, estimado: red(l.estimado), realizado: red(l.realizado), aPagar: red(l.aPagar), saldo: red(l.saldo) })) })) } : null);
+  const resumoCM = (c) => (c && (c.meses || []).length ? { regime: c.regime, series: c.series, meses: meses(c.meses, ["pago", "vencido", "aberto", "custo"]) } : null);
+  const resumoRM = (r) => (r && (r.meses || []).length ? { meses: meses(r.meses, ["recebido", "firme", "assinado", "assinar", "estimativa"]), total: { recebido: red((r.total || {}).recebido) },
+    marcos: (r.marcos || []).map((m) => ({ chave: m.chave, rotulo: m.rotulo, ...(m.dx ? { dx: m.dx } : {}), ...(m.dy ? { dy: m.dy } : {}) })) } : null);
+  const resumoFC = (f) => (f && !f.erro && f.total ? { mesHoje: f.mesHoje, total: { custoRealizado: red(f.total.custoRealizado), custoARealizar: red(f.total.custoARealizar), recebido: red(f.total.recebido),
+    recebimentoPrevisto: red(f.total.recebimentoPrevisto), resultado: red(f.total.resultado) },
+    linhas: (f.linhas || []).map((l) => ({ chave: l.chave, rotulo: l.rotulo, custoRealizado: red(l.custoRealizado), custoARealizar: red(l.custoARealizar),
+      recebido: red(l.recebido), recebimentoPrevisto: red(l.recebimentoPrevisto), resultado: red(l.resultado), acumulado: red(l.acumulado) })) } : null);
+  // os contratos de venda, sem o comprador (é dado dele, não do investidor)
+  const resumoCT = (lista) => (lista || []).map((c) => ({ unidade: String(c.unidade || "").split(" · ").pop(), total: red(c.total), recebido: red(c.recebido), aReceber: red(c.aReceber),
+    financiamento: red(c.financiamento), financiamentoEm: c.financiamentoEm || "", pendente: !!c.pendente }));
   const ffModulos = {};
   for (const id of Object.keys(x.ffModulos || {})) {
     const m = x.ffModulos[id];
     if (m && m.ff) ffModulos[id] = { nome: m.nome || "", ff: resumoFF(m.ff) };
+  }
+  // cada módulo com todos os números dele (o investidor escolhe qual ver)
+  const porModulo = {};
+  for (const id of Object.keys(x.porModulo || {})) {
+    const m = x.porModulo[id];
+    if (!m) continue;
+    porModulo[id] = { nome: m.nome || "", ff: resumoFF(m.ffPC), cm: resumoCM(m.cmPC), rm: resumoRM(m.rmPC), fc: resumoFC(m.fcPC), contratos: resumoCT(m.ctPC) };
+    if (!ffModulos[id] && porModulo[id].ff) ffModulos[id] = { nome: porModulo[id].nome, ff: porModulo[id].ff };
   }
   const pr = d.prPC;
   return {
@@ -4903,18 +4921,13 @@ function resumoDaPrestacaoParaInvestidor(param, dados, nome, extras) {
     param: { despesa: p.despesa || "caixa", entrada: p.entrada || "caixa", inicio: p.inicio || "", termino: p.termino || "", abrangencia: p.abrangencia || "modulo" },
     ff: resumoFF(ff),
     ffModulos,
-    cm: cm && (cm.meses || []).length ? { regime: cm.regime, series: cm.series, meses: meses(cm.meses, ["pago", "vencido", "aberto", "custo"]) } : null,
-    rm: rm && (rm.meses || []).length ? { meses: meses(rm.meses, ["recebido", "firme", "assinado", "assinar", "estimativa"]), total: { recebido: red((rm.total || {}).recebido) },
-      marcos: (rm.marcos || []).map((m) => ({ chave: m.chave, rotulo: m.rotulo, ...(m.dx ? { dx: m.dx } : {}), ...(m.dy ? { dy: m.dy } : {}) })) } : null,
-    fc: fc && !fc.erro ? { mesHoje: fc.mesHoje, total: { custoRealizado: red(fc.total.custoRealizado), custoARealizar: red(fc.total.custoARealizar), recebido: red(fc.total.recebido),
-      recebimentoPrevisto: red(fc.total.recebimentoPrevisto), resultado: red(fc.total.resultado) },
-      linhas: (fc.linhas || []).map((l) => ({ chave: l.chave, rotulo: l.rotulo, custoRealizado: red(l.custoRealizado), custoARealizar: red(l.custoARealizar),
-        recebido: red(l.recebido), recebimentoPrevisto: red(l.recebimentoPrevisto), resultado: red(l.resultado), acumulado: red(l.acumulado) })) } : null,
+    porModulo,
+    cm: resumoCM(cm),
+    rm: resumoRM(rm),
+    fc: resumoFC(fc),
     modulos: (mods || []).map((m) => ({ id: m.id, nome: m.nome, estimado: red(m.estimado), realizado: red(m.realizado), aPagar: red(m.aPagar), saldo: red(m.saldo),
       vendasEstimadas: red(m.vendasEstimadas), recebido: red(m.recebido), aReceber: red(m.aReceber) })),
-    // os contratos de venda, sem o comprador (é dado dele, não do investidor)
-    contratos: (d.ctPC || []).map((c) => ({ unidade: String(c.unidade || "").split(" · ").pop(), total: red(c.total), recebido: red(c.recebido), aReceber: red(c.aReceber),
-      financiamento: red(c.financiamento), financiamentoEm: c.financiamentoEm || "", pendente: !!c.pendente })),
+    contratos: resumoCT(d.ctPC),
     procura: pr ? { total: Number(pr.total) || 0, ultimos7: Number(pr.ultimos7) || 0, de: pr.de || "", ate: pr.ate || "",
       porStatus: (pr.porStatus || []).map((s) => ({ status: s.status, n: Number(s.n) || 0 })), meses: (pr.meses || []).map((m) => ({ mes: m.mes, n: Number(m.n) || 0 })) } : null,
   };
@@ -6699,19 +6712,29 @@ function BaseDeDados({ obras, clientes, prestadores, insumos, lancamentos, isMob
     if (!aoGuardarPrestacao || !pv) return;
     try {
       const nome = (pv.dados && pv.dados.nomePC) || (obraDaPrestacao && obraDaPrestacao.nome) || "";
-      // o físico-financeiro de cada módulo, para o investidor ver o dele
-      const ffModulos = {};
+      // cada módulo com todos os números dele (físico-financeiro, custos e
+      // recebimentos mês a mês, fluxo de caixa e contratos): no portal o
+      // investidor escolhe o módulo e vê tudo daquele módulo
+      const porModulo = {};
       const todos = !!(pv.param && pv.param.abrangencia === "todos" && temModulos);
       if (todos) {
         for (const m of listaModulos) {
           if (!m || !m.id) continue;
-          const dm = ((pv.param.datasModulos || {})[m.id]) || {};
-          ffModulos[m.id] = { nome: m.nome || "", ff: fisicoFinanceiroDaPrestacao(m, { inicio: dm.inicio || "", termino: dm.termino || "", regime: pv.param.despesa }) };
+          try {
+            const dm = ((pv.param.datasModulos || {})[m.id]) || {};
+            const opM = { inicio: dm.inicio || "", termino: dm.termino || "" };
+            porModulo[m.id] = { nome: m.nome || "",
+              ffPC: fisicoFinanceiroDaPrestacao(m, { ...opM, regime: pv.param.despesa }),
+              cmPC: custosMensais(m, { ...opM, regime: pv.param.despesa }),
+              rmPC: { ...recebimentosMensais(m, { ...opM, regime: pv.param.entrada }), marcos: cpMarcosManuais(marcosAtuais, m.id) },
+              fcPC: fluxoDeCaixaDaObra(m, { ...opM, regime: pv.param.despesa }),
+              ctPC: contratosFirmes(m) };
+          } catch (e) { /* módulo sem os números completos: fica de fora da escolha */ }
         }
-      } else if (obraDaPrestacao && pv.dados && pv.dados.ffPC) {
-        ffModulos[obraDaPrestacao.id] = { nome: obraDaPrestacao.nome || "", ff: pv.dados.ffPC };
+      } else if (obraDaPrestacao && pv.dados) {
+        porModulo[obraDaPrestacao.id] = { nome: obraDaPrestacao.nome || "", ...pv.dados };
       }
-      aoGuardarPrestacao(chaveDosMarcos(pv.param), resumoDaPrestacaoParaInvestidor(pv.param, pv.dados, nome, { ffModulos }));
+      aoGuardarPrestacao(chaveDosMarcos(pv.param), resumoDaPrestacaoParaInvestidor(pv.param, pv.dados, nome, { porModulo }));
     } catch (e) { /* a prestação sai mesmo sem guardar o resumo */ }
   }
   // de quem são as linhas de chamada: do empreendimento inteiro ou da obra

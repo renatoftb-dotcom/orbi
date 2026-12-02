@@ -13,6 +13,11 @@ const M = new Function(src.slice(a, b) + `
   return { valorPorExtenso, dataPorExtenso, mtSomarMeses, mtDias, mutuoVencimento, mutuoQuitacaoEm, mutuoResumo, mutuoTotais,
     documentoDoContrato, documentoDaNota, mutuoPendencias, novoInvestidor, clienteComInvestidor, clienteSemInvestidor, mtValor, curvaDoMutuo, resumoDaPrestacaoDoInvestidor, mutuoInicio };`)();
 
+// o painel do portal: a escolha do módulo e o link de baixar
+const fatia = (de, ate) => { const i = src.indexOf(de), j = src.indexOf(ate, i); if (i < 0 || j < 0) throw new Error("trecho não encontrado: " + de); return src.slice(i, j); };
+const P = new Function(fatia("function mtVistaDoPainel", "// Os números e gráficos da última prestação") + fatia("function mtLinkParaBaixar", "// ── O portal do investidor")
+  + "\nreturn { mtVistaDoPainel, mtEscolhaInicial, mtLinkParaBaixar };")();
+
 const testes = [];
 const teste = (nome, fn) => testes.push([nome, fn]);
 const texto = (doc) => doc.blocos.map((x) => x.x || (x.runs || []).map((r) => r.x).join("") || (x.linhas || []).join(" ")).join("\n");
@@ -134,6 +139,32 @@ teste("sem o crédito informado, o prazo conta do lançamento no sistema; com el
 });
 
 let ok = 0, falhou = 0;
+teste("portal: o investidor escolhe o módulo e vê todos os números dele", () => {
+  const ff = (r) => ({ regime: "caixa", total: { estimado: 100, realizado: r, aPagar: 0, saldo: 100 - r }, blocos: [] });
+  const resumo = { nome: "Jacarezinho — todos", ff: ff(45), cm: { meses: [1] }, rm: { meses: [1], total: { recebido: 9 } }, fc: { linhas: [] }, contratos: [{ unidade: "A" }, { unidade: "B" }],
+    modulos: [{ id: "m1", nome: "Módulo 1", recebido: 7 }, { id: "m2", nome: "Módulo 2", recebido: 2 }],
+    porModulo: { m1: { nome: "Módulo 1", ff: ff(40), cm: { meses: [2] }, rm: null, fc: { linhas: [3] }, contratos: [{ unidade: "A" }] } },
+    ffModulos: { m1: { nome: "Módulo 1", ff: ff(40) }, m2: { nome: "Módulo 2", ff: ff(5) } } };
+  // abre no módulo dele
+  assert.strictEqual(P.mtEscolhaInicial(resumo, "m1"), "m1");
+  assert.strictEqual(P.mtEscolhaInicial(resumo, ""), "todos");
+  assert.strictEqual(P.mtEscolhaInicial({ ...resumo, modulos: [resumo.modulos[0]] }, "m1"), "todos");
+  // empreendimento inteiro
+  const t = P.mtVistaDoPainel(resumo, "todos");
+  assert.deepStrictEqual([t.ff.total.realizado, t.contratos.length, t.todos], [45, 2, true]);
+  // módulo 1: tudo do módulo
+  const m1 = P.mtVistaDoPainel(resumo, "m1");
+  assert.deepStrictEqual([m1.ff.total.realizado, m1.cm.meses[0], m1.fc.linhas[0], m1.contratos.length, m1.completo, m1.nome], [40, 2, 3, 1, true, "Módulo 1"]);
+  // módulo 2 de prestação antiga: só o físico-financeiro e a linha do quadro
+  const m2 = P.mtVistaDoPainel(resumo, "m2");
+  assert.deepStrictEqual([m2.ff.total.realizado, m2.cm, m2.fc, m2.contratos.length, m2.completo, m2.linha.recebido], [5, null, null, 0, false, 2]);
+});
+
+teste("portal: o link curto do papel baixa com &baixar=1", () => {
+  assert.strictEqual(P.mtLinkParaBaixar("https://api.x/api/arquivos/abrir?t=abc"), "https://api.x/api/arquivos/abrir?t=abc&baixar=1");
+  assert.strictEqual(P.mtLinkParaBaixar("https://res.cloudinary.com/x.pdf"), "https://res.cloudinary.com/x.pdf");
+});
+
 for (const [nome, fn] of testes) {
   try { fn(); ok++; console.log("  ok  " + nome); }
   catch (e) { falhou++; console.log("  FALHOU  " + nome + "\n        " + (e && e.message)); }

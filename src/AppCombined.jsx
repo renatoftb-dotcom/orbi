@@ -41807,10 +41807,28 @@ function resumoDaPrestacaoParaInvestidor(param, dados, nome, extras) {
   const resumoFF = (f) => (f ? { regime: f.regime, total: { estimado: red(f.total.estimado), realizado: red(f.total.realizado), aPagar: red(f.total.aPagar), saldo: red(f.total.saldo) },
     blocos: (f.blocos || []).map((b) => ({ titulo: b.titulo, noTotal: !!b.noTotal, estimado: red(b.estimado), realizado: red(b.realizado), aPagar: red(b.aPagar), saldo: red(b.saldo),
       linhas: (b.linhas || []).map((l) => ({ conta: l.conta, estimado: red(l.estimado), realizado: red(l.realizado), aPagar: red(l.aPagar), saldo: red(l.saldo) })) })) } : null);
+  const resumoCM = (c) => (c && (c.meses || []).length ? { regime: c.regime, series: c.series, meses: meses(c.meses, ["pago", "vencido", "aberto", "custo"]) } : null);
+  const resumoRM = (r) => (r && (r.meses || []).length ? { meses: meses(r.meses, ["recebido", "firme", "assinado", "assinar", "estimativa"]), total: { recebido: red((r.total || {}).recebido) },
+    marcos: (r.marcos || []).map((m) => ({ chave: m.chave, rotulo: m.rotulo, ...(m.dx ? { dx: m.dx } : {}), ...(m.dy ? { dy: m.dy } : {}) })) } : null);
+  const resumoFC = (f) => (f && !f.erro && f.total ? { mesHoje: f.mesHoje, total: { custoRealizado: red(f.total.custoRealizado), custoARealizar: red(f.total.custoARealizar), recebido: red(f.total.recebido),
+    recebimentoPrevisto: red(f.total.recebimentoPrevisto), resultado: red(f.total.resultado) },
+    linhas: (f.linhas || []).map((l) => ({ chave: l.chave, rotulo: l.rotulo, custoRealizado: red(l.custoRealizado), custoARealizar: red(l.custoARealizar),
+      recebido: red(l.recebido), recebimentoPrevisto: red(l.recebimentoPrevisto), resultado: red(l.resultado), acumulado: red(l.acumulado) })) } : null);
+  // os contratos de venda, sem o comprador (é dado dele, não do investidor)
+  const resumoCT = (lista) => (lista || []).map((c) => ({ unidade: String(c.unidade || "").split(" · ").pop(), total: red(c.total), recebido: red(c.recebido), aReceber: red(c.aReceber),
+    financiamento: red(c.financiamento), financiamentoEm: c.financiamentoEm || "", pendente: !!c.pendente }));
   const ffModulos = {};
   for (const id of Object.keys(x.ffModulos || {})) {
     const m = x.ffModulos[id];
     if (m && m.ff) ffModulos[id] = { nome: m.nome || "", ff: resumoFF(m.ff) };
+  }
+  // cada módulo com todos os números dele (o investidor escolhe qual ver)
+  const porModulo = {};
+  for (const id of Object.keys(x.porModulo || {})) {
+    const m = x.porModulo[id];
+    if (!m) continue;
+    porModulo[id] = { nome: m.nome || "", ff: resumoFF(m.ffPC), cm: resumoCM(m.cmPC), rm: resumoRM(m.rmPC), fc: resumoFC(m.fcPC), contratos: resumoCT(m.ctPC) };
+    if (!ffModulos[id] && porModulo[id].ff) ffModulos[id] = { nome: porModulo[id].nome, ff: porModulo[id].ff };
   }
   const pr = d.prPC;
   return {
@@ -41818,18 +41836,13 @@ function resumoDaPrestacaoParaInvestidor(param, dados, nome, extras) {
     param: { despesa: p.despesa || "caixa", entrada: p.entrada || "caixa", inicio: p.inicio || "", termino: p.termino || "", abrangencia: p.abrangencia || "modulo" },
     ff: resumoFF(ff),
     ffModulos,
-    cm: cm && (cm.meses || []).length ? { regime: cm.regime, series: cm.series, meses: meses(cm.meses, ["pago", "vencido", "aberto", "custo"]) } : null,
-    rm: rm && (rm.meses || []).length ? { meses: meses(rm.meses, ["recebido", "firme", "assinado", "assinar", "estimativa"]), total: { recebido: red((rm.total || {}).recebido) },
-      marcos: (rm.marcos || []).map((m) => ({ chave: m.chave, rotulo: m.rotulo, ...(m.dx ? { dx: m.dx } : {}), ...(m.dy ? { dy: m.dy } : {}) })) } : null,
-    fc: fc && !fc.erro ? { mesHoje: fc.mesHoje, total: { custoRealizado: red(fc.total.custoRealizado), custoARealizar: red(fc.total.custoARealizar), recebido: red(fc.total.recebido),
-      recebimentoPrevisto: red(fc.total.recebimentoPrevisto), resultado: red(fc.total.resultado) },
-      linhas: (fc.linhas || []).map((l) => ({ chave: l.chave, rotulo: l.rotulo, custoRealizado: red(l.custoRealizado), custoARealizar: red(l.custoARealizar),
-        recebido: red(l.recebido), recebimentoPrevisto: red(l.recebimentoPrevisto), resultado: red(l.resultado), acumulado: red(l.acumulado) })) } : null,
+    porModulo,
+    cm: resumoCM(cm),
+    rm: resumoRM(rm),
+    fc: resumoFC(fc),
     modulos: (mods || []).map((m) => ({ id: m.id, nome: m.nome, estimado: red(m.estimado), realizado: red(m.realizado), aPagar: red(m.aPagar), saldo: red(m.saldo),
       vendasEstimadas: red(m.vendasEstimadas), recebido: red(m.recebido), aReceber: red(m.aReceber) })),
-    // os contratos de venda, sem o comprador (é dado dele, não do investidor)
-    contratos: (d.ctPC || []).map((c) => ({ unidade: String(c.unidade || "").split(" · ").pop(), total: red(c.total), recebido: red(c.recebido), aReceber: red(c.aReceber),
-      financiamento: red(c.financiamento), financiamentoEm: c.financiamentoEm || "", pendente: !!c.pendente })),
+    contratos: resumoCT(d.ctPC),
     procura: pr ? { total: Number(pr.total) || 0, ultimos7: Number(pr.ultimos7) || 0, de: pr.de || "", ate: pr.ate || "",
       porStatus: (pr.porStatus || []).map((s) => ({ status: s.status, n: Number(s.n) || 0 })), meses: (pr.meses || []).map((m) => ({ mes: m.mes, n: Number(m.n) || 0 })) } : null,
   };
@@ -43614,19 +43627,29 @@ function BaseDeDados({ obras, clientes, prestadores, insumos, lancamentos, isMob
     if (!aoGuardarPrestacao || !pv) return;
     try {
       const nome = (pv.dados && pv.dados.nomePC) || (obraDaPrestacao && obraDaPrestacao.nome) || "";
-      // o físico-financeiro de cada módulo, para o investidor ver o dele
-      const ffModulos = {};
+      // cada módulo com todos os números dele (físico-financeiro, custos e
+      // recebimentos mês a mês, fluxo de caixa e contratos): no portal o
+      // investidor escolhe o módulo e vê tudo daquele módulo
+      const porModulo = {};
       const todos = !!(pv.param && pv.param.abrangencia === "todos" && temModulos);
       if (todos) {
         for (const m of listaModulos) {
           if (!m || !m.id) continue;
-          const dm = ((pv.param.datasModulos || {})[m.id]) || {};
-          ffModulos[m.id] = { nome: m.nome || "", ff: fisicoFinanceiroDaPrestacao(m, { inicio: dm.inicio || "", termino: dm.termino || "", regime: pv.param.despesa }) };
+          try {
+            const dm = ((pv.param.datasModulos || {})[m.id]) || {};
+            const opM = { inicio: dm.inicio || "", termino: dm.termino || "" };
+            porModulo[m.id] = { nome: m.nome || "",
+              ffPC: fisicoFinanceiroDaPrestacao(m, { ...opM, regime: pv.param.despesa }),
+              cmPC: custosMensais(m, { ...opM, regime: pv.param.despesa }),
+              rmPC: { ...recebimentosMensais(m, { ...opM, regime: pv.param.entrada }), marcos: cpMarcosManuais(marcosAtuais, m.id) },
+              fcPC: fluxoDeCaixaDaObra(m, { ...opM, regime: pv.param.despesa }),
+              ctPC: contratosFirmes(m) };
+          } catch (e) { /* módulo sem os números completos: fica de fora da escolha */ }
         }
-      } else if (obraDaPrestacao && pv.dados && pv.dados.ffPC) {
-        ffModulos[obraDaPrestacao.id] = { nome: obraDaPrestacao.nome || "", ff: pv.dados.ffPC };
+      } else if (obraDaPrestacao && pv.dados) {
+        porModulo[obraDaPrestacao.id] = { nome: obraDaPrestacao.nome || "", ...pv.dados };
       }
-      aoGuardarPrestacao(chaveDosMarcos(pv.param), resumoDaPrestacaoParaInvestidor(pv.param, pv.dados, nome, { ffModulos }));
+      aoGuardarPrestacao(chaveDosMarcos(pv.param), resumoDaPrestacaoParaInvestidor(pv.param, pv.dados, nome, { porModulo }));
     } catch (e) { /* a prestação sai mesmo sem guardar o resumo */ }
   }
   // de quem são as linhas de chamada: do empreendimento inteiro ou da obra
@@ -64827,6 +64850,7 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
           aoGravarCliente={(novo) => save((atual) => ({ ...atual, clientes: (atual.clientes || []).map((c) => (c && c.id === cliente.id
             ? { ...c, investidores: novo.investidores || [], mutuoConfig: novo.mutuoConfig || c.mutuoConfig || null,
                 relatoriosInvestidores: novo.relatoriosInvestidores || [], prestacoesInvestidores: novo.prestacoesInvestidores || [],
+                documentosInvestidores: novo.documentosInvestidores || c.documentosInvestidores || [],
                 resumosPrestacao: novo.resumosPrestacao || c.resumosPrestacao || {} } : c)) }))} />
       </div>
     );
@@ -67606,6 +67630,7 @@ function InvestidoresDoEmpreendimento({ cliente, obra, podeEditar, podeAdministr
   const [acesso, setAcesso] = useState({});      // id → { carregado, dados, email, senha, erro, ocupado }
   const [relForm, setRelForm] = useState(null);   // { id?, mes, titulo, texto, fotos, enviando, erro }
   const [prestForm, setPrestForm] = useState(null); // { periodo, arquivo, enviando, erro }
+  const [docForm, setDocForm] = useState(null);     // { titulo, categoria, escopo, enviando, erro }
   const [enviando, setEnviando] = useState("");
   const novoId = () => (typeof uid === "function" ? uid() : "i" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5));
   // o portal mostra os números do módulo como estão: ao abrir esta tela,
@@ -67794,6 +67819,36 @@ function InvestidoresDoEmpreendimento({ cliente, obra, podeEditar, podeAdministr
         arquivo: a, publicadoEm: new Date().toISOString(), por: quem || "" }]) });
       setPrestForm(null);
     } catch (e) { setPrestForm({ ...p, enviando: false, erro: (e && e.message) || "O arquivo não subiu." }); }
+  }
+  // projetos e documentos para o investidor analisar (PDF)
+  const documentosInv = (Array.isArray(cliente && cliente.documentosInvestidores) ? cliente.documentosInvestidores : []).filter((p) => p && daObra(p))
+    .sort((a, b) => String(a.categoria || "").localeCompare(String(b.categoria || "")) || String(b.publicadoEm || "").localeCompare(String(a.publicadoEm || "")));
+  async function publicarDocumentos(arquivos) {
+    const f = docForm;
+    const fs = Array.from(arquivos || []);
+    if (!fs.length) return;
+    const naoPdf = fs.filter((a) => !/pdf$/i.test(a.type || "") && !/\.pdf$/i.test(a.name || ""));
+    if (naoPdf.length) { setDocForm({ ...f, erro: "Só PDF: " + naoPdf.map((a) => a.name).join(", ") }); return; }
+    const grandes = fs.filter((a) => a.size > 10 * 1024 * 1024);
+    if (grandes.length) { setDocForm({ ...f, erro: "Cada PDF pode ter até 10 MB: " + grandes.map((a) => a.name).join(", ") + ". Reduza o arquivo e tente de novo." }); return; }
+    setDocForm({ ...f, enviando: true, erro: "" });
+    try {
+      const novos = [];
+      for (const arq of fs) {
+        const a = await subir(arq);
+        const nomeSemExt = String(arq.name || "Documento").replace(/\.pdf$/i, "");
+        const titulo = String(f.titulo || "").trim() ? (fs.length > 1 ? `${String(f.titulo).trim()} — ${nomeSemExt}` : String(f.titulo).trim()) : nomeSemExt;
+        novos.push({ id: novoId(), obraId: f.escopo === "modulo" ? ((obra && obra.id) || "") : "", categoria: f.categoria || "Projeto", titulo,
+          arquivo: a, publicadoEm: new Date().toISOString(), por: quem || "" });
+      }
+      const lista0 = Array.isArray(cliente.documentosInvestidores) ? cliente.documentosInvestidores : [];
+      gravar({ ...cliente, documentosInvestidores: lista0.concat(novos) });
+      setDocForm(null);
+    } catch (e) { setDocForm({ ...f, enviando: false, erro: (e && e.message) || "O arquivo não subiu." }); }
+  }
+  async function tirarDocumento(p) {
+    const ok = await dialogo.confirmar({ titulo: "Tirar do portal?", mensagem: p.titulo || "", confirmar: "Tirar", destrutivo: true });
+    if (ok) gravar({ ...cliente, documentosInvestidores: (cliente.documentosInvestidores || []).filter((x) => x && x.id !== p.id) });
   }
   async function tirarPrestacao(p) {
     const ok = await dialogo.confirmar({ titulo: "Tirar a prestação do portal?", mensagem: p.periodo || "", confirmar: "Tirar", destrutivo: true });
@@ -68134,6 +68189,50 @@ function InvestidoresDoEmpreendimento({ cliente, obra, podeEditar, podeAdministr
         ))}
       </div>
 
+      {/* projetos e documentos */}
+      <div style={{ ...card, display: "grid", gap: 10 }} data-vk-documentos-inv="1">
+        <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+          <div style={{ minWidth: 0, flex: "1 1 220px" }}>
+            <div style={{ fontSize: 13, fontWeight: 700, color: "#111827" }}>Projetos e documentos</div>
+            <div style={{ fontSize: 12, color: "#4b5563", marginTop: 2 }}>PDFs para o investidor analisar no portal: projetos, memoriais, alvará, matrícula. Até 10 MB cada.</div>
+          </div>
+          {podeEditar && !docForm && <button data-vk-novo-documento="1" style={btn} onClick={() => setDocForm({ titulo: "", categoria: "Projeto", escopo: "todos", erro: "" })}>+ Anexar PDF</button>}
+        </div>
+        {docForm && (
+          <div style={caixa}>
+            <div style={grid("2fr 1fr 1.4fr")}>
+              {campo("Título", docForm.titulo, (v) => setDocForm({ ...docForm, titulo: v, erro: "" }), { placeholder: "Digite o título (sem título, vale o nome do arquivo)" })}
+              <label style={{ display: "grid", gap: 4, minWidth: 0 }}><span style={rot}>Tipo</span>
+                <select style={inp} value={docForm.categoria} onChange={(e) => setDocForm({ ...docForm, categoria: e.target.value })}>
+                  <option value="Projeto">Projeto</option>
+                  <option value="Documento">Documento</option>
+                </select></label>
+              <label style={{ display: "grid", gap: 4, minWidth: 0 }}><span style={rot}>Quem vê</span>
+                <select data-vk-documento-escopo="1" style={inp} value={docForm.escopo} onChange={(e) => setDocForm({ ...docForm, escopo: e.target.value })}>
+                  <option value="todos">Investidores de todo o empreendimento</option>
+                  <option value="modulo">Só os de {(obra && obra.nome) || "este módulo"}</option>
+                </select></label>
+            </div>
+            {docForm.erro && <div style={{ fontSize: 12, color: "#b91c1c" }}>{docForm.erro}</div>}
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <label style={{ ...btnP, display: "inline-flex", alignItems: "center", cursor: docForm.enviando ? "wait" : "pointer" }}>{docForm.enviando ? "Enviando…" : "Escolher PDF e publicar"}
+                <input data-vk-documento-arquivo="1" type="file" accept="application/pdf" multiple style={{ display: "none" }} disabled={docForm.enviando}
+                  onChange={(e) => { const fs = e.target.files; publicarDocumentos(fs); e.target.value = ""; }} /></label>
+              <button style={{ ...btn, padding: "7px 14px" }} disabled={docForm.enviando} onClick={() => setDocForm(null)}>Cancelar</button>
+            </div>
+          </div>
+        )}
+        {!documentosInv.length && !docForm && <div style={{ fontSize: 12, color: "#6b7280" }}>Nenhum projeto ou documento publicado.</div>}
+        {documentosInv.map((p) => (
+          <div key={p.id} data-vk-documento-item={p.id} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 12.5, borderTop: "1px solid #f1f5f9", paddingTop: 8 }}>
+            <span style={{ flex: "1 1 220px", minWidth: 0 }}><b style={{ fontWeight: 600 }}>{p.titulo}</b>
+              <span style={{ color: "#6b7280" }}> · {p.categoria || "Projeto"} · {p.obraId ? `só ${(obra && obra.id === p.obraId && obra.nome) || "o módulo"}` : "todo o empreendimento"} · publicado em {mtDataBR(p.publicadoEm)}</span></span>
+            {p.arquivo && <button style={{ ...btn, padding: "3px 10px" }} onClick={() => abrirPapel(p.arquivo)}>Abrir</button>}
+            {podeEditar && <button style={{ ...btn, padding: "3px 10px" }} onClick={() => tirarDocumento(p)}>Tirar</button>}
+          </div>
+        ))}
+      </div>
+
       {/* prestações de contas */}
       <div style={{ ...card, display: "grid", gap: 10 }} data-vk-prestacoes-inv="1">
         <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
@@ -68254,18 +68353,49 @@ function FisicoFinanceiroDoPortal({ ff, isMobile }) {
   );
 }
 
-// Os números e gráficos da última prestação de contas, só para ler — com o
-// módulo do investidor em destaque.
+// O que o painel mostra para a escolha feita: o empreendimento inteiro
+// ("todos") ou um módulo, com todos os números dele. Prestação gerada antes
+// dos números por módulo: do módulo só há o físico-financeiro e a linha do
+// quadro (completo = false).
+function mtVistaDoPainel(resumo, sel) {
+  const r = resumo || {};
+  const mods = r.modulos || [];
+  if (!sel || sel === "todos") {
+    return { ff: r.ff || null, cm: r.cm || null, rm: r.rm || null, fc: r.fc || null, contratos: r.contratos || [], nome: r.nome || "", todos: true, completo: true };
+  }
+  const pm = (r.porModulo || {})[sel] || null;
+  const fm = (r.ffModulos || {})[sel] || null;
+  const linha = mods.find((m) => m.id === sel) || null;
+  return { ff: (pm && pm.ff) || (fm && fm.ff) || null, cm: pm ? pm.cm || null : null, rm: pm ? pm.rm || null : null, fc: pm ? pm.fc || null : null,
+    contratos: pm ? pm.contratos || [] : [], nome: (pm && pm.nome) || (fm && fm.nome) || (linha && linha.nome) || "Módulo",
+    todos: false, completo: !!pm, linha };
+}
+// A escolha que abre: o módulo do investidor, quando há números dele
+function mtEscolhaInicial(resumo, obraId) {
+  const r = resumo || {};
+  const varios = (r.modulos || []).length > 1;
+  if (!varios || !obraId) return "todos";
+  return ((r.porModulo || {})[obraId] || (r.ffModulos || {})[obraId]) ? obraId : "todos";
+}
+
+// Os números e gráficos da última prestação de contas, só para ler. Com
+// vários módulos, o investidor escolhe: o empreendimento inteiro ou um
+// módulo, e tudo (números, físico-financeiro, gráficos, fluxo de caixa e
+// contratos) passa a ser daquele módulo. Abre no módulo dele.
 function PainelDaPrestacao({ resumo, isMobile, obraId }) {
   const r = resumo || {};
-  const ff = r.ff, cm = r.cm, rm = r.rm, fc = r.fc;
+  const mods = r.modulos || [];
+  const varios = mods.length > 1;
+  const [sel, setSel] = useState(() => mtEscolhaInicial(r, obraId));
+  const vista = mtVistaDoPainel(r, varios ? sel : "todos");
+  const ff = vista.ff, cm = vista.cm, rm = vista.rm, fc = vista.fc;
   const comp = ff && ff.regime === "competencia";
   const hoje = mtHoje();
-  const mods = r.modulos || [];
-  const doModulo = (obraId && r.ffModulos && r.ffModulos[obraId]) || null;
-  const ffDestaque = doModulo ? doModulo.ff : ff;
-  const nomeModulo = (doModulo && doModulo.nome) || (mods.find((m) => m.id === obraId) || {}).nome || r.nome || "";
-  const varios = mods.length > 1;
+  const ehDele = varios ? sel === obraId : !!obraId;
+  const ffDestaque = ff;
+  const nomeModulo = varios ? vista.nome : ((mods.find((m) => m.id === obraId) || {}).nome || r.nome || "");
+  const escolher = (id) => setSel(id);
+  const temNumeros = (id) => !!((r.porModulo || {})[id] || (r.ffModulos || {})[id]);
   const caixa = { border: "1px solid rgba(38,36,33,0.10)", borderRadius: 12, padding: isMobile ? "12px" : "14px 16px", background: "#fff", minWidth: 0 };
   const sub = { fontSize: 13.5, fontWeight: 700, color: "#111827", marginBottom: 8 };
   const nota = { fontSize: 11.5, color: "#6b7280", marginTop: -4, marginBottom: 8, lineHeight: 1.45 };
@@ -68289,15 +68419,33 @@ function PainelDaPrestacao({ resumo, isMobile, obraId }) {
   const fxCusto = comp ? [["custo", MT_AZUL, "Custo realizado"]] : (typeof CP_FAIXAS !== "undefined" ? CP_FAIXAS : []);
   const fxReceb = typeof CP_FAIXAS_RECEB !== "undefined" ? CP_FAIXAS_RECEB : [];
   const reg = (x) => (x === "competencia" ? "competência" : "caixa");
-  const recebido = rm ? (rm.total || {}).recebido : 0;
+  const recebido = rm ? (rm.total || {}).recebido : (vista.linha ? vista.linha.recebido : 0);
+  const chip = (ativo) => ({ border: `1px solid ${ativo ? MT_AZUL : "#d1d5db"}`, background: ativo ? MT_AZUL : "#fff", color: ativo ? "#fff" : "#111827",
+    borderRadius: 999, padding: "6px 14px", fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" });
   return (
     <div style={{ display: "grid", gap: 12 }} data-vk-painel-prestacao="1">
+      {varios && (
+        <div data-vk-portal-escolha="1" style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+          <span style={{ fontSize: 12.5, color: "#4b5563", marginRight: 2 }}>Ver os números de</span>
+          <button type="button" data-vk-portal-ver="todos" style={chip(sel === "todos")} onClick={() => escolher("todos")}>Empreendimento</button>
+          {mods.filter((m) => temNumeros(m.id)).map((m) => (
+            <button key={m.id} type="button" data-vk-portal-ver={m.id} style={chip(sel === m.id)} onClick={() => escolher(m.id)}>
+              {m.nome}{m.id === obraId ? " (seu)" : ""}
+            </button>
+          ))}
+        </div>
+      )}
+      {varios && !vista.todos && !vista.completo && (
+        <div style={{ fontSize: 12, color: "#92400e", background: "#fffbeb", border: "1px solid #fde68a", borderRadius: 10, padding: "8px 12px" }}>
+          Desta prestação de contas há, do módulo, o físico-financeiro e o resumo. Os gráficos e o fluxo de caixa do módulo aparecem a partir da próxima prestação gerada.
+        </div>
+      )}
       {ff && (
         <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(5, minmax(0, 1fr))", gap: 10 }}>
-          {num(varios ? "Custo estimado (empreendimento)" : "Custo estimado da obra", mtBRL(ff.total.estimado))}
+          {num(varios ? (vista.todos ? "Custo estimado (empreendimento)" : `Custo estimado (${nomeModulo})`) : "Custo estimado da obra", mtBRL(ff.total.estimado))}
           {num(comp ? "Custo realizado" : "Custo pago", mtBRL(ff.total.realizado), pctDe(ff.total.realizado, ff.total.estimado) != null ? `${mtPct(pctDe(ff.total.realizado, ff.total.estimado))} do estimado` : "")}
           {!comp && num("A pagar", mtBRL(ff.total.aPagar), "já comprado, ainda não pago", MT_AZUL)}
-          {rm && num("Vendas recebidas", mtBRL(recebido))}
+          {(rm || vista.linha) && num("Vendas recebidas", mtBRL(recebido))}
           {fc && num("Resultado projetado", mtBRL(fc.total.resultado), "", fc.total.resultado < 0 ? "#b91c1c" : "#166534")}
         </div>
       )}
@@ -68306,7 +68454,7 @@ function PainelDaPrestacao({ resumo, isMobile, obraId }) {
         <div style={{ ...caixa, border: `1.5px solid ${MT_AZUL}` }} data-vk-portal-ff-modulo="1">
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 4 }}>
             <span style={{ ...sub, marginBottom: 0 }}>Físico-financeiro{nomeModulo ? ` — ${nomeModulo}` : ""}</span>
-            {doModulo && <span style={{ fontSize: 11, fontWeight: 700, color: MT_AZUL, background: "#eef5ff", borderRadius: 999, padding: "2px 8px" }}>onde está o seu investimento</span>}
+            {ehDele && <span style={{ fontSize: 11, fontWeight: 700, color: MT_AZUL, background: "#eef5ff", borderRadius: 999, padding: "2px 8px" }}>onde está o seu investimento</span>}
           </div>
           <div style={nota}>Quanto do custo estimado já foi realizado, conta a conta (regime de {reg(ffDestaque.regime)}).</div>
           <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(4, minmax(0, 1fr))", gap: 10, marginBottom: 14 }}>
@@ -68319,16 +68467,18 @@ function PainelDaPrestacao({ resumo, isMobile, obraId }) {
         </div>
       )}
 
-      {varios && (
+      {varios && vista.todos && (
         <div style={caixa} data-vk-portal-modulos="1">
           <div style={sub}>Por módulo</div>
+          <div style={nota}>Toque num módulo para ver todos os números dele.</div>
           <div style={{ overflowX: "auto" }}>
             <table style={{ width: "100%", minWidth: 720, borderCollapse: "collapse" }}>
               <thead><tr>{["Módulo", "% realizado", "Custo estimado", "Custo realizado", "Vendas estimadas", "Vendas recebidas", "Vendas a receber"].map((t, j) =>
                 <th key={t} style={{ ...th, textAlign: j > 1 ? "right" : "left" }}>{t}</th>)}</tr></thead>
               <tbody>
                 {mods.map((m) => (
-                  <tr key={m.id} style={m.id === obraId ? { background: "#eef5ff" } : null}>
+                  <tr key={m.id} onClick={() => { if (temNumeros(m.id)) escolher(m.id); }}
+                    style={{ ...(m.id === obraId ? { background: "#eef5ff" } : {}), cursor: temNumeros(m.id) ? "pointer" : "default" }}>
                     <td style={{ ...td, fontWeight: m.id === obraId ? 700 : 400 }}>{m.nome}{m.id === obraId ? " (seu)" : ""}</td>
                     <td style={td}>{pctDe(m.realizado, m.estimado) != null ? mtPct(pctDe(m.realizado, m.estimado)) : "—"}</td>
                     {[m.estimado, m.realizado, m.vendasEstimadas, m.recebido, m.aReceber].map((v, j) => <td key={j} style={{ ...td, textAlign: "right" }}>{mtBRL(v)}</td>)}
@@ -68348,7 +68498,7 @@ function PainelDaPrestacao({ resumo, isMobile, obraId }) {
       {cm && typeof GraficoFluxoMensal === "function" && (
         <div style={caixa}>
           <div style={sub}>{comp ? "Custos realizados mês a mês" : "Custos mês a mês"}</div>
-          <GraficoFluxoMensal fluxo={{ meses: cm.meses }} hojeIso={hoje} series={cm.series} faixas={fxCusto} uid="inv-cm" />
+          <GraficoFluxoMensal fluxo={{ meses: cm.meses }} hojeIso={hoje} series={cm.series} faixas={fxCusto} uid={"inv-cm-" + String(sel).replace(/[^a-z0-9]/gi, "")} />
           {legenda(fxCusto, cm.meses)}
         </div>
       )}
@@ -68356,14 +68506,14 @@ function PainelDaPrestacao({ resumo, isMobile, obraId }) {
         <div style={caixa}>
           <div style={sub}>Recebimentos mês a mês</div>
           <div style={nota}>Contratos realizados e vendas estimadas, baseadas na procura e nos novos cadastros de clientes.</div>
-          <GraficoFluxoMensal fluxo={{ meses: rm.meses }} hojeIso={hoje} faixas={fxReceb} marcos={rm.marcos || []} uid="inv-rm" />
+          <GraficoFluxoMensal fluxo={{ meses: rm.meses }} hojeIso={hoje} faixas={fxReceb} marcos={rm.marcos || []} uid={"inv-rm-" + String(sel).replace(/[^a-z0-9]/gi, "")} />
           {legenda(fxReceb, rm.meses)}
         </div>
       )}
       {fc && typeof GraficoSaldoAcumulado === "function" && (
         <div style={caixa}>
           <div style={sub}>Fluxo de caixa livre</div>
-          <div style={nota}>Barras: o resultado de cada mês. Linha: o saldo acumulado do empreendimento — a dinâmica entre os períodos de investimento e de vendas.</div>
+          <div style={nota}>Barras: o resultado de cada mês. Linha: o saldo acumulado {vista.todos ? "do empreendimento" : "do módulo"} — a dinâmica entre os períodos de investimento e de vendas.</div>
           <div style={{ overflowX: "auto" }}><GraficoSaldoAcumulado linhas={fc.linhas} mesHoje={fc.mesHoje} /></div>
           <details style={{ marginTop: 10 }}>
             <summary style={{ cursor: "pointer", fontSize: 12.5, fontWeight: 600, color: "#374151" }}>Ver mês a mês</summary>
@@ -68395,19 +68545,12 @@ function PainelDaPrestacao({ resumo, isMobile, obraId }) {
         </div>
       )}
 
-      {doModulo && ff && varios && (
-        <details style={caixa}>
-          <summary style={{ cursor: "pointer", fontSize: 13.5, fontWeight: 700, color: "#111827" }}>Físico-financeiro do empreendimento inteiro</summary>
-          <div style={{ marginTop: 12 }}><FisicoFinanceiroDoPortal ff={ff} isMobile={isMobile} /></div>
-        </details>
-      )}
-
-      {(r.contratos || []).length > 0 && (
+      {(vista.contratos || []).length > 0 && (
         <div style={caixa} data-vk-portal-contratos="1">
           <div style={sub}>Vendas com contrato</div>
           <div style={nota}>Unidades vendidas, com o comprador pagando. Valor do contrato = venda − desconto + juros + documentação.</div>
           <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "repeat(2, minmax(0, 1fr))", gap: 10 }}>
-            {r.contratos.map((c, k) => {
+            {vista.contratos.map((c, k) => {
               const f = c.total > 0 ? Math.max(0, Math.min(1, c.recebido / c.total)) : 0;
               return (
                 <div key={k} style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: "10px 12px", display: "grid", gap: 6 }}>
@@ -68424,7 +68567,7 @@ function PainelDaPrestacao({ resumo, isMobile, obraId }) {
         </div>
       )}
 
-      {r.procura && r.procura.total > 0 && (
+      {vista.todos && r.procura && r.procura.total > 0 && (
         <div style={caixa} data-vk-portal-procura="1">
           <div style={sub}>Procura</div>
           <div style={nota}>Cadastros de interessados pelo site{r.procura.de ? `, de ${mtDataBR(r.procura.de)} a ${mtDataBR(r.procura.ate)}` : ""}.</div>
@@ -68440,10 +68583,17 @@ function PainelDaPrestacao({ resumo, isMobile, obraId }) {
   );
 }
 
+// O link curto do papel ("…/api/arquivos/abrir?t=…") baixa com "&baixar=1"
+function mtLinkParaBaixar(url) {
+  const u = String(url || "");
+  return /\/api\/arquivos\/abrir\?/.test(u) ? u + "&baixar=1" : u;
+}
+
 // ── O portal do investidor (login perfil "investidor") ─────────
 function PortalInvestidor({ usuario, onLogout, isMobile, carregar }) {
   const [estado, setEstado] = useState({ carregando: true, erro: "", dados: null });
   const [fotoAberta, setFotoAberta] = useState(null);
+  const [pdfAberto, setPdfAberto] = useState(null); // { titulo, url }
   const ler = () => {
     setEstado({ carregando: true, erro: "", dados: null });
     const busca = carregar ? carregar() : api.investidor.portal();
@@ -68497,7 +68647,7 @@ function PortalInvestidor({ usuario, onLogout, isMobile, carregar }) {
           <>
             <div>
               <div style={{ fontSize: isMobile ? 17 : 20, fontWeight: 700 }}>Olá, {String(inv.nome || "").split(" ")[0]}</div>
-              <div style={{ fontSize: 13, color: "#4b5563", marginTop: 2 }}>Aqui estão o seu mútuo com {d.empresa || "a incorporadora"}, os documentos, os relatórios da obra e as prestações de contas.</div>
+              <div style={{ fontSize: 13, color: "#4b5563", marginTop: 2 }}>Aqui estão o seu mútuo com {d.empresa || "a incorporadora"}, os números da obra, os projetos e documentos, os relatórios mensais e as prestações de contas.</div>
             </div>
 
             <div style={card} data-vk-portal-investimento="1">
@@ -68552,6 +68702,33 @@ function PortalInvestidor({ usuario, onLogout, isMobile, carregar }) {
               </div>
             </div>
 
+            <div style={card} data-vk-portal-projetos="1">
+              <h2 style={h2}>Projetos e documentos</h2>
+              {(d.projetos || []).length === 0 && <div style={{ fontSize: 12.5, color: "#6b7280" }}>Os projetos e documentos do empreendimento aparecem aqui assim que o escritório publicar.</div>}
+              {["Projeto", "Documento"].concat([...new Set((d.projetos || []).map((p) => p.categoria || "Projeto"))].filter((c) => c !== "Projeto" && c !== "Documento")).map((cat) => {
+                const doTipo = (d.projetos || []).filter((p) => (p.categoria || "Projeto") === cat);
+                if (!doTipo.length) return null;
+                return (
+                  <div key={cat} style={{ marginTop: 6 }}>
+                    <div style={{ fontSize: 11.5, fontWeight: 700, color: "#6b7280", textTransform: "uppercase", letterSpacing: 0.4, margin: "6px 0" }}>{cat === "Projeto" ? "Projetos" : cat === "Documento" ? "Documentos" : cat}</div>
+                    <div style={{ display: "grid", gap: 6 }}>
+                      {doTipo.map((p) => (
+                        <div key={p.id} data-vk-portal-projeto={p.id} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 12.5, borderTop: "1px solid #f1f5f9", paddingTop: 6 }}>
+                          <span style={{ flex: "1 1 200px", minWidth: 0 }}><b style={{ fontWeight: 600 }}>{p.titulo || p.arquivo.nome}</b>
+                            <span style={{ color: "#6b7280" }}>{p.publicadoEm ? ` · ${mtDataBR(p.publicadoEm)}` : ""}</span></span>
+                          <span style={{ display: "flex", gap: 8 }}>
+                            <button type="button" style={btnP} data-vk-portal-ver-pdf={p.id}
+                              onClick={() => { if (isMobile) window.open(p.arquivo.url, "_blank", "noopener"); else setPdfAberto({ titulo: p.titulo || p.arquivo.nome, url: p.arquivo.url }); }}>Ver</button>
+                            <a style={btn} href={mtLinkParaBaixar(p.arquivo.url)} target="_blank" rel="noopener noreferrer" download>Baixar</a>
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
             <div style={card} data-vk-portal-relatorios="1">
               <h2 style={h2}>Relatórios mensais da obra</h2>
               {(d.relatorios || []).length === 0 && <div style={{ fontSize: 12.5, color: "#6b7280" }}>O primeiro relatório aparece aqui assim que for publicado.</div>}
@@ -68590,6 +68767,17 @@ function PortalInvestidor({ usuario, onLogout, isMobile, carregar }) {
           </>
         )}
       </div>
+      {pdfAberto && (
+        <div data-vk-portal-visor="1" style={{ position: "fixed", inset: 0, background: "rgba(17,24,39,0.82)", display: "flex", flexDirection: "column", padding: 16, gap: 10, zIndex: 1000 }}>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" }}>
+            <div style={{ color: "#fff", fontSize: 14, fontWeight: 700, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: "1 1 200px" }}>{pdfAberto.titulo}</div>
+            <a style={btn} href={pdfAberto.url} target="_blank" rel="noopener noreferrer">Abrir em outra aba</a>
+            <a style={btn} href={mtLinkParaBaixar(pdfAberto.url)} target="_blank" rel="noopener noreferrer" download>Baixar</a>
+            <button style={btnP} onClick={() => setPdfAberto(null)}>Fechar</button>
+          </div>
+          <iframe title={pdfAberto.titulo} src={pdfAberto.url} style={{ flex: 1, width: "100%", border: 0, borderRadius: 10, background: "#fff" }} />
+        </div>
+      )}
       {fotoAberta && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(17,24,39,0.82)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 16, zIndex: 1000 }}>
           <img src={fotoAberta.url} alt={fotoAberta.nome || "Foto da obra"} style={{ maxWidth: "100%", maxHeight: "80vh", borderRadius: 10 }} />

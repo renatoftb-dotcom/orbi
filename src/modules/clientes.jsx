@@ -7145,6 +7145,7 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
           aoGravarCliente={(novo) => save((atual) => ({ ...atual, clientes: (atual.clientes || []).map((c) => (c && c.id === cliente.id
             ? { ...c, investidores: novo.investidores || [], mutuoConfig: novo.mutuoConfig || c.mutuoConfig || null,
                 relatoriosInvestidores: novo.relatoriosInvestidores || [], prestacoesInvestidores: novo.prestacoesInvestidores || [],
+                documentosInvestidores: novo.documentosInvestidores || c.documentosInvestidores || [],
                 resumosPrestacao: novo.resumosPrestacao || c.resumosPrestacao || {} } : c)) }))} />
       </div>
     );
