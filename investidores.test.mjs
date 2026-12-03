@@ -18,7 +18,7 @@ const fatia = (de, ate) => { const i = src.indexOf(de), j = src.indexOf(ate, i);
 const P = new Function(fatia("function mtModulosFuturos", "// Os números e gráficos da última prestação") + fatia("function mtLinkParaBaixar", "// ── O portal do investidor")
   + fatia("function mtFFRealizado", "// A relação de custo por nota de uma conta")
   + fatia("const MT_DADOS_DO_INVESTIDOR", "// O link curto do papel")
-  + "\nreturn { mtVistaDoPainel, mtEscolhaInicial, mtLinkParaBaixar, mtFFRealizado, mtFFPorEtapa, mtModulosFuturos, mtSomarVistas, mtDadosQueFaltam };")();
+  + "\nreturn { mtVistaDoPainel, mtEscolhaInicial, mtLinkParaBaixar, mtFFRealizado, mtFFPorEtapa, mtModulosFuturos, mtSomarVistas, mtDadosQueFaltam, mtComDadosDoPortal };")();
 
 const testes = [];
 const teste = (nome, fn) => testes.push([nome, fn]);
@@ -208,10 +208,31 @@ teste("portal: físico-financeiro por etapa — estimado da etapa e realizado = 
   assert.strictEqual(P.mtFFPorEtapa(est, notas, null).total.realizado, 420);
 });
 
-teste("portal: os dados que o investidor completa (RG, endereço, telefone, conta)", () => {
-  assert.deepStrictEqual(P.mtDadosQueFaltam({ nome: "A", cpf: "1" }), ["RG", "endereço", "telefone", "banco", "agência", "conta"]);
-  assert.deepStrictEqual(P.mtDadosQueFaltam({ rg: "1", endereco: "Rua", telefone: "14", contaDevolucao: { banco: "B", agencia: "1", conta: " " } }), ["conta"]);
-  assert.deepStrictEqual(P.mtDadosQueFaltam({ rg: "1", endereco: "Rua", telefone: "14", contaDevolucao: { banco: "B", agencia: "1", conta: "2" } }), []);
+teste("portal: os dados que o investidor completa (qualificação, RG, endereço, contato, conta)", () => {
+  assert.deepStrictEqual(P.mtDadosQueFaltam({ nome: "A", cpf: "1" }), ["nacionalidade", "estado civil", "profissão", "RG", "endereço", "telefone", "e-mail", "banco", "agência", "conta"]);
+  const q = { nacionalidade: "brasileiro", estadoCivil: "casado", profissao: "médico", email: "a@b.com" };
+  assert.deepStrictEqual(P.mtDadosQueFaltam({ ...q, rg: "1", endereco: "Rua", telefone: "14", contaDevolucao: { banco: "B", agencia: "1", conta: " " } }), ["conta"]);
+  assert.deepStrictEqual(P.mtDadosQueFaltam({ ...q, rg: "1", endereco: "Rua", telefone: "14", contaDevolucao: { banco: "B", agencia: "1", conta: "2" } }), []);
+});
+
+teste("escritório: o que o investidor gravou no portal entra no cadastro da tela, e o contrato sai com isso", () => {
+  const local = { id: "i1", nome: "Fulano", cpf: "1", valor: 1000, rg: "", contaDevolucao: { banco: "" }, dataCredito: "2026-12-01" };
+  const srv = { ...local, nacionalidade: "brasileiro", estadoCivil: "solteiro", profissao: "advogado", rg: "22.222.222-2", endereco: "Rua Nova, 5",
+    telefone: "(14) 9999-0000", email: "f@exemplo.com", contaDevolucao: { banco: "Banco C", agencia: "9", conta: "8-7" }, dadosDoInvestidorEm: "2026-12-03T10:00:00Z", dataCredito: "2020-01-01" };
+  const r = P.mtComDadosDoPortal(local, srv);
+  assert.strictEqual(r.rg, "22.222.222-2");
+  assert.strictEqual(r.dataCredito, "2026-12-01", "o resto fica o da tela");
+  assert.deepStrictEqual(r.contaDevolucao, { banco: "Banco C", agencia: "9", conta: "8-7" });
+  const t = texto(M.documentoDoContrato(r, {}));
+  assert.ok(t.includes("FULANO, brasileiro, solteiro, advogado, portador(a) do RG nº 22.222.222-2"), t.slice(0, 400));
+  assert.ok(t.includes("banco Banco C, agência 9, conta 8-7"));
+  assert.ok(t.includes("MUTUANTE f@exemplo.com, (14) 9999-0000"));
+  // sem gravação nova no portal: nada muda
+  assert.strictEqual(P.mtComDadosDoPortal(r, srv), r);
+  assert.strictEqual(P.mtComDadosDoPortal(local, { ...srv, dadosDoInvestidorEm: "" }), local);
+  // a pendência do contrato some com os dados dele
+  assert.ok(M.mutuoPendencias(local, {}).includes("estado civil do investidor"));
+  assert.ok(!M.mutuoPendencias(r, {}).some((x) => /investidor/.test(x) && !/conta/.test(x)), M.mutuoPendencias(r, {}).join("; "));
 });
 
 teste("portal: o link curto do papel baixa com &baixar=1", () => {

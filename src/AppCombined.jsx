@@ -67598,6 +67598,9 @@ function mutuoPendencias(inv, cfg) {
   const f = [];
   const vazio = (v) => !String(v == null ? "" : v).trim();
   if (vazio(i.nome)) f.push("nome do investidor");
+  if (vazio(i.nacionalidade)) f.push("nacionalidade do investidor");
+  if (vazio(i.estadoCivil)) f.push("estado civil do investidor");
+  if (vazio(i.profissao)) f.push("profissão do investidor");
   if (vazio(i.cpf)) f.push("CPF do investidor");
   if (vazio(i.rg)) f.push("RG do investidor");
   if (vazio(i.endereco)) f.push("endereço do investidor");
@@ -67792,9 +67795,34 @@ async function baixarDocumentoDoMutuo(qual, inv, cfg) {
 }
 
 // ── Escritório: investidores do empreendimento ─────────────────
-function InvestidoresDoEmpreendimento({ cliente, obra, podeEditar, podeAdministrar, isMobile, quem, aoGravarCliente, aoVoltar }) {
+function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar, podeAdministrar, isMobile, quem, aoGravarCliente, aoVoltar }) {
   const S = typeof EF_ESTILO !== "undefined" ? EF_ESTILO : {};
   const hoje = mtHoje();
+  // O investidor completa os dados dele no portal a qualquer hora: ao abrir
+  // esta tela, o cadastro vem do servidor e o que ele gravou entra aqui —
+  // o contrato e a nota já saem com isso, sem recarregar a página.
+  const [doServidor, setDoServidor] = useState(null); // id → investidor como está gravado
+  useEffect(() => {
+    if (!clienteDaTela || !clienteDaTela.id || typeof api === "undefined" || !api.clientes || !api.clientes.get) return;
+    let vivo = true;
+    Promise.resolve(api.clientes.get(clienteDaTela.id)).then((c) => {
+      if (!vivo || !c || !Array.isArray(c.investidores)) return;
+      const m = {};
+      for (const x of c.investidores) if (x && x.id) m[x.id] = x;
+      setDoServidor(m);
+    }).catch(() => {});
+    return () => { vivo = false; };
+  }, [clienteDaTela && clienteDaTela.id]);
+  const cliente = useMemo(() => {
+    if (!doServidor || !clienteDaTela || !Array.isArray(clienteDaTela.investidores)) return clienteDaTela;
+    let mudou = false;
+    const invs = clienteDaTela.investidores.map((x) => {
+      const y = x && x.id ? mtComDadosDoPortal(x, doServidor[x.id]) : x;
+      if (y !== x) mudou = true;
+      return y;
+    });
+    return mudou ? { ...clienteDaTela, investidores: invs } : clienteDaTela;
+  }, [clienteDaTela, doServidor]);
   const todos = investidoresDoCliente(cliente);
   const daObra = (x) => !x.obraId || !obra || x.obraId === obra.id;
   const lista = todos.filter(daObra);
@@ -68046,7 +68074,7 @@ function InvestidoresDoEmpreendimento({ cliente, obra, podeEditar, podeAdministr
   );
   const corSit = { aguardando: "#6b7280", ativo: MT_AZUL, vencido: "#b91c1c", quitado: "#047857" };
   const caixa = { display: "grid", gap: 10, background: "#f8fafc", borderRadius: 10, padding: 12 };
-  const pendCfg = mutuoPendencias({ nome: "x", cpf: "x", rg: "x", endereco: "x", valor: 1, contaDevolucao: { conta: "x" } }, cfg);
+  const pendCfg = mutuoPendencias({ nome: "x", nacionalidade: "x", estadoCivil: "x", profissao: "x", cpf: "x", rg: "x", endereco: "x", valor: 1, contaDevolucao: { conta: "x" } }, cfg);
 
   return (
     <div data-vk-investidores="1" style={{ display: "grid", gap: 14 }}>
@@ -68200,7 +68228,9 @@ function InvestidoresDoEmpreendimento({ cliente, obra, podeEditar, podeAdministr
                   {r.situacao === "quitado" ? ` · quitado em ${mtDataBR(inv.quitadoEm)} (${mtBRL(r.valorQuitado)})` : ""}
                 </div>
                 {pend.length > 0 && <div style={{ fontSize: 11.5, color: "#b45309", marginTop: 3 }}>Para o contrato sair completo falta: {pend.join(", ")}.
-                  {mtDadosQueFaltam(inv).length > 0 && <span style={{ color: "#4b5563" }}> RG, endereço, telefone e conta para a devolução o investidor completa no portal, ao entrar.</span>}</div>}
+                  {mtDadosQueFaltam(inv).length > 0 && <span style={{ color: "#4b5563" }}> Qualificação, RG, endereço, contato e conta para a devolução o investidor completa no portal, ao entrar.</span>}</div>}
+                {inv.dadosDoInvestidorEm && <div data-vk-inv-dados-portal="1" style={{ fontSize: 11.5, color: "#047857", marginTop: 3 }}>
+                  Dados completados pelo investidor no portal em {mtDataBR(inv.dadosDoInvestidorEm)}: o contrato e a nota já saem com eles.</div>}
               </div>
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                 <button data-vk-inv-contrato="1" style={btn} onClick={() => baixar("contrato", inv)}>Contrato (PDF)</button>
@@ -68996,8 +69026,21 @@ function PainelDaPrestacao({ resumo, isMobile, obraId }) {
 }
 
 // Os dados do contrato que o próprio investidor completa no portal
-const MT_DADOS_DO_INVESTIDOR = [["rg", "RG"], ["endereco", "endereço"], ["telefone", "telefone"],
+// (tudo o que o contrato e a nota pedem dele: com isto preenchido, os dois
+// saem sem linha em branco da parte do MUTUANTE)
+const MT_DADOS_DO_INVESTIDOR = [["nacionalidade", "nacionalidade"], ["estadoCivil", "estado civil"], ["profissao", "profissão"],
+  ["rg", "RG"], ["endereco", "endereço"], ["telefone", "telefone"], ["email", "e-mail"],
   ["contaDevolucao.banco", "banco"], ["contaDevolucao.agencia", "agência"], ["contaDevolucao.conta", "conta"]];
+// Os campos que o investidor completa, no cadastro (o escritório traz do
+// servidor os que ele gravou depois que a tela abriu)
+const MT_CAMPOS_DO_PORTAL = ["nacionalidade", "estadoCivil", "profissao", "rg", "endereco", "telefone", "email", "contaDevolucao", "dadosDoInvestidorEm"];
+function mtComDadosDoPortal(local, doServidor) {
+  const l = local || {}, srv = doServidor || {};
+  if (!srv.dadosDoInvestidorEm || String(srv.dadosDoInvestidorEm) <= String(l.dadosDoInvestidorEm || "")) return l;
+  const r = { ...l };
+  for (const k of MT_CAMPOS_DO_PORTAL) if (srv[k] !== undefined) r[k] = k === "contaDevolucao" ? { ...(l.contaDevolucao || {}), ...srv[k] } : srv[k];
+  return r;
+}
 function mtDadosQueFaltam(inv) {
   const i = inv || {};
   const val = (k) => k.split(".").reduce((o, p) => (o && o[p] != null ? o[p] : ""), i);
@@ -69013,7 +69056,8 @@ function mtLinkParaBaixar(url) {
 // ── O portal do investidor (login perfil "investidor") ─────────
 function PortalInvestidor({ usuario, onLogout, isMobile, carregar, visualizacao }) {
   const [estado, setEstado] = useState({ carregando: true, erro: "", dados: null });
-  const [meusDados, setMeusDados] = useState(null); // { rg, endereco, telefone, banco, agencia, conta, gravando, erro }
+  const [meusDados, setMeusDados] = useState(null); // { nacionalidade, …, banco, agencia, conta, gravando, erro }
+  const [dadosSalvos, setDadosSalvos] = useState(false); // acabou de completar: avisa que o contrato já sai com eles
   const [fotoAberta, setFotoAberta] = useState(null);
   const [pdfAberto, setPdfAberto] = useState(null); // { titulo, url }
   const ler = () => {
@@ -69078,7 +69122,8 @@ function PortalInvestidor({ usuario, onLogout, isMobile, carregar, visualizacao 
             </div>
 
             {mtDadosQueFaltam(inv).length > 0 && (() => {
-              const f = meusDados || { rg: inv.rg || "", endereco: inv.endereco || "", telefone: inv.telefone || "",
+              const f = meusDados || { nacionalidade: inv.nacionalidade || "", estadoCivil: inv.estadoCivil || "", profissao: inv.profissao || "",
+                rg: inv.rg || "", endereco: inv.endereco || "", telefone: inv.telefone || "", email: inv.email || (usuario && usuario.email) || "",
                 banco: (inv.contaDevolucao || {}).banco || "", agencia: (inv.contaDevolucao || {}).agencia || "", conta: (inv.contaDevolucao || {}).conta || "", erro: "" };
               const muda = (k) => (e) => setMeusDados({ ...f, [k]: e.target.value, erro: "" });
               const rot = { fontSize: 11, fontWeight: 600, color: "#4b5563", textTransform: "uppercase", letterSpacing: 0.4 };
@@ -69089,26 +69134,35 @@ function PortalInvestidor({ usuario, onLogout, isMobile, carregar, visualizacao 
               );
               const salvar = async () => {
                 if (visualizacao) return;
-                const faltou = [["rg", "RG"], ["endereco", "endereço"], ["telefone", "telefone"], ["banco", "banco"], ["agencia", "agência"], ["conta", "conta"]]
+                const faltou = MT_DADOS_DO_INVESTIDOR.map(([k, n]) => [k.replace("contaDevolucao.", ""), n])
                   .filter(([k]) => !String(f[k] || "").trim()).map(([, n]) => n);
                 if (faltou.length) { setMeusDados({ ...f, erro: "Preencha: " + faltou.join(", ") + "." }); return; }
+                if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(f.email).trim())) { setMeusDados({ ...f, erro: "Confira o e-mail." }); return; }
                 setMeusDados({ ...f, gravando: true, erro: "" });
                 try {
-                  const r = await api.investidor.dados({ rg: f.rg, endereco: f.endereco, telefone: f.telefone, contaDevolucao: { banco: f.banco, agencia: f.agencia, conta: f.conta } });
+                  const r = await api.investidor.dados({ nacionalidade: f.nacionalidade, estadoCivil: f.estadoCivil, profissao: f.profissao,
+                    rg: f.rg, endereco: f.endereco, telefone: f.telefone, email: f.email, contaDevolucao: { banco: f.banco, agencia: f.agencia, conta: f.conta } });
+                  // o contrato e a nota são montados com o cadastro desta tela:
+                  // com os dados novos nele, os dois já saem atualizados
                   setEstado((e) => ({ ...e, dados: { ...e.dados, investidor: { ...(e.dados.investidor || {}), ...((r && r.investidor) || {}) } } }));
                   setMeusDados(null);
+                  setDadosSalvos(true);
                 } catch (e) { setMeusDados({ ...f, gravando: false, erro: (e && e.message) || "Não consegui salvar. Tente de novo." }); }
               };
               return (
                 <div style={{ ...card, border: `1.5px solid ${MT_AZUL}` }} data-vk-portal-meus-dados="1">
                   <h2 style={{ ...h2, marginBottom: 4 }}>Complete seus dados para o contrato</h2>
                   <div style={{ fontSize: 12.5, color: "#4b5563", marginBottom: 12, lineHeight: 1.5 }}>
-                    O contrato de mútuo e a nota promissória precisam destes dados. A conta é onde você recebe o valor no resgate.
+                    O contrato de mútuo e a nota promissória precisam destes dados e saem com eles assim que você salvar. A conta é onde você recebe o valor no resgate.
                   </div>
-                  <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1fr 2fr 1fr", gap: 10 }}>
+                  <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr 1fr", gap: 10 }}>
+                    {campo("nacionalidade", "Nacionalidade", "Digite a nacionalidade")}
+                    {campo("estadoCivil", "Estado civil", "Digite o estado civil")}
+                    {campo("profissao", "Profissão", "Digite a profissão")}
                     {campo("rg", "RG", "Digite o RG e o órgão emissor")}
-                    {campo("endereco", "Endereço completo", "Digite rua, número, bairro, cidade e CEP")}
                     {campo("telefone", "Telefone", "Digite o telefone com DDD")}
+                    {campo("email", "E-mail", "Digite o e-mail")}
+                    {campo("endereco", "Endereço completo", "Digite rua, número, bairro, cidade e CEP", isMobile ? null : { gridColumn: "1 / -1" })}
                   </div>
                   <div style={{ fontSize: 12, fontWeight: 700, color: "#111827", margin: "14px 0 6px" }}>Conta para receber o resgate</div>
                   <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "2fr 1fr 1fr", gap: 10 }}>
@@ -69165,6 +69219,7 @@ function PortalInvestidor({ usuario, onLogout, isMobile, carregar, visualizacao 
                 <button style={btn} data-vk-portal-contrato="1" onClick={() => baixar("contrato")}>Contrato de mútuo (PDF)</button>
                 <button style={btn} data-vk-portal-nota="1" onClick={() => baixar("nota")}>Nota promissória (PDF)</button>
               </div>
+              {dadosSalvos && <div data-vk-portal-dados-salvos="1" style={{ fontSize: 12.5, color: "#047857", marginTop: 8 }}>Seus dados foram salvos: o contrato e a nota promissória já saem preenchidos com eles.</div>}
               <div style={{ fontSize: 11.5, color: "#6b7280", marginTop: 6 }}>Gerados com os dados do seu cadastro. A via que vale é a assinada, abaixo quando anexada.</div>
               <div style={{ display: "grid", gap: 6, marginTop: 12 }}>
                 {(d.documentos || []).length === 0 && <div style={{ fontSize: 12.5, color: "#6b7280" }}>As vias assinadas aparecem aqui assim que o escritório anexar.</div>}
