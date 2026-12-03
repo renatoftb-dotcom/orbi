@@ -1218,11 +1218,37 @@ function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar
 }
 
 // O saldo do mútuo no tempo: do valor investido ao valor do resgate.
+// Os meses do eixo: o dia 1 de cada mês entre o crédito e o resgate (de 2
+// em 2 quando são muitos, para as letras não se encostarem)
+const MT_MESES_CURTOS = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+function mtMesesDoEixo(inicio, fim, maximo) {
+  const a = mtIso(inicio), b = mtIso(fim);
+  if (!a || !b || b <= a) return [];
+  const meses = [];
+  let [ano, mes] = a.split("-").map(Number);
+  for (let k = 0; k < 120; k++) {
+    mes++; if (mes > 12) { mes = 1; ano++; }
+    const d = `${ano}-${String(mes).padStart(2, "0")}-01`;
+    if (d >= b) break;
+    meses.push({ data: d, rotulo: `${MT_MESES_CURTOS[mes - 1]}/${String(ano).slice(2)}` });
+  }
+  const passo = Math.max(1, Math.ceil(meses.length / Math.max(1, maximo || 8)));
+  return meses.filter((_, k) => k % passo === 0);
+}
+// A data de um ponto do eixo (fração 0..1 entre o crédito e o resgate)
+function mtDataNoEixo(c, frac) {
+  if (!c) return "";
+  const f = Math.max(0, Math.min(1, Number(frac) || 0));
+  return mtSomarDias(c.inicio, Math.round(c.dias * f));
+}
+
 function GraficoDoMutuo({ inv, hoje, isMobile }) {
+  // a data escolhida ao tocar/clicar na linha (null = hoje)
+  const [escolhida, setEscolhida] = useState(null);
   const c = curvaDoMutuo(inv, hoje);
   if (!c) return null;
   // no celular o desenho é mais estreito, para as letras saírem legíveis
-  const W = isMobile ? 360 : 640, H = isMobile ? 200 : 190, ML = 12, MR = 12, MT = 26, MB = 30;
+  const W = isMobile ? 360 : 640, H = isMobile ? 214 : 204, ML = 12, MR = 12, MT = 26, MB = 44;
   const F = isMobile ? 0.95 : 1;
   const v0 = c.pontos[0].saldo, v1 = c.pontos[c.pontos.length - 1].saldo;
   const piso = v0 - (v1 - v0) * 0.35, teto = v1 + (v1 - v0) * 0.25;
@@ -1233,20 +1259,58 @@ function GraficoDoMutuo({ inv, hoje, isMobile }) {
   const hx = x(c.hoje.data), hy = y(c.hoje.saldo);
   const curto = (v) => "R$ " + Math.round(v).toLocaleString("pt-BR");
   const alinhar = (px) => (px < W * 0.25 ? "start" : px > W * 0.75 ? "end" : "middle");
+  const meses = mtMesesDoEixo(c.inicio, c.fim, isMobile ? 6 : 10);
+  // o ponto escolhido: o saldo atualizado até aquela data
+  const sel = escolhida ? { data: escolhida, ...mutuoQuitacaoEm(inv, escolhida) } : null;
+  const sx = sel ? x(sel.data) : 0, sy = sel ? y(sel.total) : 0;
+  const escolher = (ev) => {
+    const r = ev.currentTarget.ownerSVGElement ? ev.currentTarget.ownerSVGElement.getBoundingClientRect() : ev.currentTarget.getBoundingClientRect();
+    if (!r.width) return;
+    const px = (ev.clientX - r.left) * (W / r.width);
+    setEscolhida(mtDataNoEixo(c, (px - ML) / (W - ML - MR)));
+  };
+  const rotuloTopo = sel
+    ? `${mtBRL(sel.total)} em ${mtDataBR(sel.data)}`
+    : `${curto(c.hoje.saldo)} em ${mtDataBR(c.hoje.data)}`;
+  const topoX = sel ? sx : hx;
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: "auto", display: "block" }} role="img" aria-label="Saldo do investimento do crédito ao resgate" data-vk-grafico-mutuo="1">
-      <polygon points={area} fill={MT_AZUL} opacity="0.08" />
-      <polyline points={linha} fill="none" stroke={MT_AZUL} strokeWidth="2.5" />
-      <line x1={hx} x2={hx} y1={MT - 6} y2={H - MB} stroke="#111827" strokeDasharray="3 3" strokeWidth="1" />
-      <circle cx={hx} cy={hy} r="5" fill="#111827" />
-      <text x={hx} y={MT - 10} textAnchor={alinhar(hx)} fontSize={12 * F} fontWeight="700" fill="#111827">{curto(c.hoje.saldo)} em {mtDataBR(c.hoje.data)}</text>
-      <circle cx={x(c.inicio)} cy={y(v0)} r="4" fill={MT_AZUL} />
-      <circle cx={x(c.fim)} cy={y(v1)} r="4" fill={MT_AZUL} />
-      {Math.abs(hx - x(c.fim)) > W * 0.2 && <text x={x(c.fim)} y={y(v1) - 9} textAnchor="end" fontSize={11.5 * F} fontWeight="600" fill={MT_AZUL}>{curto(v1)}</text>}
-      {Math.abs(hx - x(c.inicio)) > W * 0.2 && <text x={x(c.inicio) + 6} y={y(v0) - 9} textAnchor="start" fontSize={11.5 * F} fill="#374151">{curto(v0)}</text>}
-      <text x={x(c.inicio)} y={H - 10} textAnchor="start" fontSize={11 * F} fill="#6b7280">{mtIso((inv || {}).dataCredito) ? "crédito" : "lançamento"} {mtDataBR(c.inicio)}</text>
-      <text x={x(c.fim)} y={H - 10} textAnchor="end" fontSize={11 * F} fill="#6b7280">resgate {mtDataBR(c.fim)}</text>
-    </svg>
+    <div data-vk-grafico-mutuo-caixa="1">
+      <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: "auto", display: "block", touchAction: "pan-y" }} role="img"
+        aria-label="Saldo do investimento do crédito ao resgate" data-vk-grafico-mutuo="1">
+        {meses.map((m) => (
+          <g key={m.data} data-vk-mutuo-mes={m.data}>
+            <line x1={x(m.data)} x2={x(m.data)} y1={MT} y2={H - MB} stroke="#e5e7eb" strokeWidth="1" />
+            <text x={x(m.data)} y={H - MB + 15} textAnchor="middle" fontSize={10.5 * F} fill="#6b7280">{m.rotulo}</text>
+          </g>
+        ))}
+        <polygon points={area} fill={MT_AZUL} opacity="0.08" />
+        <polyline points={linha} fill="none" stroke={MT_AZUL} strokeWidth="2.5" />
+        <line x1={hx} x2={hx} y1={MT - 6} y2={H - MB} stroke="#111827" strokeDasharray="3 3" strokeWidth="1" />
+        <circle cx={hx} cy={hy} r="5" fill="#111827" />
+        {sel && <line x1={sx} x2={sx} y1={MT - 6} y2={H - MB} stroke={MT_AZUL} strokeDasharray="3 3" strokeWidth="1" />}
+        {sel && <circle data-vk-mutuo-escolhido="1" cx={sx} cy={sy} r="6" fill="#fff" stroke={MT_AZUL} strokeWidth="2.5" />}
+        <text x={topoX} y={MT - 10} textAnchor={alinhar(topoX)} fontSize={12 * F} fontWeight="700" fill={sel ? MT_AZUL : "#111827"}>{rotuloTopo}</text>
+        <circle cx={x(c.inicio)} cy={y(v0)} r="4" fill={MT_AZUL} />
+        <circle cx={x(c.fim)} cy={y(v1)} r="4" fill={MT_AZUL} />
+        {Math.abs(topoX - x(c.fim)) > W * 0.2 && <text x={x(c.fim)} y={y(v1) - 9} textAnchor="end" fontSize={11.5 * F} fontWeight="600" fill={MT_AZUL}>{curto(v1)}</text>}
+        {Math.abs(topoX - x(c.inicio)) > W * 0.2 && <text x={x(c.inicio) + 6} y={y(v0) - 9} textAnchor="start" fontSize={11.5 * F} fill="#374151">{curto(v0)}</text>}
+        <text x={x(c.inicio)} y={H - 8} textAnchor="start" fontSize={11 * F} fill="#6b7280">{mtIso((inv || {}).dataCredito) ? "crédito" : "lançamento"} {mtDataBR(c.inicio)}</text>
+        <text x={x(c.fim)} y={H - 8} textAnchor="end" fontSize={11 * F} fill="#6b7280">resgate {mtDataBR(c.fim)}</text>
+        {/* área de toque: clicar ou arrastar sobre o gráfico mostra o saldo daquela data */}
+        <rect data-vk-mutuo-toque="1" x={ML} y={MT - 6} width={W - ML - MR} height={H - MB - MT + 6} fill="transparent" style={{ cursor: "crosshair" }}
+          onPointerDown={escolher} onPointerMove={(ev) => { if (ev.buttons || ev.pointerType === "mouse") escolher(ev); }} />
+      </svg>
+      <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", alignItems: "center", fontSize: 12, color: "#4b5563", marginTop: 4 }}>
+        {sel ? (
+          <span data-vk-mutuo-detalhe="1">
+            Em <b style={{ color: "#111827" }}>{mtDataBR(sel.data)}</b>: saldo <b style={{ color: MT_AZUL }}>{mtBRL(sel.total)}</b>
+            {" "}· rendeu {mtBRL(sel.remuneracao)} em {sel.dias} {sel.dias === 1 ? "dia" : "dias"} ({String(mtCent(sel.pct)).replace(".", ",")}%)
+          </span>
+        ) : <span>{isMobile ? "Toque" : "Passe o mouse ou clique"} na linha para ver o saldo atualizado de cada data.</span>}
+        {sel && <button type="button" data-vk-mutuo-hoje="1" onClick={() => setEscolhida(null)}
+          style={{ background: "#fff", border: "1px solid #d1d5db", borderRadius: 8, padding: "4px 10px", fontSize: 12, cursor: "pointer", fontFamily: "inherit", color: "#111827" }}>Voltar para hoje</button>}
+      </div>
+    </div>
   );
 }
 

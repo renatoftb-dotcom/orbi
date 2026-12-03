@@ -22,6 +22,23 @@ const P = new Function(fatia("function mtModulosFuturos", "// Os números e grá
 
 const testes = [];
 const teste = (nome, fn) => testes.push([nome, fn]);
+
+// o eixo do gráfico do mútuo (usa as datas da parte pura)
+const G = new Function(src.slice(a, b) + fatia("const MT_MESES_CURTOS", "function GraficoDoMutuo") + "\nreturn { mtMesesDoEixo, mtDataNoEixo, curvaDoMutuo, mutuoQuitacaoEm };")();
+teste("gráfico do mútuo: meses no eixo e o saldo da data tocada", () => {
+  assert.deepStrictEqual(G.mtMesesDoEixo("2026-11-30", "2027-05-30", 10).map((m) => m.rotulo), ["dez/26", "jan/27", "fev/27", "mar/27", "abr/27", "mai/27"]);
+  assert.deepStrictEqual(G.mtMesesDoEixo("2026-11-30", "2027-05-30", 3).map((m) => m.rotulo), ["dez/26", "fev/27", "abr/27"]);
+  assert.deepStrictEqual(G.mtMesesDoEixo("2026-12-01", "2026-12-20", 6), []);
+  const inv = { valor: 50000, dataCredito: "2026-11-30" };
+  const c = G.curvaDoMutuo(inv, "2026-12-03");
+  assert.strictEqual(G.mtDataNoEixo(c, 0), "2026-11-30");
+  assert.strictEqual(G.mtDataNoEixo(c, 1), c.fim);
+  assert.strictEqual(G.mtDataNoEixo(c, -3), "2026-11-30", "fora do eixo fica na ponta");
+  const meio = G.mtDataNoEixo(c, 0.5);
+  const q = G.mutuoQuitacaoEm(inv, meio);
+  assert.strictEqual(q.dias, Math.round(c.dias / 2));
+  assert.strictEqual(q.total, 50000 + Math.round(50000 * 0.15 * q.dias / 180 * 100) / 100);
+});
 const texto = (doc) => doc.blocos.map((x) => x.x || (x.runs || []).map((r) => r.x).join("") || (x.linhas || []).join(" ")).join("\n");
 
 teste("valor por extenso", () => {
