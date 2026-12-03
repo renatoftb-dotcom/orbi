@@ -87,9 +87,80 @@ function getNivelUsuario() {
 // Flags de permissão de ação — base para esconder/desabilitar botões.
 // Backend valida novamente (defesa em profundidade), mas o frontend já
 // reflete as mesmas regras pra UX consistente.
-function getPermissoes() {
+// ── Permissões por módulo ─────────────────────────────────────────
+// Para quem não é admin, cada módulo tem "nenhum" (sem acesso), "ler"
+// (apenas leitura) ou "editar" (leitura e modificação). O servidor tem a
+// mesma regra (server.js, normalizarPermissoes) e é ele quem decide; aqui
+// é para o menu e os botões mostrarem o que a pessoa pode.
+const PERM_MODULOS = [
+  { k: "clientes",     rotulo: "Clientes" },
+  { k: "projetos",     rotulo: "Projetos",     dica: "Orçamentos e projetos em andamento" },
+  { k: "obras",        rotulo: "Obras",        dica: "Contas a pagar, cotações, contratos, cronograma e vendas" },
+  { k: "investidores", rotulo: "Investidores", dica: "Contratos de mútuo, documentos e prestação de contas" },
+  { k: "fornecedores", rotulo: "Fornecedores" },
+  { k: "insumos",      rotulo: "Insumos" },
+  { k: "financeiro",   rotulo: "Financeiro do escritório", dica: "Financeiro, a pagar, a receber, extrato, cartões e fechamento" },
+];
+const PERM_VALORES = [
+  { k: "nenhum", rotulo: "Sem acesso" },
+  { k: "ler",    rotulo: "Apenas leitura" },
+  { k: "editar", rotulo: "Leitura e modificação" },
+];
+const PERM_ORDEM = { nenhum: 0, ler: 1, editar: 2 };
+function permissoesPadrao(nivel) {
+  const p = {};
+  for (const m of PERM_MODULOS) p[m.k] = (nivel === "admin" || nivel === "editor") ? "editar" : "ler";
+  if (nivel !== "admin") p.financeiro = "nenhum";
+  return p;
+}
+// Obras, projetos e investidores moram dentro do cliente; investidores e o
+// financeiro leem as obras: quem vê esses módulos vê, no mínimo, de onde
+// eles vêm.
+function normalizarPermissoes(p, nivel) {
+  const base = permissoesPadrao(nivel);
+  const r = {};
+  for (const m of PERM_MODULOS) {
+    const v = p && typeof p === "object" ? p[m.k] : undefined;
+    r[m.k] = PERM_ORDEM[v] !== undefined ? v : base[m.k];
+  }
+  const peloMenos = (m, v) => { if (PERM_ORDEM[r[m]] < PERM_ORDEM[v]) r[m] = v; };
+  if (r.investidores !== "nenhum" || r.financeiro !== "nenhum") peloMenos("obras", "ler");
+  if (r.obras !== "nenhum" || r.projetos !== "nenhum") peloMenos("clientes", "ler");
+  return r;
+}
+// O que obrigou a subir um módulo (para a tela de usuários explicar)
+function motivoDoMinimo(p, modulo) {
+  const r = p || {};
+  if (modulo === "obras") {
+    const q = [r.investidores !== "nenhum" && "Investidores", r.financeiro !== "nenhum" && "Financeiro do escritório"].filter(Boolean);
+    return q.length ? `${q.join(" e ")} ${q.length > 1 ? "usam" : "usa"} as obras` : "";
+  }
+  if (modulo === "clientes") {
+    const q = [r.obras !== "nenhum" && "Obras", r.projetos !== "nenhum" && "Projetos"].filter(Boolean);
+    return q.length ? `${q.join(" e ")} ${q.length > 1 ? "ficam" : "fica"} dentro do cliente` : "";
+  }
+  return "";
+}
+// As permissões que o servidor mandou por último (/auth/me), do usuário logado
+function permissoesGuardadas(u) {
+  try {
+    const g = JSON.parse(localStorage.getItem("vicke-permissoes") || "null");
+    if (g && u && g.id === u.id && g.permissoes && typeof g.permissoes === "object") return g;
+  } catch (e) { /* sem armazenamento: usa o nível */ }
+  return null;
+}
+function guardarPermissoes(usuario) {
+  try {
+    if (!usuario || !usuario.id) return;
+    localStorage.setItem("vicke-permissoes", JSON.stringify({ id: usuario.id, nivel: usuario.nivel || null, permissoes: usuario.permissoes || null }));
+  } catch (e) { /* ignora */ }
+}
+
+// `modulo` (opcional): podeEditar passa a ser o daquele módulo.
+function getPermissoes(modulo) {
   const u = getUsuarioAtual();
-  const nivel = getNivelUsuario();
+  const guardado = permissoesGuardadas(u);
+  const nivel = (u?.perfil === "master") ? "admin" : ((guardado && guardado.nivel) || getNivelUsuario());
   const isMaster = u?.perfil === "master";
   // Acesso do CLIENTE final: entra no mesmo app, mas só na obra dele. Pode
   // dar baixa, lançar despesa, registrar aporte e dar aceite; não mexe no
@@ -98,7 +169,7 @@ function getPermissoes() {
   const isCliente = u?.perfil === "cliente";
   const isAdmin  = !isCliente && nivel === "admin";
   const isEditor = !isCliente && nivel === "editor";
-  return {
+  const base = {
     usuario: u,
     nivel,
     isMaster,
@@ -115,6 +186,26 @@ function getPermissoes() {
     podeAlterarConfig: isAdmin,
     podeGerenciar: isAdmin, // alias legado
   };
+  // por módulo (só gente do escritório; cliente final segue as regras dele)
+  if (!isCliente && u?.perfil !== "investidor") {
+    const modulos = isAdmin ? permissoesPadrao("admin")
+      : normalizarPermissoes(guardado ? guardado.permissoes : null, nivel);
+    base.modulos = modulos;
+    base.podeVer = (m) => PERM_ORDEM[modulos[m] || "nenhum"] >= 1;
+    base.podeMexer = (m) => modulos[m] === "editar";
+    if (modulo && modulos[modulo] !== undefined) {
+      const ed = modulos[modulo] === "editar";
+      base.modulo = modulo;
+      base.podeEditar = ed;
+      base.podeGerenciarObra = ed;
+      base.isVisualizador = !ed;
+    }
+  } else {
+    base.modulos = null;
+    base.podeVer = () => true;
+    base.podeMexer = () => !!base.podeEditar;
+  }
+  return base;
 }
 
 // ═══════════════════════════════════════════════════════════════

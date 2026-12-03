@@ -369,7 +369,7 @@ function TesteOrcamento({ data, save, onCadastrarCliente }) {
   // mas não usado: o tutorial vive no app.jsx desde a Fase 9.
   const [onboardingBetaAberto, setOnboardingBetaAberto] = useState(false);
   const [buscaCliente, setBuscaCliente] = useState("");
-  const perm = getPermissoes();
+  const perm = getPermissoes("projetos");
   // Visualização (persistida em localStorage): tabela | cards
   const [viz, setViz] = useVisualizacaoOrcamentos();
   // Ordenação (reseta a cada abertura, NÃO persiste): { col, dir }
@@ -1364,7 +1364,7 @@ function OrcCard({ orc, clientes, onAbrir, onAction, onChangeProb, perm }) {
   const area = orc.resultado?.areaTotal || 0;
   const [menuOpen, setMenuOpen] = useState(false);
   // Fallback defensivo: se perm não foi passado (componente usado em outro lugar), busca agora
-  if (!perm) perm = getPermissoes();
+  if (!perm) perm = getPermissoes("projetos");
 
   // Fecha menu ao clicar fora
   useEffect(() => {
@@ -1668,7 +1668,7 @@ function OrcRow({ orc, clientes, onAbrir, onAction, showCliente = true,
   const status = orc.status || "rascunho";
   const area = orc.resultado?.areaTotal || 0;
   const [menuOpen, setMenuOpen] = useState(false);
-  if (!perm) perm = getPermissoes();
+  if (!perm) perm = getPermissoes("projetos");
 
   useEffect(() => {
     if (!menuOpen) return;

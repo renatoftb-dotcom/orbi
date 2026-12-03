@@ -73,7 +73,9 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
     nome: "",
     email: "",
     senha: "",
-    nivel: "visualizador",
+    // "admin" (acesso total) ou "modulos" (o que está em `permissoes`)
+    nivel: "modulos",
+    permissoes: permissoesPadrao("visualizador"),
     membro_id: "",
     ativo: true,
   };
@@ -146,7 +148,9 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
       const body = {
         nome: novoUsuario.nome.trim(),
         email: novoUsuario.email.trim().toLowerCase(),
-        nivel: novoUsuario.nivel || "visualizador",
+        // por módulo: o servidor acerta o nível (editor/visualizador) pelas permissões
+        nivel: novoUsuario.nivel === "admin" ? "admin" : "editor",
+        ...(novoUsuario.nivel === "admin" ? {} : { permissoes: normalizarPermissoes(novoUsuario.permissoes, "visualizador") }),
         membro_id: novoUsuario.membro_id || null,
         ativo: novoUsuario.ativo !== false,
       };
@@ -870,7 +874,7 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
 
   // ── ABA USUÁRIOS ────────────────────────────────────────────
   const renderUsuarios = () => {
-    const labelNivel = { admin:"Admin", editor:"Editor", visualizador:"Visualizador" };
+    const labelNivel = { admin:"Admin", editor:"Por módulo", visualizador:"Por módulo" };
     const corNivel = {
       admin:        { bg:"#334155", color:"#fff" },
       editor:       { bg:"#dbeafe", color:"#1e40af" },
@@ -878,8 +882,14 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
     };
 
     return (
-      <div style={E.body}>
-        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:24 }}>
+      <div style={E.body} data-vk-usuarios="1">
+        {/* no celular: o cartão empilha (nome, depois os botões) e o botão de adicionar não quebra */}
+        <style>{`@media (max-width: 600px) {
+          [data-vk-usuarios] [data-vk-usr-cartao] { flex-direction: column; gap: 12px; }
+          [data-vk-usuarios] [data-vk-usr-cabeca] { flex-direction: column; align-items: stretch !important; gap: 12px; }
+          [data-vk-usuarios] [data-vk-usr-nome] { flex-wrap: wrap; }
+        }`}</style>
+        <div data-vk-usr-cabeca="1" style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:24 }}>
           <div>
             <div style={{ fontSize:14, color:"#111827", fontWeight:600 }}>
               {usuarios.length} {usuarios.length === 1 ? "usuário" : "usuários"}
@@ -902,15 +912,11 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
         }}>
           <div style={{ display:"flex", gap:8, alignItems:"center", marginBottom:4 }}>
             <span style={{ ...tagBase, background: corNivel.admin.bg, color: corNivel.admin.color }}>Admin</span>
-            Acesso total: criar/editar/excluir dados + gerenciar usuários
+            Acesso total: cria, edita e exclui, e cuida do cadastro do escritório e dos usuários
           </div>
-          <div style={{ display:"flex", gap:8, alignItems:"center", marginBottom:4 }}>
-            <span style={{ ...tagBase, background: corNivel.editor.bg, color: corNivel.editor.color }}>Editor</span>
-            Cria e edita orçamentos, clientes e obras. Não exclui nem mexe em config
-          </div>
-          <div style={{ display:"flex", gap:8, alignItems:"center" }}>
-            <span style={{ ...tagBase, background: corNivel.visualizador.bg, color: corNivel.visualizador.color }}>Visualizador</span>
-            Somente leitura: vê tudo mas não altera nada
+          <div style={{ display:"flex", gap:8, alignItems:"flex-start" }}>
+            <span style={{ ...tagBase, background: corNivel.editor.bg, color: corNivel.editor.color, marginTop:3 }}>Por módulo</span>
+            <span>Em cada módulo: sem acesso, apenas leitura ou leitura e modificação. Excluir registros fica com o admin</span>
           </div>
         </div>
 
@@ -942,13 +948,13 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
           const ehVoce = u.id === usuarioLogadoId;
           const membroVinculado = u.membro_id ? equipe.find(m => m.id === u.membro_id) : null;
           return (
-            <div key={u.id} style={{
+            <div key={u.id} data-vk-usr-cartao="1" style={{
               ...E.membroCard,
               opacity: u.ativo === false ? 0.55 : 1,
               borderStyle: u.ativo === false ? "dashed" : "solid",
             }}>
               <div style={{ minWidth: 0, flex: 1 }}>
-                <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:2 }}>
+                <div data-vk-usr-nome="1" style={{ display:"flex", alignItems:"center", gap:8, marginBottom:2 }}>
                   <div style={E.membroNome}>{u.nome}</div>
                   <span style={{ ...tagBase, background: cor.bg, color: cor.color }}>
                     {labelNivel[u.nivel] || u.nivel}
@@ -979,6 +985,11 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
                   )}
                 </div>
                 <div style={E.membroCargo}>{u.email}</div>
+                {u.nivel !== "admin" && (
+                  <div data-vk-usr-resumo="1" style={{ fontSize:11.5, color:"#4b5563", marginTop:4, lineHeight:1.5 }}>
+                    {resumoDasPermissoes(u.permissoes).map((t) => <div key={t}>{t}</div>)}
+                  </div>
+                )}
                 {membroVinculado && (
                   <div style={{ fontSize:11.5, color:"#4b5563", marginTop:4 }}>
                     Vinculado a: <strong style={{ color:"#111827" }}>{membroVinculado.nome}</strong>
@@ -992,7 +1003,8 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
                     setNovoUsuario({
                       id: u.id, nome: u.nome, email: u.email,
                       senha: "", // senha em branco ao editar (só preenche se quiser trocar)
-                      nivel: u.nivel || "visualizador",
+                      nivel: u.nivel === "admin" ? "admin" : "modulos",
+                      permissoes: normalizarPermissoes(u.permissoes, u.nivel || "visualizador"),
                       membro_id: u.membro_id || "",
                       ativo: u.ativo !== false,
                       _editando: true,
@@ -1026,7 +1038,8 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
         {/* Modal de criação/edição */}
         {novoUsuario && (
           <div style={E.overlay}>
-            <div style={E.modal}>
+            <style>{`@media (max-width: 600px) { [data-vk-usr-modal] [data-vk-usr-grid] { grid-template-columns: 1fr !important; } [data-vk-usr-modal] { padding: 20px 16px !important; } }`}</style>
+            <div style={{ ...E.modal, maxWidth: 640 }} data-vk-usr-modal="1">
               <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:20 }}>
                 <div style={E.modalTitulo}>
                   {novoUsuario._editando ? "Editar usuário" : "Novo usuário"}
@@ -1036,7 +1049,7 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
                   style={{ background:"none", border:"none", color:"#4b5563", fontSize:20, cursor:"pointer" }}>×</button>
               </div>
 
-              <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:14, marginBottom:14 }}>
+              <div data-vk-usr-grid="1" style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:14, marginBottom:14 }}>
                 <div style={E.campo}>
                   <label style={E.label}>Nome completo *</label>
                   <input style={E.input} value={novoUsuario.nome}
@@ -1050,7 +1063,7 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
                 </div>
               </div>
 
-              <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:14, marginBottom:14 }}>
+              <div data-vk-usr-grid="1" style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:14, marginBottom:14 }}>
                 <div style={E.campo}>
                   <label style={E.label}>
                     {novoUsuario._editando ? "Nova senha (deixe em branco pra manter)" : "Senha * (mín. 8 caracteres)"}
@@ -1067,14 +1080,14 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
                 </div>
               </div>
 
-              <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:14, marginBottom:14 }}>
+              <div data-vk-usr-grid="1" style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:14, marginBottom:14 }}>
                 <div style={E.campo}>
-                  <label style={E.label}>Nível de acesso *</label>
+                  <label style={E.label}>Tipo de acesso *</label>
                   <Selecao style={E.select} value={novoUsuario.nivel}
+                    disabled={novoUsuario._editando && novoUsuario.id === usuarioLogadoId}
                     onChange={e => setNovoUsuario(u => ({ ...u, nivel: e.target.value }))}>
-                    <option value="admin">Admin — acesso total</option>
-                    <option value="editor">Editor — cria e edita</option>
-                    <option value="visualizador">Visualizador — só leitura</option>
+                    <option value="admin">Administrador — acesso total</option>
+                    <option value="modulos">Por módulo</option>
                   </Selecao>
                 </div>
                 <div style={E.campo}>
@@ -1108,6 +1121,17 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
                   )}
                 </div>
               </div>
+
+              {novoUsuario.nivel !== "admin" && (
+                <div style={{ marginBottom:16 }}>
+                  <label style={E.label}>Permissões por módulo</label>
+                  <PermissoesPorModulo valor={novoUsuario.permissoes}
+                    onChange={(p) => setNovoUsuario(u => ({ ...u, permissoes: p }))} />
+                  <div style={{ fontSize:11.5, color:"#4b5563", marginTop:6 }}>
+                    Excluir registros, cadastro do escritório e usuários ficam só com o administrador.
+                  </div>
+                </div>
+              )}
 
               <div style={{ marginBottom:20 }}>
                 <label style={{ display:"flex", alignItems:"center", gap:8, fontSize:13, color:"#111827", cursor:"pointer" }}>
@@ -1304,8 +1328,8 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
           ];
           // O financeiro do escritório é dado de dono: mesma régua da aba
           // Usuários, que também só admin enxerga.
-          if (perm.podeGerenciarUsuarios) abasDisponiveis.push(["financeiro", "Financeiro"]);
-          if (perm.podeGerenciarUsuarios) abasDisponiveis.push(["receber", "A receber"]);
+          if (perm.podeVer("financeiro")) abasDisponiveis.push(["financeiro", "Financeiro"]);
+          if (perm.podeVer("financeiro")) abasDisponiveis.push(["receber", "A receber"]);
           if (perm.podeGerenciarUsuarios) abasDisponiveis.push(["usuarios", "Usuários"]);
           abasDisponiveis.push(["sistema", "Sistema"]);
           return abasDisponiveis.map(([key, lbl]) => (
@@ -1318,12 +1342,12 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
       {/* Conteúdo */}
       {aba === "dados"    && renderDados()}
       {aba === "equipe"   && renderEquipe()}
-      {["financeiro", "extrato", "lancamentos", "cartoes", "importar", "fechamento", "base", "pagar"].includes(aba) && perm.podeGerenciarUsuarios && (
+      {["financeiro", "extrato", "lancamentos", "cartoes", "importar", "fechamento", "base", "pagar"].includes(aba) && perm.podeVer("financeiro") && (
         <FinanceiroEscritorio data={data} save={save} onReload={onReload}
           vista={peloMenu ? (aba === "financeiro" ? "resumo" : aba) : null}
           aoIrPara={(destino) => { setAba(destino); if (aoTrocarAba) aoTrocarAba(destino); }} />
       )}
-      {aba === "receber" && perm.podeGerenciarUsuarios && typeof ContasAReceber === "function" && (
+      {aba === "receber" && perm.podeVer("financeiro") && typeof ContasAReceber === "function" && (
         <div style={{ padding: "0 0 24px" }}>
           <ContasAReceber data={data} save={save} aoAbrirObra={aoAbrirObra} />
         </div>
@@ -1525,4 +1549,66 @@ function HistoricoGravacoes({ E, onReload }) {
         )}
     </div>
   );
+}
+
+// ── Permissões por módulo (tela de Usuários) ──────────────────────
+// Uma linha por módulo, com três escolhas: sem acesso, apenas leitura,
+// leitura e modificação. O que um módulo exige de outro (obras moram no
+// cliente; investidores e financeiro leem as obras) sobe sozinho e trava a
+// escolha mais baixa, com o porquê embaixo.
+function PermissoesPorModulo({ valor, onChange }) {
+  const atual = normalizarPermissoes(valor, "visualizador");
+  const minimoDe = (m) => normalizarPermissoes({ ...atual, [m]: "nenhum" }, "visualizador")[m];
+  const escolher = (m, v) => onChange(normalizarPermissoes({ ...atual, [m]: v }, "visualizador"));
+  const rotuloCurto = { nenhum: "Sem acesso", ler: "Leitura", editar: "Leitura e modificação" };
+  return (
+    <div data-vk-permissoes="1" style={{ border: "1px solid rgba(38,36,33,0.14)", borderRadius: 12, overflow: "hidden" }}>
+      <style>{`
+        [data-vk-permissoes] .vk-perm-linha { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 14px; }
+        [data-vk-permissoes] .vk-perm-linha + .vk-perm-linha { border-top:1px solid rgba(38,36,33,0.10); }
+        [data-vk-permissoes] .vk-perm-opcoes { display:flex; flex-shrink:0; border:1px solid rgba(38,36,33,0.16); border-radius:9px; overflow:hidden; }
+        [data-vk-permissoes] .vk-perm-opcoes button { border:none; background:#fff; color:#4b5563; font-size:12px; padding:7px 10px; cursor:pointer; font-family:inherit; white-space:nowrap; }
+        [data-vk-permissoes] .vk-perm-opcoes button + button { border-left:1px solid rgba(38,36,33,0.16); }
+        [data-vk-permissoes] .vk-perm-opcoes button[data-ativo="1"] { background:#0474f4; color:#fff; font-weight:600; }
+        [data-vk-permissoes] .vk-perm-opcoes button:disabled { color:#c4c8cf; cursor:not-allowed; }
+        @media (max-width: 600px) {
+          [data-vk-permissoes] .vk-perm-linha { flex-direction:column; align-items:stretch; gap:8px; }
+          [data-vk-permissoes] .vk-perm-opcoes button { flex:1; padding:9px 4px; white-space:normal; line-height:1.2; }
+        }
+      `}</style>
+      {PERM_MODULOS.map((m) => {
+        const min = minimoDe(m.k);
+        const motivo = PERM_ORDEM[min] > 0 ? motivoDoMinimo(atual, m.k) : "";
+        return (
+          <div key={m.k} className="vk-perm-linha" data-vk-perm-modulo={m.k}>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 13.5, fontWeight: 600, color: "#111827" }}>{m.rotulo}</div>
+              {m.dica && <div style={{ fontSize: 11.5, color: "#4b5563", marginTop: 2 }}>{m.dica}</div>}
+              {motivo && <div style={{ fontSize: 11.5, color: "#0474f4", marginTop: 2 }}>{motivo}: no mínimo leitura</div>}
+            </div>
+            <div className="vk-perm-opcoes" role="radiogroup" aria-label={m.rotulo}>
+              {PERM_VALORES.map((v) => (
+                <button key={v.k} type="button" role="radio" aria-checked={atual[m.k] === v.k}
+                  data-ativo={atual[m.k] === v.k ? "1" : undefined} data-vk-perm-valor={v.k}
+                  disabled={PERM_ORDEM[v.k] < PERM_ORDEM[min]}
+                  title={v.rotulo}
+                  onClick={() => escolher(m.k, v.k)}>{rotuloCurto[v.k]}</button>
+              ))}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// Resumo de uma linha para o cartão do usuário
+function resumoDasPermissoes(p) {
+  const r = normalizarPermissoes(p, "visualizador");
+  const de = (v) => PERM_MODULOS.filter((m) => r[m.k] === v).map((m) => m.rotulo);
+  return [
+    de("editar").length ? "Modifica: " + de("editar").join(", ") : "",
+    de("ler").length ? "Só lê: " + de("ler").join(", ") : "",
+    de("nenhum").length ? "Sem acesso: " + de("nenhum").join(", ") : "",
+  ].filter(Boolean);
 }

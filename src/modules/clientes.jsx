@@ -445,7 +445,7 @@ function CadastroPanel({ cliente, data, waLink, isMobile, colunaAtual, onEditar,
 function Clientes({ data, save, onAbrirOrcamento, abrirClienteDetail, onClienteDetailAberto, abrirCadastroNovo, onCadastroNovoAberto, onClienteSalvoVoltarOrcamento }) {
   // IMPORTANTE: Todos os hooks devem ser declarados ANTES de qualquer return condicional.
   // Ordem dos hooks deve ser constante entre renders (regra do React).
-  const perm = getPermissoes();
+  const perm = getPermissoes("clientes");
   const [abrindoOrcamento, setAbrindoOrcamento] = useState(false);
   const [view, setView]               = useState("list");
   // Para onde o "Voltar" leva: a lista (padrão) ou o Kanban, se foi ele o escolhido.
@@ -1247,7 +1247,7 @@ function ProjetosPanel({ cliente, data, save, onAbrirOrcamento }) {
   const [vendo, setVendo] = useState(null);
   const [ganhando, setGanhando] = useState(null);
   const [ganhoVersao, setGanhoVersao] = useState(null);
-  const perm = typeof getPermissoes === "function" ? getPermissoes() : { podeEditar: true, podeExcluir: true };
+  const perm = typeof getPermissoes === "function" ? getPermissoes("projetos") : { podeEditar: true, podeExcluir: true };
   const statusOrc = {
     rascunho: { label: "Rascunho", cor: "#9ca3af" },
     aberto:   { label: "Aberto",   cor: "#2563eb" },
@@ -2798,7 +2798,7 @@ function PainelPedidoDaObra(props) {
 }
 
 function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaObra, entradaInicial, aoTerminarEntrada }) {
-  const perm = getPermissoes();
+  const perm = getPermissoes("obras");
   // Chegando com uma Entrada já lida (veio da lista de Obras), a tela abre
   // direto em Cotações: é lá que as três portas de saída moram.
   // Lançar (pago ou a pagar) e pagar parcela vindos da Entrada da lista de
@@ -7137,10 +7137,10 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
     );
   }
 
-  if (view === "investidoresObra" && obraSelecionada && cliente && typeof InvestidoresDoEmpreendimento === "function") {
+  if (view === "investidoresObra" && obraSelecionada && cliente && typeof InvestidoresDoEmpreendimento === "function" && perm.podeVer("investidores")) {
     return (
       <div data-vk-ui="1" style={{ border: "1px solid rgba(38,36,33,0.14)", borderRadius: 16, padding: "16px", marginBottom: 20 }}>
-        <InvestidoresDoEmpreendimento cliente={cliente} obra={obraAtual} podeEditar={!!perm.podeGerenciarObra} podeAdministrar={!!(perm.isAdmin || perm.isMaster)}
+        <InvestidoresDoEmpreendimento cliente={cliente} obra={obraAtual} podeEditar={!!getPermissoes("investidores").podeEditar} podeAdministrar={!!(perm.isAdmin || perm.isMaster)}
           isMobile={isMobile} quem={quemSou()} aoVoltar={() => setView("detalheObra")}
           aoGravarCliente={(novo) => save((atual) => ({ ...atual, clientes: (atual.clientes || []).map((c) => (c && c.id === cliente.id
             ? { ...c, investidores: novo.investidores || [], mutuoConfig: novo.mutuoConfig || c.mutuoConfig || null,
@@ -7223,7 +7223,7 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
               </div>
             </button>
           )}
-          {typeof ehEmpreendimento === "function" && ehEmpreendimento(cliente) && typeof InvestidoresDoEmpreendimento === "function" && !perm.isCliente && (
+          {typeof ehEmpreendimento === "function" && ehEmpreendimento(cliente) && typeof InvestidoresDoEmpreendimento === "function" && !perm.isCliente && perm.podeVer("investidores") && (
             <button data-vk-abrir-investidores="1" onClick={() => setView("investidoresObra")}
               style={{ border: "1px solid rgba(38,36,33,0.14)", borderRadius: 16, padding: "20px", background: "#fff", cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", gap: 4, transition: "all 0.2s ease", fontFamily: "inherit" }}>
               <div style={{ fontSize: 14, fontWeight: 700, color: "#111827", textAlign: "center" }}>Investidores</div>

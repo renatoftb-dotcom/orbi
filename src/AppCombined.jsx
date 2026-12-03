@@ -91,9 +91,80 @@ function getNivelUsuario() {
 // Flags de permissão de ação — base para esconder/desabilitar botões.
 // Backend valida novamente (defesa em profundidade), mas o frontend já
 // reflete as mesmas regras pra UX consistente.
-function getPermissoes() {
+// ── Permissões por módulo ─────────────────────────────────────────
+// Para quem não é admin, cada módulo tem "nenhum" (sem acesso), "ler"
+// (apenas leitura) ou "editar" (leitura e modificação). O servidor tem a
+// mesma regra (server.js, normalizarPermissoes) e é ele quem decide; aqui
+// é para o menu e os botões mostrarem o que a pessoa pode.
+const PERM_MODULOS = [
+  { k: "clientes",     rotulo: "Clientes" },
+  { k: "projetos",     rotulo: "Projetos",     dica: "Orçamentos e projetos em andamento" },
+  { k: "obras",        rotulo: "Obras",        dica: "Contas a pagar, cotações, contratos, cronograma e vendas" },
+  { k: "investidores", rotulo: "Investidores", dica: "Contratos de mútuo, documentos e prestação de contas" },
+  { k: "fornecedores", rotulo: "Fornecedores" },
+  { k: "insumos",      rotulo: "Insumos" },
+  { k: "financeiro",   rotulo: "Financeiro do escritório", dica: "Financeiro, a pagar, a receber, extrato, cartões e fechamento" },
+];
+const PERM_VALORES = [
+  { k: "nenhum", rotulo: "Sem acesso" },
+  { k: "ler",    rotulo: "Apenas leitura" },
+  { k: "editar", rotulo: "Leitura e modificação" },
+];
+const PERM_ORDEM = { nenhum: 0, ler: 1, editar: 2 };
+function permissoesPadrao(nivel) {
+  const p = {};
+  for (const m of PERM_MODULOS) p[m.k] = (nivel === "admin" || nivel === "editor") ? "editar" : "ler";
+  if (nivel !== "admin") p.financeiro = "nenhum";
+  return p;
+}
+// Obras, projetos e investidores moram dentro do cliente; investidores e o
+// financeiro leem as obras: quem vê esses módulos vê, no mínimo, de onde
+// eles vêm.
+function normalizarPermissoes(p, nivel) {
+  const base = permissoesPadrao(nivel);
+  const r = {};
+  for (const m of PERM_MODULOS) {
+    const v = p && typeof p === "object" ? p[m.k] : undefined;
+    r[m.k] = PERM_ORDEM[v] !== undefined ? v : base[m.k];
+  }
+  const peloMenos = (m, v) => { if (PERM_ORDEM[r[m]] < PERM_ORDEM[v]) r[m] = v; };
+  if (r.investidores !== "nenhum" || r.financeiro !== "nenhum") peloMenos("obras", "ler");
+  if (r.obras !== "nenhum" || r.projetos !== "nenhum") peloMenos("clientes", "ler");
+  return r;
+}
+// O que obrigou a subir um módulo (para a tela de usuários explicar)
+function motivoDoMinimo(p, modulo) {
+  const r = p || {};
+  if (modulo === "obras") {
+    const q = [r.investidores !== "nenhum" && "Investidores", r.financeiro !== "nenhum" && "Financeiro do escritório"].filter(Boolean);
+    return q.length ? `${q.join(" e ")} ${q.length > 1 ? "usam" : "usa"} as obras` : "";
+  }
+  if (modulo === "clientes") {
+    const q = [r.obras !== "nenhum" && "Obras", r.projetos !== "nenhum" && "Projetos"].filter(Boolean);
+    return q.length ? `${q.join(" e ")} ${q.length > 1 ? "ficam" : "fica"} dentro do cliente` : "";
+  }
+  return "";
+}
+// As permissões que o servidor mandou por último (/auth/me), do usuário logado
+function permissoesGuardadas(u) {
+  try {
+    const g = JSON.parse(localStorage.getItem("vicke-permissoes") || "null");
+    if (g && u && g.id === u.id && g.permissoes && typeof g.permissoes === "object") return g;
+  } catch (e) { /* sem armazenamento: usa o nível */ }
+  return null;
+}
+function guardarPermissoes(usuario) {
+  try {
+    if (!usuario || !usuario.id) return;
+    localStorage.setItem("vicke-permissoes", JSON.stringify({ id: usuario.id, nivel: usuario.nivel || null, permissoes: usuario.permissoes || null }));
+  } catch (e) { /* ignora */ }
+}
+
+// `modulo` (opcional): podeEditar passa a ser o daquele módulo.
+function getPermissoes(modulo) {
   const u = getUsuarioAtual();
-  const nivel = getNivelUsuario();
+  const guardado = permissoesGuardadas(u);
+  const nivel = (u?.perfil === "master") ? "admin" : ((guardado && guardado.nivel) || getNivelUsuario());
   const isMaster = u?.perfil === "master";
   // Acesso do CLIENTE final: entra no mesmo app, mas só na obra dele. Pode
   // dar baixa, lançar despesa, registrar aporte e dar aceite; não mexe no
@@ -102,7 +173,7 @@ function getPermissoes() {
   const isCliente = u?.perfil === "cliente";
   const isAdmin  = !isCliente && nivel === "admin";
   const isEditor = !isCliente && nivel === "editor";
-  return {
+  const base = {
     usuario: u,
     nivel,
     isMaster,
@@ -119,6 +190,26 @@ function getPermissoes() {
     podeAlterarConfig: isAdmin,
     podeGerenciar: isAdmin, // alias legado
   };
+  // por módulo (só gente do escritório; cliente final segue as regras dele)
+  if (!isCliente && u?.perfil !== "investidor") {
+    const modulos = isAdmin ? permissoesPadrao("admin")
+      : normalizarPermissoes(guardado ? guardado.permissoes : null, nivel);
+    base.modulos = modulos;
+    base.podeVer = (m) => PERM_ORDEM[modulos[m] || "nenhum"] >= 1;
+    base.podeMexer = (m) => modulos[m] === "editar";
+    if (modulo && modulos[modulo] !== undefined) {
+      const ed = modulos[modulo] === "editar";
+      base.modulo = modulo;
+      base.podeEditar = ed;
+      base.podeGerenciarObra = ed;
+      base.isVisualizador = !ed;
+    }
+  } else {
+    base.modulos = null;
+    base.podeVer = () => true;
+    base.podeMexer = () => !!base.podeEditar;
+  }
+  return base;
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -3572,6 +3663,14 @@ function ehAcessoDeCliente() {
 async function loadAllData(estado = null) {
   const cliente = ehAcessoDeCliente();
   const soEscritorio = (fn) => (cliente ? Promise.resolve([]) : fn());
+  // As permissões por módulo valem as de agora (o admin pode ter mudado
+  // depois do login): o menu e os botões leem o que o servidor manda aqui.
+  if (!cliente) {
+    try {
+      const eu = await api.auth.me();
+      if (eu && typeof guardarPermissoes === "function") guardarPermissoes(eu.data || eu);
+    } catch (e) { /* sem resposta: fica o que já estava guardado */ }
+  }
   // Promises base (sempre carregadas)
   const promisesBase = [
     api.clientes.list(),
@@ -4620,7 +4719,7 @@ function Obras({ data, save, obraInicialId }) {
   // O que a Entrada daqui lançou numa obra: a obra abre só o tempo de
   // gravar e a página volta para a Entrada, que mostra isto.
   const [confirmacaoEntrada, setConfirmacaoEntrada] = useState(null);
-  const perm = typeof getPermissoes === "function" ? getPermissoes() : { podeGerenciarObra: true };
+  const perm = typeof getPermissoes === "function" ? getPermissoes("obras") : { podeGerenciarObra: true };
 
   function nomeCliente(clienteId) {
     return clientes.find(c => c.id === clienteId)?.nome || "—";
@@ -5205,6 +5304,8 @@ const PS = {
 };
 
 function PrestadoresServico({ data, save }) {
+  // apenas leitura: a lista aparece, sem cadastrar, editar nem remover
+  const permForn = typeof getPermissoes === "function" ? getPermissoes("fornecedores") : { podeEditar: true, podeExcluir: true };
   const [view, setView] = useState("list");
   const [busca, setBusca] = useState("");
   const [filtroCategoria, setFiltroCategoria] = useState("");
@@ -5279,7 +5380,7 @@ function PrestadoresServico({ data, save }) {
           <h2 style={{ color:"#111827", fontWeight:700, fontSize:22, margin:0, letterSpacing:-0.5 }}>Fornecedores</h2>
           <div style={{ color:"#4b5563", fontSize:13, marginTop:4 }}>{prestadores.length} cadastrado{prestadores.length !== 1 ? "s" : ""}</div>
         </div>
-        <button style={PS.btn} onClick={openNew}>+ Novo fornecedor</button>
+        {permForn.podeEditar && <button style={PS.btn} onClick={openNew}>+ Novo fornecedor</button>}
       </div>
 
       <div style={{ display:"flex", gap:10, marginBottom:20, flexWrap:"wrap" }}>
@@ -5293,7 +5394,7 @@ function PrestadoresServico({ data, save }) {
       {filtrados.length === 0 ? (
         <div style={{ padding:"40px 20px", textAlign:"center", color:"#4b5563", fontSize:13, border:"1px dashed rgba(38,36,33,0.18)", borderRadius:16, background:"#fafafa" }}>
           {prestadores.length === 0 ? "Nenhum fornecedor cadastrado." : "Nenhum resultado para essa busca."}{" "}
-          {prestadores.length === 0 && <button onClick={openNew} style={{ background:"transparent", border:"none", color:"#0474f4", cursor:"pointer", padding:0, fontSize:13, fontFamily:"inherit", textDecoration:"underline" }}>Cadastrar o primeiro</button>}
+          {prestadores.length === 0 && permForn.podeEditar && <button onClick={openNew} style={{ background:"transparent", border:"none", color:"#0474f4", cursor:"pointer", padding:0, fontSize:13, fontFamily:"inherit", textDecoration:"underline" }}>Cadastrar o primeiro</button>}
         </div>
       ) : (
         <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fill, minmax(260px, 1fr))", gap:14 }}>
@@ -5317,8 +5418,8 @@ function PrestadoresServico({ data, save }) {
                   <a href={waLink(p.telefone)} target="_blank" rel="noopener noreferrer"
                     style={{ fontSize:12, color:"#fff", textDecoration:"none", background:"#16a34a", border:"1px solid #16a34a", borderRadius:12, padding:"5px 12px", fontWeight:600 }}>WhatsApp</a>
                 )}
-                <button onClick={()=>openEdit(p)} style={{ ...PS.btnSec, fontSize:12, padding:"5px 12px" }}>Editar</button>
-                <button onClick={()=>remover(p.id)} style={{ ...PS.btnGhost, color:"#dc2626", fontSize:12 }}>Remover</button>
+                {permForn.podeEditar && <button onClick={()=>openEdit(p)} style={{ ...PS.btnSec, fontSize:12, padding:"5px 12px" }}>Editar</button>}
+                {permForn.podeExcluir && <button onClick={()=>remover(p.id)} style={{ ...PS.btnGhost, color:"#dc2626", fontSize:12 }}>Remover</button>}
               </div>
             </div>
           ))}
@@ -10719,7 +10820,7 @@ function ComposicoesEditor({ data, save, insumos, podeEditar, onVoltar }) {
 }
 
 function Insumos({ data, save }) {
-  var perm = getPermissoes();
+  var perm = getPermissoes("insumos");
   var [view, setView] = useState("lista");
   var [sel, setSel] = useState(null);
   var [busca, setBusca] = useState("");
@@ -24336,7 +24437,7 @@ function ContasAPagarEscritorio({ itens, faturas, contasBancarias, podeEditar, a
 
 function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
   const S = EF_ESTILO;
-  const perm = typeof getPermissoes === "function" ? getPermissoes() : { podeEditar: true, podeExcluir: true };
+  const perm = typeof getPermissoes === "function" ? getPermissoes("financeiro") : { podeEditar: true, podeExcluir: true };
   // `vista` vem do menu lateral: cada item abre direto a sua tela e o
   // cabeçalho de abas some. Sem ela (Escritório aberto pelo caminho antigo),
   // as abas continuam aparecendo.
@@ -32823,7 +32924,7 @@ function OrcamentoObraView({ obra, obras, data, save, onObraAtualizada, isMobile
   // O orçamento/quantitativo é do escritório: o cliente final só consulta.
   // podeEditar é verdadeiro para ele (é o que libera baixar conta e lançar
   // despesa), então aqui o portão certo é podeGerenciarObra.
-  const permBase = getPermissoes();
+  const permBase = getPermissoes("obras");
   const perm = { ...permBase, podeEditar: permBase.podeGerenciarObra === undefined ? permBase.podeEditar : permBase.podeGerenciarObra };
   const [viewInterna, setViewInterna] = useState(obra.orcamento ? "resultado" : obra.projeto ? "form" : "vazio");
   const [projetoDraft, setProjetoDraft] = useState(() => projetoParaFormulario(obra.projeto));
@@ -35069,7 +35170,7 @@ function CronogramaObraBloco({ obra, obras, data, save, onObraAtualizada, isMobi
 // manda preencher o orçamento primeiro.
 function CronogramaObraView({ obra, obras, data, save, onObraAtualizada, isMobile, onVoltar, onIrParaOrcamento }) {
   // Prazo, etapas e equipe são do escritório; o cliente final só consulta.
-  const permBase = getPermissoes();
+  const permBase = getPermissoes("obras");
   const perm = { ...permBase, podeEditar: permBase.podeGerenciarObra === undefined ? permBase.podeEditar : permBase.podeGerenciarObra };
   // Reforma pura não tem área construída — ninguém ampliou nada — e mesmo
   // assim tem cronograma: o prazo vem das horas da construção existente.
@@ -35227,7 +35328,7 @@ function ProdutividadeEditor({ data, save, podeEditar }) {
   const regime = cfg.regimeHora === "onerado" ? "onerado" : "desonerado";
   const precoAtivo = precosHoraAtivos(data, regime);
   const be = sinapiBackend(data);
-  const permCron = typeof getPermissoes === "function" ? getPermissoes() : {};
+  const permCron = typeof getPermissoes === "function" ? getPermissoes("obras") : {};
   const perm = { ...permCron, podeEditar: permCron.podeGerenciarObra === undefined ? permCron.podeEditar : permCron.podeGerenciarObra };
   const [atualizando, setAtualizando] = useState(false);
   async function atualizarAgora(forcar) {
@@ -50199,7 +50300,7 @@ function selo(cor, texto) {
 }
 
 function CotacoesObraView({ obra, obras, data, save, onObraAtualizada, isMobile, onVoltar, usuario, onGerarContrato, onLancarContas, onLancarDespesa, onLancarEntrada, onDesfazerLancamento, onRecalibrarPedido, onExcluirPedido, abrirEntrada, entradaInicial, cotacaoInicialId }) {
-  const perm = getPermissoes();
+  const perm = getPermissoes("obras");
   // O módulo é o mesmo dos dois lados: o cliente cria cotação, registra a
   // proposta que recebeu do fornecedor e escolhe, como o escritório. O que
   // cada um faz fica carimbado com o nome de quem fez.
@@ -58222,7 +58323,7 @@ function CadastroPanel({ cliente, data, waLink, isMobile, colunaAtual, onEditar,
 function Clientes({ data, save, onAbrirOrcamento, abrirClienteDetail, onClienteDetailAberto, abrirCadastroNovo, onCadastroNovoAberto, onClienteSalvoVoltarOrcamento }) {
   // IMPORTANTE: Todos os hooks devem ser declarados ANTES de qualquer return condicional.
   // Ordem dos hooks deve ser constante entre renders (regra do React).
-  const perm = getPermissoes();
+  const perm = getPermissoes("clientes");
   const [abrindoOrcamento, setAbrindoOrcamento] = useState(false);
   const [view, setView]               = useState("list");
   // Para onde o "Voltar" leva: a lista (padrão) ou o Kanban, se foi ele o escolhido.
@@ -59024,7 +59125,7 @@ function ProjetosPanel({ cliente, data, save, onAbrirOrcamento }) {
   const [vendo, setVendo] = useState(null);
   const [ganhando, setGanhando] = useState(null);
   const [ganhoVersao, setGanhoVersao] = useState(null);
-  const perm = typeof getPermissoes === "function" ? getPermissoes() : { podeEditar: true, podeExcluir: true };
+  const perm = typeof getPermissoes === "function" ? getPermissoes("projetos") : { podeEditar: true, podeExcluir: true };
   const statusOrc = {
     rascunho: { label: "Rascunho", cor: "#9ca3af" },
     aberto:   { label: "Aberto",   cor: "#2563eb" },
@@ -60575,7 +60676,7 @@ function PainelPedidoDaObra(props) {
 }
 
 function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaObra, entradaInicial, aoTerminarEntrada }) {
-  const perm = getPermissoes();
+  const perm = getPermissoes("obras");
   // Chegando com uma Entrada já lida (veio da lista de Obras), a tela abre
   // direto em Cotações: é lá que as três portas de saída moram.
   // Lançar (pago ou a pagar) e pagar parcela vindos da Entrada da lista de
@@ -64914,10 +65015,10 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
     );
   }
 
-  if (view === "investidoresObra" && obraSelecionada && cliente && typeof InvestidoresDoEmpreendimento === "function") {
+  if (view === "investidoresObra" && obraSelecionada && cliente && typeof InvestidoresDoEmpreendimento === "function" && perm.podeVer("investidores")) {
     return (
       <div data-vk-ui="1" style={{ border: "1px solid rgba(38,36,33,0.14)", borderRadius: 16, padding: "16px", marginBottom: 20 }}>
-        <InvestidoresDoEmpreendimento cliente={cliente} obra={obraAtual} podeEditar={!!perm.podeGerenciarObra} podeAdministrar={!!(perm.isAdmin || perm.isMaster)}
+        <InvestidoresDoEmpreendimento cliente={cliente} obra={obraAtual} podeEditar={!!getPermissoes("investidores").podeEditar} podeAdministrar={!!(perm.isAdmin || perm.isMaster)}
           isMobile={isMobile} quem={quemSou()} aoVoltar={() => setView("detalheObra")}
           aoGravarCliente={(novo) => save((atual) => ({ ...atual, clientes: (atual.clientes || []).map((c) => (c && c.id === cliente.id
             ? { ...c, investidores: novo.investidores || [], mutuoConfig: novo.mutuoConfig || c.mutuoConfig || null,
@@ -65000,7 +65101,7 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
               </div>
             </button>
           )}
-          {typeof ehEmpreendimento === "function" && ehEmpreendimento(cliente) && typeof InvestidoresDoEmpreendimento === "function" && !perm.isCliente && (
+          {typeof ehEmpreendimento === "function" && ehEmpreendimento(cliente) && typeof InvestidoresDoEmpreendimento === "function" && !perm.isCliente && perm.podeVer("investidores") && (
             <button data-vk-abrir-investidores="1" onClick={() => setView("investidoresObra")}
               style={{ border: "1px solid rgba(38,36,33,0.14)", borderRadius: 16, padding: "20px", background: "#fff", cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", gap: 4, transition: "all 0.2s ease", fontFamily: "inherit" }}>
               <div style={{ fontSize: 14, fontWeight: 700, color: "#111827", textAlign: "center" }}>Investidores</div>
@@ -66007,7 +66108,7 @@ function ContasAReceber({ data, save, aoAbrirObra }) {
     window.addEventListener("resize", f);
     return () => window.removeEventListener("resize", f);
   }, []);
-  const perm = typeof getPermissoes === "function" ? getPermissoes() : { podeEditar: true, podeExcluir: true };
+  const perm = typeof getPermissoes === "function" ? getPermissoes("financeiro") : { podeEditar: true, podeExcluir: true };
   const hoje = crHoje();
   const quem = typeof nomeDeQuem === "function" ? nomeDeQuem(perm.usuario) : ((perm.usuario && perm.usuario.nome) || "");
   const fechamentos = typeof fechamentosDoEscritorio === "function" ? fechamentosDoEscritorio(data) : {};
@@ -76212,7 +76313,7 @@ function TesteOrcamento({ data, save, onCadastrarCliente }) {
   // mas não usado: o tutorial vive no app.jsx desde a Fase 9.
   const [onboardingBetaAberto, setOnboardingBetaAberto] = useState(false);
   const [buscaCliente, setBuscaCliente] = useState("");
-  const perm = getPermissoes();
+  const perm = getPermissoes("projetos");
   // Visualização (persistida em localStorage): tabela | cards
   const [viz, setViz] = useVisualizacaoOrcamentos();
   // Ordenação (reseta a cada abertura, NÃO persiste): { col, dir }
@@ -77207,7 +77308,7 @@ function OrcCard({ orc, clientes, onAbrir, onAction, onChangeProb, perm }) {
   const area = orc.resultado?.areaTotal || 0;
   const [menuOpen, setMenuOpen] = useState(false);
   // Fallback defensivo: se perm não foi passado (componente usado em outro lugar), busca agora
-  if (!perm) perm = getPermissoes();
+  if (!perm) perm = getPermissoes("projetos");
 
   // Fecha menu ao clicar fora
   useEffect(() => {
@@ -77511,7 +77612,7 @@ function OrcRow({ orc, clientes, onAbrir, onAction, showCliente = true,
   const status = orc.status || "rascunho";
   const area = orc.resultado?.areaTotal || 0;
   const [menuOpen, setMenuOpen] = useState(false);
-  if (!perm) perm = getPermissoes();
+  if (!perm) perm = getPermissoes("projetos");
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -86639,7 +86740,9 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
     nome: "",
     email: "",
     senha: "",
-    nivel: "visualizador",
+    // "admin" (acesso total) ou "modulos" (o que está em `permissoes`)
+    nivel: "modulos",
+    permissoes: permissoesPadrao("visualizador"),
     membro_id: "",
     ativo: true,
   };
@@ -86712,7 +86815,9 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
       const body = {
         nome: novoUsuario.nome.trim(),
         email: novoUsuario.email.trim().toLowerCase(),
-        nivel: novoUsuario.nivel || "visualizador",
+        // por módulo: o servidor acerta o nível (editor/visualizador) pelas permissões
+        nivel: novoUsuario.nivel === "admin" ? "admin" : "editor",
+        ...(novoUsuario.nivel === "admin" ? {} : { permissoes: normalizarPermissoes(novoUsuario.permissoes, "visualizador") }),
         membro_id: novoUsuario.membro_id || null,
         ativo: novoUsuario.ativo !== false,
       };
@@ -87436,7 +87541,7 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
 
   // ── ABA USUÁRIOS ────────────────────────────────────────────
   const renderUsuarios = () => {
-    const labelNivel = { admin:"Admin", editor:"Editor", visualizador:"Visualizador" };
+    const labelNivel = { admin:"Admin", editor:"Por módulo", visualizador:"Por módulo" };
     const corNivel = {
       admin:        { bg:"#334155", color:"#fff" },
       editor:       { bg:"#dbeafe", color:"#1e40af" },
@@ -87444,8 +87549,14 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
     };
 
     return (
-      <div style={E.body}>
-        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:24 }}>
+      <div style={E.body} data-vk-usuarios="1">
+        {/* no celular: o cartão empilha (nome, depois os botões) e o botão de adicionar não quebra */}
+        <style>{`@media (max-width: 600px) {
+          [data-vk-usuarios] [data-vk-usr-cartao] { flex-direction: column; gap: 12px; }
+          [data-vk-usuarios] [data-vk-usr-cabeca] { flex-direction: column; align-items: stretch !important; gap: 12px; }
+          [data-vk-usuarios] [data-vk-usr-nome] { flex-wrap: wrap; }
+        }`}</style>
+        <div data-vk-usr-cabeca="1" style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:24 }}>
           <div>
             <div style={{ fontSize:14, color:"#111827", fontWeight:600 }}>
               {usuarios.length} {usuarios.length === 1 ? "usuário" : "usuários"}
@@ -87468,15 +87579,11 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
         }}>
           <div style={{ display:"flex", gap:8, alignItems:"center", marginBottom:4 }}>
             <span style={{ ...tagBase, background: corNivel.admin.bg, color: corNivel.admin.color }}>Admin</span>
-            Acesso total: criar/editar/excluir dados + gerenciar usuários
+            Acesso total: cria, edita e exclui, e cuida do cadastro do escritório e dos usuários
           </div>
-          <div style={{ display:"flex", gap:8, alignItems:"center", marginBottom:4 }}>
-            <span style={{ ...tagBase, background: corNivel.editor.bg, color: corNivel.editor.color }}>Editor</span>
-            Cria e edita orçamentos, clientes e obras. Não exclui nem mexe em config
-          </div>
-          <div style={{ display:"flex", gap:8, alignItems:"center" }}>
-            <span style={{ ...tagBase, background: corNivel.visualizador.bg, color: corNivel.visualizador.color }}>Visualizador</span>
-            Somente leitura: vê tudo mas não altera nada
+          <div style={{ display:"flex", gap:8, alignItems:"flex-start" }}>
+            <span style={{ ...tagBase, background: corNivel.editor.bg, color: corNivel.editor.color, marginTop:3 }}>Por módulo</span>
+            <span>Em cada módulo: sem acesso, apenas leitura ou leitura e modificação. Excluir registros fica com o admin</span>
           </div>
         </div>
 
@@ -87508,13 +87615,13 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
           const ehVoce = u.id === usuarioLogadoId;
           const membroVinculado = u.membro_id ? equipe.find(m => m.id === u.membro_id) : null;
           return (
-            <div key={u.id} style={{
+            <div key={u.id} data-vk-usr-cartao="1" style={{
               ...E.membroCard,
               opacity: u.ativo === false ? 0.55 : 1,
               borderStyle: u.ativo === false ? "dashed" : "solid",
             }}>
               <div style={{ minWidth: 0, flex: 1 }}>
-                <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:2 }}>
+                <div data-vk-usr-nome="1" style={{ display:"flex", alignItems:"center", gap:8, marginBottom:2 }}>
                   <div style={E.membroNome}>{u.nome}</div>
                   <span style={{ ...tagBase, background: cor.bg, color: cor.color }}>
                     {labelNivel[u.nivel] || u.nivel}
@@ -87545,6 +87652,11 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
                   )}
                 </div>
                 <div style={E.membroCargo}>{u.email}</div>
+                {u.nivel !== "admin" && (
+                  <div data-vk-usr-resumo="1" style={{ fontSize:11.5, color:"#4b5563", marginTop:4, lineHeight:1.5 }}>
+                    {resumoDasPermissoes(u.permissoes).map((t) => <div key={t}>{t}</div>)}
+                  </div>
+                )}
                 {membroVinculado && (
                   <div style={{ fontSize:11.5, color:"#4b5563", marginTop:4 }}>
                     Vinculado a: <strong style={{ color:"#111827" }}>{membroVinculado.nome}</strong>
@@ -87558,7 +87670,8 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
                     setNovoUsuario({
                       id: u.id, nome: u.nome, email: u.email,
                       senha: "", // senha em branco ao editar (só preenche se quiser trocar)
-                      nivel: u.nivel || "visualizador",
+                      nivel: u.nivel === "admin" ? "admin" : "modulos",
+                      permissoes: normalizarPermissoes(u.permissoes, u.nivel || "visualizador"),
                       membro_id: u.membro_id || "",
                       ativo: u.ativo !== false,
                       _editando: true,
@@ -87592,7 +87705,8 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
         {/* Modal de criação/edição */}
         {novoUsuario && (
           <div style={E.overlay}>
-            <div style={E.modal}>
+            <style>{`@media (max-width: 600px) { [data-vk-usr-modal] [data-vk-usr-grid] { grid-template-columns: 1fr !important; } [data-vk-usr-modal] { padding: 20px 16px !important; } }`}</style>
+            <div style={{ ...E.modal, maxWidth: 640 }} data-vk-usr-modal="1">
               <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:20 }}>
                 <div style={E.modalTitulo}>
                   {novoUsuario._editando ? "Editar usuário" : "Novo usuário"}
@@ -87602,7 +87716,7 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
                   style={{ background:"none", border:"none", color:"#4b5563", fontSize:20, cursor:"pointer" }}>×</button>
               </div>
 
-              <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:14, marginBottom:14 }}>
+              <div data-vk-usr-grid="1" style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:14, marginBottom:14 }}>
                 <div style={E.campo}>
                   <label style={E.label}>Nome completo *</label>
                   <input style={E.input} value={novoUsuario.nome}
@@ -87616,7 +87730,7 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
                 </div>
               </div>
 
-              <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:14, marginBottom:14 }}>
+              <div data-vk-usr-grid="1" style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:14, marginBottom:14 }}>
                 <div style={E.campo}>
                   <label style={E.label}>
                     {novoUsuario._editando ? "Nova senha (deixe em branco pra manter)" : "Senha * (mín. 8 caracteres)"}
@@ -87633,14 +87747,14 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
                 </div>
               </div>
 
-              <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:14, marginBottom:14 }}>
+              <div data-vk-usr-grid="1" style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:14, marginBottom:14 }}>
                 <div style={E.campo}>
-                  <label style={E.label}>Nível de acesso *</label>
+                  <label style={E.label}>Tipo de acesso *</label>
                   <Selecao style={E.select} value={novoUsuario.nivel}
+                    disabled={novoUsuario._editando && novoUsuario.id === usuarioLogadoId}
                     onChange={e => setNovoUsuario(u => ({ ...u, nivel: e.target.value }))}>
-                    <option value="admin">Admin — acesso total</option>
-                    <option value="editor">Editor — cria e edita</option>
-                    <option value="visualizador">Visualizador — só leitura</option>
+                    <option value="admin">Administrador — acesso total</option>
+                    <option value="modulos">Por módulo</option>
                   </Selecao>
                 </div>
                 <div style={E.campo}>
@@ -87674,6 +87788,17 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
                   )}
                 </div>
               </div>
+
+              {novoUsuario.nivel !== "admin" && (
+                <div style={{ marginBottom:16 }}>
+                  <label style={E.label}>Permissões por módulo</label>
+                  <PermissoesPorModulo valor={novoUsuario.permissoes}
+                    onChange={(p) => setNovoUsuario(u => ({ ...u, permissoes: p }))} />
+                  <div style={{ fontSize:11.5, color:"#4b5563", marginTop:6 }}>
+                    Excluir registros, cadastro do escritório e usuários ficam só com o administrador.
+                  </div>
+                </div>
+              )}
 
               <div style={{ marginBottom:20 }}>
                 <label style={{ display:"flex", alignItems:"center", gap:8, fontSize:13, color:"#111827", cursor:"pointer" }}>
@@ -87870,8 +87995,8 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
           ];
           // O financeiro do escritório é dado de dono: mesma régua da aba
           // Usuários, que também só admin enxerga.
-          if (perm.podeGerenciarUsuarios) abasDisponiveis.push(["financeiro", "Financeiro"]);
-          if (perm.podeGerenciarUsuarios) abasDisponiveis.push(["receber", "A receber"]);
+          if (perm.podeVer("financeiro")) abasDisponiveis.push(["financeiro", "Financeiro"]);
+          if (perm.podeVer("financeiro")) abasDisponiveis.push(["receber", "A receber"]);
           if (perm.podeGerenciarUsuarios) abasDisponiveis.push(["usuarios", "Usuários"]);
           abasDisponiveis.push(["sistema", "Sistema"]);
           return abasDisponiveis.map(([key, lbl]) => (
@@ -87884,12 +88009,12 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
       {/* Conteúdo */}
       {aba === "dados"    && renderDados()}
       {aba === "equipe"   && renderEquipe()}
-      {["financeiro", "extrato", "lancamentos", "cartoes", "importar", "fechamento", "base", "pagar"].includes(aba) && perm.podeGerenciarUsuarios && (
+      {["financeiro", "extrato", "lancamentos", "cartoes", "importar", "fechamento", "base", "pagar"].includes(aba) && perm.podeVer("financeiro") && (
         <FinanceiroEscritorio data={data} save={save} onReload={onReload}
           vista={peloMenu ? (aba === "financeiro" ? "resumo" : aba) : null}
           aoIrPara={(destino) => { setAba(destino); if (aoTrocarAba) aoTrocarAba(destino); }} />
       )}
-      {aba === "receber" && perm.podeGerenciarUsuarios && typeof ContasAReceber === "function" && (
+      {aba === "receber" && perm.podeVer("financeiro") && typeof ContasAReceber === "function" && (
         <div style={{ padding: "0 0 24px" }}>
           <ContasAReceber data={data} save={save} aoAbrirObra={aoAbrirObra} />
         </div>
@@ -88091,6 +88216,68 @@ function HistoricoGravacoes({ E, onReload }) {
         )}
     </div>
   );
+}
+
+// ── Permissões por módulo (tela de Usuários) ──────────────────────
+// Uma linha por módulo, com três escolhas: sem acesso, apenas leitura,
+// leitura e modificação. O que um módulo exige de outro (obras moram no
+// cliente; investidores e financeiro leem as obras) sobe sozinho e trava a
+// escolha mais baixa, com o porquê embaixo.
+function PermissoesPorModulo({ valor, onChange }) {
+  const atual = normalizarPermissoes(valor, "visualizador");
+  const minimoDe = (m) => normalizarPermissoes({ ...atual, [m]: "nenhum" }, "visualizador")[m];
+  const escolher = (m, v) => onChange(normalizarPermissoes({ ...atual, [m]: v }, "visualizador"));
+  const rotuloCurto = { nenhum: "Sem acesso", ler: "Leitura", editar: "Leitura e modificação" };
+  return (
+    <div data-vk-permissoes="1" style={{ border: "1px solid rgba(38,36,33,0.14)", borderRadius: 12, overflow: "hidden" }}>
+      <style>{`
+        [data-vk-permissoes] .vk-perm-linha { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 14px; }
+        [data-vk-permissoes] .vk-perm-linha + .vk-perm-linha { border-top:1px solid rgba(38,36,33,0.10); }
+        [data-vk-permissoes] .vk-perm-opcoes { display:flex; flex-shrink:0; border:1px solid rgba(38,36,33,0.16); border-radius:9px; overflow:hidden; }
+        [data-vk-permissoes] .vk-perm-opcoes button { border:none; background:#fff; color:#4b5563; font-size:12px; padding:7px 10px; cursor:pointer; font-family:inherit; white-space:nowrap; }
+        [data-vk-permissoes] .vk-perm-opcoes button + button { border-left:1px solid rgba(38,36,33,0.16); }
+        [data-vk-permissoes] .vk-perm-opcoes button[data-ativo="1"] { background:#0474f4; color:#fff; font-weight:600; }
+        [data-vk-permissoes] .vk-perm-opcoes button:disabled { color:#c4c8cf; cursor:not-allowed; }
+        @media (max-width: 600px) {
+          [data-vk-permissoes] .vk-perm-linha { flex-direction:column; align-items:stretch; gap:8px; }
+          [data-vk-permissoes] .vk-perm-opcoes button { flex:1; padding:9px 4px; white-space:normal; line-height:1.2; }
+        }
+      `}</style>
+      {PERM_MODULOS.map((m) => {
+        const min = minimoDe(m.k);
+        const motivo = PERM_ORDEM[min] > 0 ? motivoDoMinimo(atual, m.k) : "";
+        return (
+          <div key={m.k} className="vk-perm-linha" data-vk-perm-modulo={m.k}>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 13.5, fontWeight: 600, color: "#111827" }}>{m.rotulo}</div>
+              {m.dica && <div style={{ fontSize: 11.5, color: "#4b5563", marginTop: 2 }}>{m.dica}</div>}
+              {motivo && <div style={{ fontSize: 11.5, color: "#0474f4", marginTop: 2 }}>{motivo}: no mínimo leitura</div>}
+            </div>
+            <div className="vk-perm-opcoes" role="radiogroup" aria-label={m.rotulo}>
+              {PERM_VALORES.map((v) => (
+                <button key={v.k} type="button" role="radio" aria-checked={atual[m.k] === v.k}
+                  data-ativo={atual[m.k] === v.k ? "1" : undefined} data-vk-perm-valor={v.k}
+                  disabled={PERM_ORDEM[v.k] < PERM_ORDEM[min]}
+                  title={v.rotulo}
+                  onClick={() => escolher(m.k, v.k)}>{rotuloCurto[v.k]}</button>
+              ))}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// Resumo de uma linha para o cartão do usuário
+function resumoDasPermissoes(p) {
+  const r = normalizarPermissoes(p, "visualizador");
+  const de = (v) => PERM_MODULOS.filter((m) => r[m.k] === v).map((m) => m.rotulo);
+  return [
+    de("editar").length ? "Modifica: " + de("editar").join(", ") : "",
+    de("ler").length ? "Só lê: " + de("ler").join(", ") : "",
+    de("nenhum").length ? "Sem acesso: " + de("nenhum").join(", ") : "",
+  ].filter(Boolean);
 }
 
 
@@ -106943,6 +107130,19 @@ const AZUL_VK_APP = "#0474f4";
 // HOME MENU
 // ═══════════════════════════════════════════════════════════════
 
+// Qual módulo de permissão responde por uma tela do menu (null = livre)
+function moduloDaAba(aba) {
+  const a = String(aba || "");
+  if (a === "clientes") return "clientes";
+  if (a === "projetos" || a.indexOf("projetos:") === 0 || a === "teste-projeto") return "projetos";
+  if (a === "obras") return "obras";
+  if (a === "fornecedores") return "fornecedores";
+  if (a === "insumos") return "insumos";
+  if (a === "financeiro") return "financeiro";
+  if (/^escritorio:(financeiro|receber|pagar|extrato|base|cartoes|fechamento|importar|lancamentos)$/.test(a)) return "financeiro";
+  return null;
+}
+
 function HomeMenu({ data, setAba, tentarTrocar, isMaster }) {
   const nomeEscritorio = data?.escritorio?.nome || "";
   const [texto, setTexto] = useState("Bem-vindo");
@@ -106978,11 +107178,11 @@ function HomeMenu({ data, setAba, tentarTrocar, isMaster }) {
     { k:"admin:manutencao",       label:"Manutenção",     desc:"Jobs e operações do sistema" },
     { k:"admin:cub",              label:"CUB",            desc:"Custo Unitário Básico — atualização mensal" },
   ] : [
-    { k:"clientes",         label:"Clientes",     desc:"Cadastro e orçamentos",     count: data?.clientes?.length },
-    { k:"projetos:etapas",  label:"Projetos",     desc:"Etapas e prazos" },
-    { k:"obras",            label:"Obras",        desc:"Acompanhamento e execução" },
+    { k:"clientes",         mod:"clientes", label:"Clientes",     desc:"Cadastro e orçamentos",     count: data?.clientes?.length },
+    { k:"projetos:etapas",  mod:"projetos", label:"Projetos",     desc:"Etapas e prazos" },
+    { k:"obras",            mod:"obras",    label:"Obras",        desc:"Acompanhamento e execução" },
     { k:"escritorio",       label:"Escritório",   desc:"Dados e equipe" },
-  ];
+  ].filter((m) => { const pm = getPermissoes(); return !m.mod || pm.podeVer(m.mod); });
 
   // Paleta oficial do Vicke (grafite + cobre) — ver memória de projeto
   // "vicke_paleta_cores". Uma fonte só (Inter) em toda a hierarquia visual;
@@ -107785,6 +107985,7 @@ export default function ModuloClientesFornecedores() {
   }, []);
 
   function handleLogin(usr, tok) {
+    if (typeof guardarPermissoes === "function" && usr && usr.permissoes) guardarPermissoes(usr);
     setUsuario(usr); setToken(tok); setAutenticado(true); setAba("home");
     // Notifica outras abas que pode haver troca de usuário.
     // Inclui userId pra outras abas decidirem: mesma sessão (atualizar token)
@@ -108288,14 +108489,15 @@ export default function ModuloClientesFornecedores() {
     { k:"admin:cub",               icon:"cub",        label:"CUB" },
   ] : [
     { k:"home",        icon:"home",       label:"Início" },
-    { k:"clientes",    icon:"clientes",   label:"Clientes",     count: data?.clientes?.length },
-    { k:"projetos",    icon:"projetos",   label:"Projetos", sub: [
+    // cada módulo só aparece para quem tem acesso a ele (permissões por módulo)
+    ...(permMenu.podeVer("clientes") ? [{ k:"clientes",    icon:"clientes",   label:"Clientes",     count: data?.clientes?.length }] : []),
+    ...(permMenu.podeVer("projetos") ? [{ k:"projetos",    icon:"projetos",   label:"Projetos", sub: [
       { k:"projetos:orcamentos", icon:"projetos-orcamentos", label:"Orçamentos" },
       { k:"projetos:etapas",     icon:"projetos-andamento",  label:"Em Andamento" },
-    ]},
-    { k:"obras",       icon:"obras",      label:"Obras" },
-    { k:"fornecedores", icon:"prestadores", label:"Fornecedores" },
-    { k:"insumos",     icon:"insumos",    label:"Insumos", count: data?.materiais?.length },
+    ]}] : []),
+    ...(permMenu.podeVer("obras") ? [{ k:"obras",       icon:"obras",      label:"Obras" }] : []),
+    ...(permMenu.podeVer("fornecedores") ? [{ k:"fornecedores", icon:"prestadores", label:"Fornecedores" }] : []),
+    ...(permMenu.podeVer("insumos") ? [{ k:"insumos",     icon:"insumos",    label:"Insumos", count: data?.materiais?.length }] : []),
     ...(waPiloto ? [{ k:"whatsapp-piloto", icon:"whatsapp", label:"WhatsApp (teste)" }] : []),
     ...(usuario?.empresa_id === "emp_padovan-arquitetos_moebj62t" ? [{ k:"teste-projeto", icon:"teste-projeto", label:"Projetar" }] : []),
     // O Financeiro voltou como módulo Escritório, no fim deste menu.
@@ -108310,7 +108512,7 @@ export default function ModuloClientesFornecedores() {
     // discreto. Cada subitem abre o módulo Escritório já na aba pedida.
     { tipo:"divisor", k:"div-escritorio" },
     { k:"escritorio", icon:"escritorio", label:"Escritório", sub: [
-      ...(permMenu.podeGerenciarUsuarios ? [
+      ...(permMenu.podeVer("financeiro") ? [
         { k:"escritorio:financeiro",  icon:"financeiro", label:"Financeiro" },
         { k:"escritorio:receber",     icon:"financeiro", label:"A receber" },
         { k:"escritorio:pagar",       icon:"financeiro", label:"A pagar" },
@@ -108848,6 +109050,13 @@ export default function ModuloClientesFornecedores() {
             />
           ) : (<>
           <BannerModoDev escritorio={data?.escritorio} />
+          {!isMaster && moduloDaAba(aba) && !permMenu.podeVer(moduloDaAba(aba)) && (
+            <div data-vk-sem-acesso="1" style={{ padding: isMobile ? "48px 16px" : "64px 32px", textAlign:"center", fontFamily:"'Inter', system-ui, sans-serif" }}>
+              <div style={{ fontSize:15, fontWeight:600, color:"#111827", marginBottom:6 }}>Sem acesso a este módulo</div>
+              <div style={{ fontSize:13, color:"#4b5563" }}>Peça ao administrador do escritório para liberar.</div>
+            </div>
+          )}
+          {!isMaster && moduloDaAba(aba) && !permMenu.podeVer(moduloDaAba(aba)) ? null : (<>
           {aba === "home" && isMaster && <DashboardMaster setAba={setAba} data={data} tentarTrocar={tentarTrocar} />}
           {aba === "home" && !isMaster && <HomeMenu setAba={setAba} data={data} tentarTrocar={tentarTrocar} isMaster={isMaster} />}
           {aba === "clientes"               && <Clientes key={clientesKey} data={data} save={save} onReload={()=>setClientesKey(n=>n+1)} onAbrirOrcamento={(c, orc, modo) => setOrcamentoTelaCheia({ clienteOrc: c, orcBase: orc, modo: modo || "editar" })} orcamentoAberto={!!orcamentoTelaCheia} abrirClienteDetail={clienteRetorno} onClienteDetailAberto={() => setClienteRetorno(null)} abrirCadastroNovo={cadastroNovoCliente} onCadastroNovoAberto={() => setCadastroNovoCliente(false)} onClienteSalvoVoltarOrcamento={(c) => setOrcamentoTelaCheia({ clienteOrc: c, orcBase: null, modo: "editar" })} />}
@@ -108875,6 +109084,7 @@ export default function ModuloClientesFornecedores() {
           {aba === "admin:cub" && isMaster && <Admin usuario={usuario} data={data} save={save} initialTab="cub" />}
           {/* Caixa de Mensagens — só Master */}
           {aba === "mensagens" && isMaster && <Mensagens usuario={usuario} />}
+          </>)}
           </>)}
           </>
         </div>

@@ -12128,7 +12128,7 @@ function ContasAPagarEscritorio({ itens, faturas, contasBancarias, podeEditar, a
 
 function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
   const S = EF_ESTILO;
-  const perm = typeof getPermissoes === "function" ? getPermissoes() : { podeEditar: true, podeExcluir: true };
+  const perm = typeof getPermissoes === "function" ? getPermissoes("financeiro") : { podeEditar: true, podeExcluir: true };
   // `vista` vem do menu lateral: cada item abre direto a sua tela e o
   // cabeçalho de abas some. Sem ela (Escritório aberto pelo caminho antigo),
   // as abas continuam aparecendo.

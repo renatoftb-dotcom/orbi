@@ -1078,7 +1078,7 @@ function CronogramaObraBloco({ obra, obras, data, save, onObraAtualizada, isMobi
 // manda preencher o orçamento primeiro.
 function CronogramaObraView({ obra, obras, data, save, onObraAtualizada, isMobile, onVoltar, onIrParaOrcamento }) {
   // Prazo, etapas e equipe são do escritório; o cliente final só consulta.
-  const permBase = getPermissoes();
+  const permBase = getPermissoes("obras");
   const perm = { ...permBase, podeEditar: permBase.podeGerenciarObra === undefined ? permBase.podeEditar : permBase.podeGerenciarObra };
   // Reforma pura não tem área construída — ninguém ampliou nada — e mesmo
   // assim tem cronograma: o prazo vem das horas da construção existente.
@@ -1236,7 +1236,7 @@ function ProdutividadeEditor({ data, save, podeEditar }) {
   const regime = cfg.regimeHora === "onerado" ? "onerado" : "desonerado";
   const precoAtivo = precosHoraAtivos(data, regime);
   const be = sinapiBackend(data);
-  const permCron = typeof getPermissoes === "function" ? getPermissoes() : {};
+  const permCron = typeof getPermissoes === "function" ? getPermissoes("obras") : {};
   const perm = { ...permCron, podeEditar: permCron.podeGerenciarObra === undefined ? permCron.podeEditar : permCron.podeGerenciarObra };
   const [atualizando, setAtualizando] = useState(false);
   async function atualizarAgora(forcar) {

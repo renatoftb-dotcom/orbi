@@ -1632,7 +1632,7 @@ function ComposicoesEditor({ data, save, insumos, podeEditar, onVoltar }) {
 }
 
 function Insumos({ data, save }) {
-  var perm = getPermissoes();
+  var perm = getPermissoes("insumos");
   var [view, setView] = useState("lista");
   var [sel, setSel] = useState(null);
   var [busca, setBusca] = useState("");

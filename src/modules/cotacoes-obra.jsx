@@ -5734,7 +5734,7 @@ function selo(cor, texto) {
 }
 
 function CotacoesObraView({ obra, obras, data, save, onObraAtualizada, isMobile, onVoltar, usuario, onGerarContrato, onLancarContas, onLancarDespesa, onLancarEntrada, onDesfazerLancamento, onRecalibrarPedido, onExcluirPedido, abrirEntrada, entradaInicial, cotacaoInicialId }) {
-  const perm = getPermissoes();
+  const perm = getPermissoes("obras");
   // O módulo é o mesmo dos dois lados: o cliente cria cotação, registra a
   // proposta que recebeu do fornecedor e escolhe, como o escritório. O que
   // cada um faz fica carimbado com o nome de quem fez.

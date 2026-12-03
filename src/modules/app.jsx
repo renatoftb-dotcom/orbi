@@ -425,6 +425,19 @@ const AZUL_VK_APP = "#0474f4";
 // HOME MENU
 // ═══════════════════════════════════════════════════════════════
 
+// Qual módulo de permissão responde por uma tela do menu (null = livre)
+function moduloDaAba(aba) {
+  const a = String(aba || "");
+  if (a === "clientes") return "clientes";
+  if (a === "projetos" || a.indexOf("projetos:") === 0 || a === "teste-projeto") return "projetos";
+  if (a === "obras") return "obras";
+  if (a === "fornecedores") return "fornecedores";
+  if (a === "insumos") return "insumos";
+  if (a === "financeiro") return "financeiro";
+  if (/^escritorio:(financeiro|receber|pagar|extrato|base|cartoes|fechamento|importar|lancamentos)$/.test(a)) return "financeiro";
+  return null;
+}
+
 function HomeMenu({ data, setAba, tentarTrocar, isMaster }) {
   const nomeEscritorio = data?.escritorio?.nome || "";
   const [texto, setTexto] = useState("Bem-vindo");
@@ -460,11 +473,11 @@ function HomeMenu({ data, setAba, tentarTrocar, isMaster }) {
     { k:"admin:manutencao",       label:"Manutenção",     desc:"Jobs e operações do sistema" },
     { k:"admin:cub",              label:"CUB",            desc:"Custo Unitário Básico — atualização mensal" },
   ] : [
-    { k:"clientes",         label:"Clientes",     desc:"Cadastro e orçamentos",     count: data?.clientes?.length },
-    { k:"projetos:etapas",  label:"Projetos",     desc:"Etapas e prazos" },
-    { k:"obras",            label:"Obras",        desc:"Acompanhamento e execução" },
+    { k:"clientes",         mod:"clientes", label:"Clientes",     desc:"Cadastro e orçamentos",     count: data?.clientes?.length },
+    { k:"projetos:etapas",  mod:"projetos", label:"Projetos",     desc:"Etapas e prazos" },
+    { k:"obras",            mod:"obras",    label:"Obras",        desc:"Acompanhamento e execução" },
     { k:"escritorio",       label:"Escritório",   desc:"Dados e equipe" },
-  ];
+  ].filter((m) => { const pm = getPermissoes(); return !m.mod || pm.podeVer(m.mod); });
 
   // Paleta oficial do Vicke (grafite + cobre) — ver memória de projeto
   // "vicke_paleta_cores". Uma fonte só (Inter) em toda a hierarquia visual;
@@ -1267,6 +1280,7 @@ export default function ModuloClientesFornecedores() {
   }, []);
 
   function handleLogin(usr, tok) {
+    if (typeof guardarPermissoes === "function" && usr && usr.permissoes) guardarPermissoes(usr);
     setUsuario(usr); setToken(tok); setAutenticado(true); setAba("home");
     // Notifica outras abas que pode haver troca de usuário.
     // Inclui userId pra outras abas decidirem: mesma sessão (atualizar token)
@@ -1770,14 +1784,15 @@ export default function ModuloClientesFornecedores() {
     { k:"admin:cub",               icon:"cub",        label:"CUB" },
   ] : [
     { k:"home",        icon:"home",       label:"Início" },
-    { k:"clientes",    icon:"clientes",   label:"Clientes",     count: data?.clientes?.length },
-    { k:"projetos",    icon:"projetos",   label:"Projetos", sub: [
+    // cada módulo só aparece para quem tem acesso a ele (permissões por módulo)
+    ...(permMenu.podeVer("clientes") ? [{ k:"clientes",    icon:"clientes",   label:"Clientes",     count: data?.clientes?.length }] : []),
+    ...(permMenu.podeVer("projetos") ? [{ k:"projetos",    icon:"projetos",   label:"Projetos", sub: [
       { k:"projetos:orcamentos", icon:"projetos-orcamentos", label:"Orçamentos" },
       { k:"projetos:etapas",     icon:"projetos-andamento",  label:"Em Andamento" },
-    ]},
-    { k:"obras",       icon:"obras",      label:"Obras" },
-    { k:"fornecedores", icon:"prestadores", label:"Fornecedores" },
-    { k:"insumos",     icon:"insumos",    label:"Insumos", count: data?.materiais?.length },
+    ]}] : []),
+    ...(permMenu.podeVer("obras") ? [{ k:"obras",       icon:"obras",      label:"Obras" }] : []),
+    ...(permMenu.podeVer("fornecedores") ? [{ k:"fornecedores", icon:"prestadores", label:"Fornecedores" }] : []),
+    ...(permMenu.podeVer("insumos") ? [{ k:"insumos",     icon:"insumos",    label:"Insumos", count: data?.materiais?.length }] : []),
     ...(waPiloto ? [{ k:"whatsapp-piloto", icon:"whatsapp", label:"WhatsApp (teste)" }] : []),
     ...(usuario?.empresa_id === "emp_padovan-arquitetos_moebj62t" ? [{ k:"teste-projeto", icon:"teste-projeto", label:"Projetar" }] : []),
     // O Financeiro voltou como módulo Escritório, no fim deste menu.
@@ -1792,7 +1807,7 @@ export default function ModuloClientesFornecedores() {
     // discreto. Cada subitem abre o módulo Escritório já na aba pedida.
     { tipo:"divisor", k:"div-escritorio" },
     { k:"escritorio", icon:"escritorio", label:"Escritório", sub: [
-      ...(permMenu.podeGerenciarUsuarios ? [
+      ...(permMenu.podeVer("financeiro") ? [
         { k:"escritorio:financeiro",  icon:"financeiro", label:"Financeiro" },
         { k:"escritorio:receber",     icon:"financeiro", label:"A receber" },
         { k:"escritorio:pagar",       icon:"financeiro", label:"A pagar" },
@@ -2330,6 +2345,13 @@ export default function ModuloClientesFornecedores() {
             />
           ) : (<>
           <BannerModoDev escritorio={data?.escritorio} />
+          {!isMaster && moduloDaAba(aba) && !permMenu.podeVer(moduloDaAba(aba)) && (
+            <div data-vk-sem-acesso="1" style={{ padding: isMobile ? "48px 16px" : "64px 32px", textAlign:"center", fontFamily:"'Inter', system-ui, sans-serif" }}>
+              <div style={{ fontSize:15, fontWeight:600, color:"#111827", marginBottom:6 }}>Sem acesso a este módulo</div>
+              <div style={{ fontSize:13, color:"#4b5563" }}>Peça ao administrador do escritório para liberar.</div>
+            </div>
+          )}
+          {!isMaster && moduloDaAba(aba) && !permMenu.podeVer(moduloDaAba(aba)) ? null : (<>
           {aba === "home" && isMaster && <DashboardMaster setAba={setAba} data={data} tentarTrocar={tentarTrocar} />}
           {aba === "home" && !isMaster && <HomeMenu setAba={setAba} data={data} tentarTrocar={tentarTrocar} isMaster={isMaster} />}
           {aba === "clientes"               && <Clientes key={clientesKey} data={data} save={save} onReload={()=>setClientesKey(n=>n+1)} onAbrirOrcamento={(c, orc, modo) => setOrcamentoTelaCheia({ clienteOrc: c, orcBase: orc, modo: modo || "editar" })} orcamentoAberto={!!orcamentoTelaCheia} abrirClienteDetail={clienteRetorno} onClienteDetailAberto={() => setClienteRetorno(null)} abrirCadastroNovo={cadastroNovoCliente} onCadastroNovoAberto={() => setCadastroNovoCliente(false)} onClienteSalvoVoltarOrcamento={(c) => setOrcamentoTelaCheia({ clienteOrc: c, orcBase: null, modo: "editar" })} />}
@@ -2357,6 +2379,7 @@ export default function ModuloClientesFornecedores() {
           {aba === "admin:cub" && isMaster && <Admin usuario={usuario} data={data} save={save} initialTab="cub" />}
           {/* Caixa de Mensagens — só Master */}
           {aba === "mensagens" && isMaster && <Mensagens usuario={usuario} />}
+          </>)}
           </>)}
           </>
         </div>

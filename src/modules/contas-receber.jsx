@@ -773,7 +773,7 @@ function ContasAReceber({ data, save, aoAbrirObra }) {
     window.addEventListener("resize", f);
     return () => window.removeEventListener("resize", f);
   }, []);
-  const perm = typeof getPermissoes === "function" ? getPermissoes() : { podeEditar: true, podeExcluir: true };
+  const perm = typeof getPermissoes === "function" ? getPermissoes("financeiro") : { podeEditar: true, podeExcluir: true };
   const hoje = crHoje();
   const quem = typeof nomeDeQuem === "function" ? nomeDeQuem(perm.usuario) : ((perm.usuario && perm.usuario.nome) || "");
   const fechamentos = typeof fechamentosDoEscritorio === "function" ? fechamentosDoEscritorio(data) : {};

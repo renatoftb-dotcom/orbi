@@ -585,7 +585,7 @@ function Obras({ data, save, obraInicialId }) {
   // O que a Entrada daqui lançou numa obra: a obra abre só o tempo de
   // gravar e a página volta para a Entrada, que mostra isto.
   const [confirmacaoEntrada, setConfirmacaoEntrada] = useState(null);
-  const perm = typeof getPermissoes === "function" ? getPermissoes() : { podeGerenciarObra: true };
+  const perm = typeof getPermissoes === "function" ? getPermissoes("obras") : { podeGerenciarObra: true };
 
   function nomeCliente(clienteId) {
     return clientes.find(c => c.id === clienteId)?.nome || "—";
@@ -1170,6 +1170,8 @@ const PS = {
 };
 
 function PrestadoresServico({ data, save }) {
+  // apenas leitura: a lista aparece, sem cadastrar, editar nem remover
+  const permForn = typeof getPermissoes === "function" ? getPermissoes("fornecedores") : { podeEditar: true, podeExcluir: true };
   const [view, setView] = useState("list");
   const [busca, setBusca] = useState("");
   const [filtroCategoria, setFiltroCategoria] = useState("");
@@ -1244,7 +1246,7 @@ function PrestadoresServico({ data, save }) {
           <h2 style={{ color:"#111827", fontWeight:700, fontSize:22, margin:0, letterSpacing:-0.5 }}>Fornecedores</h2>
           <div style={{ color:"#4b5563", fontSize:13, marginTop:4 }}>{prestadores.length} cadastrado{prestadores.length !== 1 ? "s" : ""}</div>
         </div>
-        <button style={PS.btn} onClick={openNew}>+ Novo fornecedor</button>
+        {permForn.podeEditar && <button style={PS.btn} onClick={openNew}>+ Novo fornecedor</button>}
       </div>
 
       <div style={{ display:"flex", gap:10, marginBottom:20, flexWrap:"wrap" }}>
@@ -1258,7 +1260,7 @@ function PrestadoresServico({ data, save }) {
       {filtrados.length === 0 ? (
         <div style={{ padding:"40px 20px", textAlign:"center", color:"#4b5563", fontSize:13, border:"1px dashed rgba(38,36,33,0.18)", borderRadius:16, background:"#fafafa" }}>
           {prestadores.length === 0 ? "Nenhum fornecedor cadastrado." : "Nenhum resultado para essa busca."}{" "}
-          {prestadores.length === 0 && <button onClick={openNew} style={{ background:"transparent", border:"none", color:"#0474f4", cursor:"pointer", padding:0, fontSize:13, fontFamily:"inherit", textDecoration:"underline" }}>Cadastrar o primeiro</button>}
+          {prestadores.length === 0 && permForn.podeEditar && <button onClick={openNew} style={{ background:"transparent", border:"none", color:"#0474f4", cursor:"pointer", padding:0, fontSize:13, fontFamily:"inherit", textDecoration:"underline" }}>Cadastrar o primeiro</button>}
         </div>
       ) : (
         <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fill, minmax(260px, 1fr))", gap:14 }}>
@@ -1282,8 +1284,8 @@ function PrestadoresServico({ data, save }) {
                   <a href={waLink(p.telefone)} target="_blank" rel="noopener noreferrer"
                     style={{ fontSize:12, color:"#fff", textDecoration:"none", background:"#16a34a", border:"1px solid #16a34a", borderRadius:12, padding:"5px 12px", fontWeight:600 }}>WhatsApp</a>
                 )}
-                <button onClick={()=>openEdit(p)} style={{ ...PS.btnSec, fontSize:12, padding:"5px 12px" }}>Editar</button>
-                <button onClick={()=>remover(p.id)} style={{ ...PS.btnGhost, color:"#dc2626", fontSize:12 }}>Remover</button>
+                {permForn.podeEditar && <button onClick={()=>openEdit(p)} style={{ ...PS.btnSec, fontSize:12, padding:"5px 12px" }}>Editar</button>}
+                {permForn.podeExcluir && <button onClick={()=>remover(p.id)} style={{ ...PS.btnGhost, color:"#dc2626", fontSize:12 }}>Remover</button>}
               </div>
             </div>
           ))}

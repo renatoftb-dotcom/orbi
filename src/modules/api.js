@@ -527,6 +527,14 @@ function ehAcessoDeCliente() {
 async function loadAllData(estado = null) {
   const cliente = ehAcessoDeCliente();
   const soEscritorio = (fn) => (cliente ? Promise.resolve([]) : fn());
+  // As permissões por módulo valem as de agora (o admin pode ter mudado
+  // depois do login): o menu e os botões leem o que o servidor manda aqui.
+  if (!cliente) {
+    try {
+      const eu = await api.auth.me();
+      if (eu && typeof guardarPermissoes === "function") guardarPermissoes(eu.data || eu);
+    } catch (e) { /* sem resposta: fica o que já estava guardado */ }
+  }
   // Promises base (sempre carregadas)
   const promisesBase = [
     api.clientes.list(),
