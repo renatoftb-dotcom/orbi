@@ -89,6 +89,19 @@ function dcNomeDoProjeto(conj) {
   const lq = [c.lote && `Lote ${c.lote}`, c.quadra && `Quadra ${c.quadra}`].filter(Boolean).join(" ");
   return lq || String(c.endereco || "").trim().slice(0, 60) || "Projeto";
 }
+function dcDataBR(iso) {
+  const d = String(iso || "").slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d.split("-").reverse().join("/") : "";
+}
+// O que está escrito no orçamento sobre o serviço, para sugerir o modelo
+function dcTextosDoServico(orc) {
+  const o = orc || {};
+  const f = o.fechamento || {};
+  const ts = [o.referencia, o.tipo, o.subtipo, ...(f.etapasFechadas || []).map((e) => e && e.nome)];
+  try { if (typeof cpServicos === "function") cpServicos(o).forEach((x) => ts.push(x.descricao)); } catch (e) { /* sem serviços */ }
+  try { if (typeof cpEscopo === "function") cpEscopo(o).forEach((x) => ts.push(x.titulo)); } catch (e) { /* sem escopo */ }
+  return ts.filter((x) => typeof x === "string" && x.trim());
+}
 function dcProgresso(doc) {
   const d = dcNormalizar(doc);
   let total = 0, feitos = 0, arquivos = 0;
@@ -111,6 +124,13 @@ function DocumentacaoDoServico({ orc, modo, podeEditar, isMobile }) {
   const [novaEntrada, setNovaEntrada] = useState({}); // itemId → { nome, quem, todos }
   const [fechados, setFechados] = useState({});
   const [renomeando, setRenomeando] = useState(null); // { itemId, nome }
+  // checklist do modelo do serviço (instituição, incorporação…)
+  const modelosOk = typeof DC_MODELOS !== "undefined" && typeof dcDocsDoModelo === "function";
+  const sugerido = useMemo(() => (modelosOk ? dcModeloSugerido(dcTextosDoServico(orc)) : ""), [orc]);
+  const [escolhaModelo, setEscolhaModelo] = useState(null); // { id, lista } com o cartão aberto
+  const [modeloDispensado, setModeloDispensado] = useState(false);
+  const [obsAberta, setObsAberta] = useState({});
+  const [emissao, setEmissao] = useState(null); // { entradaId, valor }
   // leitura do projeto pela IA: { etapa } lendo; { conferido, arquivo } para conferir
   const ia = !ehCliente && typeof useIaDisponivel === "function" ? useIaDisponivel() : false;
   const [leitura, setLeitura] = useState(null);
@@ -166,6 +186,9 @@ function DocumentacaoDoServico({ orc, modo, podeEditar, isMobile }) {
     ? dialogo.confirmar({ titulo, mensagem, confirmar: "Tirar", destrutivo: true }) : window.confirm(titulo));
 
   const prog = dcProgresso(doc);
+  // o cartão do modelo abre sozinho quando o serviço sugere um e ainda não foi aplicado
+  const cartaoModelo = !ehCliente && pode && modelosOk
+    ? (escolhaModelo || (!doc.modelo && sugerido && !modeloDispensado ? { id: sugerido, lista: false } : null)) : null;
   const azul = typeof AZUL_VK !== "undefined" ? AZUL_VK : "#0474f4";
   const card = { background: "#fff", border: "1px solid rgba(38,36,33,0.12)", borderRadius: 14, padding: isMobile ? 12 : 16 };
   const btn = { background: "#fff", color: "#111827", border: "1px solid rgba(38,36,33,0.18)", borderRadius: 8, height: 32, padding: "0 12px",
@@ -175,6 +198,30 @@ function DocumentacaoDoServico({ orc, modo, podeEditar, isMobile }) {
   const inp = { height: 34, border: "1px solid rgba(38,36,33,0.18)", borderRadius: 8, padding: "0 10px", fontSize: 13, fontFamily: "inherit", minWidth: 0, boxSizing: "border-box", background: "#fff" };
   const outros = doc.itens.filter((i) => i.id !== DC_ID_GERAL);
 
+  // certidão com prazo: emitida em, vence em; o escritório informa a emissão
+  const validadeDaEntrada = (it, e) => {
+    const v = typeof dcValidade === "function" ? dcValidade(e) : null;
+    const cor = v ? (v.situacao === "vencida" ? "#b91c1c" : v.situacao === "vencendo" ? "#b45309" : "#047857") : "#6b7280";
+    if (emissao && emissao.entradaId === e.id) {
+      const gravar = async () => { const ok = await agir({ acao: "emissaoEntrada", itemId: it.id, entradaId: e.id, emitidoEm: emissao.valor || "" }, "d:" + e.id); if (ok) setEmissao(null); };
+      return (
+        <div data-vk-doc-emissao-form={e.id} style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", marginTop: 6 }}>
+          <span style={{ fontSize: 12, color: "#4b5563" }}>Emitida em</span>
+          <input type="date" value={emissao.valor || ""} onChange={(ev) => setEmissao({ ...emissao, valor: ev.target.value })} style={{ ...inp, height: 30, width: 150 }} />
+          <button type="button" style={{ ...btn, height: 30 }} disabled={!!ocupado} onClick={gravar}>{ocupado === "d:" + e.id ? "Gravando…" : "Gravar"}</button>
+          <button type="button" style={{ ...btnLink, color: "#4b5563", fontWeight: 500 }} onClick={() => setEmissao(null)}>Cancelar</button>
+        </div>
+      );
+    }
+    return (
+      <div data-vk-doc-validade={e.id} style={{ fontSize: 11.5, color: cor, marginTop: 4, display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+        <span>{v ? `Emitida em ${dcDataBR(e.emitidoEm)} · ${v.situacao === "vencida" ? "venceu em" : "vence em"} ${dcDataBR(v.vence)}${v.situacao === "vencendo" ? ` (faltam ${v.faltam} ${v.faltam === 1 ? "dia" : "dias"})` : ""}`
+          : (ehCliente ? `Precisa ter sido emitida há menos de ${e.validadeDias} dias` : `Validade de ${e.validadeDias} dias`)}</span>
+        {!ehCliente && pode && <button type="button" data-vk-doc-emissao={e.id} style={{ ...btnLink, fontSize: 11.5, padding: 0 }}
+          onClick={() => setEmissao({ entradaId: e.id, valor: String(e.emitidoEm || "").slice(0, 10) })}>{v ? "alterar" : "informar emissão"}</button>}
+      </div>
+    );
+  };
   const linhaEntrada = (it, e) => {
     const meuArq = (a) => !ehCliente || (a.perfil === "cliente" && a.usuarioId && a.usuarioId === ((typeof getUsuarioAtual === "function" && getUsuarioAtual()) || {}).id);
     return (
@@ -186,8 +233,14 @@ function DocumentacaoDoServico({ orc, modo, podeEditar, isMobile }) {
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
             <span style={{ fontSize: 13.5, color: "#111827", fontWeight: 500, textDecoration: e.feito ? "line-through" : "none", textDecorationColor: "#9ca3af" }}>{e.nome}</span>
             <span style={{ fontSize: 10.5, fontWeight: 600, color: e.quem === "cliente" ? "#b45309" : "#4b5563", background: e.quem === "cliente" ? "#fef3c7" : "#f3f4f6", borderRadius: 999, padding: "2px 8px" }}>
-              {e.quem === "cliente" ? (ehCliente ? "você envia" : "cliente envia") : "escritório"}</span>
+              {e.quem === "cliente" ? (ehCliente ? "você envia" : "cliente envia") : (e.fonte === "cartorio" && !ehCliente ? "cartório" : "escritório")}</span>
+            {e.obrigatorio === false && <span style={{ fontSize: 10.5, color: "#6b7280", border: "1px solid #e5e7eb", borderRadius: 999, padding: "1px 7px" }}>se houver</span>}
+            {!ehCliente && e.obs && <button type="button" data-vk-doc-obs={e.id} title="Orientação" aria-label={"Orientação sobre " + e.nome}
+              onClick={() => setObsAberta((m) => ({ ...m, [e.id]: !m[e.id] }))}
+              style={{ width: 18, height: 18, borderRadius: 999, border: "1px solid #d1d5db", background: obsAberta[e.id] ? "#111827" : "#fff", color: obsAberta[e.id] ? "#fff" : "#4b5563", fontSize: 11, fontWeight: 700, lineHeight: "16px", padding: 0, cursor: "pointer" }}>?</button>}
           </div>
+          {!ehCliente && e.obs && obsAberta[e.id] && <div data-vk-doc-obs-texto={e.id} style={{ fontSize: 12, color: "#4b5563", lineHeight: 1.5, marginTop: 4, background: "#f8fafc", borderRadius: 8, padding: "6px 8px" }}>{e.obs}</div>}
+          {e.validadeDias > 0 && validadeDaEntrada(it, e)}
           {e.arquivos.length > 0 && (
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
               {e.arquivos.map((a) => (
@@ -413,6 +466,8 @@ function DocumentacaoDoServico({ orc, modo, podeEditar, isMobile }) {
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {podeLer && !leitura && <button type="button" data-vk-doc-ler-projeto="1" style={btn} title="Também dá para arrastar o arquivo do projeto para cá"
             onClick={() => projetoRef.current && projetoRef.current.click()}>Ler projeto</button>}
+          {!ehCliente && pode && modelosOk && !cartaoModelo && <button type="button" data-vk-doc-abrir-modelo="1" style={btn}
+            onClick={() => setEscolhaModelo({ id: (doc.modelo && doc.modelo.id) || sugerido || DC_MODELOS[0].id, lista: false })}>Checklist do modelo</button>}
           {!ehCliente && pode && !novoItem && <button type="button" data-vk-doc-novo-item="1" style={btnP} onClick={() => setNovoItem({ nome: "", qtd: 1, copiarDe: "" })}>+ Itens</button>}
         </div>
       </div>
@@ -515,6 +570,54 @@ function DocumentacaoDoServico({ orc, modo, podeEditar, isMobile }) {
           <div style={{ width: `${Math.round(prog.feitos / prog.total * 100)}%`, height: "100%", background: "#047857" }} />
         </div>
       )}
+      {cartaoModelo && (() => {
+        const m = DC_MODELOS.find((x) => x.id === cartaoModelo.id) || DC_MODELOS[0];
+        const { gerais, porUnidade } = dcDocsDoModelo(m.id);
+        const todos = [...gerais, ...porUnidade];
+        const jaTem = (i, d) => i.entradas.some((x) => x.modeloId === d.modeloId || String(x.nome || "").trim().toLowerCase() === d.nome.trim().toLowerCase());
+        const geral = doc.itens.find((i) => i.id === DC_ID_GERAL);
+        const novosGerais = gerais.filter((d) => !jaTem(geral, d)).length;
+        const novosUnid = outros.reduce((s, i) => s + porUnidade.filter((d) => !jaTem(i, d)).length, 0);
+        const fechar = () => { setEscolhaModelo(null); setModeloDispensado(true); };
+        const aplicar = async () => {
+          const ok = await agir({ acao: "aplicarModelo", modelo: m.id, nomeModelo: m.nome, documentos: todos }, "modelo");
+          if (ok) { setEscolhaModelo(null); setModeloDispensado(true); }
+        };
+        const grupo = (d) => (d.quem === "cliente" ? "cliente envia" : d.fonte === "cartorio" ? "cartório" : "escritório");
+        return (
+          <div data-vk-doc-modelo="1" style={{ ...card, display: "grid", gap: 10, border: `1.5px solid ${azul}` }}>
+            <div>
+              <div style={{ fontSize: 13.5, fontWeight: 700, color: "#111827" }}>Checklist de documentos</div>
+              <div style={{ fontSize: 12.5, color: "#4b5563", marginTop: 2 }}>
+                {sugerido === m.id && !(doc.modelo && doc.modelo.id) ? "Pelo serviço fechado na proposta, o modelo é este. Confira e aplique." : "Escolha o tipo de serviço para montar o checklist."}</div>
+            </div>
+            <Selecao value={m.id} onChange={(ev) => setEscolhaModelo({ ...cartaoModelo, id: ev.target.value })} style={{ ...inp, width: isMobile ? "100%" : 280 }} data-vk-doc-modelo-tipo="1">
+              {DC_MODELOS.map((x) => <option key={x.id} value={x.id}>{x.nome}</option>)}
+            </Selecao>
+            <div data-vk-doc-modelo-resumo="1" style={{ fontSize: 12.5, color: "#111827", lineHeight: 1.5 }}>
+              {gerais.length} documentos gerais ({gerais.filter((d) => d.quem === "cliente").length} o cliente envia, {gerais.filter((d) => d.fonte === "cartorio").length} de cartório ou órgão, {gerais.filter((d) => d.quem !== "cliente" && d.fonte !== "cartorio").length} o escritório produz)
+              {porUnidade.length > 0 && <> e {porUnidade.length} em cada item{outros.length ? ` (${outros.length} ${outros.length === 1 ? "item" : "itens"})` : ", nos itens que você criar"}</>}.
+              {" "}{(novosGerais + novosUnid) === 0 ? "Tudo já está no checklist." : `Entram ${novosGerais + novosUnid}; o que já está no checklist não se repete.`}
+            </div>
+            <button type="button" data-vk-doc-modelo-ver="1" style={{ ...btnLink, justifySelf: "start", padding: 0 }} onClick={() => setEscolhaModelo({ ...cartaoModelo, lista: !cartaoModelo.lista })}>
+              {cartaoModelo.lista ? "Esconder a lista" : "Ver a lista"}</button>
+            {cartaoModelo.lista && (
+              <div data-vk-doc-modelo-lista="1" style={{ display: "grid", gap: 4, fontSize: 12.5, color: "#111827", maxHeight: 320, overflowY: "auto", background: "#f8fafc", borderRadius: 10, padding: "8px 10px" }}>
+                {todos.map((d) => (
+                  <div key={d.modeloId} style={{ display: "flex", gap: 8, justifyContent: "space-between", alignItems: "baseline" }}>
+                    <span style={{ minWidth: 0 }}>{d.nome}{d.nivel === "unidade" ? " · em cada item" : ""}{d.obrigatorio ? "" : " · se houver"}</span>
+                    <span style={{ fontSize: 11, color: "#6b7280", whiteSpace: "nowrap" }}>{grupo(d)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button type="button" data-vk-doc-modelo-aplicar="1" style={btnP} disabled={!!ocupado || (novosGerais + novosUnid) === 0} onClick={aplicar}>{ocupado === "modelo" ? "Aplicando…" : "Aplicar checklist"}</button>
+              <button type="button" data-vk-doc-modelo-fechar="1" style={btn} onClick={fechar}>{escolhaModelo ? "Cancelar" : "Agora não"}</button>
+            </div>
+          </div>
+        );
+      })()}
       {novoItem && (
         <div data-vk-doc-form-item="1" style={{ ...card, display: "grid", gap: 10, background: "#f8fafc" }}>
           <div style={{ fontSize: 12.5, color: "#4b5563" }}>Itens do serviço, por exemplo cada galpão ou cada unidade. Com quantidade maior que 1, saem numerados.</div>

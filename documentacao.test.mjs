@@ -12,6 +12,9 @@ const raiz = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(raiz, "src", "modules", "documentacao-servico.jsx"), "utf8");
 const a = src.indexOf("// ── Documentação: parte pura"), b = src.indexOf("// ── Documentação: fim da parte pura");
 const F = new Function(src.slice(a, b) + "\nreturn { dcNormalizar, dcNomesEmSerie, dcProgresso, dcConferirProjeto, dcNum, dcLerNumero, dcNomeDoProjeto };")();
+const srcM = readFileSync(join(raiz, "src", "modules", "documentacao-modelos.jsx"), "utf8");
+const M = new Function(srcM.slice(srcM.indexOf("// ── Modelos da documentação: parte pura"), srcM.indexOf("// ── Modelos da documentação: fim da parte pura"))
+  + "\nreturn { DC_MODELOS, DC_CATALOGO, dcModeloSugerido, dcDocsDoModelo, dcValidade };")();
 const caminho = join(raiz, "..", "vicke-backend", "documentacao.js");
 const S = existsSync(caminho) ? createRequire(import.meta.url)(caminho) : null;
 
@@ -176,6 +179,66 @@ teste("servidor: projeto de um item (com as unidades dentro) e limpar", () => {
   assert.strictEqual(r4.doc.dados, undefined);
   assert.ok(r4.doc.itens.every((i) => !i.dados));
   assert.strictEqual(S.aplicarNaDocumentacao(r4.doc, { acao: "limparProjeto" }, ctxC).status, 403);
+});
+
+teste("modelo sugerido pelo serviço fechado; documentos do modelo", () => {
+  assert.strictEqual(M.dcModeloSugerido(["Galpão", "Existente", "Instituição de condomínio Galpões"]), "instituicao");
+  assert.strictEqual(M.dcModeloSugerido(["Residencial", "Incorporação e instituição de condomínio"]), "incorporacao");
+  assert.strictEqual(M.dcModeloSugerido(["Projeto arquitetônico", "Residência"]), "");
+  const ids = M.DC_CATALOGO.map((d) => d.id);
+  assert.strictEqual(new Set(ids).size, ids.length);
+  assert.ok(M.DC_CATALOGO.every((d) => !/Salaro|166\.563/.test(d.obs)));
+  const inst = M.dcDocsDoModelo("instituicao");
+  assert.strictEqual(inst.gerais.length + inst.porUnidade.length, 24);
+  assert.deepStrictEqual(inst.porUnidade.map((d) => d.modeloId), ["memorial_descritivo_unidade"]);
+  // o que o cliente envia vem primeiro; cartório vira "escritório pede"
+  assert.strictEqual(inst.gerais[0].quem, "cliente");
+  const mat = inst.gerais.find((d) => d.modeloId === "matricula_atualizada");
+  assert.deepStrictEqual([mat.quem, mat.fonte, mat.validadeDias], ["escritorio", "cartorio", 30]);
+  assert.ok(!inst.gerais.some((d) => d.modeloId === "memorial_incorporacao"));
+  const inc = M.dcDocsDoModelo("incorporacao");
+  assert.strictEqual(inc.gerais.length + inc.porUnidade.length, 37);
+});
+
+teste("validade da certidão: vence em, vencendo, vencida", () => {
+  assert.strictEqual(M.dcValidade({ validadeDias: 30 }), null);
+  assert.deepStrictEqual(M.dcValidade({ validadeDias: 30, emitidoEm: "2026-12-01" }, "2026-12-04"), { vence: "2026-12-31", faltam: 27, situacao: "ok" });
+  assert.strictEqual(M.dcValidade({ validadeDias: 30, emitidoEm: "2026-11-20" }, "2026-12-10").situacao, "vencendo");
+  assert.strictEqual(M.dcValidade({ validadeDias: 30, emitidoEm: "2026-10-01" }, "2026-12-04").situacao, "vencida");
+});
+
+if (S) teste("servidor: aplicar o modelo, sem repetir, e itens novos já recebem os documentos por unidade", () => {
+  const docs = M.dcDocsDoModelo("instituicao");
+  const todos = [...docs.gerais, ...docs.porUnidade];
+  let r = S.aplicarNaDocumentacao(null, { acao: "addItens", nomes: ["Galpão 1", "Galpão 2"] }, ctxE);
+  // já existe "Projeto aprovado…" com outro nome? não; mas um igual pelo nome não se repete
+  r = S.aplicarNaDocumentacao(r.doc, { acao: "addEntrada", itemId: "geral", nome: "Alvará de construção", quem: "cliente" }, ctxE);
+  r = S.aplicarNaDocumentacao(r.doc, { acao: "aplicarModelo", modelo: "instituicao", nomeModelo: "Instituição de condomínio", documentos: todos }, ctxE);
+  const g = r.doc.itens.find((i) => i.id === "geral");
+  assert.strictEqual(g.entradas.length, docs.gerais.length);
+  assert.strictEqual(g.entradas.filter((e) => /^alvar/i.test(e.nome)).length, 1);
+  const mat = g.entradas.find((e) => e.modeloId === "matricula_atualizada");
+  assert.deepStrictEqual([mat.quem, mat.fonte, mat.validadeDias, mat.obrigatorio], ["escritorio", "cartorio", 30, true]);
+  assert.ok(mat.obs.length > 10);
+  assert.strictEqual(g.entradas.find((e) => e.modeloId === "avcb").obrigatorio, false);
+  r.doc.itens.filter((i) => i.id !== "geral").forEach((i) => assert.deepStrictEqual(i.entradas.map((e) => e.modeloId), ["memorial_descritivo_unidade"]));
+  assert.strictEqual(r.doc.modelo.id, "instituicao");
+  // aplicar de novo não repete
+  const r2 = S.aplicarNaDocumentacao(r.doc, { acao: "aplicarModelo", modelo: "instituicao", documentos: todos }, ctxE);
+  assert.strictEqual(r2.doc.itens.find((i) => i.id === "geral").entradas.length, docs.gerais.length);
+  // item criado depois já vem com o documento por unidade
+  const r3 = S.aplicarNaDocumentacao(r.doc, { acao: "addItens", nomes: ["Galpão 3"] }, ctxE);
+  const g3 = r3.doc.itens.find((i) => i.nome === "Galpão 3");
+  assert.deepStrictEqual(g3.entradas.map((e) => [e.modeloId, e.feito, e.arquivos.length]), [["memorial_descritivo_unidade", false, 0]]);
+  // cliente não aplica modelo nem data a emissão
+  assert.strictEqual(S.aplicarNaDocumentacao(r.doc, { acao: "aplicarModelo", documentos: todos }, ctxC).status, 403);
+  // emissão
+  const r4 = S.aplicarNaDocumentacao(r.doc, { acao: "emissaoEntrada", itemId: "geral", entradaId: mat.id, emitidoEm: "2026-12-01" }, ctxE);
+  assert.strictEqual(r4.doc.itens[0].entradas.find((e) => e.id === mat.id).emitidoEm, "2026-12-01");
+  assert.strictEqual(S.aplicarNaDocumentacao(r.doc, { acao: "emissaoEntrada", itemId: "geral", entradaId: mat.id, emitidoEm: "01/12/2026" }, ctxE).status, 400);
+  assert.strictEqual(S.aplicarNaDocumentacao(r.doc, { acao: "emissaoEntrada", itemId: "geral", entradaId: mat.id, emitidoEm: "2026-12-01" }, ctxC).status, 403);
+  const r5 = S.aplicarNaDocumentacao(r4.doc, { acao: "emissaoEntrada", itemId: "geral", entradaId: mat.id, emitidoEm: "" }, ctxE);
+  assert.strictEqual(r5.doc.itens[0].entradas.find((e) => e.id === mat.id).emitidoEm, undefined);
 });
 
 for (const [nome, fn] of testes) {

@@ -83,6 +83,9 @@ const ORDER = [
   "contrato-projeto.jsx",
   // servico-projeto.jsx: a página do serviço (projeto ganho) — orçamento
   // fechado, contrato e o que vier depois. Usa contrato-projeto.jsx.
+  // documentacao-modelos.jsx: os checklists por tipo de serviço (instituição,
+  // incorporação), usados pela documentacao-servico.jsx
+  "documentacao-modelos.jsx",
   "documentacao-servico.jsx",
   "servico-projeto.jsx",
   "modelos-registry.jsx",
