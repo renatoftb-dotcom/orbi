@@ -1142,6 +1142,12 @@ function Clientes({ data, save, onAbrirOrcamento, abrirClienteDetail, onClienteD
             </div>
           </>
         )}
+        {/* Documentos do cliente lidos pela IA preenchem os campos abaixo (cadastro-ia.jsx) */}
+        {!ehEmp && typeof LeitorDeCadastro === "function" && (
+          <div style={{ marginBottom:16 }}>
+            <LeitorDeCadastro form={form} setForm={setForm} isMobile={isMobile} />
+          </div>
+        )}
         {!ehEmp && (
         <div style={{ marginBottom:16 }}>
           <div style={FC.secTit}>Tipo de pessoa</div>

@@ -52,6 +52,9 @@ const ORDER = [
   // plano de contas) e antes de clientes.jsx, que é quem renderiza a tela
   // dentro do painel da obra.
   "cotacoes-obra.jsx",
+  // cadastro-ia.jsx: documentos do cliente (cartão CNPJ, RG, print) lidos
+  // pela IA preenchem o cadastro — usado no formulário de clientes.jsx.
+  "cadastro-ia.jsx",
   "clientes.jsx",
   // contas-receber.jsx: a tela do Contas a receber do escritório. Usa as
   // regras do financeiro do escritório (parcelas de projeto, ponte da obra).

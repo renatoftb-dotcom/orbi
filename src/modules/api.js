@@ -324,6 +324,15 @@ const api = {
       return api.ia._ler("/api/ia/ler-documento", fd, "do papel", aoProgresso);
     },
 
+    // Documentos do cliente (cartão CNPJ, RG, CPF, print de conversa): até 6
+    // arquivos e o texto colado. Volta { cadastro: {...} } para a tela conferir.
+    lerCadastro: async ({ arquivos, texto }, aoProgresso) => {
+      const fd = new FormData();
+      for (const a of arquivos || []) fd.append("arquivos", a, a.name || "documento");
+      if (texto) fd.append("texto", texto);
+      return api.ia._ler("/api/ia/ler-cadastro", fd, "dos documentos", aoProgresso);
+    },
+
     lerOrcamento: async (arquivo, itens, aoProgresso) => {
       const fd = new FormData();
       fd.append("arquivo", arquivo);
