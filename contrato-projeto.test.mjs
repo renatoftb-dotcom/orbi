@@ -14,7 +14,8 @@ const codigo = txt + "\n"
   + fatia(ctr, "const ID_PRESTADOR_ESCRITORIO", "// Grava a fatia de um cliente")
   + fatia(ctr, "const CTR_ORDINAIS", "function numCtr")
   + fatia(cp, "// ── Contrato do projeto: parte pura", "// ── Contrato do projeto: fim da parte pura")
-  + "\nreturn { montarContratoDoProjeto, cpServicos, cpEscopo, cpNaoInclusos, cpPrazos };";
+  + fatia(ler("servico-projeto.jsx"), "// ── Módulo do serviço: parte pura", "// ── Módulo do serviço: fim da parte pura")
+  + "\nreturn { montarContratoDoProjeto, cpServicos, cpEscopo, cpNaoInclusos, cpPrazos, spResumoDoFechamento, spTituloDoServico };";
 const C = new Function(codigo)();
 
 const testes = [];
@@ -113,6 +114,18 @@ teste("quem assina pelo escritório: representante legal ou procurador escolhido
 teste("testemunhas: com (padrão) ou sem", () => {
   assert.strictEqual(C.montarContratoDoProjeto(orc, { cliente, escritorio }).testemunhas, true);
   assert.strictEqual(C.montarContratoDoProjeto(orc, { cliente, escritorio, testemunhas: false }).testemunhas, false);
+});
+
+teste("módulo do serviço: resumo do fechamento", () => {
+  const r = C.spResumoDoFechamento(orc);
+  assert.strictEqual(r.total, 24000);
+  assert.deepStrictEqual(r.servicos.map((x) => x.valor), [18000, 6000]);
+  assert.deepStrictEqual(r.parcelas.map((p) => [p.n, p.nome, p.recebida]), [[1, "Entrada", true], [2, "Executivo", false]]);
+  assert.strictEqual(r.recebido, 12000);
+  assert.strictEqual(r.desconto, 1000);
+  assert.strictEqual(r.condicao, "Parcelado 2x");
+  assert.deepStrictEqual(r.escopo, ["Estudo Preliminar", "Projeto Executivo", "Projetos Complementares de Engenharia"]);
+  assert.strictEqual(C.spTituloDoServico({ tipo: "Galpão", subtipo: "Existente" }), "Galpão — Existente");
 });
 
 teste("cadastro incompleto: lista o que falta e deixa linha em branco", () => {

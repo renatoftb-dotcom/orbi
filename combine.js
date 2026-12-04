@@ -81,6 +81,9 @@ const ORDER = [
   // documento e a qualificação das partes de contratos-obra.jsx e o Word de
   // proposta-word.jsx.
   "contrato-projeto.jsx",
+  // servico-projeto.jsx: a página do serviço (projeto ganho) — orçamento
+  // fechado, contrato e o que vier depois. Usa contrato-projeto.jsx.
+  "servico-projeto.jsx",
   "modelos-registry.jsx",
   // template-edicao.jsx vem antes de orcamento-teste.jsx pq esta usa
   // <TemplateEdicao /> diretamente.

@@ -1,0 +1,203 @@
+// ═══════════════════════════════════════════════════════════════
+// MÓDULO DO SERVIÇO (projeto ganho)
+// O orçamento de projeto que virou Ganho passa a ser um serviço do
+// escritório, com página própria: entra-se clicando no projeto ganho (aba
+// Projetos do cliente). Começa com o Orçamento (o que foi fechado: serviços,
+// valores, parcelas, escopo e a proposta) e o Contrato; as próximas partes
+// do serviço entram como novas abas em SP_ABAS.
+// ═══════════════════════════════════════════════════════════════
+
+const SP_ABAS = [
+  { k: "orcamento", rotulo: "Orçamento" },
+  { k: "contrato", rotulo: "Contrato" },
+];
+
+// ── Módulo do serviço: parte pura ──────────────────────────────
+function spDataBR(iso) {
+  const d = String(iso || "").slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d.split("-").reverse().join("/") : "";
+}
+function spMoeda(v) {
+  return "R$ " + (Number(v) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+function spTituloDoServico(orc) {
+  const o = orc || {};
+  return [o.tipo || "Projeto", o.subtipo].filter(Boolean).join(" — ");
+}
+// O resumo do que foi fechado no Ganho, para a aba Orçamento
+function spResumoDoFechamento(orc) {
+  const o = orc || {};
+  const f = o.fechamento || {};
+  const servicos = typeof cpServicos === "function" ? cpServicos(o) : [];
+  const total = Number(f.valorTotalFechado) || servicos.reduce((s, x) => s + (Number(x.valor) || 0), 0);
+  const parcelas = ((f.condicao || {}).parcelas || []).filter((p) => p && (Number(p.valor) || 0) > 0)
+    .map((p, i) => ({ n: i + 1, nome: String(p.nome || "").trim() || `Parcela ${i + 1}`, data: p.data || "", valor: Number(p.valor) || 0, recebida: !!p.recebida }));
+  const props = o.propostas || [];
+  const fechada = props.length ? props[props.length - 1] : null;
+  return {
+    total, servicos, parcelas,
+    desconto: Number(f.descontoRs) > 0.009 ? Number(f.descontoRs) : 0,
+    comImposto: !!f.incluirImposto,
+    condicao: (f.condicao || {}).label || (parcelas.length === 1 ? "Parcela única" : parcelas.length ? `Parcelado ${parcelas.length}x` : ""),
+    ganhoEm: String(f.fechadoEm || o.ganhoEm || o.concluidoEm || "").slice(0, 10),
+    versao: f.versaoFechada || (fechada && fechada.versao) || "",
+    temProposta: !!fechada,
+    escopo: (typeof cpEscopo === "function" ? cpEscopo(o) : []).map((b) => b.titulo).filter(Boolean),
+    recebido: parcelas.filter((p) => p.recebida).reduce((s, p) => s + p.valor, 0),
+  };
+}
+// ── Módulo do serviço: fim da parte pura ───────────────────────
+
+function ServicoDoProjeto({ orc, cliente, data, save, isMobile, onVoltar, onAbrirOrcamento }) {
+  const perm = typeof getPermissoes === "function" ? getPermissoes("projetos") : { podeEditar: true, podeExcluir: false };
+  const [aba, setAba] = useState("orcamento");
+  const [vendoProposta, setVendoProposta] = useState(null);
+  const [contratoAberto, setContratoAberto] = useState(false);
+  if (!orc) return null;
+  const r = spResumoDoFechamento(orc);
+  const ct = orc.contrato || null;
+  const esc = (data && data.escritorio) || {};
+  const quemAssina = ct && typeof assinanteDoEscritorio === "function" ? assinanteDoEscritorio(esc, ct.assinante) : null;
+  const gravarOrc = (novo) => save({ ...data, orcamentosProjeto: (data.orcamentosProjeto || []).map((x) => (x.id === novo.id ? novo : x)) }).catch(console.error);
+
+  const azul = typeof AZUL_VK !== "undefined" ? AZUL_VK : "#0474f4";
+  const card = { background: "#fff", border: "1px solid rgba(38,36,33,0.12)", borderRadius: 14, padding: isMobile ? 14 : 18 };
+  const h2 = { fontSize: 13.5, fontWeight: 700, color: "#111827", margin: "0 0 10px" };
+  const btn = { background: "#fff", color: "#111827", border: "1px solid rgba(38,36,33,0.18)", borderRadius: 8, height: 34, padding: "0 14px",
+    fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" };
+  const btnP = { ...btn, background: "#111827", color: "#fff", border: "none" };
+  const tile = (titulo, valor, sub, cor) => (
+    <div style={{ ...card, padding: "12px 14px" }}>
+      <div style={{ fontSize: 11.5, color: "#4b5563" }}>{titulo}</div>
+      <div style={{ fontSize: isMobile ? 15 : 17, fontWeight: 700, color: cor || "#111827", marginTop: 2 }}>{valor}</div>
+      {sub && <div style={{ fontSize: 11.5, color: "#6b7280", marginTop: 2 }}>{sub}</div>}
+    </div>
+  );
+  const linha = (esq, dir, forte, k) => (
+    <div key={k} style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "8px 0", borderTop: "1px solid #f1f2f4", fontSize: 13, fontWeight: forte ? 700 : 400, color: "#111827" }}>
+      <span style={{ minWidth: 0 }}>{esq}</span><span style={{ whiteSpace: "nowrap" }}>{dir}</span>
+    </div>
+  );
+  const verProposta = () => {
+    const lista = orc.propostas || [];
+    if (!lista.length) return;
+    setVendoProposta({ ...lista[lista.length - 1], clienteNome: (cliente && cliente.nome) || "Cliente", _orcOrigem: orc });
+  };
+
+  return (
+    <div data-vk-ui="1" data-vk-servico="1" style={{ padding: isMobile ? "16px" : "28px 32px", background: "#fafafb", minHeight: "100%", fontFamily: "'Inter', system-ui, -apple-system, sans-serif" }}>
+      <div style={{ maxWidth: 900, margin: "0 auto", display: "grid", gap: 16 }}>
+        <button onClick={onVoltar} style={{ background: "none", border: "none", padding: 0, color: "#4b5563", cursor: "pointer", fontFamily: "inherit", fontSize: 13, justifySelf: "start" }}>
+          ← {(cliente && cliente.nome) || "Voltar"}</button>
+        {/* cabeçalho do serviço */}
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
+          <div style={{ minWidth: 0, flex: "1 1 260px" }}>
+            <div style={{ fontSize: 11.5, color: "#6b7280", textTransform: "uppercase", letterSpacing: 0.4, fontWeight: 600 }}>Serviço · {orc.id}</div>
+            <div data-vk-servico-titulo="1" style={{ fontSize: isMobile ? 20 : 23, fontWeight: 800, color: "#111827", letterSpacing: "-0.01em", marginTop: 2 }}>{spTituloDoServico(orc)}</div>
+            <div style={{ fontSize: 12.5, color: "#4b5563", marginTop: 4, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+              <span style={{ color: "#16a34a", fontWeight: 700 }}>Ganho</span>
+              {r.ganhoEm && <span>em {spDataBR(r.ganhoEm)}</span>}
+              {orc.referencia && orc.referencia !== "(sem referência)" && <span>· {orc.referencia}</span>}
+            </div>
+          </div>
+          <div style={{ textAlign: isMobile ? "left" : "right" }}>
+            <div style={{ fontSize: 11.5, color: "#4b5563" }}>Valor fechado</div>
+            <div style={{ fontSize: isMobile ? 19 : 22, fontWeight: 800, color: "#111827" }}>{spMoeda(r.total)}</div>
+          </div>
+        </div>
+
+        {/* abas do serviço (novas partes entram em SP_ABAS) */}
+        <div role="tablist" style={{ display: "flex", gap: 6, borderBottom: "1px solid #e5e7eb", overflowX: "auto" }}>
+          {SP_ABAS.map((a) => (
+            <button key={a.k} role="tab" aria-selected={aba === a.k} data-vk-servico-aba={a.k} onClick={() => setAba(a.k)}
+              style={{ background: "none", border: "none", borderBottom: `2px solid ${aba === a.k ? azul : "transparent"}`, color: aba === a.k ? azul : "#4b5563",
+                fontWeight: aba === a.k ? 700 : 500, fontSize: 13.5, padding: "8px 12px", cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap", marginBottom: -1 }}>
+              {a.rotulo}</button>
+          ))}
+        </div>
+
+        {aba === "orcamento" && (
+          <div data-vk-servico-orcamento="1" style={{ display: "grid", gap: 14 }}>
+            <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(4, 1fr)", gap: 10 }}>
+              {tile("Valor fechado", spMoeda(r.total), r.desconto ? `desconto de ${spMoeda(r.desconto)}` : (r.comImposto ? "com impostos" : ""))}
+              {tile("Recebido no ganho", spMoeda(r.recebido), r.total > 0 ? `a receber ${spMoeda(Math.max(0, r.total - r.recebido))}` : "", r.recebido > 0 ? "#047857" : null)}
+              {tile("Pagamento", r.condicao || "—", r.parcelas.length ? `${r.parcelas.length} ${r.parcelas.length === 1 ? "parcela" : "parcelas"}` : "")}
+              {tile("Proposta fechada", r.versao || (r.temProposta ? "enviada" : "—"), r.ganhoEm ? `ganho em ${spDataBR(r.ganhoEm)}` : "")}
+            </div>
+
+            <div style={card}>
+              <h2 style={h2}>Serviços contratados</h2>
+              {r.servicos.length === 0 && <div style={{ fontSize: 12.5, color: "#6b7280" }}>O fechamento deste orçamento não tem a divisão por serviço.</div>}
+              {r.servicos.map((s, i) => linha(s.descricao, spMoeda(s.valor), false, i))}
+              {r.servicos.length > 0 && linha("Total", spMoeda(r.total), true, "t")}
+              {(r.desconto > 0 || r.comImposto) && (
+                <div style={{ fontSize: 11.5, color: "#6b7280", marginTop: 6 }}>
+                  {[r.desconto > 0 ? `Já com o desconto de ${spMoeda(r.desconto)}.` : "", r.comImposto ? "Inclui os impostos." : ""].filter(Boolean).join(" ")}
+                </div>
+              )}
+            </div>
+
+            <div style={card}>
+              <h2 style={h2}>Parcelas</h2>
+              {r.parcelas.length === 0 && <div style={{ fontSize: 12.5, color: "#6b7280" }}>Sem parcelas no fechamento.</div>}
+              {r.parcelas.map((p) => (
+                <div key={p.n} data-vk-servico-parcela={p.n} style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr auto" : "1fr 120px 120px 110px", gap: 8, alignItems: "center",
+                  padding: "8px 0", borderTop: "1px solid #f1f2f4", fontSize: 13, color: "#111827" }}>
+                  <span style={{ minWidth: 0 }}><b style={{ fontWeight: 600 }}>{p.n}ª</b> · {p.nome}{isMobile && p.data ? <span style={{ color: "#6b7280" }}> · {spDataBR(p.data)}</span> : null}</span>
+                  {!isMobile && <span style={{ color: "#4b5563" }}>{p.data ? spDataBR(p.data) : "—"}</span>}
+                  <span style={{ textAlign: "right", fontWeight: 600 }}>{spMoeda(p.valor)}</span>
+                  {!isMobile && <span style={{ textAlign: "right", fontSize: 11.5, fontWeight: 600, color: p.recebida ? "#047857" : "#6b7280" }}>{p.recebida ? "recebida" : "a receber"}</span>}
+                </div>
+              ))}
+            </div>
+
+            {r.escopo.length > 0 && (
+              <div style={card}>
+                <h2 style={h2}>Etapas do escopo</h2>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  {r.escopo.map((t, i) => (
+                    <span key={i} style={{ fontSize: 12, color: "#111827", background: "#f3f4f6", borderRadius: 999, padding: "5px 10px" }}>{i + 1}. {t}</span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {r.temProposta && typeof PropostaVisualizer === "function" && <button data-vk-servico-ver-proposta="1" style={btnP} onClick={verProposta}>Ver proposta</button>}
+              {perm.podeEditar && onAbrirOrcamento && <button data-vk-servico-editar="1" style={btn} onClick={() => onAbrirOrcamento(cliente, orc, "editar")}>Editar orçamento</button>}
+            </div>
+          </div>
+        )}
+
+        {aba === "contrato" && (
+          <div data-vk-servico-contrato="1" style={card}>
+            <h2 style={h2}>Contrato de prestação de serviços</h2>
+            {ct && ct.geradoEm ? (
+              <div style={{ display: "grid", gap: 4, fontSize: 13, color: "#111827", marginBottom: 12 }}>
+                <div>Contrato nº <b>{ct.numero || "—"}</b>{ct.data ? ` · data ${spDataBR(ct.data)}` : ""}</div>
+                <div style={{ color: "#4b5563" }}>Gerado em {spDataBR(ct.geradoEm)}{quemAssina ? ` · assina pelo escritório: ${quemAssina.nome} (${quemAssina.tipo === "procurador" ? "procurador" : "representante legal"})` : ""}
+                  {` · ${ct.testemunhas === false ? "sem" : "com"} testemunhas`}</div>
+              </div>
+            ) : (
+              <div style={{ fontSize: 12.5, color: "#4b5563", marginBottom: 12 }}>O contrato ainda não foi gerado. Ele sai preenchido com o fechamento deste orçamento, o cadastro do cliente e o do escritório.</div>
+            )}
+            {typeof ModalContratoDoProjeto === "function" && (
+              <button data-vk-servico-abrir-contrato="1" style={btnP} onClick={() => setContratoAberto(true)}>{ct && ct.geradoEm ? "Abrir contrato" : "Gerar contrato"}</button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {contratoAberto && typeof ModalContratoDoProjeto === "function" && (
+        <ModalContratoDoProjeto orc={orc} data={data} isMobile={isMobile} onClose={() => setContratoAberto(false)}
+          aoGuardar={perm.podeEditar ? (novo) => gravarOrc({ ...orc, contrato: novo.contrato }) : null} />
+      )}
+      {vendoProposta && typeof PropostaVisualizer === "function" && (
+        <PropostaVisualizer proposta={vendoProposta} versoes={orc.propostas || []}
+          aoTrocarVersao={(i) => { const l = orc.propostas || []; if (l[i]) setVendoProposta({ ...l[i], clienteNome: vendoProposta.clienteNome, _orcOrigem: orc }); }}
+          onFechar={() => setVendoProposta(null)}
+          onEditar={perm.podeEditar && onAbrirOrcamento ? () => { setVendoProposta(null); onAbrirOrcamento(cliente, orc, "editar"); } : undefined} />
+      )}
+    </div>
+  );
+}

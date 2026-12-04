@@ -536,6 +536,8 @@ function Clientes({ data, save, onAbrirOrcamento, abrirClienteDetail, onClienteD
   };
   const [form, setForm] = useState(emptyCliente);
   const [abaCliente, setAbaCliente] = useState("cadastro");
+  // o serviço (projeto ganho) aberto na página própria
+  const [servicoId, setServicoId] = useState(null);
 
   // Early return: só DEPOIS de todos os hooks serem declarados (regra do React)
   if (abrindoOrcamento) return null;
@@ -939,6 +941,15 @@ function Clientes({ data, save, onAbrirOrcamento, abrirClienteDetail, onClienteD
   }
 
   // ── DETALHE ─────────────────────────────────────────────────
+  if (view === "detail" && sel && servicoId && typeof ServicoDoProjeto === "function") {
+    const clienteS = data.clientes.find(c => c.id === sel.id) || sel;
+    const orcS = (data.orcamentosProjeto || []).find(o => o.id === servicoId);
+    if (orcS) return (
+      <ServicoDoProjeto orc={orcS} cliente={clienteS} data={data} save={save} isMobile={isMobile}
+        onVoltar={() => { setServicoId(null); setAbaCliente("projetos"); }}
+        onAbrirOrcamento={(c, orc, modo) => { setAbrindoOrcamento(true); onAbrirOrcamento(c, orc, modo); }} />
+    );
+  }
   if (view === "detail" && sel) {
     const cliente = data.clientes.find(c => c.id === sel.id) || sel;
     const iniciais = cliente.nome.split(" ").map(n=>n[0]).slice(0,2).join("").toUpperCase();
@@ -1028,7 +1039,8 @@ function Clientes({ data, save, onAbrirOrcamento, abrirClienteDetail, onClienteD
 
         {abaCliente === "projetos" && (
           <>
-            <ProjetosPanel cliente={cliente} data={data} save={save} onAbrirOrcamento={(c, orc, modo) => { setAbrindoOrcamento(true); onAbrirOrcamento(c, orc, modo); }} />
+            <ProjetosPanel cliente={cliente} data={data} save={save} onAbrirOrcamento={(c, orc, modo) => { setAbrindoOrcamento(true); onAbrirOrcamento(c, orc, modo); }}
+              onAbrirServico={(orc) => setServicoId(orc.id)} />
             {/* Projetar (teste-projeto.jsx): desenhos deste cliente — só a empresa piloto vê */}
             {typeof TpProjetosDoCliente === "function" && <TpProjetosDoCliente key={cliente.id} cliente={cliente} data={data} save={save} />}
           </>
@@ -1248,7 +1260,7 @@ function Clientes({ data, save, onAbrirOrcamento, abrirClienteDetail, onClienteD
 // entra aqui quer rever o que foi mandado ao cliente, e reabrir no editor
 // dava a impressão de que a proposta tinha sumido. Editar continua a um
 // clique, no botão ao lado — e dentro do visualizador.
-function ProjetosPanel({ cliente, data, save, onAbrirOrcamento }) {
+function ProjetosPanel({ cliente, data, save, onAbrirOrcamento, onAbrirServico }) {
   const orcamentos = (data.orcamentosProjeto || []).filter(o => o.clienteId === cliente.id);
   const [vendo, setVendo] = useState(null);
   const [ganhando, setGanhando] = useState(null);
@@ -1400,6 +1412,8 @@ function ProjetosPanel({ cliente, data, save, onAbrirOrcamento }) {
             const prop = ultimaProposta(orc);
             const valor = valorDoProjeto(orc);
             const abrir = (indice) => {
+              // ganho: entra no módulo do serviço (servico-projeto.jsx)
+              if (orc.status === "ganho" && onAbrirServico && typeof ServicoDoProjeto === "function" && typeof indice !== "number") { onAbrirServico(orc); return; }
               if (prop) {
                 const lista = orc.propostas || [];
                 const i = typeof indice === "number" && lista[indice] ? indice : lista.length - 1;
@@ -1417,7 +1431,8 @@ function ProjetosPanel({ cliente, data, save, onAbrirOrcamento }) {
               <div
                 key={orc.id}
                 onClick={() => abrir()}
-                title={prop ? "Ver a proposta enviada" : "Abrir o orçamento"}
+                data-vk-prj-linha={orc.id}
+                title={orc.status === "ganho" ? "Abrir o serviço" : prop ? "Ver a proposta enviada" : "Abrir o orçamento"}
                 style={{ border: "1px solid rgba(38,36,33,0.14)", borderRadius: 12, padding: "12px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, cursor: "pointer", transition: "border-color 0.15s, box-shadow 0.15s", backgroundColor: "#fff" }}
                 onMouseEnter={e => { e.currentTarget.style.borderColor = AZUL_VK; e.currentTarget.style.boxShadow = "0 0 0 3px rgba(4,116,244,0.12)"; }}
                 onMouseLeave={e => { e.currentTarget.style.borderColor="rgba(38,36,33,0.14)"; e.currentTarget.style.boxShadow="none"; }}>
