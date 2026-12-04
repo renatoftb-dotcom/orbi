@@ -139,6 +139,10 @@ const api = {
     save:       (o)         => post("/api/orcamentos", o),
     update:     (id, o)     => put(`/api/orcamentos/${id}`, o),
     delete:     (id)        => del(`/api/orcamentos/${id}`),
+    get:        (id)        => get(`/api/orcamentos/${id}`),
+    // Documentação do serviço (orçamento ganho): uma ação por vez, aplicada
+    // no servidor em cima do gravado. Volta { documentacao, _versao }.
+    documentacao: (id, acao) => post(`/api/orcamentos/${id}/documentacao`, acao),
   },
 
   // Briefing do cliente (formulário por link). O preenchimento pelo cliente

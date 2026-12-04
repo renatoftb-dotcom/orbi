@@ -7473,7 +7473,7 @@ function AreaCliente({ data, save, usuario, onLogout, isMobile }) {
         <div>
           <div style={{ fontSize: 14, fontWeight: 700, color: "#111827" }}>{cliente.nome}</div>
           <div style={{ fontSize: 12, color: "#4b5563" }}>
-            Acompanhamento da obra{obras.length === 1 ? "" : "s"}{escritorio.nome ? ` · ${escritorio.nome}` : ""}
+            {obras.length ? `Acompanhamento da obra${obras.length === 1 ? "" : "s"}` : "Acompanhamento"}{escritorio.nome ? ` · ${escritorio.nome}` : ""}
           </div>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
@@ -7482,7 +7482,11 @@ function AreaCliente({ data, save, usuario, onLogout, isMobile }) {
         </div>
       </div>
       <div style={{ padding: isMobile ? "16px" : "24px 28px", maxWidth: 1100, margin: "0 auto" }}>
-        <GestaoObraPanel cliente={cliente} data={data} save={save} isMobile={isMobile} />
+        {/* os serviços fechados (orçamentos ganhos) e a documentação de cada um */}
+        {typeof ServicosDoClienteFinal === "function" && <ServicosDoClienteFinal cliente={cliente} data={data} isMobile={isMobile} />}
+        {(obras.length > 0 || !(typeof spServicosDoCliente === "function" && spServicosDoCliente(data, cliente.id).length)) && (
+          <GestaoObraPanel cliente={cliente} data={data} save={save} isMobile={isMobile} />
+        )}
       </div>
       <div style={{ padding: isMobile ? "0 16px 24px" : "0 28px 32px", maxWidth: 1100, margin: "0 auto", fontSize: 11.5, color: "#6b7280" }}>
         Dúvida sobre um lançamento? Fale com {escritorio.nome || "o escritório"}.

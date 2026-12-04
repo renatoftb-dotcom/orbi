@@ -9,6 +9,7 @@
 
 const SP_ABAS = [
   { k: "orcamento", rotulo: "Orçamento" },
+  { k: "documentacao", rotulo: "Documentação" },
   { k: "contrato", rotulo: "Contrato" },
 ];
 
@@ -169,6 +170,10 @@ function ServicoDoProjeto({ orc, cliente, data, save, isMobile, onVoltar, onAbri
           </div>
         )}
 
+        {aba === "documentacao" && typeof DocumentacaoDoServico === "function" && (
+          <DocumentacaoDoServico orc={orc} modo="escritorio" podeEditar={!!perm.podeEditar} isMobile={isMobile} />
+        )}
+
         {aba === "contrato" && (
           <div data-vk-servico-contrato="1" style={card}>
             <h2 style={h2}>Contrato de prestação de serviços</h2>
@@ -197,6 +202,52 @@ function ServicoDoProjeto({ orc, cliente, data, save, isMobile, onVoltar, onAbri
           aoTrocarVersao={(i) => { const l = orc.propostas || []; if (l[i]) setVendoProposta({ ...l[i], clienteNome: vendoProposta.clienteNome, _orcOrigem: orc }); }}
           onFechar={() => setVendoProposta(null)}
           onEditar={perm.podeEditar && onAbrirOrcamento ? () => { setVendoProposta(null); onAbrirOrcamento(cliente, orc, "editar"); } : undefined} />
+      )}
+    </div>
+  );
+}
+
+// ── Área do cliente: os serviços dele ──────────────────────────
+// O cliente final vê os serviços fechados (orçamentos ganhos) e, dentro de
+// cada um, a documentação: acompanha o checklist e anexa o que é dele.
+function spServicosDoCliente(data, clienteId) {
+  return ((data && data.orcamentosProjeto) || []).filter((o) => o && o.clienteId === clienteId && o.status === "ganho");
+}
+function ServicosDoClienteFinal({ cliente, data, isMobile }) {
+  const servicos = spServicosDoCliente(data, cliente && cliente.id);
+  const [aberto, setAberto] = useState(() => (servicos.length === 1 ? servicos[0].id : null));
+  if (!servicos.length) return null;
+  const orc = aberto ? servicos.find((o) => o.id === aberto) : null;
+  const card = { background: "#fff", border: "1px solid rgba(38,36,33,0.12)", borderRadius: 14, padding: isMobile ? 14 : 16 };
+  return (
+    <div data-vk-cliente-servicos="1" style={{ display: "grid", gap: 12, marginBottom: 20 }}>
+      {!orc && (
+        <>
+          <div style={{ fontSize: 14, fontWeight: 700, color: "#111827" }}>Seus serviços</div>
+          {servicos.map((o) => {
+            const p = typeof dcProgresso === "function" ? dcProgresso(o.documentacao) : { total: 0, feitos: 0 };
+            return (
+              <button key={o.id} type="button" data-vk-cliente-servico={o.id} onClick={() => setAberto(o.id)}
+                style={{ ...card, textAlign: "left", cursor: "pointer", fontFamily: "inherit", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+                <span style={{ minWidth: 0 }}>
+                  <span style={{ display: "block", fontSize: 14, fontWeight: 700, color: "#111827" }}>{spTituloDoServico(o)}</span>
+                  <span style={{ display: "block", fontSize: 12, color: "#4b5563", marginTop: 2 }}>{p.total ? `Documentação: ${p.feitos} de ${p.total} concluídos` : "Documentação do serviço"}</span>
+                </span>
+                <span style={{ color: "#6b7280" }}>›</span>
+              </button>
+            );
+          })}
+        </>
+      )}
+      {orc && (
+        <div data-vk-cliente-servico-aberto={orc.id} style={{ display: "grid", gap: 12 }}>
+          {servicos.length > 1 && <button type="button" onClick={() => setAberto(null)} style={{ background: "none", border: "none", padding: 0, color: "#4b5563", cursor: "pointer", fontFamily: "inherit", fontSize: 13, justifySelf: "start" }}>← Seus serviços</button>}
+          <div>
+            <div style={{ fontSize: 11.5, color: "#6b7280", textTransform: "uppercase", letterSpacing: 0.4, fontWeight: 600 }}>Serviço</div>
+            <div style={{ fontSize: isMobile ? 18 : 20, fontWeight: 800, color: "#111827" }}>{spTituloDoServico(orc)}</div>
+          </div>
+          {typeof DocumentacaoDoServico === "function" && <DocumentacaoDoServico orc={orc} modo="cliente" isMobile={isMobile} />}
+        </div>
       )}
     </div>
   );
