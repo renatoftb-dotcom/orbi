@@ -36142,19 +36142,32 @@ function servicoDoContrato(c) {
 // prestador (dado repetido, que envelhece), o contrato lê o cadastro do
 // escritório e o apresenta no formato de prestador.
 const ID_PRESTADOR_ESCRITORIO = "__escritorio__";
-// Quem assina pelo escritório por procuração: o primeiro da lista de
-// procuradores do cadastro (o cadastro antigo tinha um só, em campos soltos)
-function procuradorDoEscritorio(escritorio) {
+// Quem pode assinar pelo escritório: os representantes legais (responsáveis
+// técnicos do cadastro) e os procuradores. id "resp:<id>" ou "proc:<id>".
+function assinantesDoEscritorio(escritorio) {
   const e = escritorio || {};
-  const lista = Array.isArray(e.procuradores) ? e.procuradores : [];
-  const p = lista.find((x) => x && String(x.nome || "").trim())
-    || (String(e.procuradorNome || "").trim() ? { nome: e.procuradorNome, cpf: e.procuradorCpf, rg: e.procuradorRg } : null);
-  return p ? { nome: String(p.nome).trim(), cpf: String(p.cpf || "").trim(), rg: String(p.rg || "").trim() } : null;
+  const t = (v) => String(v == null ? "" : v).trim();
+  const resps = (Array.isArray(e.responsaveis) && e.responsaveis.length ? e.responsaveis
+    : t(e.responsavel) ? [{ id: "r1", nome: e.responsavel, cpf: e.cpfResponsavel, cau: e.cau }] : [])
+    .filter((r) => r && t(r.nome))
+    .map((r, i) => ({ id: "resp:" + (r.id || i), tipo: "representante", nome: t(r.nome), cpf: t(r.cpf), cau: t(r.cau) }));
+  const procs = (Array.isArray(e.procuradores) && e.procuradores.length ? e.procuradores
+    : t(e.procuradorNome) ? [{ id: "p1", nome: e.procuradorNome, cpf: e.procuradorCpf, rg: e.procuradorRg }] : [])
+    .filter((p) => p && t(p.nome))
+    .map((p, i) => ({ id: "proc:" + (p.id || i), tipo: "procurador", nome: t(p.nome), cpf: t(p.cpf), rg: t(p.rg) }));
+  return [...resps, ...procs];
 }
-function prestadorDoEscritorio(escritorio) {
+// O assinante escolhido (id), ou o padrão: o primeiro procurador, se houver,
+// senão o primeiro representante legal
+function assinanteDoEscritorio(escritorio, assinanteId) {
+  const lista = assinantesDoEscritorio(escritorio);
+  return (assinanteId && lista.find((a) => a.id === assinanteId))
+    || lista.find((a) => a.tipo === "procurador") || lista[0] || null;
+}
+function prestadorDoEscritorio(escritorio, assinanteId) {
   const e = escritorio || {};
   if (!String(e.nome || "").trim()) return null;
-  const resp = (e.responsaveis && e.responsaveis[0]) || null;
+  const quem = assinanteDoEscritorio(e, assinanteId);
   return {
     id: ID_PRESTADOR_ESCRITORIO,
     escritorio: true,
@@ -36167,17 +36180,12 @@ function prestadorDoEscritorio(escritorio) {
     logradouro: e.endereco || e.logradouro || "",
     numero: e.numero || "", bairro: e.bairro || "",
     cidade: e.cidade || "", estado: e.estado || "", cep: e.cep || "",
-    // com procurador cadastrado, é ele quem representa e assina pelo escritório
-    ...(procuradorDoEscritorio(e) ? {
-      representanteNome: procuradorDoEscritorio(e).nome,
-      representanteCpf: procuradorDoEscritorio(e).cpf,
-      representanteCau: "",
-      representanteProcurador: true,
-    } : {
-      representanteNome: (resp && resp.nome) || e.responsavel || "",
-      representanteCpf: (resp && resp.cpf) || e.cpfResponsavel || "",
-      representanteCau: (resp && resp.cau) || e.cau || "",
-    }),
+    // quem representa e assina: o escolhido no contrato ou o padrão
+    representanteNome: quem ? quem.nome : "",
+    representanteCpf: quem ? quem.cpf : "",
+    representanteCau: quem && quem.tipo === "representante" ? quem.cau : "",
+    representanteProcurador: !!(quem && quem.tipo === "procurador"),
+    assinanteId: quem ? quem.id : "",
     telefone: e.telefone || "", email: e.email || "",
     ativo: true,
   };
@@ -75052,12 +75060,12 @@ function cpNumeroDoContrato(orc) {
 }
 
 // O documento, no formato que ContratoDocumento (contratos-obra.jsx) desenha
-function montarContratoDoProjeto(orc, { cliente, escritorio, dataAssinatura } = {}) {
+function montarContratoDoProjeto(orc, { cliente, escritorio, dataAssinatura, assinante } = {}) {
   const f = (orc && orc.fechamento) || {};
   const qualificar = typeof qualificarParte === "function" ? qualificarParte : (p) => String((p && p.nome) || "").toUpperCase();
   const extensoMoeda = typeof moedaExtensoCtr === "function" ? moedaExtensoCtr : (v) => "R$ " + cpMoeda(v);
   const contratante = cpParteDoCliente(cliente);
-  const esc = (typeof prestadorDoEscritorio === "function" ? prestadorDoEscritorio(escritorio) : null) || { nome: (escritorio && escritorio.nome) || "", tipo: "PJ" };
+  const esc = (typeof prestadorDoEscritorio === "function" ? prestadorDoEscritorio(escritorio, assinante) : null) || { nome: (escritorio && escritorio.nome) || "", tipo: "PJ" };
   const servicos = cpServicos(orc);
   const total = Math.round((Number(f.valorTotalFechado) || servicos.reduce((s, x) => s + x.valor, 0)) * 100) / 100;
   const escopo = cpEscopo(orc);
@@ -75161,6 +75169,7 @@ function montarContratoDoProjeto(orc, { cliente, escritorio, dataAssinatura } = 
       { nome: contratante.nome, papel: "CONTRATANTE", representante: contratante.tipo === "PJ" ? contratante.representanteNome : "", cpf: contratante.tipo === "PJ" ? contratante.representanteCpf : contratante.cnpjCpf },
       { nome: esc.nome, papel: "CONTRATADA", representante: esc.representanteNome ? (esc.representanteProcurador ? `${esc.representanteNome} (procurador)` : esc.representanteNome) : "", cpf: esc.representanteCpf || "" },
     ],
+    assinanteId: esc.assinanteId || "",
     faltaCliente: cpFaltaNoCliente(cliente),
     faltaEscritorio: typeof faltaNoEscritorio === "function" ? faltaNoEscritorio(escritorio) : [],
   };
@@ -75178,9 +75187,12 @@ function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile }) {
   const cliente = ((data && data.clientes) || []).find((c) => c && c.id === (orc && orc.clienteId)) || null;
   const escritorio = (data && data.escritorio) || {};
   const [dataAss, setDataAss] = useState(() => cpTexto(orc && orc.contrato && orc.contrato.data) || cpHojeIso());
+  // quem assina pelo escritório: representante legal ou um dos procuradores
+  const assinantes = typeof assinantesDoEscritorio === "function" ? assinantesDoEscritorio(escritorio) : [];
+  const [assinante, setAssinante] = useState(() => cpTexto(orc && orc.contrato && orc.contrato.assinante));
   const [gerandoWord, setGerandoWord] = useState(false);
   const docRef = useRef(null);
-  const d = montarContratoDoProjeto(orc, { cliente, escritorio, dataAssinatura: dataAss });
+  const d = montarContratoDoProjeto(orc, { cliente, escritorio, dataAssinatura: dataAss, assinante });
   // trava a rolagem da página de trás
   useEffect(() => {
     const prev = document.body.style.overflow;
@@ -75191,8 +75203,8 @@ function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile }) {
   const guardar = (extra) => {
     if (typeof aoGuardar !== "function" || !orc) return;
     const atual = orc.contrato || {};
-    const novo = { ...atual, numero: d.numeroContrato, data: dataAss, geradoEm: atual.geradoEm || new Date().toISOString(), ...(extra || {}) };
-    if (atual.data === novo.data && atual.numero === novo.numero && atual.geradoEm) return;
+    const novo = { ...atual, numero: d.numeroContrato, data: dataAss, assinante: d.assinanteId || "", geradoEm: atual.geradoEm || new Date().toISOString(), ...(extra || {}) };
+    if (atual.data === novo.data && atual.numero === novo.numero && (atual.assinante || "") === novo.assinante && atual.geradoEm) return;
     aoGuardar({ ...orc, contrato: novo });
   };
   const gerarPdf = () => { guardar(); try { window.print(); } catch (e) { /* sem impressão */ } };
@@ -75229,6 +75241,19 @@ function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile }) {
               <div style={{ fontSize: 12, color: "#4b5563", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                 {[orc && orc.id, cliente && cliente.nome].filter(Boolean).join(" · ")}</div>
             </div>
+            {assinantes.length > 0 && (
+              <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "#4b5563", flexWrap: "wrap" }}>
+                Assina pelo escritório
+                <span data-vk-contrato-assinante="1" style={{ display: "inline-block", maxWidth: "100%" }}>
+                <Selecao value={d.assinanteId} onChange={(e) => setAssinante(e.target.value)}
+                  style={{ height: 34, minWidth: isMobile ? 0 : 240, maxWidth: "100%", border: "1.5px solid rgba(38,36,33,0.16)", borderRadius: 8, padding: "0 8px", fontFamily: "inherit", fontSize: 13, background: "#fff" }}>
+                  {assinantes.map((a) => (
+                    <option key={a.id} value={a.id}>{`${a.nome} — ${a.tipo === "procurador" ? "Procurador" : "Representante legal"}`}</option>
+                  ))}
+                </Selecao>
+                </span>
+              </label>
+            )}
             <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "#4b5563" }}>
               Data do contrato
               <input type="date" data-vk-contrato-data="1" value={dataAss} onChange={(e) => setDataAss(e.target.value)}

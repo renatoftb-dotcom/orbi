@@ -23,7 +23,7 @@ const teste = (nome, fn) => testes.push([nome, fn]);
 const texto = (d) => [d.titulo, d.subtitulo, ...d.preambulo, ...d.clausulas.flatMap((c) => [c.titulo, ...c.itens]), ...d.anexo.flatMap((a) => [a.titulo, a.texto])].join("\n");
 
 const escritorio = { nome: "Escritório Exemplo Arquitetura", cnpj: "00.000.000/0001-00", endereco: "Rua do Escritório", numero: "10", bairro: "Centro",
-  cidade: "Ourinhos", estado: "SP", cep: "19900-000", responsaveis: [{ nome: "Arquiteta Exemplo", cpf: "000.000.000-11", cau: "A00000-0" }],
+  cidade: "Ourinhos", estado: "SP", cep: "19900-000", responsaveis: [{ id: "r1", nome: "Arquiteta Exemplo", cpf: "000.000.000-11", cau: "A00000-0" }],
   pixChave: "00.000.000/0001-00", banco: "Banco Exemplo", agencia: "0001", conta: "12345-6" };
 const cliente = { id: "c1", tipo: "PF", nome: "Cliente Exemplo", cpfCnpj: "111.111.111-11", logradouro: "Rua do Cliente", numero: "20", bairro: "Jardim", cidade: "Ourinhos", estado: "SP", cep: "19900-100" };
 const escopoState = [
@@ -93,6 +93,21 @@ teste("procurador do escritório representa e assina pela contratada", () => {
   assert.ok(d.preambulo[1].includes("neste ato representada por seu procurador, PROCURADOR EXEMPLO, inscrito no CPF sob o nº 222.222.222-22."), d.preambulo[1]);
   assert.ok(!d.preambulo[1].includes("CAU"));
   assert.deepStrictEqual([d.assinaturas[1].representante, d.assinaturas[1].cpf], ["Procurador Exemplo (procurador)", "222.222.222-22"]);
+});
+
+teste("quem assina pelo escritório: representante legal ou procurador escolhido", () => {
+  const esc2 = { ...escritorio, procuradores: [{ id: "p1", nome: "Procurador Um", cpf: "1" }, { id: "p2", nome: "Procurador Dois", cpf: "2" }] };
+  const padrao = C.montarContratoDoProjeto(orc, { cliente, escritorio: esc2 });
+  assert.strictEqual(padrao.assinanteId, "proc:p1", "padrão: o primeiro procurador");
+  const rep = C.montarContratoDoProjeto(orc, { cliente, escritorio: esc2, assinante: "resp:r1" });
+  assert.ok(rep.preambulo[1].includes("neste ato representada por ARQUITETA EXEMPLO, inscrito no CPF sob o nº 000.000.000-11, CAU nº A00000-0"), rep.preambulo[1]);
+  assert.strictEqual(rep.assinaturas[1].representante, "Arquiteta Exemplo");
+  const dois = C.montarContratoDoProjeto(orc, { cliente, escritorio: esc2, assinante: "proc:p2" });
+  assert.strictEqual(dois.assinaturas[1].representante, "Procurador Dois (procurador)");
+  // escolhido que saiu do cadastro: volta ao padrão
+  assert.strictEqual(C.montarContratoDoProjeto(orc, { cliente, escritorio: esc2, assinante: "proc:xx" }).assinanteId, "proc:p1");
+  // sem procurador, assina o representante legal
+  assert.strictEqual(C.montarContratoDoProjeto(orc, { cliente, escritorio }).assinanteId, "resp:r1");
 });
 
 teste("cadastro incompleto: lista o que falta e deixa linha em branco", () => {
