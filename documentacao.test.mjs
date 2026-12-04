@@ -11,7 +11,7 @@ import assert from "assert";
 const raiz = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(raiz, "src", "modules", "documentacao-servico.jsx"), "utf8");
 const a = src.indexOf("// ── Documentação: parte pura"), b = src.indexOf("// ── Documentação: fim da parte pura");
-const F = new Function(src.slice(a, b) + "\nreturn { dcNormalizar, dcNomesEmSerie, dcProgresso };")();
+const F = new Function(src.slice(a, b) + "\nreturn { dcNormalizar, dcNomesEmSerie, dcProgresso, dcConferirProjeto, dcNum };")();
 const caminho = join(raiz, "..", "vicke-backend", "documentacao.js");
 const S = existsSync(caminho) ? createRequire(import.meta.url)(caminho) : null;
 
@@ -79,6 +79,59 @@ teste("servidor: cliente anexa e pede documento, mas não mexe no checklist nem 
   for (const acao of ["addItens", "removerItem", "removerEntrada", "marcarEntrada", "renomearItem"]) {
     assert.strictEqual(S.aplicarNaDocumentacao(r.doc, { acao, itemId: it, entradaId: en, nomes: ["x"], nome: "x", feito: true }, ctxC).status, 403, acao);
   }
+});
+
+// o projeto de exemplo: 4 galpões em Cerqueira César
+const projetoEx = { conjunto: { titulo: "Construção de 04 galpões comerciais", areaTerreno: 238.39, areaConstruidaTotal: 212.5046, cidade: "Cerqueira César", uf: "SP" },
+  unidades: [
+    { nome: "Galpão 01", areaConstruida: 61.374, areaPrivativaUtil: 55.21, fracaoIdeal: 68.85003, fracaoPercentual: 28.88126 },
+    { nome: "Galpão 02", areaConstruida: 60.216, areaPrivativaUtil: 55.21, fracaoIdeal: 67.55097, fracaoPercentual: 28.33633 },
+    { nome: "Galpão 03", areaConstruida: 45.8646, areaPrivativaUtil: 41.27, fracaoIdeal: 51.45141, fracaoPercentual: 21.58287 },
+    { nome: "Galpão 04", areaConstruida: 45.05, areaPrivativaUtil: 40.31, fracaoIdeal: 50.53759, fracaoPercentual: 21.19954 } ] };
+
+teste("projeto: frações conferem com a proporção das áreas e as somas fecham", () => {
+  const c = F.dcConferirProjeto(projetoEx);
+  assert.deepStrictEqual(c.avisos, []);
+  assert.strictEqual(c.somaAreas, 212.5046);
+  assert.ok(Math.abs(c.somaFracoes - 238.39) < 0.0001);
+  assert.ok(Math.abs(c.unidades[0].fracaoProporcional - 68.85003) < 0.00001, String(c.unidades[0].fracaoProporcional));
+  assert.strictEqual(F.dcNum(68.85003, 5), "68,85003");
+  assert.strictEqual(F.dcNum(61.374), "61,374");
+});
+
+teste("projeto sem quadro de frações: o VICKE calcula; fração fora da proporção gera aviso", () => {
+  const sem = { ...projetoEx, unidades: projetoEx.unidades.map((u) => ({ ...u, fracaoIdeal: 0, fracaoPercentual: 0 })) };
+  const c = F.dcConferirProjeto(sem);
+  assert.ok(c.unidades.every((u) => u.fracaoCalculada));
+  assert.ok(Math.abs(c.unidades[2].fracaoIdeal - 51.45141) < 0.00001);
+  assert.ok(Math.abs(c.unidades[2].fracaoPercentual - 21.58287) < 0.00001);
+  assert.deepStrictEqual(c.avisos, []);
+  const torta = { ...projetoEx, unidades: projetoEx.unidades.map((u, i) => (i === 0 ? { ...u, fracaoIdeal: 70 } : u)) };
+  const t = F.dcConferirProjeto(torta);
+  assert.ok(t.avisos.some((x) => /Galpão 01: a fração do projeto/.test(x)), t.avisos.join(" | "));
+  assert.ok(t.avisos.some((x) => /não fecha com o terreno/.test(x)));
+  assert.ok(F.dcConferirProjeto({ conjunto: {}, unidades: [{ nome: "A", areaConstruida: 10 }] }).avisos.some((x) => /área do terreno/.test(x)));
+});
+
+teste("servidor: aplicar o projeto cria/atualiza os itens, guarda os dados e anexa o arquivo em Projeto", () => {
+  if (!S) return;
+  let r = S.aplicarNaDocumentacao(null, { acao: "addItens", nomes: ["Galpão 1"] }, ctxE);
+  const g1 = r.doc.itens[1].id;
+  r = S.aplicarNaDocumentacao(r.doc, { acao: "addEntrada", itemId: g1, nome: "Habite-se", quem: "escritorio" }, ctxE);
+  const c = F.dcConferirProjeto(projetoEx);
+  r = S.aplicarNaDocumentacao(r.doc, { acao: "aplicarProjeto", conjunto: c.conjunto, unidades: c.unidades, arquivo: { ...arq, nome: "projeto.pdf" } }, ctxE);
+  const outros = r.doc.itens.filter((i) => i.id !== "geral");
+  assert.deepStrictEqual(outros.map((i) => i.nome), ["Galpão 1", "Galpão 02", "Galpão 03", "Galpão 04"], "Galpão 01 casa com Galpão 1");
+  assert.strictEqual(outros[0].id, g1);
+  assert.strictEqual(outros[0].dados.fracaoIdeal, 68.85003);
+  assert.deepStrictEqual(outros[3].entradas.map((e) => e.nome), ["Habite-se"], "o novo leva os documentos dos outros");
+  assert.strictEqual(r.doc.dados.areaTerreno, 238.39);
+  const geral = r.doc.itens[0];
+  assert.deepStrictEqual([geral.entradas[0].nome, geral.entradas[0].arquivos[0].nome], ["Projeto", "projeto.pdf"]);
+  // de novo: não duplica itens, só atualiza
+  const r2 = S.aplicarNaDocumentacao(r.doc, { acao: "aplicarProjeto", conjunto: c.conjunto, unidades: c.unidades }, ctxE);
+  assert.strictEqual(r2.doc.itens.length, 5);
+  assert.strictEqual(S.aplicarNaDocumentacao(r.doc, { acao: "aplicarProjeto", conjunto: {}, unidades: [] }, ctxC).status, 403);
 });
 
 for (const [nome, fn] of testes) {

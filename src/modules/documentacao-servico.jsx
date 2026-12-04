@@ -29,6 +29,45 @@ function dcNomesEmSerie(base, qtd, existentes) {
   const ini = Math.max(0, ...usados) + 1;
   return Array.from({ length: n }, (_, k) => `${b} ${ini + k}`);
 }
+// Números do projeto em pt-BR, sem zeros sobrando: 61,374 · 68,85003
+function dcNum(v, casas) {
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0) return "—";
+  return n.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: casas == null ? 4 : casas });
+}
+// Confere o que a IA leu do projeto: a fração ideal de cada unidade é a
+// proporção da área construída sobre o terreno (68,85 = 61,374 / 212,5046 ×
+// 238,39). Se o projeto não trouxer a fração, o VICKE calcula; se trouxer
+// diferente da proporção, avisa. As somas têm de fechar com o terreno, a
+// área total e os 100%.
+function dcConferirProjeto(projeto) {
+  const p = projeto || {};
+  const conj = p.conjunto || {};
+  const us = (p.unidades || []).filter((u) => u && String(u.nome || "").trim());
+  const terreno = Number(conj.areaTerreno) || 0;
+  const somaAreas = us.reduce((s, u) => s + (Number(u.areaConstruida) || 0), 0);
+  const r6 = (x) => Math.round(x * 1e6) / 1e6;
+  const unidades = us.map((u) => {
+    const area = Number(u.areaConstruida) || 0;
+    const prop = terreno > 0 && somaAreas > 0 && area > 0 ? r6(area / somaAreas * terreno) : 0;
+    const lida = Number(u.fracaoIdeal) || 0;
+    const fracao = lida || prop;
+    const pct = Number(u.fracaoPercentual) || (terreno > 0 && fracao > 0 ? r6(fracao / terreno * 100) : 0);
+    return { nome: String(u.nome).trim(), areaConstruida: area, areaPrivativaUtil: Number(u.areaPrivativaUtil) || 0,
+      fracaoIdeal: fracao, fracaoPercentual: pct, fracaoCalculada: !lida && prop > 0, fracaoProporcional: prop,
+      diverge: !!(lida && prop && Math.abs(lida - prop) > 0.01) };
+  });
+  const somaFracoes = r6(unidades.reduce((s, u) => s + u.fracaoIdeal, 0));
+  const somaPct = r6(unidades.reduce((s, u) => s + u.fracaoPercentual, 0));
+  const avisos = [];
+  const total = Number(conj.areaConstruidaTotal) || 0;
+  if (total && Math.abs(somaAreas - total) > 0.01) avisos.push(`A soma das áreas das unidades (${dcNum(somaAreas)} m²) é diferente da área total do projeto (${dcNum(total)} m²).`);
+  if (terreno && unidades.some((u) => u.fracaoIdeal) && Math.abs(somaFracoes - terreno) > 0.01) avisos.push(`A soma das frações (${dcNum(somaFracoes, 5)} m²) não fecha com o terreno (${dcNum(terreno)} m²).`);
+  if (unidades.some((u) => u.fracaoPercentual) && Math.abs(somaPct - 100) > 0.01) avisos.push(`A soma dos percentuais dá ${dcNum(somaPct, 5)}%, e não 100%.`);
+  unidades.filter((u) => u.diverge).forEach((u) => avisos.push(`${u.nome}: a fração do projeto (${dcNum(u.fracaoIdeal, 5)} m²) não é proporcional à área (${dcNum(u.fracaoProporcional, 5)} m²) — confira se o critério é outro.`));
+  if (!terreno) avisos.push("O projeto não trouxe a área do terreno: a fração ideal não pôde ser calculada.");
+  return { conjunto: { ...conj }, unidades, somaAreas: r6(somaAreas), somaFracoes, somaPct, avisos };
+}
 function dcProgresso(doc) {
   const d = dcNormalizar(doc);
   let total = 0, feitos = 0, arquivos = 0;
@@ -38,6 +77,8 @@ function dcProgresso(doc) {
 // ── Documentação: fim da parte pura ────────────────────────────
 
 const DC_ACEITA = "application/pdf,image/jpeg,image/png,image/webp";
+const DC_ETAPAS_IA = { fila: "Na fila da IA…", ligando: "Preparando a leitura…", lendo: "Lendo o projeto…", conferindo: "Conferindo os dados…",
+  reconectando: "Reconectando ao servidor…", sem_sinal: "Sem sinal — a leitura continua no servidor…" };
 
 function DocumentacaoDoServico({ orc, modo, podeEditar, isMobile }) {
   const ehCliente = modo === "cliente";
@@ -49,6 +90,11 @@ function DocumentacaoDoServico({ orc, modo, podeEditar, isMobile }) {
   const [novaEntrada, setNovaEntrada] = useState({}); // itemId → { nome, quem, todos }
   const [fechados, setFechados] = useState({});
   const [renomeando, setRenomeando] = useState(null); // { itemId, nome }
+  // leitura do projeto pela IA: { etapa } lendo; { conferido, arquivo } para conferir
+  const ia = !ehCliente && typeof useIaDisponivel === "function" ? useIaDisponivel() : false;
+  const [leitura, setLeitura] = useState(null);
+  const [arrastando, setArrastando] = useState(false);
+  const projetoRef = useRef(null);
   const inputRef = useRef(null);
   const alvoRef = useRef(null);
   // a documentação de agora (o cliente ou o escritório podem ter mexido)
@@ -211,6 +257,13 @@ function DocumentacaoDoServico({ orc, modo, podeEditar, isMobile }) {
             </>
           )}
         </div>
+        {it.dados && (it.dados.areaConstruida || it.dados.fracaoIdeal) ? (
+          <div data-vk-doc-item-dados={it.id} style={{ fontSize: 12, color: "#4b5563", marginTop: 6, display: "flex", gap: 12, flexWrap: "wrap" }}>
+            {it.dados.areaConstruida ? <span>Área construída <b style={{ color: "#111827", fontWeight: 600 }}>{dcNum(it.dados.areaConstruida)} m²</b></span> : null}
+            {it.dados.areaPrivativaUtil ? <span>Área útil <b style={{ color: "#111827", fontWeight: 600 }}>{dcNum(it.dados.areaPrivativaUtil)} m²</b></span> : null}
+            {it.dados.fracaoIdeal ? <span>Fração ideal <b style={{ color: "#111827", fontWeight: 600 }}>{dcNum(it.dados.fracaoIdeal, 5)} m²</b>{it.dados.fracaoPercentual ? ` (${dcNum(it.dados.fracaoPercentual, 5)}%)` : ""}{it.dados.fracaoCalculada ? " · calculada" : ""}</span> : null}
+          </div>
+        ) : null}
         {renomeando && renomeando.itemId === it.id && (
           <div data-vk-doc-renomear={it.id} style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
             <input style={{ ...inp, flex: "1 1 200px" }} value={renomeando.nome} autoFocus placeholder="Digite o nome do item"
@@ -232,6 +285,32 @@ function DocumentacaoDoServico({ orc, modo, podeEditar, isMobile }) {
     );
   };
 
+  // Projeto arrastado ou escolhido: sobe o arquivo e a IA lê, ao mesmo tempo
+  const lerProjeto = async (f) => {
+    if (!f || leitura) return;
+    if (!/^(application\/pdf|image\/(jpeg|png|webp))$/.test(f.type)) { setErro("Use o projeto em PDF ou imagem (JPG, PNG, WEBP)."); return; }
+    setErro(""); setLeitura({ etapa: "ligando", nome: f.name });
+    try {
+      const [arq, r] = await Promise.all([
+        typeof enviarAnexo === "function" ? enviarAnexo(f, "comprovante_pagamento") : Promise.resolve(null),
+        api.ia.lerProjeto(f, (pg) => setLeitura((x) => (x && !x.conferido ? { ...x, etapa: (pg && pg.etapa) || x.etapa } : x))),
+      ]);
+      const conferido = dcConferirProjeto(r && r.projeto);
+      if (!conferido.unidades.length && !conferido.conjunto.areaTerreno) {
+        setLeitura(null); setErro("A leitura não achou unidades nem quadro de áreas neste arquivo."); return;
+      }
+      setLeitura({ conferido, arquivo: arq, nome: f.name, documentos: (r && r.projeto && r.projeto.documentos) || [] });
+    } catch (e) { setLeitura(null); setErro((e && e.message) || "Não consegui ler o projeto."); }
+  };
+  const aplicarProjeto = async () => {
+    const c = leitura && leitura.conferido;
+    if (!c) return;
+    const ok = await agir({ acao: "aplicarProjeto", conjunto: c.conjunto, arquivo: leitura.arquivo,
+      unidades: c.unidades.map((u) => ({ nome: u.nome, areaConstruida: u.areaConstruida, areaPrivativaUtil: u.areaPrivativaUtil,
+        fracaoIdeal: u.fracaoIdeal, fracaoPercentual: u.fracaoPercentual, fracaoCalculada: u.fracaoCalculada })) }, "projeto");
+    if (ok) setLeitura(null);
+  };
+
   const criarItens = async () => {
     const f = novoItem || {};
     const nomes = dcNomesEmSerie(f.nome, f.qtd, outros.map((i) => i.nome));
@@ -240,8 +319,21 @@ function DocumentacaoDoServico({ orc, modo, podeEditar, isMobile }) {
     if (ok) setNovoItem(null);
   };
 
+  const podeLer = !ehCliente && pode && ia === true;
+  const dadosConj = doc.dados || null;
+  const c = leitura && leitura.conferido;
+  const th = { textAlign: "left", fontSize: 11, color: "#4b5563", fontWeight: 600, padding: "6px 8px", borderBottom: "1px solid #e5e7eb", whiteSpace: "nowrap" };
+  const td = { fontSize: 12.5, color: "#111827", padding: "6px 8px", borderBottom: "1px solid #f1f2f4", whiteSpace: "nowrap" };
+  const linhaConj = (rot, v) => (v ? <div style={{ fontSize: 12.5, color: "#111827" }}><span style={{ color: "#6b7280" }}>{rot}: </span>{v}</div> : null);
+  const enderecoConj = (d) => [d.endereco, d.lote && `Lote ${d.lote}`, d.quadra && `Quadra ${d.quadra}`, d.loteamento, [d.cidade, d.uf].filter(Boolean).join("/")].filter(Boolean).join(", ");
+
   return (
-    <div data-vk-documentacao="1" style={{ display: "grid", gap: 12 }}>
+    <div data-vk-documentacao="1" style={{ display: "grid", gap: 12, position: "relative", outline: arrastando ? `2px dashed ${azul}` : "none", outlineOffset: 6, borderRadius: 14 }}
+      onDragOver={podeLer ? (ev) => { if (Array.from(ev.dataTransfer.types || []).includes("Files")) { ev.preventDefault(); if (!arrastando) setArrastando(true); } } : undefined}
+      onDragLeave={podeLer ? (ev) => { if (!ev.currentTarget.contains(ev.relatedTarget)) setArrastando(false); } : undefined}
+      onDrop={podeLer ? (ev) => { ev.preventDefault(); setArrastando(false); const f = (ev.dataTransfer.files || [])[0]; if (f) lerProjeto(f); } : undefined}>
+      <input ref={projetoRef} type="file" accept={DC_ACEITA} style={{ display: "none" }} data-vk-doc-projeto-input="1"
+        onChange={(ev) => { const f = (ev.target.files || [])[0]; ev.target.value = ""; if (f) lerProjeto(f); }} />
       <input ref={inputRef} type="file" multiple accept={DC_ACEITA} style={{ display: "none" }} data-vk-doc-input="1"
         onChange={(ev) => { const fs = ev.target.files; enviar(fs); ev.target.value = ""; }} />
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
@@ -251,8 +343,77 @@ function DocumentacaoDoServico({ orc, modo, podeEditar, isMobile }) {
             {prog.total ? `${prog.feitos} de ${prog.total} documentos concluídos · ${prog.arquivos} ${prog.arquivos === 1 ? "arquivo" : "arquivos"}` : (ehCliente ? "Os documentos do serviço aparecem aqui." : "Monte o checklist: crie os itens do serviço e os documentos de cada um.")}
           </div>
         </div>
-        {!ehCliente && pode && !novoItem && <button type="button" data-vk-doc-novo-item="1" style={btnP} onClick={() => setNovoItem({ nome: "", qtd: 1, copiarDe: "" })}>+ Itens</button>}
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          {podeLer && !leitura && <button type="button" data-vk-doc-ler-projeto="1" style={btn} title="Também dá para arrastar o arquivo do projeto para cá"
+            onClick={() => projetoRef.current && projetoRef.current.click()}>Ler projeto</button>}
+          {!ehCliente && pode && !novoItem && <button type="button" data-vk-doc-novo-item="1" style={btnP} onClick={() => setNovoItem({ nome: "", qtd: 1, copiarDe: "" })}>+ Itens</button>}
+        </div>
       </div>
+      {podeLer && !leitura && !dadosConj && (
+        <div style={{ fontSize: 12, color: "#4b5563", border: "1px dashed rgba(38,36,33,0.22)", borderRadius: 10, padding: "10px 12px", background: "#fafafb" }}>
+          Arraste o projeto (PDF) para cá: a IA lê o quadro de áreas e as frações, cria um item para cada unidade e anexa o arquivo em Projeto.
+        </div>
+      )}
+      {leitura && !c && (
+        <div data-vk-doc-lendo="1" style={{ ...card, fontSize: 13, color: "#111827" }}>{DC_ETAPAS_IA[leitura.etapa] || "Lendo o projeto…"} <span style={{ color: "#6b7280" }}>· {leitura.nome}</span></div>
+      )}
+      {c && (
+        <div data-vk-doc-conferir="1" style={{ ...card, display: "grid", gap: 10, border: `1.5px solid ${azul}` }}>
+          <div>
+            <div style={{ fontSize: 13.5, fontWeight: 700, color: "#111827" }}>Confira o que a leitura encontrou</div>
+            <div style={{ fontSize: 11.5, color: "#6b7280", marginTop: 2 }}>{leitura.nome}{leitura.documentos && leitura.documentos.length ? ` · ${leitura.documentos.join(", ")}` : ""}</div>
+          </div>
+          <div style={{ display: "grid", gap: 2 }}>
+            {linhaConj("Projeto", c.conjunto.titulo)}
+            {linhaConj("Proprietário", [c.conjunto.proprietario, c.conjunto.documentoProprietario].filter(Boolean).join(" · "))}
+            {linhaConj("Local", enderecoConj(c.conjunto))}
+            {linhaConj("Terreno", c.conjunto.areaTerreno ? `${dcNum(c.conjunto.areaTerreno)} m²` : "")}
+            {linhaConj("Área construída total", c.conjunto.areaConstruidaTotal ? `${dcNum(c.conjunto.areaConstruidaTotal)} m²` : "")}
+            {linhaConj("Autor", [c.conjunto.autor, c.conjunto.registroAutor].filter(Boolean).join(" · "))}
+          </div>
+          {c.unidades.length > 0 && (
+            <div style={{ overflowX: "auto" }}>
+              <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 460 }}>
+                <thead><tr><th style={th}>Unidade</th><th style={{ ...th, textAlign: "right" }}>Área construída</th><th style={{ ...th, textAlign: "right" }}>Área útil</th>
+                  <th style={{ ...th, textAlign: "right" }}>Fração ideal (m²)</th><th style={{ ...th, textAlign: "right" }}>%</th></tr></thead>
+                <tbody>
+                  {c.unidades.map((u, i) => (
+                    <tr key={i} data-vk-doc-unidade={u.nome}>
+                      <td style={td}>{u.nome}</td>
+                      <td style={{ ...td, textAlign: "right" }}>{dcNum(u.areaConstruida)}</td>
+                      <td style={{ ...td, textAlign: "right" }}>{dcNum(u.areaPrivativaUtil)}</td>
+                      <td style={{ ...td, textAlign: "right", color: u.diverge ? "#b45309" : "#111827" }}>{dcNum(u.fracaoIdeal, 5)}{u.fracaoCalculada ? " *" : ""}</td>
+                      <td style={{ ...td, textAlign: "right" }}>{u.fracaoPercentual ? dcNum(u.fracaoPercentual, 5) + "%" : "—"}</td>
+                    </tr>
+                  ))}
+                  <tr><td style={{ ...td, fontWeight: 700 }}>Total</td><td style={{ ...td, textAlign: "right", fontWeight: 700 }}>{dcNum(c.somaAreas)}</td><td style={td} />
+                    <td style={{ ...td, textAlign: "right", fontWeight: 700 }}>{dcNum(c.somaFracoes, 5)}</td><td style={{ ...td, textAlign: "right", fontWeight: 700 }}>{c.somaPct ? dcNum(c.somaPct, 5) + "%" : "—"}</td></tr>
+                </tbody>
+              </table>
+            </div>
+          )}
+          {c.unidades.some((u) => u.fracaoCalculada) && <div style={{ fontSize: 11.5, color: "#4b5563" }}>* Calculada pelo VICKE: a área construída da unidade sobre a área construída total, vezes o terreno.</div>}
+          {c.avisos.length > 0
+            ? <div data-vk-doc-avisos="1" style={{ fontSize: 12, color: "#b45309", lineHeight: 1.5 }}>{c.avisos.map((t, i) => <div key={i}>{t}</div>)}</div>
+            : <div data-vk-doc-confere="1" style={{ fontSize: 12, color: "#047857" }}>As áreas fecham com o total, as frações com o terreno e os percentuais com 100%.</div>}
+          <div style={{ fontSize: 12, color: "#4b5563" }}>Ao aplicar: os dados ficam no serviço, cada unidade vira um item (os que já existem recebem os dados) e o arquivo entra em Documentos gerais › Projeto.</div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button type="button" data-vk-doc-aplicar-projeto="1" style={btnP} disabled={!!ocupado} onClick={aplicarProjeto}>{ocupado === "projeto" ? "Aplicando…" : "Aplicar"}</button>
+            <button type="button" style={btn} disabled={!!ocupado} onClick={() => setLeitura(null)}>Descartar</button>
+          </div>
+        </div>
+      )}
+      {dadosConj && (dadosConj.areaTerreno || dadosConj.titulo) && (
+        <div data-vk-doc-conjunto="1" style={{ ...card, display: "grid", gap: 2 }}>
+          <div style={{ fontSize: 13, fontWeight: 700, color: "#111827", marginBottom: 4 }}>Dados do projeto</div>
+          {linhaConj("Projeto", dadosConj.titulo)}
+          {linhaConj("Proprietário", [dadosConj.proprietario, dadosConj.documentoProprietario].filter(Boolean).join(" · "))}
+          {linhaConj("Local", enderecoConj(dadosConj))}
+          {linhaConj("Terreno", dadosConj.areaTerreno ? `${dcNum(dadosConj.areaTerreno)} m²` : "")}
+          {linhaConj("Área construída total", dadosConj.areaConstruidaTotal ? `${dcNum(dadosConj.areaConstruidaTotal)} m²` : "")}
+          {linhaConj("Autor", [dadosConj.autor, dadosConj.registroAutor].filter(Boolean).join(" · "))}
+        </div>
+      )}
       {prog.total > 0 && (
         <div style={{ height: 6, background: "#eef0f3", borderRadius: 999, overflow: "hidden" }}>
           <div style={{ width: `${Math.round(prog.feitos / prog.total * 100)}%`, height: "100%", background: "#047857" }} />

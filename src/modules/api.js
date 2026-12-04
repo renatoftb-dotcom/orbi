@@ -337,6 +337,14 @@ const api = {
       return api.ia._ler("/api/ia/ler-cadastro", fd, "dos documentos", aoProgresso);
     },
 
+    // Projeto (pranchas) de um serviço: conjunto e unidades com áreas e
+    // fração ideal. Volta { projeto: { conjunto, unidades, documentos } }.
+    lerProjeto: async (arquivo, aoProgresso) => {
+      const fd = new FormData();
+      fd.append("arquivo", arquivo);
+      return api.ia._ler("/api/ia/ler-projeto", fd, "do projeto", aoProgresso);
+    },
+
     lerOrcamento: async (arquivo, itens, aoProgresso) => {
       const fd = new FormData();
       fd.append("arquivo", arquivo);
