@@ -36142,6 +36142,15 @@ function servicoDoContrato(c) {
 // prestador (dado repetido, que envelhece), o contrato lê o cadastro do
 // escritório e o apresenta no formato de prestador.
 const ID_PRESTADOR_ESCRITORIO = "__escritorio__";
+// Quem assina pelo escritório por procuração: o primeiro da lista de
+// procuradores do cadastro (o cadastro antigo tinha um só, em campos soltos)
+function procuradorDoEscritorio(escritorio) {
+  const e = escritorio || {};
+  const lista = Array.isArray(e.procuradores) ? e.procuradores : [];
+  const p = lista.find((x) => x && String(x.nome || "").trim())
+    || (String(e.procuradorNome || "").trim() ? { nome: e.procuradorNome, cpf: e.procuradorCpf, rg: e.procuradorRg } : null);
+  return p ? { nome: String(p.nome).trim(), cpf: String(p.cpf || "").trim(), rg: String(p.rg || "").trim() } : null;
+}
 function prestadorDoEscritorio(escritorio) {
   const e = escritorio || {};
   if (!String(e.nome || "").trim()) return null;
@@ -36159,9 +36168,9 @@ function prestadorDoEscritorio(escritorio) {
     numero: e.numero || "", bairro: e.bairro || "",
     cidade: e.cidade || "", estado: e.estado || "", cep: e.cep || "",
     // com procurador cadastrado, é ele quem representa e assina pelo escritório
-    ...(String(e.procuradorNome || "").trim() ? {
-      representanteNome: String(e.procuradorNome).trim(),
-      representanteCpf: String(e.procuradorCpf || "").trim(),
+    ...(procuradorDoEscritorio(e) ? {
+      representanteNome: procuradorDoEscritorio(e).nome,
+      representanteCpf: procuradorDoEscritorio(e).cpf,
       representanteCau: "",
       representanteProcurador: true,
     } : {
@@ -69800,7 +69809,7 @@ async function buildPdf(orc, logo=null, modeloPdf=null, corTema=null, bgLogo="#f
   const escopoDefault = [
     { titulo:"1. Estudo de Viabilidade", objetivo:"Analisar o potencial construtivo do terreno e verificar a viabilidade de implantação do empreendimento, considerando as condicionantes físicas, urbanísticas, legais e funcionais aplicáveis ao lote.", itens:["Levantamento inicial e consolidação das informações técnicas do terreno","Análise documental e física do lote, incluindo matrícula, dimensões, topografia e características existentes","Consulta e interpretação dos parâmetros urbanísticos e restrições legais aplicáveis","Verificação da viabilidade construtiva, considerando taxa de ocupação, coeficiente de aproveitamento, recuos obrigatórios, gabarito de altura e demais condicionantes normativas","Estimativa preliminar da área edificável e do potencial de aproveitamento do terreno","Avaliação da melhor ocupação do lote, alinhada ao programa de necessidades do cliente","Definição preliminar da implantação, organização dos acessos, fluxos, circulação, áreas livres e áreas construídas","Estudo de volumetria, análise de inserção no entorno e definição de pontos focais que contribuam para a valorização do empreendimento","Dimensionamento preliminar de estacionamentos, fluxos operacionais e viabilidade de circulação para veículos leves e pesados"], entregaveis:["Estudo técnico de ocupação do terreno, com planta de implantação e setorização preliminar","Esquema conceitual de implantação, incluindo diagramas de organização espacial, acessos e condicionantes do entorno","Representações gráficas, estudo volumétrico em 3D e imagens conceituais","Relatório sintético de viabilidade construtiva, contemplando memorial descritivo, quadro de áreas e síntese dos parâmetros urbanísticos aplicáveis"], obs:"Esta etapa tem como objetivo reduzir riscos e antecipar decisões estratégicas antes do desenvolvimento do projeto, permitindo validar a compatibilidade da proposta com o terreno, com a legislação municipal e com os objetivos do empreendimento." },
     { titulo:"2. Estudo Preliminar", objetivo:"Desenvolver o conceito arquitetônico inicial, organizando os ambientes, a implantação e a linguagem estética do projeto.", itens:["Reunião de briefing e entendimento das necessidades do cliente","Definição do programa de necessidades","Estudo de implantação da edificação no terreno","Desenvolvimento da concepção arquitetônica inicial","Definição preliminar de: layout, fluxos, volumetria, setorização e linguagem estética","Compatibilização entre funcionalidade, conforto, estética e viabilidade construtiva","Ajustes conforme alinhamento com o cliente"], entregaveis:["Planta baixa preliminar","Estudo volumétrico / fachada conceitual","Implantação inicial","Imagens, croquis ou perspectivas conceituais","Apresentação para validação do conceito arquitetônico"], obs:"É nesta etapa que o projeto ganha forma. O estudo preliminar define a essência da proposta e orienta todas as fases seguintes." },
-    { titulo:"3. Aprovação na Prefeitura", objetivo:"Adequar e preparar o projeto arquitetônico para protocolo e aprovação junto aos órgãos públicos competentes.", itens:["Adequação do projeto às exigências legais e urbanísticas do município","Elaboração dos desenhos técnicos exigidos para aprovação","Montagem da documentação técnica necessária ao processo","Inserção de informações obrigatórias conforme normas municipais","Preparação de pranchas, quadros de áreas e demais peças gráficas","Apoio técnico durante o processo de aprovação","Atendimento a eventuais comunique-se ou exigências técnicas da prefeitura"], entregaveis:["Projeto legal para aprovação","Plantas, cortes, fachadas e implantação conforme exigência municipal","Quadros de áreas","Arquivos e documentação técnica para protocolo"], obs:"Não inclusos nesta etapa: taxas municipais, emolumentos, ART/RRT, levantamentos complementares, certidões e exigências extraordinárias de órgãos externos, salvo se expressamente previsto." },
+    { titulo:"3. Aprovação na Prefeitura", objetivo:"Adequar e preparar o projeto arquitetônico para protocolo e aprovação junto aos órgãos públicos competentes.", itens:["Adequação do projeto às exigências legais e urbanísticas do município","Elaboração dos desenhos técnicos exigidos para aprovação","Montagem da documentação técnica necessária ao processo","Inserção de informações obrigatórias conforme normas municipais","Preparação de pranchas, quadros de áreas e demais peças gráficas","Apoio técnico durante o processo de aprovação","Atendimento a eventuais comunique-se ou exigências técnicas da prefeitura"], entregaveis:["Projeto legal para aprovação","Plantas, cortes, fachadas e implantação conforme exigência municipal","Quadros de áreas","Arquivos e documentação técnica para protocolo"], obs:"Não inclusos nesta etapa: taxas municipais, emolumentos, ART/RRT, despesas de deslocamento, levantamentos complementares, certidões e exigências extraordinárias de órgãos externos, salvo se expressamente previsto." },
     { titulo:"4. Projeto Executivo", objetivo:"Desenvolver o projeto arquitetônico em nível detalhado para execução da obra, fornecendo todas as informações necessárias para construção com precisão.", itens:["Desenvolvimento técnico completo do projeto aprovado","Detalhamento arquitetônico para obra","Definição precisa de: dimensões, níveis, cotas, eixos, paginações, esquadrias, acabamentos e elementos construtivos","Elaboração de desenhos técnicos executivos","Compatibilização arquitetônica com premissas de obra","Apoio técnico para leitura e entendimento do projeto pela equipe executora"], entregaveis:["Planta baixa executiva","Planta de locação e implantação","Planta de cobertura","Cortes e fachadas executivos","Planta de layout e pontos arquitetônicos","Planta de esquadrias e pisos","Detalhamentos construtivos","Quadro de esquadrias e quadro de áreas final"], obs:"É a etapa que transforma a ideia em construção real. Um bom projeto executivo reduz improvisos, retrabalhos e falhas de execução na obra." },
     { titulo:"5. Projetos Complementares de Engenharia", objetivo:"", itens:["Estrutural: lançamento, dimensionamento de vigas, pilares, lajes e fundações","Elétrico: dimensionamento de cargas, circuitos, quadros e pontos","Hidrossanitário: distribuição de pontos de água fria/quente, esgoto e dimensionamento","Compatibilização entre projetos arquitetônico e de engenharia para verificar possíveis interferências"], entregaveis:[], obs:"Obs.: Este item poderá ser contratado diretamente pelo cliente junto a engenheiros terceiros, ficando a compatibilização sob responsabilidade dos profissionais contratados." },
   ];
@@ -69827,6 +69836,7 @@ async function buildPdf(orc, logo=null, modeloPdf=null, corTema=null, bgLogo="#f
     "RRT de Execução de obra",
     // Outros
     "Taxas municipais e emolumentos (CAU/Prefeitura)",
+    "Despesas de deslocamento",
     ...(!temImp ? ["Impostos"] : []),
   ];
 
@@ -70739,7 +70749,7 @@ function defaultModelo(orc, arqTotal, engTotal, grandTotal, fmt, fmtM2, nUnid, e
         objetivo:"Adequar e preparar o projeto arquitetônico para protocolo e aprovação junto aos órgãos públicos competentes.",
         itens:["Adequação do projeto às exigências legais e urbanísticas do município","Elaboração dos desenhos técnicos exigidos para aprovação","Montagem da documentação técnica necessária ao processo","Inserção de informações obrigatórias conforme normas municipais","Preparação de pranchas, quadros de áreas e demais peças gráficas","Apoio técnico durante o processo de aprovação","Atendimento a eventuais comunique-se ou exigências técnicas da prefeitura"],
         entregaveis:["Projeto legal para aprovação","Plantas, cortes, fachadas e implantação conforme exigência municipal","Quadros de áreas","Arquivos e documentação técnica para protocolo"],
-        obs:"Não inclusos nesta etapa: taxas municipais, emolumentos, ART/RRT, levantamentos complementares, certidões e exigências extraordinárias de órgãos externos, salvo se expressamente previsto." },
+        obs:"Não inclusos nesta etapa: taxas municipais, emolumentos, ART/RRT, despesas de deslocamento, levantamentos complementares, certidões e exigências extraordinárias de órgãos externos, salvo se expressamente previsto." },
       { id:3, titulo:"3. Projeto Executivo",
         objetivo:"Desenvolver o projeto arquitetônico em nível detalhado para execução da obra, fornecendo todas as informações necessárias para construção com precisão.",
         itens:["Desenvolvimento técnico completo do projeto aprovado","Detalhamento arquitetônico para obra","Definição precisa de: dimensões, níveis, cotas, eixos, paginações, esquadrias, acabamentos e elementos construtivos","Elaboração de desenhos técnicos executivos","Compatibilização arquitetônica com premissas de obra","Apoio técnico para leitura e entendimento do projeto pela equipe executora"],
@@ -70761,7 +70771,7 @@ function defaultModelo(orc, arqTotal, engTotal, grandTotal, fmt, fmtM2, nUnid, e
         objetivo:"Adequar e preparar o projeto arquitetônico para protocolo e aprovação junto aos órgãos públicos competentes.",
         itens:["Adequação do projeto às exigências legais e urbanísticas do município","Elaboração dos desenhos técnicos exigidos para aprovação","Montagem da documentação técnica necessária ao processo","Inserção de informações obrigatórias conforme normas municipais","Preparação de pranchas, quadros de áreas e demais peças gráficas","Apoio técnico durante o processo de aprovação","Atendimento a eventuais comunique-se ou exigências técnicas da prefeitura"],
         entregaveis:["Projeto legal para aprovação","Plantas, cortes, fachadas e implantação conforme exigência municipal","Quadros de áreas","Arquivos e documentação técnica para protocolo"],
-        obs:"Não inclusos nesta etapa: taxas municipais, emolumentos, ART/RRT, levantamentos complementares, certidões e exigências extraordinárias de órgãos externos, salvo se expressamente previsto." },
+        obs:"Não inclusos nesta etapa: taxas municipais, emolumentos, ART/RRT, despesas de deslocamento, levantamentos complementares, certidões e exigências extraordinárias de órgãos externos, salvo se expressamente previsto." },
       { id:4, titulo:"4. Projeto Executivo",
         objetivo:"Desenvolver o projeto arquitetônico em nível detalhado para execução da obra, fornecendo todas as informações necessárias para construção com precisão.",
         itens:["Desenvolvimento técnico completo do projeto aprovado","Detalhamento arquitetônico para obra","Definição precisa de: dimensões, níveis, cotas, eixos, paginações, esquadrias, acabamentos e elementos construtivos","Elaboração de desenhos técnicos executivos","Compatibilização arquitetônica com premissas de obra","Apoio técnico para leitura e entendimento do projeto pela equipe executora"],
@@ -70769,7 +70779,7 @@ function defaultModelo(orc, arqTotal, engTotal, grandTotal, fmt, fmtM2, nUnid, e
         obs:"É a etapa que transforma a ideia em construção real. Um bom projeto executivo reduz improvisos, retrabalhos e falhas de execução na obra." },
     ],
     escopoEng: ["Estrutural: lançamento, dimensionamento de vigas, pilares, lajes e fundações","Elétrico: dimensionamento de cargas, circuitos, quadros e pontos","Hidrossanitário: distribuição de pontos de água fria/quente, esgoto e dimensionamento","Compatibilização entre projetos arquitetônico e de engenharia para verificar possíveis interferências"],
-    naoInclusos: ["Taxas municipais, emolumentos e registros (CAU/Prefeitura)","Impostos","Projetos de climatização","Projeto de prevenção de incêndio","Projeto de automação","Projeto de paisagismo","Projeto de interiores","Projeto de Marcenaria (Móveis internos)","Projeto estrutural de estruturas metálicas","Projeto estrutural para muros de contenção (arrimo) acima de 1 m de altura","Sondagem e Planialtimétrico do terreno","Acompanhamento semanal de obra","Gestão e execução de obra","Vistoria para Caixa Econômica Federal","RRT de Execução de obra"],
+    naoInclusos: ["Taxas municipais, emolumentos e registros (CAU/Prefeitura)","Despesas de deslocamento","Impostos","Projetos de climatização","Projeto de prevenção de incêndio","Projeto de automação","Projeto de paisagismo","Projeto de interiores","Projeto de Marcenaria (Móveis internos)","Projeto estrutural de estruturas metálicas","Projeto estrutural para muros de contenção (arrimo) acima de 1 m de altura","Sondagem e Planialtimétrico do terreno","Acompanhamento semanal de obra","Gestão e execução de obra","Vistoria para Caixa Econômica Federal","RRT de Execução de obra"],
     prazo: ["Prazo estimado para entrega do Projeto Arquitetônico: 30 dias úteis após contratação.", "Prazo estimado para entrega dos Projetos de Engenharia: 30 dias úteis após aprovação na prefeitura."],
     aceite: { responsavel: respNome, registro: respPrim?.cau || "", cidade: escritorio.cidade || "" },
     logoPos: { x:0, y:0 },
@@ -70844,7 +70854,7 @@ const TXT_DEFAULT_ESCOPO_ETAPAS = [
       "Quadros de áreas",
       "Arquivos e documentação técnica para protocolo",
     ],
-    obs: "Não inclusos nesta etapa: taxas municipais, emolumentos, ART/RRT, levantamentos complementares, certidões e exigências extraordinárias de órgãos externos, salvo se expressamente previsto.",
+    obs: "Não inclusos nesta etapa: taxas municipais, emolumentos, ART/RRT, despesas de deslocamento, levantamentos complementares, certidões e exigências extraordinárias de órgãos externos, salvo se expressamente previsto.",
   },
   {
     titulo: "3. Projeto Executivo",
@@ -70873,6 +70883,7 @@ const TXT_DEFAULT_ESCOPO_ETAPAS = [
 
 const TXT_DEFAULT_NAO_INCLUSOS = [
   "Taxas municipais, emolumentos e registros (CAU/Prefeitura)",
+  "Despesas de deslocamento",
   "Impostos",
   "Projetos de climatização",
   "Projeto de prevenção de incêndio",
@@ -72085,7 +72096,7 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
   const ESCOPO_BASE = [
     { etapaId:1, titulo:"Estudo de Viabilidade", objetivo:"Analisar o potencial construtivo do terreno e verificar a viabilidade de implantação do empreendimento, considerando as condicionantes físicas, urbanísticas, legais e funcionais aplicáveis ao lote.", itens:["Levantamento inicial e consolidação das informações técnicas do terreno","Análise documental e física do lote, incluindo matrícula, dimensões, topografia e características existentes","Consulta e interpretação dos parâmetros urbanísticos e restrições legais aplicáveis","Verificação da viabilidade construtiva, considerando taxa de ocupação, coeficiente de aproveitamento, recuos obrigatórios, gabarito de altura e demais condicionantes normativas","Estimativa preliminar da área edificável e do potencial de aproveitamento do terreno","Avaliação da melhor ocupação do lote, alinhada ao programa de necessidades do cliente","Definição preliminar da implantação, organização dos acessos, fluxos, circulação, áreas livres e áreas construídas","Estudo de volumetria, análise de inserção no entorno e definição de pontos focais que contribuam para a valorização do empreendimento","Dimensionamento preliminar de estacionamentos, fluxos operacionais e viabilidade de circulação para veículos leves e pesados"], entregaveis:["Estudo técnico de ocupação do terreno, com planta de implantação e setorização preliminar","Esquema conceitual de implantação, incluindo diagramas de organização espacial, acessos e condicionantes do entorno","Representações gráficas, estudo volumétrico em 3D e imagens conceituais","Relatório sintético de viabilidade construtiva, contemplando memorial descritivo, quadro de áreas e síntese dos parâmetros urbanísticos aplicáveis"], obs:"Esta etapa tem como objetivo reduzir riscos e antecipar decisões estratégicas antes do desenvolvimento do projeto, permitindo validar a compatibilidade da proposta com o terreno, com a legislação municipal e com os objetivos do empreendimento.", isEng:false },
     { etapaId:2, titulo:"Estudo Preliminar", objetivo:"Desenvolver o conceito arquitetônico inicial, organizando os ambientes, a implantação e a linguagem estética do projeto.", itens:["Reunião de briefing e entendimento das necessidades do cliente","Definição do programa de necessidades","Estudo de implantação da edificação no terreno","Desenvolvimento da concepção arquitetônica inicial","Definição preliminar de: layout, fluxos, volumetria, setorização e linguagem estética","Compatibilização entre funcionalidade, conforto, estética e viabilidade construtiva","Ajustes conforme alinhamento com o cliente"], entregaveis:["Planta baixa preliminar","Estudo volumétrico / fachada conceitual","Implantação inicial","Imagens, croquis ou perspectivas conceituais","Apresentação para validação do conceito arquitetônico"], obs:"É nesta etapa que o projeto ganha forma. O estudo preliminar define a essência da proposta e orienta todas as fases seguintes.", isEng:false },
-    { etapaId:3, titulo:"Aprovação na Prefeitura", objetivo:"Adequar e preparar o projeto arquitetônico para protocolo e aprovação junto aos órgãos públicos competentes.", itens:["Adequação do projeto às exigências legais e urbanísticas do município","Elaboração dos desenhos técnicos exigidos para aprovação","Montagem da documentação técnica necessária ao processo","Inserção de informações obrigatórias conforme normas municipais","Preparação de pranchas, quadros de áreas e demais peças gráficas","Apoio técnico durante o processo de aprovação","Atendimento a eventuais comunique-se ou exigências técnicas da prefeitura"], entregaveis:["Projeto legal para aprovação","Plantas, cortes, fachadas e implantação conforme exigência municipal","Quadros de áreas","Arquivos e documentação técnica para protocolo"], obs:"Não inclusos nesta etapa: taxas municipais, emolumentos, ART/RRT, levantamentos complementares, certidões e exigências extraordinárias de órgãos externos, salvo se expressamente previsto.", isEng:false },
+    { etapaId:3, titulo:"Aprovação na Prefeitura", objetivo:"Adequar e preparar o projeto arquitetônico para protocolo e aprovação junto aos órgãos públicos competentes.", itens:["Adequação do projeto às exigências legais e urbanísticas do município","Elaboração dos desenhos técnicos exigidos para aprovação","Montagem da documentação técnica necessária ao processo","Inserção de informações obrigatórias conforme normas municipais","Preparação de pranchas, quadros de áreas e demais peças gráficas","Apoio técnico durante o processo de aprovação","Atendimento a eventuais comunique-se ou exigências técnicas da prefeitura"], entregaveis:["Projeto legal para aprovação","Plantas, cortes, fachadas e implantação conforme exigência municipal","Quadros de áreas","Arquivos e documentação técnica para protocolo"], obs:"Não inclusos nesta etapa: taxas municipais, emolumentos, ART/RRT, despesas de deslocamento, levantamentos complementares, certidões e exigências extraordinárias de órgãos externos, salvo se expressamente previsto.", isEng:false },
     { etapaId:4, titulo:"Projeto Executivo", objetivo:"Desenvolver o projeto arquitetônico em nível detalhado para execução da obra, fornecendo todas as informações necessárias para construção com precisão.", itens:["Desenvolvimento técnico completo do projeto aprovado","Detalhamento arquitetônico para obra","Definição precisa de: dimensões, níveis, cotas, eixos, paginações, esquadrias, acabamentos e elementos construtivos","Elaboração de desenhos técnicos executivos","Compatibilização arquitetônica com premissas de obra","Apoio técnico para leitura e entendimento do projeto pela equipe executora"], entregaveis:["Planta baixa executiva","Planta de locação e implantação","Planta de cobertura","Cortes e fachadas executivos","Planta de layout e pontos arquitetônicos","Planta de esquadrias e pisos","Detalhamentos construtivos","Quadro de esquadrias e quadro de áreas final"], obs:"É a etapa que transforma a ideia em construção real. Um bom projeto executivo reduz improvisos, retrabalhos e falhas de execução na obra.", isEng:false },
     { etapaId:5, titulo:"Projetos Complementares de Engenharia", objetivo:"", itens:["Estrutural: lançamento, dimensionamento de vigas, pilares, lajes e fundações","Elétrico: dimensionamento de cargas, circuitos, quadros e pontos","Hidrossanitário: distribuição de pontos de água fria/quente, esgoto e dimensionamento","Compatibilização entre projetos arquitetônico e de engenharia para verificar possíveis interferências"], entregaveis:[], obs:"", isEng:true },
     // Marcenaria: bloco próprio, entra quando a marcenaria faz parte da proposta
@@ -72161,6 +72172,7 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
     "RRT de Execução de obra",
     // Outros
     "Taxas municipais e emolumentos (CAU/Prefeitura)",
+    "Despesas de deslocamento",
     ...(!temImposto ? ["Impostos"] : []),
   ];
   // Itens dinâmicos baseados nos toggles + isolamento — com sublabel menor
@@ -75100,7 +75112,7 @@ function montarContratoDoProjeto(orc, { cliente, escritorio, dataAssinatura } = 
     "Fornecer o programa de necessidades e as informações e documentos necessários ao projeto, como matrícula do imóvel, levantamento topográfico e sondagem, quando exigidos.",
     "Validar cada etapa por escrito, inclusive por e-mail ou aplicativo de mensagens; validada, a etapa é considerada concluída.",
     "Efetuar os pagamentos nas datas acordadas.",
-    "Arcar com taxas, emolumentos e demais custos de aprovação junto a órgãos públicos e cartórios.",
+    "Arcar com taxas, emolumentos, RRT de execução e demais custos de aprovação junto a órgãos públicos e cartórios, e com as despesas de deslocamento.",
   ] });
   cl.push({ nome: "DAS ALTERAÇÕES", itens: [
     "Estão incluídas as revisões necessárias dentro de cada etapa até a sua validação pelo CONTRATANTE.",
@@ -87608,10 +87620,6 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
     agencia:     cfg.agencia     || "",
     conta:       cfg.conta       || "",
     tipoConta:   cfg.tipoConta   || "Corrente",
-    // Procurador: quem assina os contratos pelo escritório (procuração)
-    procuradorNome: cfg.procuradorNome || "",
-    procuradorCpf:  cfg.procuradorCpf  || "",
-    procuradorRg:   cfg.procuradorRg   || "",
     pixTipo:     cfg.pixTipo     || "CNPJ",
     pixChave:    cfg.pixChave    || "",
     logo:        cfg.logo        || null,  // base64 data URL (ex: "data:image/png;base64,...")
@@ -87621,6 +87629,15 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
     : cfg.responsavel ? [{ id:"r1", nome:cfg.responsavel, cau:cfg.cau||"", cpf:cfg.cpfResponsavel||"" }]
     : []
   );
+  // Procuradores: quem assina os contratos pelo escritório por procuração.
+  // O primeiro da lista é quem sai nos contratos. (Cadastro antigo tinha um
+  // procurador só, em campos soltos.)
+  const [procuradores, setProcuradores] = useState(
+    Array.isArray(cfg.procuradores) && cfg.procuradores.length ? cfg.procuradores
+    : cfg.procuradorNome ? [{ id:"p1", nome:cfg.procuradorNome, cpf:cfg.procuradorCpf||"", rg:cfg.procuradorRg||"" }]
+    : []
+  );
+  const procuradoresOriginalRef = useRef(null);
   const [equipe, setEquipe] = useState(cfg.equipe || []);
   const [saved, setSaved] = useState(false);
   const [novoMembro, setNovoMembro] = useState(null);
@@ -87819,7 +87836,10 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
     // O formulário só tem os campos do cadastro: o resto do escritório
     // (financeiro — extratos, fechamentos, saldo de abertura —, cartões,
     // cronograma) vem do que está gravado, senão salvar o cadastro apaga tudo.
-    save({ ...data, escritorio: { ...((data && data.escritorio) || {}), ...form, equipe, responsaveis } });
+    const procs = procuradores.filter(p => String(p.nome || "").trim());
+    const escAtual = { ...((data && data.escritorio) || {}) };
+    delete escAtual.procuradorNome; delete escAtual.procuradorCpf; delete escAtual.procuradorRg;
+    save({ ...data, escritorio: { ...escAtual, ...form, equipe, responsaveis, procuradores: procs } });
     setSaved(true);
     setTimeout(() => setSaved(false), 2000);
     // Volta pro modo visualização — UX padrão de "salvou, fecha edição"
@@ -87831,6 +87851,7 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
     // suficiente pra esses dados (sem Date/Map/funções).
     formOriginalRef.current = JSON.parse(JSON.stringify(form));
     responsaveisOriginalRef.current = JSON.parse(JSON.stringify(responsaveis));
+    procuradoresOriginalRef.current = JSON.parse(JSON.stringify(procuradores));
     setEditandoDados(true);
   }
 
@@ -87838,6 +87859,7 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
     // Restaura valores originais e fecha edição
     if (formOriginalRef.current) setForm(formOriginalRef.current);
     if (responsaveisOriginalRef.current) setResponsaveis(responsaveisOriginalRef.current);
+    if (procuradoresOriginalRef.current) setProcuradores(procuradoresOriginalRef.current);
     setEditandoDados(false);
   }
 
@@ -87863,10 +87885,10 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
       banco: "", agencia: "", conta: "",
       tipoConta: "Corrente",
       pixTipo: "CNPJ", pixChave: "",
-      procuradorNome: "", procuradorCpf: "", procuradorRg: "",
       // Logo NÃO mexe — preservar
     }));
     setResponsaveis([]);
+    setProcuradores([]);
   }
 
   // ── Item 6: Consulta automática de CEP via ViaCEP ───────────────
@@ -88167,14 +88189,18 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
                 ))}
               </div>
             )}
-            <div style={{ fontSize:12, color:"#4b5563", fontWeight:500, margin:"18px 0 10px" }}>Procurador (assina os contratos pelo escritório)</div>
-            {!form.procuradorNome ? (
+            <div style={{ fontSize:12, color:"#4b5563", fontWeight:500, margin:"18px 0 10px" }}>Procuradores (assinam os contratos pelo escritório)</div>
+            {procuradores.length === 0 ? (
               <div style={E.viewVazio}>Nenhum procurador cadastrado</div>
             ) : (
-              <div data-vk-esc-procurador="1" style={{ display:"grid", gridTemplateColumns:"2fr 1fr 1fr", gap:16 }}>
-                <Campo label="Nome" valor={form.procuradorNome} />
-                <Campo label="CPF"  valor={form.procuradorCpf} />
-                <Campo label="RG"   valor={form.procuradorRg} />
+              <div style={{ display:"flex", flexDirection:"column", gap:8 }}>
+                {procuradores.map((p, i) => (
+                  <div key={p.id || i} data-vk-esc-procurador="1" style={{ display:"grid", gridTemplateColumns:"2fr 1fr 1fr", gap:16 }}>
+                    <Campo label={i === 0 ? "Nome · assina os contratos" : "Nome"} valor={p.nome} />
+                    <Campo label="CPF"  valor={p.cpf} />
+                    <Campo label="RG"   valor={p.rg} />
+                  </div>
+                ))}
               </div>
             )}
           </>
@@ -88212,16 +88238,34 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
                   style={{ background:"none", border:"none", color:"#4b5563", fontSize:18, cursor:"pointer", padding:"8px", alignSelf:"flex-end" }}>×</button>
               </div>
             ))}
-            <div style={{ fontSize:12, color:"#4b5563", fontWeight:500, margin:"18px 0 4px" }}>Procurador (assina os contratos pelo escritório)</div>
-            <div style={{ fontSize:11.5, color:"#4b5563", marginBottom:10 }}>Preenchido, os contratos saem com o escritório representado pelo procurador, que assina. Em branco, assina o responsável técnico.</div>
-            <div data-vk-esc-procurador-form="1" style={{ display:"grid", gridTemplateColumns:"2fr 1fr 1fr", gap:10, marginBottom:10 }}>
-              {[["Nome","procuradorNome","Digite o nome completo"],["CPF","procuradorCpf","Digite o CPF"],["RG","procuradorRg","Digite o RG e o órgão emissor"]].map(([lbl,fld,ph]) => (
-                <div key={fld} style={E.campo}>
-                  <label style={E.label}>{lbl}</label>
-                  <input style={E.input} value={form[fld]||""} placeholder={ph} onChange={e => setF(fld, e.target.value)} />
-                </div>
-              ))}
+            <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", margin:"18px 0 4px" }}>
+              <span style={{ fontSize:12, color:"#4b5563", fontWeight:500 }}>Procuradores (assinam os contratos pelo escritório)</span>
+              <button data-vk-esc-procurador-add="1" style={E.btnAdd} onClick={() => setProcuradores(ps => [...ps, { id:uid(), nome:"", cpf:"", rg:"" }])}>
+                + Adicionar
+              </button>
             </div>
+            <div style={{ fontSize:11.5, color:"#4b5563", marginBottom:10 }}>Com procurador cadastrado, os contratos saem com o escritório representado pelo primeiro da lista, que assina. Sem procurador, assina o responsável técnico.</div>
+            {procuradores.length === 0 && (
+              <div style={{ fontSize:13, color:"#4b5563", fontStyle:"italic", marginBottom:8 }}>Nenhum procurador cadastrado.</div>
+            )}
+            {procuradores.map((p, idx) => (
+              <div key={p.id || idx} data-vk-esc-procurador-form="1" style={{ display:"grid", gridTemplateColumns:"2fr 1fr 1fr 84px", gap:10, marginBottom:10, alignItems:"end" }}>
+                {[["Nome","nome","Digite o nome completo"],["CPF","cpf","Digite o CPF"],["RG","rg","Digite o RG e o órgão emissor"]].map(([lbl,fld,ph]) => (
+                  <div key={fld} style={E.campo}>
+                    <label style={E.label}>{idx === 0 && fld === "nome" ? "Nome · assina os contratos" : lbl}</label>
+                    <input style={E.input} value={p[fld]||""} placeholder={ph}
+                      onChange={e => setProcuradores(ps => ps.map((x,i) => i===idx ? {...x,[fld]:e.target.value} : x))} />
+                  </div>
+                ))}
+                <div style={{ display:"flex", gap:2, alignSelf:"flex-end", justifyContent:"flex-end" }}>
+                  {idx > 0 && <button title="Passar a assinar os contratos" aria-label="Passar a assinar os contratos"
+                    onClick={() => setProcuradores(ps => [ps[idx], ...ps.filter((_,i) => i!==idx)])}
+                    style={{ background:"none", border:"none", color:"#0474f4", fontSize:12, cursor:"pointer", padding:"8px 4px", fontFamily:"inherit" }}>Assina</button>}
+                  <button aria-label="Remover procurador" onClick={() => setProcuradores(ps => ps.filter((_,i) => i!==idx))}
+                    style={{ background:"none", border:"none", color:"#4b5563", fontSize:18, cursor:"pointer", padding:"8px" }}>×</button>
+                </div>
+              </div>
+            ))}
           </>
         )}
       </div>

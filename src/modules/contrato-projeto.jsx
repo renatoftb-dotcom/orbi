@@ -230,7 +230,7 @@ function montarContratoDoProjeto(orc, { cliente, escritorio, dataAssinatura } = 
     "Fornecer o programa de necessidades e as informações e documentos necessários ao projeto, como matrícula do imóvel, levantamento topográfico e sondagem, quando exigidos.",
     "Validar cada etapa por escrito, inclusive por e-mail ou aplicativo de mensagens; validada, a etapa é considerada concluída.",
     "Efetuar os pagamentos nas datas acordadas.",
-    "Arcar com taxas, emolumentos e demais custos de aprovação junto a órgãos públicos e cartórios.",
+    "Arcar com taxas, emolumentos, RRT de execução e demais custos de aprovação junto a órgãos públicos e cartórios, e com as despesas de deslocamento.",
   ] });
   cl.push({ nome: "DAS ALTERAÇÕES", itens: [
     "Estão incluídas as revisões necessárias dentro de cada etapa até a sua validação pelo CONTRATANTE.",

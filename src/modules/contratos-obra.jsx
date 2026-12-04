@@ -700,6 +700,15 @@ function servicoDoContrato(c) {
 // prestador (dado repetido, que envelhece), o contrato lê o cadastro do
 // escritório e o apresenta no formato de prestador.
 const ID_PRESTADOR_ESCRITORIO = "__escritorio__";
+// Quem assina pelo escritório por procuração: o primeiro da lista de
+// procuradores do cadastro (o cadastro antigo tinha um só, em campos soltos)
+function procuradorDoEscritorio(escritorio) {
+  const e = escritorio || {};
+  const lista = Array.isArray(e.procuradores) ? e.procuradores : [];
+  const p = lista.find((x) => x && String(x.nome || "").trim())
+    || (String(e.procuradorNome || "").trim() ? { nome: e.procuradorNome, cpf: e.procuradorCpf, rg: e.procuradorRg } : null);
+  return p ? { nome: String(p.nome).trim(), cpf: String(p.cpf || "").trim(), rg: String(p.rg || "").trim() } : null;
+}
 function prestadorDoEscritorio(escritorio) {
   const e = escritorio || {};
   if (!String(e.nome || "").trim()) return null;
@@ -717,9 +726,9 @@ function prestadorDoEscritorio(escritorio) {
     numero: e.numero || "", bairro: e.bairro || "",
     cidade: e.cidade || "", estado: e.estado || "", cep: e.cep || "",
     // com procurador cadastrado, é ele quem representa e assina pelo escritório
-    ...(String(e.procuradorNome || "").trim() ? {
-      representanteNome: String(e.procuradorNome).trim(),
-      representanteCpf: String(e.procuradorCpf || "").trim(),
+    ...(procuradorDoEscritorio(e) ? {
+      representanteNome: procuradorDoEscritorio(e).nome,
+      representanteCpf: procuradorDoEscritorio(e).cpf,
       representanteCau: "",
       representanteProcurador: true,
     } : {

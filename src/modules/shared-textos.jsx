@@ -61,7 +61,7 @@ const TXT_DEFAULT_ESCOPO_ETAPAS = [
       "Quadros de áreas",
       "Arquivos e documentação técnica para protocolo",
     ],
-    obs: "Não inclusos nesta etapa: taxas municipais, emolumentos, ART/RRT, levantamentos complementares, certidões e exigências extraordinárias de órgãos externos, salvo se expressamente previsto.",
+    obs: "Não inclusos nesta etapa: taxas municipais, emolumentos, ART/RRT, despesas de deslocamento, levantamentos complementares, certidões e exigências extraordinárias de órgãos externos, salvo se expressamente previsto.",
   },
   {
     titulo: "3. Projeto Executivo",
@@ -90,6 +90,7 @@ const TXT_DEFAULT_ESCOPO_ETAPAS = [
 
 const TXT_DEFAULT_NAO_INCLUSOS = [
   "Taxas municipais, emolumentos e registros (CAU/Prefeitura)",
+  "Despesas de deslocamento",
   "Impostos",
   "Projetos de climatização",
   "Projeto de prevenção de incêndio",

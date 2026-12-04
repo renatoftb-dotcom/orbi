@@ -86,7 +86,10 @@ teste("por etapas: só as etapas fechadas; texto do Template tem prioridade", ()
 });
 
 teste("procurador do escritório representa e assina pela contratada", () => {
-  const d = C.montarContratoDoProjeto(orc, { cliente, escritorio: { ...escritorio, procuradorNome: "Procurador Exemplo", procuradorCpf: "222.222.222-22" } });
+  const d = C.montarContratoDoProjeto(orc, { cliente, escritorio: { ...escritorio, procuradores: [{ id: "x", nome: " ", cpf: "" }, { id: "p1", nome: "Procurador Exemplo", cpf: "222.222.222-22" }, { id: "p2", nome: "Outro", cpf: "3" }] } });
+  // cadastro antigo (campos soltos) continua valendo
+  const antigo = C.montarContratoDoProjeto(orc, { cliente, escritorio: { ...escritorio, procuradorNome: "Procurador Exemplo", procuradorCpf: "222.222.222-22" } });
+  assert.strictEqual(antigo.preambulo[1], C.montarContratoDoProjeto(orc, { cliente, escritorio: { ...escritorio, procuradores: [{ nome: "Procurador Exemplo", cpf: "222.222.222-22" }] } }).preambulo[1]);
   assert.ok(d.preambulo[1].includes("neste ato representada por seu procurador, PROCURADOR EXEMPLO, inscrito no CPF sob o nº 222.222.222-22."), d.preambulo[1]);
   assert.ok(!d.preambulo[1].includes("CAU"));
   assert.deepStrictEqual([d.assinaturas[1].representante, d.assinaturas[1].cpf], ["Procurador Exemplo (procurador)", "222.222.222-22"]);

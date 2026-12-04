@@ -28,10 +28,6 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
     agencia:     cfg.agencia     || "",
     conta:       cfg.conta       || "",
     tipoConta:   cfg.tipoConta   || "Corrente",
-    // Procurador: quem assina os contratos pelo escritório (procuração)
-    procuradorNome: cfg.procuradorNome || "",
-    procuradorCpf:  cfg.procuradorCpf  || "",
-    procuradorRg:   cfg.procuradorRg   || "",
     pixTipo:     cfg.pixTipo     || "CNPJ",
     pixChave:    cfg.pixChave    || "",
     logo:        cfg.logo        || null,  // base64 data URL (ex: "data:image/png;base64,...")
@@ -41,6 +37,15 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
     : cfg.responsavel ? [{ id:"r1", nome:cfg.responsavel, cau:cfg.cau||"", cpf:cfg.cpfResponsavel||"" }]
     : []
   );
+  // Procuradores: quem assina os contratos pelo escritório por procuração.
+  // O primeiro da lista é quem sai nos contratos. (Cadastro antigo tinha um
+  // procurador só, em campos soltos.)
+  const [procuradores, setProcuradores] = useState(
+    Array.isArray(cfg.procuradores) && cfg.procuradores.length ? cfg.procuradores
+    : cfg.procuradorNome ? [{ id:"p1", nome:cfg.procuradorNome, cpf:cfg.procuradorCpf||"", rg:cfg.procuradorRg||"" }]
+    : []
+  );
+  const procuradoresOriginalRef = useRef(null);
   const [equipe, setEquipe] = useState(cfg.equipe || []);
   const [saved, setSaved] = useState(false);
   const [novoMembro, setNovoMembro] = useState(null);
@@ -239,7 +244,10 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
     // O formulário só tem os campos do cadastro: o resto do escritório
     // (financeiro — extratos, fechamentos, saldo de abertura —, cartões,
     // cronograma) vem do que está gravado, senão salvar o cadastro apaga tudo.
-    save({ ...data, escritorio: { ...((data && data.escritorio) || {}), ...form, equipe, responsaveis } });
+    const procs = procuradores.filter(p => String(p.nome || "").trim());
+    const escAtual = { ...((data && data.escritorio) || {}) };
+    delete escAtual.procuradorNome; delete escAtual.procuradorCpf; delete escAtual.procuradorRg;
+    save({ ...data, escritorio: { ...escAtual, ...form, equipe, responsaveis, procuradores: procs } });
     setSaved(true);
     setTimeout(() => setSaved(false), 2000);
     // Volta pro modo visualização — UX padrão de "salvou, fecha edição"
@@ -251,6 +259,7 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
     // suficiente pra esses dados (sem Date/Map/funções).
     formOriginalRef.current = JSON.parse(JSON.stringify(form));
     responsaveisOriginalRef.current = JSON.parse(JSON.stringify(responsaveis));
+    procuradoresOriginalRef.current = JSON.parse(JSON.stringify(procuradores));
     setEditandoDados(true);
   }
 
@@ -258,6 +267,7 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
     // Restaura valores originais e fecha edição
     if (formOriginalRef.current) setForm(formOriginalRef.current);
     if (responsaveisOriginalRef.current) setResponsaveis(responsaveisOriginalRef.current);
+    if (procuradoresOriginalRef.current) setProcuradores(procuradoresOriginalRef.current);
     setEditandoDados(false);
   }
 
@@ -283,10 +293,10 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
       banco: "", agencia: "", conta: "",
       tipoConta: "Corrente",
       pixTipo: "CNPJ", pixChave: "",
-      procuradorNome: "", procuradorCpf: "", procuradorRg: "",
       // Logo NÃO mexe — preservar
     }));
     setResponsaveis([]);
+    setProcuradores([]);
   }
 
   // ── Item 6: Consulta automática de CEP via ViaCEP ───────────────
@@ -587,14 +597,18 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
                 ))}
               </div>
             )}
-            <div style={{ fontSize:12, color:"#4b5563", fontWeight:500, margin:"18px 0 10px" }}>Procurador (assina os contratos pelo escritório)</div>
-            {!form.procuradorNome ? (
+            <div style={{ fontSize:12, color:"#4b5563", fontWeight:500, margin:"18px 0 10px" }}>Procuradores (assinam os contratos pelo escritório)</div>
+            {procuradores.length === 0 ? (
               <div style={E.viewVazio}>Nenhum procurador cadastrado</div>
             ) : (
-              <div data-vk-esc-procurador="1" style={{ display:"grid", gridTemplateColumns:"2fr 1fr 1fr", gap:16 }}>
-                <Campo label="Nome" valor={form.procuradorNome} />
-                <Campo label="CPF"  valor={form.procuradorCpf} />
-                <Campo label="RG"   valor={form.procuradorRg} />
+              <div style={{ display:"flex", flexDirection:"column", gap:8 }}>
+                {procuradores.map((p, i) => (
+                  <div key={p.id || i} data-vk-esc-procurador="1" style={{ display:"grid", gridTemplateColumns:"2fr 1fr 1fr", gap:16 }}>
+                    <Campo label={i === 0 ? "Nome · assina os contratos" : "Nome"} valor={p.nome} />
+                    <Campo label="CPF"  valor={p.cpf} />
+                    <Campo label="RG"   valor={p.rg} />
+                  </div>
+                ))}
               </div>
             )}
           </>
@@ -632,16 +646,34 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
                   style={{ background:"none", border:"none", color:"#4b5563", fontSize:18, cursor:"pointer", padding:"8px", alignSelf:"flex-end" }}>×</button>
               </div>
             ))}
-            <div style={{ fontSize:12, color:"#4b5563", fontWeight:500, margin:"18px 0 4px" }}>Procurador (assina os contratos pelo escritório)</div>
-            <div style={{ fontSize:11.5, color:"#4b5563", marginBottom:10 }}>Preenchido, os contratos saem com o escritório representado pelo procurador, que assina. Em branco, assina o responsável técnico.</div>
-            <div data-vk-esc-procurador-form="1" style={{ display:"grid", gridTemplateColumns:"2fr 1fr 1fr", gap:10, marginBottom:10 }}>
-              {[["Nome","procuradorNome","Digite o nome completo"],["CPF","procuradorCpf","Digite o CPF"],["RG","procuradorRg","Digite o RG e o órgão emissor"]].map(([lbl,fld,ph]) => (
-                <div key={fld} style={E.campo}>
-                  <label style={E.label}>{lbl}</label>
-                  <input style={E.input} value={form[fld]||""} placeholder={ph} onChange={e => setF(fld, e.target.value)} />
-                </div>
-              ))}
+            <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", margin:"18px 0 4px" }}>
+              <span style={{ fontSize:12, color:"#4b5563", fontWeight:500 }}>Procuradores (assinam os contratos pelo escritório)</span>
+              <button data-vk-esc-procurador-add="1" style={E.btnAdd} onClick={() => setProcuradores(ps => [...ps, { id:uid(), nome:"", cpf:"", rg:"" }])}>
+                + Adicionar
+              </button>
             </div>
+            <div style={{ fontSize:11.5, color:"#4b5563", marginBottom:10 }}>Com procurador cadastrado, os contratos saem com o escritório representado pelo primeiro da lista, que assina. Sem procurador, assina o responsável técnico.</div>
+            {procuradores.length === 0 && (
+              <div style={{ fontSize:13, color:"#4b5563", fontStyle:"italic", marginBottom:8 }}>Nenhum procurador cadastrado.</div>
+            )}
+            {procuradores.map((p, idx) => (
+              <div key={p.id || idx} data-vk-esc-procurador-form="1" style={{ display:"grid", gridTemplateColumns:"2fr 1fr 1fr 84px", gap:10, marginBottom:10, alignItems:"end" }}>
+                {[["Nome","nome","Digite o nome completo"],["CPF","cpf","Digite o CPF"],["RG","rg","Digite o RG e o órgão emissor"]].map(([lbl,fld,ph]) => (
+                  <div key={fld} style={E.campo}>
+                    <label style={E.label}>{idx === 0 && fld === "nome" ? "Nome · assina os contratos" : lbl}</label>
+                    <input style={E.input} value={p[fld]||""} placeholder={ph}
+                      onChange={e => setProcuradores(ps => ps.map((x,i) => i===idx ? {...x,[fld]:e.target.value} : x))} />
+                  </div>
+                ))}
+                <div style={{ display:"flex", gap:2, alignSelf:"flex-end", justifyContent:"flex-end" }}>
+                  {idx > 0 && <button title="Passar a assinar os contratos" aria-label="Passar a assinar os contratos"
+                    onClick={() => setProcuradores(ps => [ps[idx], ...ps.filter((_,i) => i!==idx)])}
+                    style={{ background:"none", border:"none", color:"#0474f4", fontSize:12, cursor:"pointer", padding:"8px 4px", fontFamily:"inherit" }}>Assina</button>}
+                  <button aria-label="Remover procurador" onClick={() => setProcuradores(ps => ps.filter((_,i) => i!==idx))}
+                    style={{ background:"none", border:"none", color:"#4b5563", fontSize:18, cursor:"pointer", padding:"8px" }}>×</button>
+                </div>
+              </div>
+            ))}
           </>
         )}
       </div>
