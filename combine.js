@@ -87,6 +87,8 @@ const ORDER = [
   // incorporação), usados pela documentacao-servico.jsx
   "documentacao-modelos.jsx",
   "documentacao-servico.jsx",
+  // ficha-condominio.jsx: a ficha de dados das peças (instituição/incorporação)
+  "ficha-condominio.jsx",
   "servico-projeto.jsx",
   "modelos-registry.jsx",
   // template-edicao.jsx vem antes de orcamento-teste.jsx pq esta usa

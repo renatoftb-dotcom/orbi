@@ -75429,6 +75429,94 @@ const DC_CATALOGO = [
   { id: "procuracao", nome: "Instrumento público de mandato", tipos: ["incorporacao","instituicao"], nivel: "geral", quem: "cliente", obrigatorio: false, validadeDias: null,
     obs: "Art. 32 'l'. Quando quem assina é procurador; juntar certidão do instrumento." },
 ];
+// Os dados que as peças usam (ficha do condomínio). formato: texto, lista,
+// data, cpf_cnpj, area_m2, numero_br, fracao, fracao_m2, percentual, moeda
+const DC_CAMPOS = [
+  { id: "tipo_servico", rotulo: "Tipo de serviço", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "lista", origem: "escritorio", obrigatorio: true },
+  { id: "nome_empreendimento", rotulo: "Nome do empreendimento", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "texto", origem: "documento_cliente", obrigatorio: true },
+  { id: "cartorio_ri", rotulo: "Cartório de Registro de Imóveis", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "texto", origem: "matricula", obrigatorio: true },
+  { id: "matricula_numero", rotulo: "Número da matrícula", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "texto", origem: "matricula", obrigatorio: true },
+  { id: "descricao_terreno", rotulo: "Descrição do terreno conforme a matrícula", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "texto", origem: "matricula", obrigatorio: true },
+  { id: "endereco_imovel", rotulo: "Endereço do imóvel", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "texto", origem: "matricula", obrigatorio: true },
+  { id: "cep_imovel", rotulo: "CEP do imóvel", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "texto", origem: "matricula", obrigatorio: true },
+  { id: "cidade_uf", rotulo: "Cidade / UF", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "texto", origem: "matricula", obrigatorio: true },
+  { id: "cadastro_municipal", rotulo: "Cadastro municipal do imóvel", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "texto", origem: "matricula", obrigatorio: true },
+  { id: "area_terreno", rotulo: "Área do terreno", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "area_m2", origem: "matricula", obrigatorio: true },
+  { id: "confrontacoes_terreno", rotulo: "Confrontações do terreno", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "texto", origem: "matricula", obrigatorio: true },
+  { id: "alvara_numero", rotulo: "Número do alvará de construção", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "texto", origem: "documento_cliente", obrigatorio: true },
+  { id: "alvara_data", rotulo: "Data de aprovação do projeto", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "data", origem: "documento_cliente", obrigatorio: true },
+  { id: "area_aprovada", rotulo: "Área de aprovação do projeto arquitetônico", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "area_m2", origem: "projeto", obrigatorio: true },
+  { id: "numero_pavimentos", rotulo: "Número de pavimentos", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "numero_br", origem: "projeto", obrigatorio: true },
+  { id: "numero_unidades", rotulo: "Número de unidades autônomas", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "numero_br", origem: "projeto", obrigatorio: true },
+  { id: "destinacao_empreendimento", rotulo: "Destinação do empreendimento", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "lista", origem: "projeto", obrigatorio: true },
+  { id: "padrao_acabamento", rotulo: "Padrão de acabamento", tipos: ["incorporacao"], nivel: "conjunto", formato: "lista", origem: "escritorio", obrigatorio: true },
+  { id: "projeto_padrao_nbr", rotulo: "Projeto-padrão da NBR 12721 adotado", tipos: ["incorporacao"], nivel: "conjunto", formato: "lista", origem: "escritorio", obrigatorio: true },
+  { id: "cub_sindicato", rotulo: "Sindicato que publicou o CUB", tipos: ["incorporacao"], nivel: "conjunto", formato: "texto", origem: "escritorio", obrigatorio: true },
+  { id: "cub_mes", rotulo: "Mês de referência do CUB", tipos: ["incorporacao"], nivel: "conjunto", formato: "data", origem: "escritorio", obrigatorio: true },
+  { id: "cub_valor", rotulo: "Valor do CUB por m²", tipos: ["incorporacao"], nivel: "conjunto", formato: "moeda", origem: "escritorio", obrigatorio: true },
+  { id: "area_coberta_padrao", rotulo: "Área coberta de padrão, global", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "area_m2", origem: "projeto", obrigatorio: true },
+  { id: "area_descoberta_privativa", rotulo: "Área descoberta privativa, global", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "area_m2", origem: "projeto", obrigatorio: false },
+  { id: "area_comum_real", rotulo: "Área real de uso comum, global", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "area_m2", origem: "projeto", obrigatorio: true },
+  { id: "area_real_global", rotulo: "Área real global", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "area_m2", origem: "calculado", obrigatorio: true },
+  { id: "area_equivalente_global", rotulo: "Área equivalente em área de custo padrão, global", tipos: ["incorporacao"], nivel: "conjunto", formato: "area_m2", origem: "calculado", obrigatorio: true },
+  { id: "custo_basico_global", rotulo: "Custo básico global da edificação", tipos: ["incorporacao"], nivel: "conjunto", formato: "moeda", origem: "calculado", obrigatorio: true },
+  { id: "emolumentos_cartoriais", rotulo: "Impostos, taxas e emolumentos cartoriais", tipos: ["incorporacao"], nivel: "conjunto", formato: "moeda", origem: "escritorio", obrigatorio: false },
+  { id: "custo_projeto_arquitetonico", rotulo: "Custo do projeto arquitetônico", tipos: ["incorporacao"], nivel: "conjunto", formato: "moeda", origem: "escritorio", obrigatorio: false },
+  { id: "custo_projeto_estrutural", rotulo: "Custo do projeto estrutural", tipos: ["incorporacao"], nivel: "conjunto", formato: "moeda", origem: "escritorio", obrigatorio: false },
+  { id: "custo_global", rotulo: "Custo global da construção", tipos: ["incorporacao"], nivel: "conjunto", formato: "moeda", origem: "calculado", obrigatorio: true },
+  { id: "custo_unitario", rotulo: "Custo unitário da obra por m²", tipos: ["incorporacao"], nivel: "conjunto", formato: "moeda", origem: "calculado", obrigatorio: true },
+  { id: "regime_construcao", rotulo: "Regime de construção", tipos: ["incorporacao"], nivel: "conjunto", formato: "lista", origem: "escritorio", obrigatorio: true },
+  { id: "prazo_carencia", rotulo: "Prazo de carência", tipos: ["incorporacao"], nivel: "conjunto", formato: "texto", origem: "escritorio", obrigatorio: true },
+  { id: "tem_permuta", rotulo: "Há unidades dadas em pagamento do terreno", tipos: ["incorporacao"], nivel: "conjunto", formato: "lista", origem: "escritorio", obrigatorio: true },
+  { id: "tem_patrimonio_afetacao", rotulo: "Submete ao patrimônio de afetação", tipos: ["incorporacao"], nivel: "conjunto", formato: "lista", origem: "escritorio", obrigatorio: true },
+  { id: "vagas_total", rotulo: "Quantidade total de vagas de estacionamento", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "numero_br", origem: "projeto", obrigatorio: true },
+  { id: "vagas_area_comum", rotulo: "Vagas demarcadas em área de uso comum (campo 3.8.3)", tipos: ["incorporacao"], nivel: "conjunto", formato: "numero_br", origem: "projeto", obrigatorio: true },
+  { id: "vagas_acessorias_unidade", rotulo: "Vagas acessórias da unidade autônoma (campo 3.8.2)", tipos: ["incorporacao"], nivel: "conjunto", formato: "numero_br", origem: "projeto", obrigatorio: true },
+  { id: "total_folhas_nbr", rotulo: "Total de folhas dos quadros da NBR", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "numero_br", origem: "calculado", obrigatorio: true },
+  { id: "construcao_averbada", rotulo: "Construção já averbada na matrícula", tipos: ["instituicao"], nivel: "conjunto", formato: "lista", origem: "matricula", obrigatorio: true },
+  { id: "habite_se_numero", rotulo: "Número e data do habite-se", tipos: ["instituicao"], nivel: "conjunto", formato: "texto", origem: "documento_cliente", obrigatorio: true },
+  { id: "cno_numero", rotulo: "Número do CNO da obra", tipos: ["instituicao"], nivel: "conjunto", formato: "texto", origem: "documento_cliente", obrigatorio: true },
+  { id: "forma_instrumento", rotulo: "Forma do instrumento de instituição", tipos: ["instituicao"], nivel: "conjunto", formato: "lista", origem: "escritorio", obrigatorio: true },
+  { id: "cidade_assinatura", rotulo: "Cidade da assinatura", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "texto", origem: "escritorio", obrigatorio: true },
+  { id: "data_assinatura", rotulo: "Data da assinatura das peças", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "data", origem: "escritorio", obrigatorio: true },
+  { id: "prenotacao_data", rotulo: "Data da prenotação", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "data", origem: "cartorio_orgao", obrigatorio: false },
+  { id: "prenotacao_prazo", rotulo: "Prazo final para cumprir exigências", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "data", origem: "cartorio_orgao", obrigatorio: false },
+  { id: "unidade_indice", rotulo: "Número de ordem da unidade nas peças", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "numero_br", origem: "calculado", obrigatorio: true },
+  { id: "unidade_designacao", rotulo: "Designação da unidade", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "texto", origem: "projeto", obrigatorio: true },
+  { id: "unidade_destinacao", rotulo: "Destinação da unidade", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "lista", origem: "projeto", obrigatorio: true },
+  { id: "unidade_area_coberta_padrao", rotulo: "Área coberta de padrão (coluna 20)", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "area_m2", origem: "projeto", obrigatorio: true },
+  { id: "unidade_area_descoberta", rotulo: "Área coberta de padrão diferente ou descoberta (coluna 21)", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "area_m2", origem: "projeto", obrigatorio: false },
+  { id: "unidade_area_privativa_total", rotulo: "Área privativa total (coluna 23)", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "area_m2", origem: "calculado", obrigatorio: true },
+  { id: "unidade_area_comum_rateada", rotulo: "Área de uso comum rateada (coluna 35)", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "area_m2", origem: "calculado", obrigatorio: true },
+  { id: "unidade_area_total", rotulo: "Área total da unidade (coluna 37)", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "area_m2", origem: "calculado", obrigatorio: true },
+  { id: "unidade_area_equivalente", rotulo: "Área equivalente em área de custo padrão (coluna 38)", tipos: ["incorporacao"], nivel: "unidade", formato: "area_m2", origem: "calculado", obrigatorio: true },
+  { id: "unidade_coeficiente", rotulo: "Coeficiente de proporcionalidade / fração ideal (coluna 31)", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "fracao", origem: "calculado", obrigatorio: true },
+  { id: "unidade_fracao_percentual", rotulo: "Fração ideal em percentual", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "percentual", origem: "calculado", obrigatorio: false },
+  { id: "unidade_fracao_m2", rotulo: "Fração ideal em m² de terreno", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "fracao_m2", origem: "calculado", obrigatorio: false },
+  { id: "unidade_custo", rotulo: "Custo de construção da unidade", tipos: ["incorporacao"], nivel: "unidade", formato: "moeda", origem: "calculado", obrigatorio: true },
+  { id: "unidade_composicao", rotulo: "Composição da unidade por pavimento", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "texto", origem: "projeto", obrigatorio: true },
+  { id: "unidade_confrontacoes", rotulo: "Confrontações da unidade", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "texto", origem: "projeto", obrigatorio: true },
+  { id: "unidade_vaga_identificacao", rotulo: "Identificação da vaga no projeto", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "texto", origem: "projeto", obrigatorio: false },
+  { id: "unidade_vaga_largura", rotulo: "Largura da vaga", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "numero_br", origem: "projeto", obrigatorio: false },
+  { id: "unidade_vaga_comprimento", rotulo: "Comprimento da vaga", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "numero_br", origem: "projeto", obrigatorio: false },
+  { id: "unidade_vaga_area", rotulo: "Área da vaga", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "area_m2", origem: "calculado", obrigatorio: false },
+  { id: "unidade_quantidade_identicas", rotulo: "Quantidade de unidades idênticas", tipos: ["incorporacao"], nivel: "unidade", formato: "numero_br", origem: "escritorio", obrigatorio: true },
+  { id: "unidade_sub_rogada", rotulo: "Unidade dada em pagamento do terreno", tipos: ["incorporacao"], nivel: "unidade", formato: "lista", origem: "escritorio", obrigatorio: true },
+  { id: "confrontacoes_area_comum", rotulo: "Confrontações da área comum do condomínio", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "texto", origem: "projeto", obrigatorio: true },
+  { id: "pessoa_papel", rotulo: "Papel da pessoa no processo", tipos: ["incorporacao","instituicao"], nivel: "pessoa", formato: "lista", origem: "documento_cliente", obrigatorio: true },
+  { id: "pessoa_tipo", rotulo: "Pessoa física ou jurídica", tipos: ["incorporacao","instituicao"], nivel: "pessoa", formato: "lista", origem: "documento_cliente", obrigatorio: true },
+  { id: "pessoa_nome", rotulo: "Nome ou razão social", tipos: ["incorporacao","instituicao"], nivel: "pessoa", formato: "texto", origem: "documento_cliente", obrigatorio: true },
+  { id: "pessoa_cpf_cnpj", rotulo: "CPF ou CNPJ", tipos: ["incorporacao","instituicao"], nivel: "pessoa", formato: "cpf_cnpj", origem: "documento_cliente", obrigatorio: true },
+  { id: "pessoa_qualificacao", rotulo: "Qualificação completa para as peças", tipos: ["incorporacao","instituicao"], nivel: "pessoa", formato: "texto", origem: "documento_cliente", obrigatorio: true },
+  { id: "pessoa_endereco", rotulo: "Endereço da sede ou residência", tipos: ["incorporacao","instituicao"], nivel: "pessoa", formato: "texto", origem: "documento_cliente", obrigatorio: true },
+  { id: "representante_nome", rotulo: "Nome do representante que assina", tipos: ["incorporacao","instituicao"], nivel: "pessoa", formato: "texto", origem: "documento_cliente", obrigatorio: false },
+  { id: "representante_cpf", rotulo: "CPF do representante", tipos: ["incorporacao","instituicao"], nivel: "pessoa", formato: "cpf_cnpj", origem: "documento_cliente", obrigatorio: false },
+  { id: "representante_residencia", rotulo: "Residência e domicílio do representante", tipos: ["incorporacao","instituicao"], nivel: "pessoa", formato: "texto", origem: "documento_cliente", obrigatorio: false },
+  { id: "rt_nome", rotulo: "Responsável técnico", tipos: ["incorporacao","instituicao"], nivel: "pessoa", formato: "texto", origem: "documento_cliente", obrigatorio: true },
+  { id: "rt_registro", rotulo: "Registro profissional (CAU ou CREA)", tipos: ["incorporacao","instituicao"], nivel: "pessoa", formato: "texto", origem: "documento_cliente", obrigatorio: true },
+  { id: "rt_rrt_art", rotulo: "Número do RRT ou da ART", tipos: ["incorporacao","instituicao"], nivel: "pessoa", formato: "texto", origem: "documento_cliente", obrigatorio: true },
+  { id: "rt_endereco", rotulo: "Endereço do responsável técnico", tipos: ["incorporacao","instituicao"], nivel: "pessoa", formato: "texto", origem: "documento_cliente", obrigatorio: false },
+];
 const dcSemAcento = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 // O modelo que o serviço fechado sugere, pelo que está escrito no orçamento
 // (referência, tipo, serviços, etapas e escopo). Incorporação ganha de
@@ -76123,6 +76211,451 @@ function DocumentacaoDoServico({ orc, modo, podeEditar, isMobile }) {
 
 
 // ════════════════════════════════════════════════════════════
+// ficha-condominio.jsx
+// ════════════════════════════════════════════════════════════
+
+// ═══════════════════════════════════════════════════════════════
+// FICHA DO CONDOMÍNIO
+// Os dados que as peças da instituição/incorporação usam, num lugar só.
+// O VICKE sugere o que já sabe (projeto lido, cadastro do cliente, do
+// escritório e as contas da NBR 12721) e o escritório confere, corrige e
+// grava. Antes de gerar as peças, a conferência mostra o que falta e as
+// regras que não fecham (frações somando 1, áreas batendo com o alvará…).
+// Fica em orc.documentacao.fichas[alvo]: alvo é o item que recebeu o
+// projeto (um condomínio por item) ou "servico" (o serviço inteiro).
+// ═══════════════════════════════════════════════════════════════
+
+// ── Ficha: parte pura ──────────────────────────────────────────
+const FC_SIM_NAO = [["sim", "Sim"], ["nao", "Não"]];
+const FC_DESTINACAO = [["residencial", "Residencial"], ["comercial", "Comercial"], ["misto", "Misto"], ["industrial", "Industrial"]];
+const FC_OPCOES = {
+  pessoa_tipo: [["pessoa_juridica", "Pessoa jurídica"], ["pessoa_fisica", "Pessoa física"]],
+  pessoa_papel: [["proprietario", "Proprietário"], ["incorporador", "Incorporador"], ["procurador", "Procurador"]],
+  construcao_averbada: FC_SIM_NAO, tem_permuta: FC_SIM_NAO, tem_patrimonio_afetacao: FC_SIM_NAO, unidade_sub_rogada: FC_SIM_NAO,
+  regime_construcao: [["administracao", "Administração (art. 48)"], ["empreitada", "Empreitada (art. 43)"]],
+  destinacao_empreendimento: FC_DESTINACAO, unidade_destinacao: FC_DESTINACAO,
+  forma_instrumento: [["escritura_publica", "Escritura pública"], ["instrumento_particular", "Instrumento particular"]],
+  padrao_acabamento: [["Baixo", "Baixo"], ["Normal", "Normal"], ["Alto", "Alto"]],
+};
+const FC_SECOES = [
+  { k: "imovel", titulo: "Imóvel e registro", ids: ["nome_empreendimento", "cartorio_ri", "matricula_numero", "construcao_averbada", "endereco_imovel", "cep_imovel", "cidade_uf",
+    "cadastro_municipal", "area_terreno", "descricao_terreno", "confrontacoes_terreno"] },
+  { k: "obra", titulo: "Aprovação e edificação", ids: ["alvara_numero", "alvara_data", "area_aprovada", "habite_se_numero", "cno_numero", "numero_pavimentos", "numero_unidades",
+    "destinacao_empreendimento", "area_coberta_padrao", "area_descoberta_privativa", "area_comum_real", "area_real_global", "vagas_total", "confrontacoes_area_comum"] },
+  { k: "incorporacao", titulo: "Incorporação e custos", ids: ["regime_construcao", "prazo_carencia", "tem_permuta", "tem_patrimonio_afetacao", "padrao_acabamento", "projeto_padrao_nbr",
+    "cub_sindicato", "cub_mes", "cub_valor", "area_equivalente_global", "custo_basico_global", "emolumentos_cartoriais", "custo_projeto_arquitetonico", "custo_projeto_estrutural",
+    "custo_global", "custo_unitario", "vagas_area_comum", "vagas_acessorias_unidade"] },
+  { k: "titular", titulo: "Titular do imóvel", ids: ["pessoa_tipo", "pessoa_papel", "pessoa_nome", "pessoa_cpf_cnpj", "pessoa_qualificacao", "pessoa_endereco",
+    "representante_nome", "representante_cpf", "representante_residencia"] },
+  { k: "rt", titulo: "Responsável técnico", ids: ["rt_nome", "rt_registro", "rt_rrt_art", "rt_endereco"] },
+  { k: "pecas", titulo: "Peças e protocolo", ids: ["forma_instrumento", "cidade_assinatura", "data_assinatura", "total_folhas_nbr", "prenotacao_data", "prenotacao_prazo"] },
+];
+const FC_TEXTO_LONGO = ["descricao_terreno", "confrontacoes_terreno", "confrontacoes_area_comum", "pessoa_qualificacao", "unidade_composicao", "unidade_confrontacoes"];
+const FC_NUMERICOS = ["area_m2", "numero_br", "fracao", "fracao_m2", "percentual", "moeda"];
+const FC_FONTES = { voce: "", projeto: "do projeto", cadastro: "do cadastro", escritorio: "do escritório", calculado: "calculado", modelo: "do serviço" };
+
+// "Digite o nome…": mantém siglas (CEP, RRT) como estão
+const fcDica = (rotulo) => "Digite " + (/^[A-ZÀ-Ý]{2}/.test(rotulo) ? rotulo : rotulo.charAt(0).toLowerCase() + rotulo.slice(1));
+const fcSemAcento = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const fcChave = (n) => fcSemAcento(n).replace(/\d+/g, (d) => String(parseInt(d, 10))).replace(/\s+/g, " ").trim();
+const fcDigitos = (s) => String(s || "").replace(/\D/g, "");
+const fcR = (x, casas) => { const f = Math.pow(10, casas); return Math.round(x * f) / f; };
+const fcTem = (v) => v !== undefined && v !== null && v !== "" && !(typeof v === "number" && !Number.isFinite(v));
+// "61,374" · "1.234,56" · "28,88%" · "R$ 2.123,23" → número
+function fcLer(txt) {
+  let t = String(txt == null ? "" : txt).replace(/R\$|%|m²|m2|\s/gi, "");
+  if (!t) return null;
+  if (t.includes(",")) t = t.replace(/\./g, "").replace(",", ".");
+  else if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, "");
+  const n = Number(t);
+  return Number.isFinite(n) ? n : null;
+}
+function fcFormatar(v, formato) {
+  if (!fcTem(v)) return "";
+  if (!FC_NUMERICOS.includes(formato)) return String(v);
+  const n = Number(v);
+  if (!Number.isFinite(n)) return String(v);
+  const casas = { area_m2: [2, 4], numero_br: [0, 2], fracao: [5, 5], fracao_m2: [2, 5], percentual: [2, 5], moeda: [2, 2] }[formato] || [0, 4];
+  return n.toLocaleString("pt-BR", { minimumFractionDigits: casas[0], maximumFractionDigits: casas[1] });
+}
+// o que o usuário digitou, no tipo do campo (número, texto); "" apaga
+function fcValorDigitado(txt, formato) {
+  const s = String(txt == null ? "" : txt).trim();
+  if (!s) return "";
+  if (FC_NUMERICOS.includes(formato)) { const n = fcLer(s); return n == null ? s : n; }
+  return s;
+}
+function fcCamposDoModelo(modeloId) {
+  const lista = typeof DC_CAMPOS !== "undefined" ? DC_CAMPOS : [];
+  return lista.filter((c) => c.tipos.includes(modeloId) && c.id !== "tipo_servico");
+}
+// Os condomínios do serviço: cada item que recebeu um projeto (com as suas
+// unidades) ou, sem isso, o serviço inteiro
+function fcAlvos(doc) {
+  const itens = ((doc && doc.itens) || []).filter((i) => i && i.id !== "geral");
+  const comProjeto = itens.filter((i) => i.projeto).map((i) => ({ id: i.id, nome: i.nome }));
+  return comProjeto.length && !(doc && doc.dados) ? comProjeto : [{ id: "servico", nome: "Serviço inteiro" }, ...comProjeto];
+}
+function fcOrigemDoAlvo(doc, alvo) {
+  const d = doc || {};
+  const itens = (d.itens || []).filter((i) => i && i.id !== "geral");
+  const it = alvo !== "servico" ? itens.find((i) => i.id === alvo) : null;
+  if (it && it.projeto) return { conj: it.projeto.conjunto || {}, unidades: (it.projeto.unidades || []).filter((u) => u && u.nome) };
+  const comDados = itens.filter((i) => i.dados);
+  const us = (comDados.length ? comDados : itens).map((i) => ({ ...(i.dados || {}), nome: (i.dados && i.dados.nome) || i.nome }));
+  return { conj: d.dados || {}, unidades: us };
+}
+// O que o VICKE já sabe: { conj: { id: { valor, fonte } }, unidades: [{ chave, campos }] }
+function fcSugestoes({ doc, alvo, modeloId, cliente, escritorio }) {
+  const { conj: c, unidades } = fcOrigemDoAlvo(doc, alvo);
+  const S = {};
+  const poe = (id, valor, fonte) => { if (fcTem(valor) && !(typeof valor === "number" && !(valor > 0)) && !S[id]) S[id] = { valor, fonte }; };
+  const lq = [c.lote && `Lote ${c.lote}`, c.quadra && `Quadra ${c.quadra}`].filter(Boolean).join(", ");
+  poe("endereco_imovel", [c.endereco, lq, c.loteamento].filter(Boolean).join(", "), "projeto");
+  poe("cidade_uf", [c.cidade, c.uf].filter(Boolean).join("/"), "projeto");
+  poe("matricula_numero", c.matricula, "projeto");
+  poe("area_terreno", Number(c.areaTerreno) || 0, "projeto");
+  poe("area_coberta_padrao", Number(c.areaConstruidaTotal) || 0, "projeto");
+  poe("area_aprovada", Number(c.areaConstruidaTotal) || 0, "projeto");
+  const tit = fcSemAcento(c.titulo);
+  poe("destinacao_empreendimento", /comerc|galp/.test(tit) ? "comercial" : /residenc|casa/.test(tit) ? "residencial" : "", "projeto");
+  poe("rt_nome", c.autor, "projeto"); poe("rt_registro", c.registroAutor, "projeto"); poe("rt_rrt_art", c.rrt, "projeto");
+  // titular: o proprietário do projeto; o cadastro do cliente completa
+  // quando é a mesma pessoa (ou quando o projeto não trouxe o dono)
+  const cl = cliente || {};
+  const mesmo = !c.proprietario || (fcDigitos(c.documentoProprietario) && fcDigitos(c.documentoProprietario) === fcDigitos(cl.cpfCnpj));
+  poe("pessoa_nome", c.proprietario, "projeto"); poe("pessoa_cpf_cnpj", c.documentoProprietario, "projeto");
+  if (mesmo) {
+    poe("pessoa_nome", cl.nome, "cadastro"); poe("pessoa_cpf_cnpj", cl.cpfCnpj, "cadastro");
+    const end = [[cl.logradouro, cl.numero].filter(Boolean).join(", nº "), cl.bairro, [cl.cidade, cl.estado].filter(Boolean).join("/"), cl.cep && `CEP ${cl.cep}`].filter(Boolean).join(", ");
+    poe("pessoa_endereco", end, "cadastro");
+  }
+  const dig = fcDigitos(S.pessoa_cpf_cnpj && S.pessoa_cpf_cnpj.valor);
+  poe("pessoa_tipo", dig.length === 14 ? "pessoa_juridica" : dig.length === 11 ? "pessoa_fisica" : "", S.pessoa_cpf_cnpj ? S.pessoa_cpf_cnpj.fonte : "cadastro");
+  poe("pessoa_papel", modeloId === "incorporacao" ? "incorporador" : "proprietario", "modelo");
+  const es = escritorio || {};
+  poe("cidade_assinatura", [es.cidade, es.estado].filter(Boolean).join("/"), "escritorio");
+  const dest = S.destinacao_empreendimento && S.destinacao_empreendimento.valor;
+  const us = unidades.map((u) => {
+    const U = {};
+    const p = (id, v, f) => { if (fcTem(v) && !(typeof v === "number" && !(v > 0))) U[id] = { valor: v, fonte: f }; };
+    p("unidade_designacao", String(u.nome || "").trim(), "projeto");
+    p("unidade_area_coberta_padrao", Number(u.areaConstruida) || 0, "projeto");
+    p("unidade_fracao_m2", Number(u.fracaoIdeal) || 0, "projeto");
+    p("unidade_fracao_percentual", Number(u.fracaoPercentual) || 0, "projeto");
+    if (dest) p("unidade_destinacao", dest, "projeto");
+    return { chave: fcChave(u.nome), campos: U };
+  });
+  return { conj: S, unidades: us };
+}
+// Frações em 5 casas que somam exatamente 1 (maiores restos)
+function fcCoeficientes(pesos) {
+  const tot = pesos.reduce((s, x) => s + x, 0);
+  if (!(tot > 0)) return pesos.map(() => 0);
+  const bruto = pesos.map((x) => (x / tot) * 1e5);
+  const base = bruto.map(Math.floor);
+  let sobra = 1e5 - base.reduce((s, x) => s + x, 0);
+  bruto.map((x, i) => ({ i, r: x - base[i] })).sort((a, b) => b.r - a.r).forEach(({ i }) => { if (sobra > 0) { base[i]++; sobra--; } });
+  return base.map((x) => x / 1e5);
+}
+// Junta o que foi gravado com as sugestões e faz as contas da NBR 12721
+// para o que ainda está vazio
+function fcMontar({ ficha, sugestoes, modeloId }) {
+  const f = ficha || {};
+  const gc = f.campos || {}, gu = f.unidades || {};
+  const conj = {};
+  Object.entries(sugestoes.conj || {}).forEach(([k, v]) => { conj[k] = v; });
+  Object.entries(gc).forEach(([k, v]) => { if (fcTem(v)) conj[k] = { valor: v, fonte: "voce" }; });
+  const chaves = (sugestoes.unidades || []).map((u) => u.chave);
+  Object.keys(gu).forEach((k) => { if (!chaves.includes(k) && gu[k] && gu[k].unidade_designacao) chaves.push(k); });
+  const unidades = chaves.map((ch) => {
+    const s = (sugestoes.unidades || []).find((u) => u.chave === ch);
+    const U = { ...((s && s.campos) || {}) };
+    Object.entries(gu[ch] || {}).forEach(([k, v]) => { if (fcTem(v)) U[k] = { valor: v, fonte: "voce" }; });
+    return { chave: ch, campos: U };
+  });
+  const val = (o, id) => (o[id] && fcTem(o[id].valor) ? o[id].valor : null);
+  const num = (o, id) => { const v = val(o, id); return typeof v === "number" ? v : v == null ? null : fcLer(v); };
+  const calc = (o, id, v) => { if (!o[id] && fcTem(v) && Number.isFinite(v)) o[id] = { valor: v, fonte: "calculado" }; };
+  const terreno = num(conj, "area_terreno");
+  unidades.forEach((u, i) => {
+    const U = u.campos;
+    U.unidade_indice = { valor: i + 1, fonte: "calculado" };
+    const cob = num(U, "unidade_area_coberta_padrao");
+    if (cob != null) calc(U, "unidade_area_privativa_total", fcR(cob + (num(U, "unidade_area_descoberta") || 0), 4));
+    const lg = num(U, "unidade_vaga_largura"), cp = num(U, "unidade_vaga_comprimento");
+    if (lg && cp) calc(U, "unidade_vaga_area", fcR(lg * cp, 2));
+  });
+  // coeficiente: pela fração em m² do projeto ou, sem ela, pela área privativa
+  if (unidades.length && unidades.every((u) => !u.campos.unidade_coeficiente)) {
+    const porM2 = terreno && unidades.every((u) => num(u.campos, "unidade_fracao_m2"));
+    const pesos = unidades.map((u) => (porM2 ? num(u.campos, "unidade_fracao_m2") : num(u.campos, "unidade_area_privativa_total") || 0));
+    if (pesos.every((x) => x > 0)) fcCoeficientes(pesos).forEach((c, i) => calc(unidades[i].campos, "unidade_coeficiente", c));
+  }
+  const comum = num(conj, "area_comum_real");
+  unidades.forEach((u) => {
+    const U = u.campos;
+    const co = num(U, "unidade_coeficiente");
+    if (co != null) {
+      calc(U, "unidade_fracao_percentual", fcR(co * 100, 5));
+      if (terreno) calc(U, "unidade_fracao_m2", fcR(co * terreno, 5));
+      if (comum != null) calc(U, "unidade_area_comum_rateada", fcR(co * comum, 4));
+    }
+    const pr = num(U, "unidade_area_privativa_total"), cr = num(U, "unidade_area_comum_rateada");
+    if (pr != null && cr != null) calc(U, "unidade_area_total", fcR(pr + cr, 4));
+  });
+  if (unidades.length) calc(conj, "numero_unidades", unidades.length);
+  if (unidades.length && unidades.every((u) => num(u.campos, "unidade_area_total") != null)) calc(conj, "area_real_global", fcR(unidades.reduce((s, u) => s + num(u.campos, "unidade_area_total"), 0), 4));
+  const eq = num(conj, "area_equivalente_global"), cub = num(conj, "cub_valor");
+  if (modeloId === "incorporacao" && eq && cub) calc(conj, "custo_basico_global", fcR(eq * cub, 2));
+  return { conj, unidades };
+}
+// O que falta e as regras do agente que dá para conferir com os dados
+function fcConferir(montado, modeloId) {
+  const campos = fcCamposDoModelo(modeloId);
+  const C = montado.conj, us = montado.unidades;
+  const v = (id) => (C[id] && fcTem(C[id].valor) ? C[id].valor : null);
+  const n = (id) => { const x = v(id); return x == null ? null : typeof x === "number" ? x : fcLer(x); };
+  const nu = (u, id) => { const x = u.campos[id] && u.campos[id].valor; return x == null || x === "" ? null : typeof x === "number" ? x : fcLer(x); };
+  const averbada = v("construcao_averbada");
+  const dispensa = (id) => (id === "cno_numero" && averbada === "sim") || (id === "total_folhas_nbr");
+  const faltam = campos.filter((c) => c.nivel !== "unidade" && c.obrigatorio && !dispensa(c.id) && v(c.id) == null).map((c) => ({ id: c.id, rotulo: c.rotulo }));
+  const obrU = campos.filter((c) => c.nivel === "unidade" && c.obrigatorio && c.origem !== "calculado" && !/^unidade_(quantidade_identicas|sub_rogada|custo|area_equivalente)$/.test(c.id));
+  us.forEach((u) => obrU.forEach((c) => { if (!u.campos[c.id] || !fcTem(u.campos[c.id].valor)) faltam.push({ id: c.id, rotulo: c.rotulo, unidade: (u.campos.unidade_designacao && u.campos.unidade_designacao.valor) || u.chave }); }));
+  const R = [];
+  const regra = (id, gravidade, texto, ok) => R.push({ id, gravidade, texto, ok });  // ok: true | false | null (sem dados)
+  const m2 = (x) => fcFormatar(x, "area_m2");
+  const coefs = us.map((u) => nu(u, "unidade_coeficiente"));
+  if (us.length) {
+    const soma = fcR(coefs.reduce((s, x) => s + (x || 0), 0), 5);
+    regra("fracoes_somam_um", "bloqueia", coefs.some((x) => x == null) ? "As frações ideais (coeficientes) somam 1,00000." : `As frações ideais somam ${fcFormatar(soma, "fracao")}${Math.abs(soma - 1) < 1e-9 ? "." : " — têm de somar 1,00000."}`,
+      coefs.some((x) => x == null) ? null : Math.abs(soma - 1) < 1e-9);
+  }
+  const cob = n("area_coberta_padrao"), apr = n("area_aprovada");
+  regra("area_coberta_igual_alvara", "bloqueia", cob != null && apr != null && Math.abs(cob - apr) > 0.005 ? `A área coberta (${m2(cob)} m²) é diferente da área aprovada (${m2(apr)} m²).` : "A área coberta é a mesma da área aprovada no alvará.",
+    cob == null || apr == null ? null : Math.abs(cob - apr) <= 0.005);
+  const priv = us.map((u) => nu(u, "unidade_area_privativa_total"));
+  if (us.length && cob != null && priv.every((x) => x != null)) {
+    const sp = priv.reduce((s, x) => s + x, 0), alvo = cob + (n("area_descoberta_privativa") || 0);
+    regra("soma_areas_unidades", "bloqueia", Math.abs(sp - alvo) <= 0.01 ? "A soma das áreas privativas das unidades fecha com a área coberta." : `A soma das áreas privativas (${m2(sp)} m²) não fecha com a área coberta + descoberta (${m2(alvo)} m²).`, Math.abs(sp - alvo) <= 0.01);
+  } else regra("soma_areas_unidades", "bloqueia", "A soma das áreas das unidades fecha com os totais.", null);
+  const ter = n("area_terreno"), com = n("area_comum_real");
+  if (n("numero_pavimentos") === 1 && ter != null && cob != null && com != null) {
+    const s = cob + (n("area_descoberta_privativa") || 0) + com;
+    regra("areas_fecham_com_terreno", "alerta", Math.abs(s - ter) <= 0.01 ? "Área privativa + área comum = área do terreno." : `Área privativa + área comum dá ${m2(s)} m², e o terreno tem ${m2(ter)} m². Confira se todo o terreno foi distribuído.`, Math.abs(s - ter) <= 0.01);
+  }
+  if (modeloId === "instituicao") {
+    regra("construcao_averbada_antes", "alerta", averbada == null ? "A construção está averbada na matrícula (informe em Imóvel e registro)." : averbada === "sim" ? "A construção já está averbada na matrícula." : "A construção ainda não está averbada: o requerimento pede a averbação antes da instituição (com habite-se e CND de obra).", averbada == null ? null : averbada === "sim");
+    if (averbada === "nao") regra("habite_se_e_cnd_obra", "bloqueia", "Para averbar a construção: número do habite-se e do CNO da obra.", !!(v("habite_se_numero") && v("cno_numero")));
+  }
+  const alv = v("alvara_numero");
+  if (alv != null) regra("alvara_sem_separador_milhar", "alerta", /\d\.\d{3}/.test(String(alv)) ? "O número do alvará está com ponto de milhar; é número de documento, sem separador." : "O número do alvará está sem separador de milhar.", !/\d\.\d{3}/.test(String(alv)));
+  const cid = v("cidade_uf");
+  if (cid != null) regra("cidade_uf_so_cidade", "alerta", /\d|cep/i.test(String(cid)) ? "O campo Cidade/UF tem número ou CEP; deixe só cidade e estado." : "Cidade/UF só com cidade e estado.", !/\d|cep/i.test(String(cid)));
+  const datas = campos.filter((c) => c.formato === "data" && v(c.id) != null && !/^\d{2}\/\d{2}\/\d{4}$/.test(String(v(c.id))));
+  regra("formato_data_brasileiro", "bloqueia", datas.length ? `Data fora do formato dd/mm/aaaa: ${datas.map((c) => c.rotulo).join(", ")}.` : "Datas no formato dd/mm/aaaa.", !datas.length);
+  if (modeloId === "incorporacao") {
+    const eq = n("area_equivalente_global"), cub = n("cub_valor"), cb = n("custo_basico_global");
+    if (eq && cub && cb) regra("custo_basico_pelo_cub", "bloqueia", "Custo básico global = área equivalente × CUB.", Math.abs(cb - fcR(eq * cub, 2)) <= 0.01);
+  }
+  return { faltam, regras: R };
+}
+// ── Ficha: fim da parte pura ───────────────────────────────────
+
+function FichaDoCondominio({ orc, cliente, escritorio, podeEditar, isMobile }) {
+  const [doc, setDoc] = useState(() => (orc && orc.documentacao) || {});
+  const [alvo, setAlvo] = useState(null);
+  const [rasc, setRasc] = useState({ campos: {}, unidades: {} }); // o que foi digitado e ainda não gravado (texto)
+  const [ocupado, setOcupado] = useState(false);
+  const [erro, setErro] = useState("");
+  const [aviso, setAviso] = useState("");
+  const [abertas, setAbertas] = useState({ imovel: true });
+  const [verConf, setVerConf] = useState(false);
+  useEffect(() => {
+    let vivo = true;
+    if (!orc || !orc.id || typeof api === "undefined" || !api.orcamentos || !api.orcamentos.get) return;
+    Promise.resolve(api.orcamentos.get(orc.id)).then((o) => { if (vivo && o) setDoc(o.documentacao || {}); }).catch(() => {});
+    return () => { vivo = false; };
+  }, [orc && orc.id]);
+
+  const sugerido = typeof dcModeloSugerido === "function" && typeof dcTextosDoServico === "function" ? dcModeloSugerido(dcTextosDoServico(orc)) : "";
+  const modeloId = (doc.modelo && doc.modelo.id) || sugerido || "instituicao";
+  const modeloNome = ((typeof DC_MODELOS !== "undefined" ? DC_MODELOS : []).find((m) => m.id === modeloId) || {}).nome || "";
+  const alvos = fcAlvos(doc);
+  const alvoId = alvos.some((a) => a.id === alvo) ? alvo : alvos[0].id;
+  const ficha = ((doc.fichas || {})[alvoId]) || {};
+  const campos = fcCamposDoModelo(modeloId);
+  const porId = {}; campos.forEach((c) => { porId[c.id] = c; });
+  const sug = fcSugestoes({ doc, alvo: alvoId, modeloId, cliente, escritorio });
+  // o montado já com o rascunho, para a conferência e as contas mudarem enquanto digita
+  const fichaComRasc = {
+    campos: { ...(ficha.campos || {}) }, unidades: { ...(ficha.unidades || {}) },
+  };
+  Object.entries(rasc.campos).forEach(([k, t]) => { fichaComRasc.campos[k] = fcValorDigitado(t, (porId[k] || {}).formato); });
+  Object.entries(rasc.unidades).forEach(([ch, o]) => {
+    fichaComRasc.unidades[ch] = { ...(fichaComRasc.unidades[ch] || {}) };
+    Object.entries(o).forEach(([k, t]) => { fichaComRasc.unidades[ch][k] = fcValorDigitado(t, (porId[k] || {}).formato); });
+  });
+  const montado = fcMontar({ ficha: fichaComRasc, sugestoes: sug, modeloId });
+  const conf = fcConferir(montado, modeloId);
+  const mudou = Object.keys(rasc.campos).length + Object.keys(rasc.unidades).length > 0;
+  const pode = !!podeEditar;
+
+  const gravar = async () => {
+    const campos2 = {}, unidades2 = {};
+    Object.entries(rasc.campos).forEach(([k, t]) => { campos2[k] = fcValorDigitado(t, (porId[k] || {}).formato); });
+    Object.entries(rasc.unidades).forEach(([ch, o]) => { unidades2[ch] = {}; Object.entries(o).forEach(([k, t]) => { unidades2[ch][k] = fcValorDigitado(t, (porId[k] || {}).formato); }); });
+    setOcupado(true); setErro(""); setAviso("");
+    try {
+      const r = await api.orcamentos.documentacao(orc.id, { acao: "gravarFicha", alvo: alvoId, campos: campos2, unidades: unidades2 });
+      setDoc((r && r.documentacao) || doc); setRasc({ campos: {}, unidades: {} }); setAviso("Ficha gravada.");
+    } catch (e) { setErro((e && e.message) || "Não consegui gravar. Tente de novo."); }
+    finally { setOcupado(false); }
+  };
+  const trocarAlvo = (id) => { if (mudou) { setErro("Grave ou descarte as mudanças antes de trocar de condomínio."); return; } setAlvo(id); setErro(""); setAviso(""); };
+
+  const azul = typeof AZUL_VK !== "undefined" ? AZUL_VK : "#0474f4";
+  const card = { background: "#fff", border: "1px solid rgba(38,36,33,0.12)", borderRadius: 14, padding: isMobile ? 12 : 16 };
+  const btn = { background: "#fff", color: "#111827", border: "1px solid rgba(38,36,33,0.18)", borderRadius: 8, height: 32, padding: "0 12px",
+    fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" };
+  const btnP = { ...btn, background: "#111827", color: "#fff", border: "none" };
+  const btnLink = { background: "none", border: "none", padding: "2px 4px", color: azul, fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" };
+  const inp = { width: "100%", minHeight: 34, border: "1px solid rgba(38,36,33,0.18)", borderRadius: 8, padding: "6px 10px", fontSize: 13, fontFamily: "inherit", boxSizing: "border-box", background: "#fff" };
+
+  // um campo: o valor gravado/sugerido, o que foi digitado e de onde veio
+  const campo = (c, atual, digitado, mudar) => {
+    const texto = digitado !== undefined ? digitado : fcFormatar(atual && atual.valor, c.formato);
+    const fonte = digitado !== undefined ? "" : (atual && FC_FONTES[atual.fonte]) || "";
+    const longo = FC_TEXTO_LONGO.includes(c.id);
+    const ops = FC_OPCOES[c.id];
+    const vazio = !String(texto || "").trim();
+    const borda = c.obrigatorio && vazio ? "1px solid #f59e0b" : inp.border;
+    return (
+      <label key={c.id} data-vk-ficha-campo={c.id} style={{ display: "grid", gap: 4, gridColumn: longo && !isMobile ? "1 / -1" : "auto", minWidth: 0 }}>
+        <span style={{ fontSize: 11.5, color: "#4b5563", display: "flex", gap: 6, alignItems: "baseline", flexWrap: "wrap" }}>
+          {c.rotulo}{c.obrigatorio ? " *" : ""}
+          {fonte && <span style={{ fontSize: 10.5, color: atual.fonte === "calculado" ? "#6b7280" : "#0369a1", background: atual.fonte === "calculado" ? "#f3f4f6" : "#e0f2fe", borderRadius: 999, padding: "0 6px" }}>{fonte}</span>}
+        </span>
+        {ops ? (
+          <Selecao value={texto || ""} disabled={!pode} onChange={(ev) => mudar(ev.target.value)} style={{ ...inp, border: borda }}>
+            <option value="">Selecione</option>
+            {ops.map(([k, r]) => <option key={k} value={k}>{r}</option>)}
+          </Selecao>
+        ) : longo ? (
+          <textarea value={texto} disabled={!pode} rows={3} placeholder={fcDica(c.rotulo)}
+            onChange={(ev) => mudar(ev.target.value)} style={{ ...inp, border: borda, resize: "vertical", lineHeight: 1.45 }} />
+        ) : (
+          <input value={texto} disabled={!pode} inputMode={FC_NUMERICOS.includes(c.formato) ? "decimal" : undefined}
+            placeholder={c.formato === "data" ? "dd/mm/aaaa" : fcDica(c.rotulo)}
+            onChange={(ev) => mudar(ev.target.value)} style={{ ...inp, border: borda }} />
+        )}
+      </label>
+    );
+  };
+  const mudaConj = (id) => (t) => setRasc((r) => ({ ...r, campos: { ...r.campos, [id]: t } }));
+  const mudaUnid = (ch, id) => (t) => setRasc((r) => ({ ...r, unidades: { ...r.unidades, [ch]: { ...(r.unidades[ch] || {}), [id]: t } } }));
+  const grade = { display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr", gap: 10 };
+
+  const usados = new Set(FC_SECOES.flatMap((s) => s.ids));
+  const secoes = [...FC_SECOES, { k: "outros", titulo: "Outros dados", ids: campos.filter((c) => c.nivel !== "unidade" && !usados.has(c.id)).map((c) => c.id) }]
+    .map((s) => ({ ...s, lista: s.ids.map((id) => porId[id]).filter(Boolean) })).filter((s) => s.lista.length);
+  const faltaNa = (lista) => conf.faltam.filter((f) => !f.unidade && lista.some((c) => c.id === f.id)).length;
+  const camposUnid = campos.filter((c) => c.nivel === "unidade" && c.id !== "unidade_indice");
+  const bloqueios = conf.regras.filter((r) => r.ok === false && r.gravidade === "bloqueia").length;
+  const alertas = conf.regras.filter((r) => r.ok === false && r.gravidade !== "bloqueia").length;
+
+  return (
+    <div data-vk-ficha="1" style={{ display: "grid", gap: 12 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap" }}>
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontSize: 14, fontWeight: 700, color: "#111827" }}>Ficha do condomínio</div>
+          <div style={{ fontSize: 12, color: "#4b5563", marginTop: 2 }}>{modeloNome ? `${modeloNome} · ` : ""}os dados que vão para as peças. O VICKE sugere o que já sabe; confira e grave.</div>
+        </div>
+        {pode && <div style={{ display: "flex", gap: 8 }}>
+          {mudou && <button type="button" data-vk-ficha-descartar="1" style={btn} disabled={ocupado} onClick={() => { setRasc({ campos: {}, unidades: {} }); setErro(""); }}>Descartar</button>}
+          <button type="button" data-vk-ficha-gravar="1" style={btnP} disabled={!mudou || ocupado} onClick={gravar}>{ocupado ? "Gravando…" : "Gravar ficha"}</button>
+        </div>}
+      </div>
+      {alvos.length > 1 && (
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <span style={{ fontSize: 12.5, color: "#4b5563" }}>Condomínio</span>
+          <Selecao value={alvoId} onChange={(ev) => trocarAlvo(ev.target.value)} style={{ ...inp, width: isMobile ? "100%" : 260 }} data-vk-ficha-alvo="1">
+            {alvos.map((a) => <option key={a.id} value={a.id}>{a.nome}</option>)}
+          </Selecao>
+        </div>
+      )}
+      {erro && <div style={{ fontSize: 12.5, color: "#b91c1c" }}>{erro}</div>}
+      {aviso && !mudou && <div style={{ fontSize: 12.5, color: "#047857" }}>{aviso}</div>}
+
+      <div data-vk-ficha-conferencia="1" style={{ ...card, display: "grid", gap: 8, border: `1px solid ${bloqueios ? "#fca5a5" : conf.faltam.length || alertas ? "#fcd34d" : "#86efac"}` }}>
+        <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <div style={{ fontSize: 13, color: "#111827" }}>
+            <b>Conferência</b>{" · "}
+            <span style={{ color: conf.faltam.length ? "#b45309" : "#047857" }}>{conf.faltam.length ? `faltam ${conf.faltam.length} ${conf.faltam.length === 1 ? "dado" : "dados"}` : "nenhum dado faltando"}</span>
+            {" · "}<span style={{ color: bloqueios ? "#b91c1c" : alertas ? "#b45309" : "#047857" }}>{bloqueios ? `${bloqueios} ${bloqueios === 1 ? "regra não fecha" : "regras não fecham"}` : alertas ? `${alertas} ${alertas === 1 ? "alerta" : "alertas"}` : "regras ok"}</span>
+          </div>
+          <button type="button" data-vk-ficha-ver-conf="1" style={btnLink} onClick={() => setVerConf((x) => !x)}>{verConf ? "Esconder" : "Ver detalhes"}</button>
+        </div>
+        {verConf && (
+          <div style={{ display: "grid", gap: 4, fontSize: 12.5, lineHeight: 1.45 }}>
+            {conf.regras.map((r) => (
+              <div key={r.id} data-vk-ficha-regra={r.id} style={{ display: "flex", gap: 8, color: r.ok === null ? "#6b7280" : r.ok ? "#047857" : r.gravidade === "bloqueia" ? "#b91c1c" : "#b45309" }}>
+                <span style={{ width: 14, flexShrink: 0, textAlign: "center" }}>{r.ok === null ? "–" : r.ok ? "✓" : r.gravidade === "bloqueia" ? "✕" : "!"}</span>
+                <span>{r.texto}{r.ok === null ? " (faltam dados para conferir)" : ""}</span>
+              </div>
+            ))}
+            {conf.faltam.length > 0 && (
+              <div style={{ color: "#b45309", marginTop: 4 }}>Faltam: {conf.faltam.slice(0, 40).map((f) => (f.unidade ? `${f.rotulo} (${f.unidade})` : f.rotulo)).join("; ")}{conf.faltam.length > 40 ? "…" : ""}</div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {secoes.map((s) => {
+        const aberta = !!abertas[s.k];
+        const falta = faltaNa(s.lista);
+        return (
+          <div key={s.k} data-vk-ficha-secao={s.k} style={card}>
+            <button type="button" onClick={() => setAbertas((m) => ({ ...m, [s.k]: !m[s.k] }))}
+              style={{ display: "flex", width: "100%", justifyContent: "space-between", alignItems: "center", gap: 8, background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: "inherit" }}>
+              <span style={{ fontSize: 13.5, fontWeight: 700, color: "#111827", textAlign: "left" }}>{aberta ? "▾" : "▸"} {s.titulo}</span>
+              <span style={{ fontSize: 11.5, color: falta ? "#b45309" : "#047857", whiteSpace: "nowrap" }}>{falta ? `faltam ${falta}` : "completo"}</span>
+            </button>
+            {aberta && <div style={{ ...grade, marginTop: 12 }}>{s.lista.map((c) => campo(c, montado.conj[c.id], rasc.campos[c.id], mudaConj(c.id)))}</div>}
+          </div>
+        );
+      })}
+
+      <div data-vk-ficha-unidades="1" style={card}>
+        <div style={{ fontSize: 13.5, fontWeight: 700, color: "#111827", marginBottom: 4 }}>Unidades ({montado.unidades.length})</div>
+        {montado.unidades.length === 0 && <div style={{ fontSize: 12.5, color: "#6b7280" }}>Sem unidades ainda: leia o projeto na aba Documentação ou crie os itens.</div>}
+        {montado.unidades.map((u) => {
+          const U = u.campos;
+          const k = "u:" + u.chave;
+          const aberta = !!abertas[k];
+          const nome = (U.unidade_designacao && U.unidade_designacao.valor) || u.chave;
+          const falta = conf.faltam.filter((f) => f.unidade === nome).length;
+          return (
+            <div key={u.chave} data-vk-ficha-unidade={u.chave} style={{ borderTop: "1px solid #f1f2f4", padding: "10px 0" }}>
+              <button type="button" onClick={() => setAbertas((m) => ({ ...m, [k]: !m[k] }))}
+                style={{ display: "flex", width: "100%", justifyContent: "space-between", gap: 8, alignItems: "baseline", flexWrap: "wrap", background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: "inherit", textAlign: "left" }}>
+                <span style={{ fontSize: 13, fontWeight: 600, color: "#111827" }}>{aberta ? "▾" : "▸"} {nome}</span>
+                <span style={{ fontSize: 12, color: "#4b5563" }}>
+                  {[U.unidade_area_total && `total ${fcFormatar(U.unidade_area_total.valor, "area_m2")} m²`, U.unidade_coeficiente && `fração ${fcFormatar(U.unidade_coeficiente.valor, "fracao")}`].filter(Boolean).join(" · ")}
+                  {falta ? <span style={{ color: "#b45309" }}>{` · faltam ${falta}`}</span> : null}
+                </span>
+              </button>
+              {aberta && <div style={{ ...grade, marginTop: 10 }}>{camposUnid.map((c) => campo(c, U[c.id], (rasc.unidades[u.chave] || {})[c.id], mudaUnid(u.chave, c.id)))}</div>}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+
+// ════════════════════════════════════════════════════════════
 // servico-projeto.jsx
 // ════════════════════════════════════════════════════════════
 
@@ -76138,6 +76671,7 @@ function DocumentacaoDoServico({ orc, modo, podeEditar, isMobile }) {
 const SP_ABAS = [
   { k: "orcamento", rotulo: "Orçamento" },
   { k: "documentacao", rotulo: "Documentação" },
+  { k: "ficha", rotulo: "Ficha" },
   { k: "contrato", rotulo: "Contrato" },
 ];
 
@@ -76184,6 +76718,9 @@ function ServicoDoProjeto({ orc, cliente, data, save, isMobile, onVoltar, onAbri
   const [contratoAberto, setContratoAberto] = useState(false);
   if (!orc) return null;
   const r = spResumoDoFechamento(orc);
+  // a Ficha (dados das peças) só aparece em serviço de instituição/incorporação
+  const temFicha = typeof FichaDoCondominio === "function" && !!((orc.documentacao && orc.documentacao.modelo)
+    || (typeof dcModeloSugerido === "function" && typeof dcTextosDoServico === "function" && dcModeloSugerido(dcTextosDoServico(orc))));
   const ct = orc.contrato || null;
   const esc = (data && data.escritorio) || {};
   const quemAssina = ct && typeof assinanteDoEscritorio === "function" ? assinanteDoEscritorio(esc, ct.assinante) : null;
@@ -76237,10 +76774,10 @@ function ServicoDoProjeto({ orc, cliente, data, save, isMobile, onVoltar, onAbri
 
         {/* abas do serviço (novas partes entram em SP_ABAS) */}
         <div role="tablist" style={{ display: "flex", gap: 6, borderBottom: "1px solid #e5e7eb", overflowX: "auto" }}>
-          {SP_ABAS.map((a) => (
+          {SP_ABAS.filter((a) => a.k !== "ficha" || temFicha).map((a) => (
             <button key={a.k} role="tab" aria-selected={aba === a.k} data-vk-servico-aba={a.k} onClick={() => setAba(a.k)}
               style={{ background: "none", border: "none", borderBottom: `2px solid ${aba === a.k ? azul : "transparent"}`, color: aba === a.k ? azul : "#4b5563",
-                fontWeight: aba === a.k ? 700 : 500, fontSize: 13.5, padding: "8px 12px", cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap", marginBottom: -1 }}>
+                fontWeight: aba === a.k ? 700 : 500, fontSize: isMobile ? 13 : 13.5, padding: isMobile ? "8px 8px" : "8px 12px", cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap", marginBottom: -1 }}>
               {a.rotulo}</button>
           ))}
         </div>
@@ -76300,6 +76837,10 @@ function ServicoDoProjeto({ orc, cliente, data, save, isMobile, onVoltar, onAbri
 
         {aba === "documentacao" && typeof DocumentacaoDoServico === "function" && (
           <DocumentacaoDoServico orc={orc} modo="escritorio" podeEditar={!!perm.podeEditar} isMobile={isMobile} />
+        )}
+
+        {aba === "ficha" && temFicha && (
+          <FichaDoCondominio orc={orc} cliente={cliente} escritorio={esc} podeEditar={!!perm.podeEditar} isMobile={isMobile} />
         )}
 
         {aba === "contrato" && (

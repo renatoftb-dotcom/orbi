@@ -10,6 +10,7 @@
 const SP_ABAS = [
   { k: "orcamento", rotulo: "Orçamento" },
   { k: "documentacao", rotulo: "Documentação" },
+  { k: "ficha", rotulo: "Ficha" },
   { k: "contrato", rotulo: "Contrato" },
 ];
 
@@ -56,6 +57,9 @@ function ServicoDoProjeto({ orc, cliente, data, save, isMobile, onVoltar, onAbri
   const [contratoAberto, setContratoAberto] = useState(false);
   if (!orc) return null;
   const r = spResumoDoFechamento(orc);
+  // a Ficha (dados das peças) só aparece em serviço de instituição/incorporação
+  const temFicha = typeof FichaDoCondominio === "function" && !!((orc.documentacao && orc.documentacao.modelo)
+    || (typeof dcModeloSugerido === "function" && typeof dcTextosDoServico === "function" && dcModeloSugerido(dcTextosDoServico(orc))));
   const ct = orc.contrato || null;
   const esc = (data && data.escritorio) || {};
   const quemAssina = ct && typeof assinanteDoEscritorio === "function" ? assinanteDoEscritorio(esc, ct.assinante) : null;
@@ -109,10 +113,10 @@ function ServicoDoProjeto({ orc, cliente, data, save, isMobile, onVoltar, onAbri
 
         {/* abas do serviço (novas partes entram em SP_ABAS) */}
         <div role="tablist" style={{ display: "flex", gap: 6, borderBottom: "1px solid #e5e7eb", overflowX: "auto" }}>
-          {SP_ABAS.map((a) => (
+          {SP_ABAS.filter((a) => a.k !== "ficha" || temFicha).map((a) => (
             <button key={a.k} role="tab" aria-selected={aba === a.k} data-vk-servico-aba={a.k} onClick={() => setAba(a.k)}
               style={{ background: "none", border: "none", borderBottom: `2px solid ${aba === a.k ? azul : "transparent"}`, color: aba === a.k ? azul : "#4b5563",
-                fontWeight: aba === a.k ? 700 : 500, fontSize: 13.5, padding: "8px 12px", cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap", marginBottom: -1 }}>
+                fontWeight: aba === a.k ? 700 : 500, fontSize: isMobile ? 13 : 13.5, padding: isMobile ? "8px 8px" : "8px 12px", cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap", marginBottom: -1 }}>
               {a.rotulo}</button>
           ))}
         </div>
@@ -172,6 +176,10 @@ function ServicoDoProjeto({ orc, cliente, data, save, isMobile, onVoltar, onAbri
 
         {aba === "documentacao" && typeof DocumentacaoDoServico === "function" && (
           <DocumentacaoDoServico orc={orc} modo="escritorio" podeEditar={!!perm.podeEditar} isMobile={isMobile} />
+        )}
+
+        {aba === "ficha" && temFicha && (
+          <FichaDoCondominio orc={orc} cliente={cliente} escritorio={esc} podeEditar={!!perm.podeEditar} isMobile={isMobile} />
         )}
 
         {aba === "contrato" && (

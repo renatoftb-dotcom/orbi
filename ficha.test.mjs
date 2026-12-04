@@ -1,0 +1,122 @@
+// Testes da ficha do condomínio: sugestões, contas da NBR 12721, conferência
+// (src/modules/ficha-condominio.jsx) e a gravação no servidor
+// (../vicke-backend/documentacao.js).
+//   node ficha.test.mjs
+import { readFileSync, existsSync } from "fs";
+import { fileURLToPath } from "url";
+import { dirname, join } from "path";
+import { createRequire } from "module";
+import assert from "assert";
+
+const raiz = dirname(fileURLToPath(import.meta.url));
+const pedaco = (arq, ini, fim) => { const s = readFileSync(join(raiz, "src", "modules", arq), "utf8"); return s.slice(s.indexOf(ini), s.indexOf(fim)); };
+const F = new Function(
+  pedaco("documentacao-modelos.jsx", "// ── Modelos da documentação: parte pura", "// ── Modelos da documentação: fim da parte pura")
+  + pedaco("ficha-condominio.jsx", "// ── Ficha: parte pura", "// ── Ficha: fim da parte pura")
+  + "\nreturn { DC_CAMPOS, fcLer, fcFormatar, fcValorDigitado, fcCamposDoModelo, fcAlvos, fcSugestoes, fcCoeficientes, fcMontar, fcConferir };")();
+const caminho = join(raiz, "..", "vicke-backend", "documentacao.js");
+const S = existsSync(caminho) ? createRequire(import.meta.url)(caminho) : null;
+
+const testes = []; let falhas = 0;
+const teste = (nome, fn) => testes.push([nome, fn]);
+
+// um galpão (item) com o projeto lido: 4 unidades
+const projeto = { conjunto: { titulo: "Construção de 04 galpões comerciais", proprietario: "Empresa Exemplo Ltda", documentoProprietario: "11.222.333/0001-44",
+  endereco: "Rua Exemplo", lote: "42", quadra: "M", loteamento: "Loteamento Exemplo", cidade: "Cidade Exemplo", uf: "SP", areaTerreno: 238.39, areaConstruidaTotal: 212.5046,
+  autor: "Arquiteto Exemplo", registroAutor: "CAU A00000-0" },
+  unidades: [{ nome: "Galpão 01", areaConstruida: 61.374, fracaoIdeal: 68.85003, fracaoPercentual: 28.88126 }, { nome: "Galpão 02", areaConstruida: 60.216, fracaoIdeal: 67.55097, fracaoPercentual: 28.33633 },
+    { nome: "Galpão 03", areaConstruida: 45.8646, fracaoIdeal: 51.45141, fracaoPercentual: 21.58287 }, { nome: "Galpão 04", areaConstruida: 45.05, fracaoIdeal: 50.53759, fracaoPercentual: 21.19954 }] };
+const doc = { itens: [{ id: "geral", nome: "Documentos gerais", entradas: [] }, { id: "g1", nome: "Galpão 1", entradas: [], projeto }, { id: "g2", nome: "Galpão 2", entradas: [] }], modelo: { id: "instituicao" } };
+const cliente = { nome: "Empresa Exemplo Ltda", cpfCnpj: "11.222.333/0001-44", logradouro: "Rua do Cliente", numero: "20", bairro: "Centro", cidade: "Cidade Exemplo", estado: "SP", cep: "00000-000" };
+const escritorio = { cidade: "Cidade Escritório", estado: "SP" };
+
+teste("números em pt-BR: ler e mostrar", () => {
+  assert.strictEqual(F.fcLer("61,374"), 61.374); assert.strictEqual(F.fcLer("1.234,56"), 1234.56); assert.strictEqual(F.fcLer("R$ 2.123,23"), 2123.23);
+  assert.strictEqual(F.fcLer("28,88%"), 28.88); assert.strictEqual(F.fcLer("12.345"), 12345); assert.strictEqual(F.fcLer("abc"), null);
+  assert.strictEqual(F.fcFormatar(0.288812, "fracao"), "0,28881"); assert.strictEqual(F.fcFormatar(238.39, "area_m2"), "238,39"); assert.strictEqual(F.fcFormatar(1234.5, "moeda"), "1.234,50");
+  assert.strictEqual(F.fcValorDigitado("68,85003", "fracao_m2"), 68.85003); assert.strictEqual(F.fcValorDigitado("  ", "texto"), "");
+});
+
+teste("condomínios do serviço: o item com o projeto", () => {
+  assert.deepStrictEqual(F.fcAlvos(doc), [{ id: "g1", nome: "Galpão 1" }]);
+  assert.deepStrictEqual(F.fcAlvos({ itens: [{ id: "geral" }, { id: "a", nome: "A" }] }).map((a) => a.id), ["servico"]);
+});
+
+teste("sugestões: projeto, cadastro do cliente (mesmo CNPJ) e escritório", () => {
+  const s = F.fcSugestoes({ doc, alvo: "g1", modeloId: "instituicao", cliente, escritorio });
+  assert.deepStrictEqual(s.conj.endereco_imovel, { valor: "Rua Exemplo, Lote 42, Quadra M, Loteamento Exemplo", fonte: "projeto" });
+  assert.strictEqual(s.conj.area_terreno.valor, 238.39);
+  assert.strictEqual(s.conj.pessoa_tipo.valor, "pessoa_juridica");
+  assert.strictEqual(s.conj.pessoa_endereco.fonte, "cadastro");
+  assert.strictEqual(s.conj.cidade_assinatura.valor, "Cidade Escritório/SP");
+  assert.strictEqual(s.conj.destinacao_empreendimento.valor, "comercial");
+  assert.strictEqual(s.unidades.length, 4);
+  // outro dono: o endereço do cliente não entra
+  const s2 = F.fcSugestoes({ doc, alvo: "g1", modeloId: "instituicao", cliente: { ...cliente, cpfCnpj: "999" }, escritorio });
+  assert.strictEqual(s2.conj.pessoa_endereco, undefined);
+});
+
+teste("coeficientes em 5 casas somam exatamente 1", () => {
+  const c = F.fcCoeficientes([68.85003, 67.55097, 51.45141, 50.53759]);
+  assert.deepStrictEqual(c, [0.28881, 0.28336, 0.21583, 0.212]);
+  assert.strictEqual(Math.round(c.reduce((s, x) => s + x, 0) * 1e5), 1e5);
+  const t = F.fcCoeficientes([1, 1, 1]);
+  assert.strictEqual(Math.round(t.reduce((s, x) => s + x, 0) * 1e5), 1e5);
+});
+
+teste("montar: contas da NBR e o gravado vale mais que a sugestão", () => {
+  const sug = F.fcSugestoes({ doc, alvo: "g1", modeloId: "instituicao", cliente, escritorio });
+  let m = F.fcMontar({ ficha: {}, sugestoes: sug, modeloId: "instituicao" });
+  const u1 = m.unidades[0].campos;
+  assert.strictEqual(u1.unidade_indice.valor, 1);
+  assert.strictEqual(u1.unidade_area_privativa_total.valor, 61.374);
+  assert.strictEqual(u1.unidade_coeficiente.valor, 0.28881);
+  assert.strictEqual(u1.unidade_fracao_percentual.valor, 28.88126); // o do projeto fica
+  assert.strictEqual(u1.unidade_area_total, undefined); // sem área comum ainda
+  assert.strictEqual(m.conj.numero_unidades.valor, 4);
+  m = F.fcMontar({ ficha: { campos: { area_comum_real: 25.8854, area_terreno: 238.39 }, unidades: { "galpao 1": { unidade_area_descoberta: 2 } } }, sugestoes: sug, modeloId: "instituicao" });
+  const v1 = m.unidades[0].campos;
+  assert.strictEqual(v1.unidade_area_privativa_total.valor, 63.374);
+  assert.strictEqual(v1.unidade_area_comum_rateada.valor, 7.476);
+  assert.strictEqual(v1.unidade_area_total.valor, 70.85);
+  assert.strictEqual(m.conj.area_comum_real.fonte, "voce");
+  assert.ok(m.conj.area_real_global.valor > 0);
+});
+
+teste("conferência: faltas, frações, área x alvará, averbação", () => {
+  const sug = F.fcSugestoes({ doc, alvo: "g1", modeloId: "instituicao", cliente, escritorio });
+  let c = F.fcConferir(F.fcMontar({ ficha: {}, sugestoes: sug, modeloId: "instituicao" }), "instituicao");
+  const r = (id) => c.regras.find((x) => x.id === id);
+  assert.strictEqual(r("fracoes_somam_um").ok, true);
+  assert.strictEqual(r("area_coberta_igual_alvara").ok, true);
+  assert.ok(c.faltam.some((f) => f.id === "matricula_numero"));
+  assert.ok(c.faltam.some((f) => f.id === "unidade_composicao" && f.unidade === "Galpão 01"));
+  assert.ok(!c.faltam.some((f) => f.id === "cub_valor")); // é da incorporação
+  const ficha = { campos: { area_aprovada: 200, construcao_averbada: "nao", alvara_numero: "12.345", alvara_data: "2026-01-01" }, unidades: { "galpao 2": { unidade_coeficiente: 0.3 } } };
+  c = F.fcConferir(F.fcMontar({ ficha, sugestoes: sug, modeloId: "instituicao" }), "instituicao");
+  assert.strictEqual(r("area_coberta_igual_alvara").ok, false);
+  assert.strictEqual(r("habite_se_e_cnd_obra").ok, false);
+  assert.strictEqual(r("alvara_sem_separador_milhar").ok, false);
+  assert.strictEqual(r("formato_data_brasileiro").ok, false);
+  assert.strictEqual(r("fracoes_somam_um").ok, null); // um coeficiente digitado: as outras unidades ficam sem
+});
+
+if (S) teste("servidor: gravar a ficha, apagar campo, só o escritório", () => {
+  const ctxE = { perfil: "escritorio", usuarioId: "u1", nome: "Escritório", agora: "2026-12-04T10:00:00Z" };
+  let r = S.aplicarNaDocumentacao(doc, { acao: "gravarFicha", alvo: "g1", campos: { matricula_numero: "12.345", area_comum_real: 25.8854, "x-y": 1 }, unidades: { "galpao 1": { unidade_composicao: "salão e sanitário" } } }, ctxE);
+  assert.deepStrictEqual(r.doc.fichas.g1.campos, { matricula_numero: "12.345", area_comum_real: 25.8854 });
+  assert.strictEqual(r.doc.fichas.g1.unidades["galpao 1"].unidade_composicao, "salão e sanitário");
+  r = S.aplicarNaDocumentacao(r.doc, { acao: "gravarFicha", alvo: "g1", campos: { matricula_numero: "" }, unidades: { "galpao 1": { unidade_composicao: "" } } }, ctxE);
+  assert.deepStrictEqual(r.doc.fichas.g1.campos, { area_comum_real: 25.8854 });
+  assert.strictEqual(r.doc.fichas.g1.unidades["galpao 1"], undefined);
+  assert.strictEqual(S.aplicarNaDocumentacao(doc, { acao: "gravarFicha", alvo: "zz", campos: {} }, ctxE).status, 400);
+  assert.strictEqual(S.aplicarNaDocumentacao(doc, { acao: "gravarFicha", alvo: "servico", campos: { a: "1" } }, ctxE).doc.fichas.servico.campos.a, "1");
+  assert.strictEqual(S.aplicarNaDocumentacao(doc, { acao: "gravarFicha", alvo: "g1", campos: {} }, { ...ctxE, perfil: "cliente" }).status, 403);
+});
+
+for (const [nome, fn] of testes) {
+  try { await fn(); console.log("  ok   " + nome); }
+  catch (e) { falhas++; console.log("  FALHOU " + nome + "\n         " + e.message); }
+}
+console.log(`\n${testes.length - falhas}/${testes.length} passaram${S ? "" : " (sem o documentacao.js ao lado)"}`);
+process.exit(falhas ? 1 : 0);
