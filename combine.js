@@ -77,6 +77,10 @@ const ORDER = [
   "modelo-padrao.jsx",
   // proposta-word.jsx: "Gerar Word" — a proposta da tela em .docx editável
   "proposta-word.jsx",
+  // contrato-projeto.jsx: o contrato do orçamento de projeto ganho. Usa o
+  // documento e a qualificação das partes de contratos-obra.jsx e o Word de
+  // proposta-word.jsx.
+  "contrato-projeto.jsx",
   "modelos-registry.jsx",
   // template-edicao.jsx vem antes de orcamento-teste.jsx pq esta usa
   // <TemplateEdicao /> diretamente.

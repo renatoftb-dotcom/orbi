@@ -1253,6 +1253,7 @@ function ProjetosPanel({ cliente, data, save, onAbrirOrcamento }) {
   const [vendo, setVendo] = useState(null);
   const [ganhando, setGanhando] = useState(null);
   const [ganhoVersao, setGanhoVersao] = useState(null);
+  const [contratoDe, setContratoDe] = useState(null); // id do orçamento ganho com o contrato aberto
   const perm = typeof getPermissoes === "function" ? getPermissoes("projetos") : { podeEditar: true, podeExcluir: true };
   const statusOrc = {
     rascunho: { label: "Rascunho", cor: "#9ca3af" },
@@ -1368,7 +1369,14 @@ function ProjetosPanel({ cliente, data, save, onAbrirOrcamento }) {
     setGanhando(null);
     if (typeof toast !== "undefined" && toast.sucesso) toast.sucesso(comRecebido
       ? "Orçamento ganho · recebimento lançado no financeiro do escritório" : "Orçamento marcado como ganho");
-    gravar(novos, { projetos: novosProjetos, ...(comRecebido ? { lancamentos: recebido.lancamentos } : {}) });
+    Promise.resolve(gravar(novos, { projetos: novosProjetos, ...(comRecebido ? { lancamentos: recebido.lancamentos } : {}) }))
+      .then(async () => {
+        if (typeof dialogo === "undefined" || !dialogo.confirmar || typeof ModalContratoDoProjeto !== "function") return;
+        const ok = await dialogo.confirmar({ titulo: "Gerar o contrato agora?",
+          mensagem: "O contrato sai preenchido com os serviços e o fechamento deste orçamento, o cadastro do cliente e o do escritório. Também dá para gerar depois, no botão Contrato do projeto.",
+          confirmar: "Gerar contrato", cancelar: "Agora não" });
+        if (ok) setContratoDe(orc.id);
+      });
   }
 
   return (
@@ -1437,6 +1445,9 @@ function ProjetosPanel({ cliente, data, save, onAbrirOrcamento }) {
                     {perm.podeEditar && orc.status !== "ganho" && (
                       <button onClick={(e) => { e.stopPropagation(); setGanhoVersao((orc.propostas || []).length - 1); setGanhando(orc); }} style={acao()}>Ganho</button>
                     )}
+                    {orc.status === "ganho" && typeof ModalContratoDoProjeto === "function" && (
+                      <button data-vk-prj-contrato="1" onClick={(e) => { e.stopPropagation(); setContratoDe(orc.id); }} style={acao("#0474f4")}>Contrato</button>
+                    )}
                     {perm.podeEditar && (
                       <button onClick={(e) => { e.stopPropagation(); marcarPerdido(orc); }} style={acao()}>
                         {orc.status === "perdido" ? "Reabrir" : "Perdido"}
@@ -1460,6 +1471,15 @@ function ProjetosPanel({ cliente, data, save, onAbrirOrcamento }) {
 
       {/* O mesmo visualizador da lista de Orçamentos: as páginas como foram
           enviadas, com o botão de baixar o PDF. */}
+      {contratoDe && typeof ModalContratoDoProjeto === "function" && (() => {
+        const o = (data.orcamentosProjeto || []).find(x => x.id === contratoDe);
+        if (!o) return null;
+        return (
+          <ModalContratoDoProjeto orc={o} data={data} isMobile={typeof window !== "undefined" && window.innerWidth < 768}
+            onClose={() => setContratoDe(null)}
+            aoGuardar={perm.podeEditar ? (novo) => gravar((data.orcamentosProjeto || []).map(x => x.id === novo.id ? { ...x, contrato: novo.contrato } : x)) : null} />
+        );
+      })()}
       {ganhando && typeof ModalConfirmarGanho === "function" && (
         <ModalConfirmarGanho
           key={`ganho-${ganhando.id}-${ganhoVersao}`}

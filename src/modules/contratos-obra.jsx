@@ -1418,8 +1418,10 @@ function CampoCtrNum({ tipo, valor, onChange, style, placeholder, disabled }) {
   );
 }
 
-function ContratoDocumento({ contrato, cliente, obra, prestador }) {
-  const d = montarContrato(contrato, { cliente, obra, prestador });
+// `documento`: um contrato já montado no mesmo formato (o do projeto, em
+// contrato-projeto.jsx); sem ele, monta o da obra.
+function ContratoDocumento({ contrato, cliente, obra, prestador, documento }) {
+  const d = documento || montarContrato(contrato, { cliente, obra, prestador });
   const alvo = useRef(null);
   useEffect(() => {
     const tag = document.createElement("style");
@@ -1518,6 +1520,21 @@ function ContratoDocumento({ contrato, cliente, obra, prestador }) {
     </table>
   );
 
+  // Quadro livre de uma cláusula: { colunas: [{ t, largura, direita }], linhas, total }
+  const tabelaLivreEl = (tb, k) => (
+    <div key={k} style={{ overflowX: "auto" }}>
+    <table style={CTR_S.tabela}>
+      <thead><tr>{tb.colunas.map((c, i) => <th key={i} style={{ ...CTR_S.th, ...(c.largura ? { width: c.largura } : {}), ...(c.direita ? { textAlign: "right" } : {}) }}>{c.t}</th>)}</tr></thead>
+      <tbody>
+        {tb.linhas.map((l, i) => (
+          <tr key={i}>{l.map((v, j) => <td key={j} style={tb.colunas[j] && tb.colunas[j].direita ? CTR_S.tdNum : CTR_S.td}>{v}</td>)}</tr>
+        ))}
+        {tb.total ? <tr>{tb.total.map((v, j) => <td key={j} style={{ ...(tb.colunas[j] && tb.colunas[j].direita ? CTR_S.tdNum : CTR_S.td), fontWeight: 700 }}>{v}</td>)}</tr> : null}
+      </tbody>
+    </table>
+    </div>
+  );
+
   return (
     <div style={CTR_S.doc} data-vk-contrato="1" ref={alvo}>
       <h1 style={CTR_S.h1}>{(d.mostrarSubtitulo === false ? d.titulo : (d.nomeDoContrato || d.titulo)).toUpperCase()}</h1>
@@ -1535,6 +1552,7 @@ function ContratoDocumento({ contrato, cliente, obra, prestador }) {
             if (cl.tabelaItens && cl.tabelaItensApos === j) saida.push(tabelaItensEl(`ti${j}`));
             if (cl.tabelaEquip && cl.tabelaEquipApos === j) saida.push(tabelaEquipEl(`te${j}`));
             if (cl.tabelaParcelas && cl.tabelaParcelasApos === j) saida.push(tabelaParcelasEl(`tp${j}`));
+            if (cl.tabela && cl.tabelaApos === j) saida.push(tabelaLivreEl(cl.tabela, `tl${j}`));
             return saida;
           })}
           {cl.tabelaItens && cl.tabelaItensApos == null ? tabelaItensEl("ti") : null}

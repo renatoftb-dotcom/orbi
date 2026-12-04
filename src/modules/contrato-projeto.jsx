@@ -1,0 +1,374 @@
+// ═══════════════════════════════════════════════════════════════
+// CONTRATO DO PROJETO (orçamento ganho)
+// Quando o orçamento de projeto vira Ganho, dá para gerar o contrato de
+// prestação de serviços com o que já está no sistema: os serviços, o escopo,
+// os prazos e o que não está incluído vêm da proposta fechada; o valor e as
+// parcelas, do fechamento do ganho; as partes, do cadastro do cliente e do
+// cadastro do escritório. O documento é remontado na hora de abrir — corrigir
+// o cadastro corrige o contrato. Sai em PDF (impressão) e em Word, para
+// ajustar o texto à mão quando precisar.
+// ═══════════════════════════════════════════════════════════════
+
+// ── Contrato do projeto: parte pura ────────────────────────────
+const CP_SERVICO_ARQ = "Projeto Arquitetônico";
+const CP_SERVICO_ENG = "Projetos Complementares de Engenharia (estrutural, elétrico e hidrossanitário)";
+
+const cpTexto = (v) => String(v == null ? "" : v).trim();
+const cpMoeda = (v) => (Number(v) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+function cpDataBR(iso) {
+  const d = String(iso || "").slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d.split("-").reverse().join("/") : "";
+}
+function cpLista(itens) {
+  const l = (itens || []).map(cpTexto).filter(Boolean);
+  if (l.length <= 1) return l[0] || "";
+  return l.slice(0, -1).join(", ") + " e " + l[l.length - 1];
+}
+// A proposta que foi fechada (no ganho só ela fica) e os dados que a montaram
+function cpPropostaFechada(orc) {
+  const p = (orc && orc.propostas) || [];
+  return p.length ? p[p.length - 1] : null;
+}
+function cpDadosDoOrcamento(orc) {
+  const o = orc || {};
+  const snap = cpPropostaFechada(o) || {};
+  return { ...o, ...snap, calculo: snap.calculo || o.calculo || o.resultado || {},
+    incluiArq: snap.incluiArq != null ? snap.incluiArq : o.incluiArq,
+    incluiEng: snap.incluiEng != null ? snap.incluiEng : o.incluiEng,
+    incluiMarcenaria: snap.incluiMarcenaria != null ? snap.incluiMarcenaria : o.incluiMarcenaria,
+    diversos: Array.isArray(snap.diversos) ? snap.diversos : (o.diversos || []) };
+}
+// "Taxas…", ou { label, sub } nas propostas antigas
+function cpLinhaDeLista(x) {
+  if (x && typeof x === "object") return [cpTexto(x.label), cpTexto(x.sub)].filter(Boolean).join(" — ");
+  return cpTexto(x);
+}
+function cpListaDoTemplate(texto) {
+  return typeof txtParseListaDeTexto === "function" ? txtParseListaDeTexto(texto)
+    : String(texto || "").split("\n").map((l) => l.replace(/^\s*[•\-*]\s*/, "").trim()).filter(Boolean);
+}
+
+// Os serviços contratados (nome + valor fechado), na ordem do contrato
+function cpServicos(orc) {
+  const f = (orc && orc.fechamento) || {};
+  const d = cpDadosDoOrcamento(orc);
+  const div = typeof txtDiversosDe === "function" ? txtDiversosDe(d) : [];
+  const temMarcSo = !!d.incluiMarcenaria;
+  const lista = [];
+  const arq = Number(f.valorArqFechado) || 0, eng = Number(f.valorEngFechado) || 0, marc = Number(f.valorMarcFechado) || 0;
+  if (f.inclArq !== false && arq > 0) {
+    const etapas = (f.etapasFechadas || []).filter((e) => e && e.id !== 5 && e.id !== "marc").map((e) => cpTexto(e.nome)).filter(Boolean);
+    lista.push({ descricao: etapas.length ? `${CP_SERVICO_ARQ} — ${cpLista(etapas)}` : CP_SERVICO_ARQ, valor: arq, tipo: "arq" });
+  }
+  if (f.inclEng !== false && eng > 0) lista.push({ descricao: CP_SERVICO_ENG, valor: eng, tipo: "eng" });
+  if (f.inclMarc !== false && marc > 0) {
+    const nomes = [temMarcSo ? "Projeto de Marcenaria" : "", ...div.map((x) => cpTexto(x.nome))].filter(Boolean);
+    lista.push({ descricao: cpLista(nomes) || "Projeto de Marcenaria", valor: marc, tipo: "marc" });
+  }
+  // fechamento antigo, sem a divisão: uma linha com o total
+  if (!lista.length && (Number(f.valorTotalFechado) || 0) > 0) lista.push({ descricao: "Serviços de projeto", valor: Number(f.valorTotalFechado), tipo: "total" });
+  return lista;
+}
+
+// Os blocos do escopo (Anexo I): Template > proposta > padrão
+function cpEscopo(orc) {
+  const f = (orc && orc.fechamento) || {};
+  const d = cpDadosDoOrcamento(orc);
+  const tpl = ((orc && orc.template) || {}).textos || {};
+  const temArq = f.inclArq !== false && (Number(f.valorArqFechado) || 0) > 0;
+  const temEng = f.inclEng !== false && (Number(f.valorEngFechado) || 0) > 0;
+  const temMarc = f.inclMarc !== false && (Number(f.valorMarcFechado) || 0) > 0;
+  const semNumero = (t) => cpTexto(t).replace(/^\d+\.\s*/, "");
+  if (cpTexto(tpl.escopo)) {
+    const sep = typeof TXT_SEPARADOR_ESCOPO !== "undefined" ? TXT_SEPARADOR_ESCOPO : "\n\n────────\n\n";
+    return String(tpl.escopo).split(sep).map((b) => {
+      const linhas = String(b).split("\n").map((l) => l.trimEnd());
+      while (linhas.length && !linhas[0].trim()) linhas.shift();
+      return { titulo: semNumero(linhas[0] || ""), texto: linhas.slice(1).join("\n").trim() };
+    }).filter((b) => b.titulo || b.texto);
+  }
+  const blocoEmTexto = (b) => {
+    const partes = [];
+    if (cpTexto(b.objetivo)) partes.push(`Objetivo: ${cpTexto(b.objetivo)}`);
+    const itens = (b.itens || []).map(cpTexto).filter(Boolean);
+    if (itens.length) partes.push("Compreende:\n" + itens.map((x) => `• ${x}`).join("\n"));
+    const ent = (b.entregaveis || []).map(cpTexto).filter(Boolean);
+    if (ent.length) partes.push("Entregáveis:\n" + ent.map((x) => `• ${x}`).join("\n"));
+    if (cpTexto(b.obs)) partes.push(cpTexto(b.obs));
+    return { titulo: semNumero(b.titulo), texto: partes.join("\n") };
+  };
+  const fechadas = new Set((f.etapasFechadas || []).map((e) => e && e.id));
+  const porEtapas = fechadas.size > 0;
+  const padrao = (d.tipoPgto || d.tipoPagamento || "padrao") !== "etapas";
+  let blocos = [];
+  if (Array.isArray(d.escopoState) && d.escopoState.length) {
+    const arqs = d.escopoState.filter((b) => b && !b.isEng && !b.isMarc && temArq && !(b.etapaId === 1 && padrao)
+      && (b.custom || !porEtapas || fechadas.has(b.etapaId)));
+    blocos = [...arqs, ...d.escopoState.filter((b) => b && b.isEng && temEng), ...d.escopoState.filter((b) => b && b.isMarc && temMarc && d.incluiMarcenaria)];
+  } else if (typeof txtEscopoPadraoDoOrcamento === "function") {
+    blocos = txtEscopoPadraoDoOrcamento({ ...d, incluiArq: temArq, incluiMarcenaria: temMarc && d.incluiMarcenaria, diversos: [] });
+    if (temEng) blocos = blocos.concat([{ titulo: "Projetos Complementares de Engenharia", itens: ["Estrutural: lançamento, dimensionamento de vigas, pilares, lajes e fundações",
+      "Elétrico: dimensionamento de cargas, circuitos, quadros e pontos", "Hidrossanitário: distribuição de pontos de água fria/quente, esgoto e dimensionamento",
+      "Compatibilização entre projetos arquitetônico e de engenharia para verificar possíveis interferências"] }]);
+  }
+  if (temMarc && typeof txtDiversosDe === "function" && typeof txtEscopoDoDiverso === "function") {
+    blocos = blocos.concat(txtDiversosDe(d).map((x) => txtEscopoDoDiverso(x)));
+  }
+  return blocos.map(blocoEmTexto).filter((b) => b.titulo || b.texto);
+}
+
+function cpNaoInclusos(orc) {
+  const f = (orc && orc.fechamento) || {};
+  const d = cpDadosDoOrcamento(orc);
+  const tpl = ((orc && orc.template) || {}).textos || {};
+  let lista = cpTexto(tpl.naoInclusos) ? cpListaDoTemplate(tpl.naoInclusos)
+    : Array.isArray(d.naoInclEdit) && d.naoInclEdit.length ? d.naoInclEdit.map(cpLinhaDeLista)
+    : (typeof txtNaoInclusosPadraoDoOrcamento === "function" ? txtNaoInclusosPadraoDoOrcamento(d) : []).map(cpLinhaDeLista);
+  lista = lista.filter(Boolean);
+  // o que entrou no fechamento não pode sair como "não incluso"
+  if (f.incluirImposto) lista = lista.filter((x) => !/^impostos?$/i.test(x));
+  if (f.inclEng !== false && (Number(f.valorEngFechado) || 0) > 0) lista = lista.filter((x) => !/^projetos? (complementares )?de engenharia/i.test(x));
+  else if (!lista.some((x) => /engenharia/i.test(x)) && (cpServicos(orc).some((s) => s.tipo === "arq"))) lista.push("Projetos complementares de engenharia");
+  return lista;
+}
+
+function cpPrazos(orc) {
+  const d = cpDadosDoOrcamento(orc);
+  const tpl = ((orc && orc.template) || {}).textos || {};
+  if (cpTexto(tpl.prazo)) return cpListaDoTemplate(tpl.prazo);
+  if (Array.isArray(d.prazoEdit) && d.prazoEdit.length) return d.prazoEdit.map(cpLinhaDeLista).filter(Boolean);
+  return (typeof txtPrazoPadraoDoOrcamento === "function" ? txtPrazoPadraoDoOrcamento(d) : []).map(cpLinhaDeLista).filter(Boolean);
+}
+
+function cpDescricao(orc) {
+  const d = cpDadosDoOrcamento(orc);
+  const tpl = ((orc && orc.template) || {}).textos || {};
+  if (cpTexto(tpl.descricaoProjeto)) return cpTexto(tpl.descricaoProjeto);
+  if (cpTexto(d.resumoEdit)) return cpTexto(d.resumoEdit);
+  try { return cpTexto(typeof txtComputarDescricaoProjeto === "function" ? txtComputarDescricaoProjeto(d) : ""); } catch (e) { return ""; }
+}
+
+// As partes, no formato que qualificarParte (contratos-obra.jsx) escreve
+function cpParteDoCliente(cliente) {
+  const c = cliente || {};
+  return { tipo: c.tipo || "PF", nome: c.nome || "", cnpjCpf: c.cpfCnpj || "", logradouro: c.logradouro, numero: c.numero,
+    bairro: c.bairro, cidade: c.cidade, estado: c.estado, cep: c.cep, representanteNome: c.representanteNome || "", representanteCpf: c.representanteCpf || "" };
+}
+function cpFaltaNoCliente(cliente) {
+  const c = cliente || {};
+  const f = [];
+  if (!cpTexto(c.nome)) f.push("nome");
+  if (!cpTexto(c.cpfCnpj)) f.push(c.tipo === "PJ" ? "CNPJ" : "CPF");
+  if (!cpTexto(c.logradouro) || !cpTexto(c.cidade)) f.push("endereço");
+  if (c.tipo === "PJ" && !cpTexto(c.representanteNome)) f.push("representante legal");
+  return f;
+}
+
+function cpNumeroDoContrato(orc) {
+  const id = cpTexto(orc && orc.id);
+  return id ? id.replace(/^ORC-/i, "CTR-") : "";
+}
+
+// O documento, no formato que ContratoDocumento (contratos-obra.jsx) desenha
+function montarContratoDoProjeto(orc, { cliente, escritorio, dataAssinatura } = {}) {
+  const f = (orc && orc.fechamento) || {};
+  const qualificar = typeof qualificarParte === "function" ? qualificarParte : (p) => String((p && p.nome) || "").toUpperCase();
+  const extensoMoeda = typeof moedaExtensoCtr === "function" ? moedaExtensoCtr : (v) => "R$ " + cpMoeda(v);
+  const contratante = cpParteDoCliente(cliente);
+  const esc = (typeof prestadorDoEscritorio === "function" ? prestadorDoEscritorio(escritorio) : null) || { nome: (escritorio && escritorio.nome) || "", tipo: "PJ" };
+  const servicos = cpServicos(orc);
+  const total = Math.round((Number(f.valorTotalFechado) || servicos.reduce((s, x) => s + x.valor, 0)) * 100) / 100;
+  const escopo = cpEscopo(orc);
+  const naoIncl = cpNaoInclusos(orc);
+  const prazos = cpPrazos(orc);
+  const descricao = cpDescricao(orc);
+  const parcelas = ((f.condicao || {}).parcelas || []).filter((p) => p && (Number(p.valor) || 0) > 0);
+  const e = escritorio || {};
+  const cidadeEsc = [cpTexto(e.cidade), cpTexto(e.estado)].filter(Boolean).join("/");
+  const nomesServicos = servicos.map((s) => s.descricao);
+
+  const cl = [];
+  const objeto = [
+    `O presente contrato tem por objeto a prestação, pela CONTRATADA, dos serviços técnicos de ${cpLista(nomesServicos.map((n) => n.split(" (")[0])) || "projeto"}${descricao ? `, referentes a: ${descricao.replace(/\.$/, "")}` : ""}.`,
+    escopo.length ? `Os serviços compreendem as etapas descritas no Anexo I — Escopo dos Serviços, que faz parte deste contrato: ${cpLista(escopo.map((b) => b.titulo))}.` : "",
+    naoIncl.length ? `Não estão incluídos neste contrato: ${naoIncl.join("; ")}. Se solicitados, esses serviços serão orçados e contratados à parte.` : "",
+  ].filter(Boolean);
+  cl.push({ nome: "DO OBJETO", itens: objeto });
+
+  const preco = [
+    `Pelos serviços objeto deste contrato, o CONTRATANTE pagará à CONTRATADA o valor total de R$ ${cpMoeda(total)} (${extensoMoeda(total)}), assim distribuído:`,
+  ];
+  if ((Number(f.descontoRs) || 0) > 0.009) preco.push(`O valor acima já considera o desconto de R$ ${cpMoeda(f.descontoRs)} concedido sobre a proposta.`);
+  preco.push(f.incluirImposto ? "O valor inclui os tributos incidentes sobre a nota fiscal dos serviços." : "Os tributos que a lei atribuir a cada parte serão por ela suportados.");
+  cl.push({ nome: "DO PREÇO", itens: preco, tabela: { colunas: [{ t: "Item", largura: 44 }, { t: "Serviço" }, { t: "Valor (R$)", direita: true }],
+    linhas: servicos.map((s, i) => [String(i + 1), s.descricao, cpMoeda(s.valor)]), total: ["", "VALOR TOTAL", cpMoeda(total)] }, tabelaApos: 0 });
+
+  const contaEsc = [cpTexto(e.pixChave) ? `PIX (chave ${cpTexto(e.pixChave)})` : "",
+    cpTexto(e.banco) && cpTexto(e.conta) ? `transferência para o banco ${cpTexto(e.banco)}${cpTexto(e.agencia) ? `, agência ${cpTexto(e.agencia)}` : ""}, conta ${cpTexto(e.conta)}` : ""].filter(Boolean);
+  const pag = [];
+  if (parcelas.length === 1) pag.push(`O pagamento será feito em parcela única de R$ ${cpMoeda(parcelas[0].valor)}${parcelas[0].data ? `, com vencimento em ${cpDataBR(parcelas[0].data)}` : ""}${parcelas[0].recebida ? ", já recebida pela CONTRATADA" : ""}.`);
+  else if (parcelas.length > 1) pag.push(`O pagamento será feito em ${parcelas.length} (${typeof porExtensoCtr === "function" ? porExtensoCtr(parcelas.length) : parcelas.length}) parcelas, conforme o quadro abaixo:`);
+  else pag.push("O pagamento será feito na forma acordada entre as partes.");
+  pag.push(`Os pagamentos serão feitos em favor da CONTRATADA${contaEsc.length ? `, por ${contaEsc.join(" ou ")}` : ""}, valendo o comprovante como recibo.`);
+  pag.push("O atraso no pagamento sujeita o valor devido a multa de 2% (dois por cento), juros de mora de 1% (um por cento) ao mês, calculados dia a dia, e correção monetária pelo IPCA.");
+  pag.push("O atraso superior a 30 (trinta) dias faculta à CONTRATADA suspender os serviços até a regularização, prorrogando-se os prazos pelo mesmo período.");
+  cl.push({ nome: "DA FORMA DE PAGAMENTO", itens: pag, ...(parcelas.length > 1 ? { tabela: { colunas: [{ t: "Parcela", largura: 56 }, { t: "Referente a" }, { t: "Vencimento", largura: 90 }, { t: "Valor (R$)", direita: true }],
+    linhas: parcelas.map((p, i) => [`${i + 1}ª`, cpTexto(p.nome) || "—", p.recebida ? "recebida" : (cpDataBR(p.data) || "—"), cpMoeda(p.valor)]),
+    total: ["", "TOTAL", "", cpMoeda(parcelas.reduce((s, p) => s + (Number(p.valor) || 0), 0))] }, tabelaApos: 0 } : {}) });
+
+  cl.push({ nome: "DOS PRAZOS", itens: [
+    ...(prazos.length ? prazos : ["Os prazos de cada etapa serão combinados entre as partes."]),
+    "Os prazos contam a partir da assinatura deste contrato e do recebimento das informações e documentos necessários, e ficam suspensos enquanto a CONTRATADA aguardar definições, aprovações ou documentos do CONTRATANTE, ou a análise de órgãos públicos.",
+  ] });
+  cl.push({ nome: "DAS OBRIGAÇÕES DA CONTRATADA", itens: [
+    "Executar os serviços com zelo e técnica, observando as normas da ABNT e a legislação aplicável.",
+    "Apresentar ao CONTRATANTE o resultado de cada etapa para validação antes de seguir para a seguinte.",
+    "Emitir o Registro de Responsabilidade Técnica (RRT) junto ao Conselho de Arquitetura e Urbanismo (CAU) referente aos projetos de sua autoria.",
+    "Manter sigilo sobre as informações e documentos recebidos do CONTRATANTE.",
+  ] });
+  cl.push({ nome: "DAS OBRIGAÇÕES DO CONTRATANTE", itens: [
+    "Fornecer o programa de necessidades e as informações e documentos necessários ao projeto, como matrícula do imóvel, levantamento topográfico e sondagem, quando exigidos.",
+    "Validar cada etapa por escrito, inclusive por e-mail ou aplicativo de mensagens; validada, a etapa é considerada concluída.",
+    "Efetuar os pagamentos nas datas acordadas.",
+    "Arcar com taxas, emolumentos e demais custos de aprovação junto a órgãos públicos e cartórios.",
+  ] });
+  cl.push({ nome: "DAS ALTERAÇÕES", itens: [
+    "Estão incluídas as revisões necessárias dentro de cada etapa até a sua validação pelo CONTRATANTE.",
+    "Alterações solicitadas depois da validação de uma etapa, ou mudanças no programa de necessidades, serão orçadas e cobradas à parte.",
+  ] });
+  cl.push({ nome: "DOS DIREITOS AUTORAIS", itens: [
+    "Os direitos autorais dos projetos pertencem à CONTRATADA, nos termos da Lei nº 9.610/1998 e da Lei nº 12.378/2010. O CONTRATANTE fica autorizado a utilizá-los exclusivamente na execução da obra objeto deste contrato.",
+    "Alterações nos projetos feitas por terceiros dependem de autorização da CONTRATADA, que não responde por modificações que não autorizou.",
+  ] });
+  cl.push({ nome: "DA RESCISÃO", itens: [
+    "Qualquer das partes pode rescindir este contrato mediante aviso por escrito com 15 (quinze) dias de antecedência.",
+    "Na rescisão, o CONTRATANTE paga os serviços executados até a data, proporcionalmente às etapas concluídas e em andamento, e a CONTRATADA entrega o que foi produzido até então.",
+    "O descumprimento de qualquer cláusula permite à parte prejudicada rescindir o contrato de imediato, sem prejuízo das perdas e danos.",
+  ] });
+  cl.push({ nome: "DO FORO", itens: [
+    `Fica eleito o foro da Comarca de ${cidadeEsc || "______________________"} para dirimir as questões deste contrato, com renúncia a qualquer outro.`,
+  ] });
+
+  const ORD = typeof CTR_ORDINAIS !== "undefined" ? CTR_ORDINAIS : [];
+  const clausulas = cl.map((x, i) => ({
+    titulo: `CLÁUSULA ${ORD[i] || `${i + 1}ª`} — ${x.nome}`,
+    subtitulo: "",
+    itens: x.itens.map((t, j) => `${i + 1}.${j + 1}. ${t}`),
+    tabela: x.tabela || null,
+    tabelaApos: x.tabela ? x.tabelaApos : null,
+  }));
+
+  const dataAss = cpTexto(dataAssinatura);
+  return {
+    titulo: "CONTRATO DE PRESTAÇÃO DE SERVIÇOS DE PROJETO",
+    nomeDoContrato: "Contrato de Prestação de Serviços de Projeto",
+    subtitulo: cpLista(nomesServicos.map((n) => n.split(" (")[0])) || "Serviços de projeto",
+    mostrarSubtitulo: true, mostrarFecho: true,
+    numeroContrato: cpNumeroDoContrato(orc),
+    total, servicos, parcelas,
+    preambulo: [
+      `CONTRATANTE: ${qualificar(contratante)}.`,
+      `CONTRATADA: ${qualificar(esc)}.`,
+      "As partes acima identificadas têm, entre si, justo e acertado o presente Contrato de Prestação de Serviços de Projeto, que se regerá pelas cláusulas a seguir e pelo escopo descrito no Anexo I.",
+    ],
+    clausulas, tabelaItens: [], tabelaParcelas: [], tabelaEquip: [],
+    anexo: escopo,
+    cidadeAssinatura: cidadeEsc,
+    dataAssinaturaExtenso: dataAss && typeof dataExtensoCtr === "function" ? dataExtensoCtr(dataAss) : "",
+    assinaturas: [
+      { nome: contratante.nome, papel: "CONTRATANTE", representante: contratante.tipo === "PJ" ? contratante.representanteNome : "", cpf: contratante.tipo === "PJ" ? contratante.representanteCpf : contratante.cnpjCpf },
+      { nome: esc.nome, papel: "CONTRATADA", representante: esc.representanteNome || "", cpf: esc.representanteCpf || "" },
+    ],
+    faltaCliente: cpFaltaNoCliente(cliente),
+    faltaEscritorio: typeof faltaNoEscritorio === "function" ? faltaNoEscritorio(escritorio) : [],
+  };
+}
+// ── Contrato do projeto: fim da parte pura ─────────────────────
+
+function cpHojeIso() {
+  const d = new Date(Date.now() - new Date().getTimezoneOffset() * 60000);
+  return d.toISOString().slice(0, 10);
+}
+
+// Janela do contrato: documento + PDF + Word. `aoGuardar(orc)` grava a data
+// do contrato no orçamento (para reabrir igual); sem ele, só mostra.
+function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile }) {
+  const cliente = ((data && data.clientes) || []).find((c) => c && c.id === (orc && orc.clienteId)) || null;
+  const escritorio = (data && data.escritorio) || {};
+  const [dataAss, setDataAss] = useState(() => cpTexto(orc && orc.contrato && orc.contrato.data) || cpHojeIso());
+  const [gerandoWord, setGerandoWord] = useState(false);
+  const docRef = useRef(null);
+  const d = montarContratoDoProjeto(orc, { cliente, escritorio, dataAssinatura: dataAss });
+  // trava a rolagem da página de trás
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = prev; };
+  }, []);
+  // a data escolhida fica no orçamento (e a primeira geração também)
+  const guardar = (extra) => {
+    if (typeof aoGuardar !== "function" || !orc) return;
+    const atual = orc.contrato || {};
+    const novo = { ...atual, numero: d.numeroContrato, data: dataAss, geradoEm: atual.geradoEm || new Date().toISOString(), ...(extra || {}) };
+    if (atual.data === novo.data && atual.numero === novo.numero && atual.geradoEm) return;
+    aoGuardar({ ...orc, contrato: novo });
+  };
+  const gerarPdf = () => { guardar(); try { window.print(); } catch (e) { /* sem impressão */ } };
+  const gerarWord = async () => {
+    if (gerandoWord) return;
+    guardar();
+    setGerandoWord(true);
+    try {
+      await new Promise((r) => setTimeout(r, 30));
+      const raiz = docRef.current && docRef.current.querySelector("[data-vk-contrato]");
+      const nome = `contrato-${(d.numeroContrato || "projeto")}-${String((cliente && cliente.nome) || "cliente").replace(/[^a-zA-Z0-9]+/g, "_")}`;
+      await gerarWordDaProposta(raiz, nome);
+    } catch (e) {
+      if (typeof dialogo !== "undefined" && dialogo.alertar) dialogo.alertar({ titulo: "Não foi possível gerar o Word", mensagem: String((e && e.message) || e), tipo: "erro" });
+    } finally { setGerandoWord(false); }
+  };
+  const btn = { background: "#fff", color: "#111827", border: "1.5px solid rgba(38,36,33,0.16)", borderRadius: 9, height: 38, padding: "0 14px",
+    fontSize: 13, fontWeight: 600, cursor: "pointer", fontFamily: "'Inter', system-ui, sans-serif", whiteSpace: "nowrap" };
+  const btnP = { ...btn, background: "#111827", color: "#fff", border: "none" };
+  const faltas = [
+    d.faltaCliente.length ? `Cadastro do cliente: ${d.faltaCliente.join(", ")}` : "",
+    d.faltaEscritorio.length ? `Cadastro do escritório: ${d.faltaEscritorio.join(", ")}` : "",
+  ].filter(Boolean);
+  return (
+    <div data-vk-contrato-projeto="1" style={{ position: "fixed", inset: 0, zIndex: 9999, background: "rgba(17,24,39,0.45)", display: "flex",
+      alignItems: isMobile ? "stretch" : "flex-start", justifyContent: "center", padding: isMobile ? 0 : "24px 16px", overflowY: "auto" }}>
+      <div style={{ background: "#fff", width: "100%", maxWidth: 880, borderRadius: isMobile ? 0 : 14, boxShadow: "0 20px 50px rgba(0,0,0,0.2)",
+        fontFamily: "'Inter', system-ui, sans-serif", minHeight: isMobile ? "100%" : "auto" }}>
+        <div data-vk-noprint="1" style={{ position: "sticky", top: 0, zIndex: 2, background: "#fff", borderBottom: "1px solid #e5e7eb",
+          padding: isMobile ? "12px 16px" : "14px 20px", borderRadius: isMobile ? 0 : "14px 14px 0 0" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <div style={{ flex: "1 1 220px", minWidth: 0 }}>
+              <div style={{ fontSize: 15, fontWeight: 700, color: "#111827" }}>Contrato do projeto</div>
+              <div style={{ fontSize: 12, color: "#4b5563", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                {[orc && orc.id, cliente && cliente.nome].filter(Boolean).join(" · ")}</div>
+            </div>
+            <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "#4b5563" }}>
+              Data do contrato
+              <input type="date" data-vk-contrato-data="1" value={dataAss} onChange={(e) => setDataAss(e.target.value)}
+                style={{ height: 34, border: "1.5px solid rgba(38,36,33,0.16)", borderRadius: 8, padding: "0 8px", fontFamily: "inherit", fontSize: 13 }} />
+            </label>
+          </div>
+          <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
+            <button type="button" data-vk-contrato-pdf="1" style={btnP} onClick={gerarPdf}>Gerar PDF</button>
+            <button type="button" data-vk-contrato-word="1" style={btn} disabled={gerandoWord} onClick={gerarWord}>{gerandoWord ? "Gerando…" : "Gerar Word"}</button>
+            <div style={{ flex: 1 }} />
+            <button type="button" data-vk-contrato-fechar="1" style={btn} onClick={onClose}>Fechar</button>
+          </div>
+          {faltas.length > 0 && (
+            <div data-vk-contrato-faltas="1" style={{ fontSize: 12, color: "#b45309", marginTop: 10, lineHeight: 1.5 }}>
+              Para o contrato sair completo, falta preencher — {faltas.join(" · ")}. Os espaços ficam em branco no documento.
+            </div>
+          )}
+        </div>
+        <div ref={docRef} style={{ padding: isMobile ? "18px 16px 28px" : "26px 34px 36px" }}>
+          <ContratoDocumento documento={d} />
+        </div>
+      </div>
+    </div>
+  );
+}

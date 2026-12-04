@@ -383,6 +383,8 @@ function TesteOrcamento({ data, save, onCadastrarCliente }) {
   const [orcGanho, setOrcGanho] = useState(null);
   // Índice da versão que foi fechada, escolhida dentro do modal de ganho.
   const [ganhoVersao, setGanhoVersao] = useState(null);
+  // Orçamento ganho com o contrato aberto (contrato-projeto.jsx)
+  const [orcContrato, setOrcContrato] = useState(null);
   // Seleção em massa (tabela): Set de ids + modal de confirmação + modo ativável
   const [modoSelecao, setModoSelecao] = useState(false);
   const [selecionados, setSelecionados] = useState(new Set());
@@ -458,6 +460,10 @@ function TesteOrcamento({ data, save, onCadastrarCliente }) {
       return;
     }
 
+    if (acao === "contrato") {
+      if (orc.status === "ganho") setOrcContrato(orc);
+      return;
+    }
     if (acao === "ganho") {
       if (orc.status === "ganho") return; // já ganho
       // Abre modal de confirmação com escopo, valores e condição de pagamento
@@ -597,6 +603,13 @@ function TesteOrcamento({ data, save, onCadastrarCliente }) {
     save({ ...data, orcamentosProjeto: novosOrc, projetos: novosProjetos,
       ...(recebido.novos && recebido.novos.length ? { lancamentos: recebido.lancamentos } : {}) })
       .then(() => { props.forEach((p, i) => { if (i !== iVer) esquecerArquivoDaProposta(p); }); })
+      // ganho gravado: oferece gerar o contrato (ou fica no menu ⋯ do orçamento)
+      .then(async () => {
+        const ok = await dialogo.confirmar({ titulo: "Gerar o contrato agora?",
+          mensagem: "O contrato sai preenchido com os serviços e o fechamento deste orçamento, o cadastro do cliente e o do escritório. Também dá para gerar depois, no menu ⋯ do orçamento.",
+          confirmar: "Gerar contrato", cancelar: "Agora não" });
+        if (ok) setOrcContrato(((dadosRef.current || data).orcamentosProjeto || []).find(o => o.id === orc.id) || novosOrc.find(o => o.id === orc.id));
+      })
       .catch(e => {
         console.error("Erro ao salvar orçamento ganho:", e);
         toast.erro("Erro ao salvar — tente novamente");
@@ -1083,6 +1096,20 @@ function TesteOrcamento({ data, save, onCadastrarCliente }) {
         />
       )}
 
+      {/* Contrato do orçamento ganho */}
+      {orcContrato && typeof ModalContratoDoProjeto === "function" && (
+        <ModalContratoDoProjeto
+          orc={(orcamentos.find(o => o.id === orcContrato.id)) || orcContrato}
+          data={data}
+          isMobile={typeof window !== "undefined" && window.innerWidth < 768}
+          onClose={() => setOrcContrato(null)}
+          aoGuardar={perm.podeEditar ? (novo) => {
+            const atual = dadosRef.current || data;
+            save({ ...atual, orcamentosProjeto: (atual.orcamentosProjeto || []).map(o => o.id === novo.id ? { ...o, contrato: novo.contrato } : o) }).catch(console.error);
+          } : null}
+        />
+      )}
+
       {/* Modal de confirmação de ganho */}
       {orcGanho && (
         <ModalConfirmarGanho
@@ -1560,6 +1587,14 @@ function OrcCard({ orc, clientes, onAbrir, onAction, onChangeProb, perm }) {
                   }}>
                   {status === "ganho" ? "✓ Ganho" : "Ganho"}
                 </button>
+                {status === "ganho" && (
+                  <button data-vk-orc-contrato="1"
+                    onClick={() => { setMenuOpen(false); onAction && onAction("contrato", orc); }}
+                    style={{ display:"block", width:"100%", textAlign:"left", background:"transparent", border:"none",
+                      color:"#0474f4", padding:"7px 14px 7px 12px", fontSize:12.5, cursor:"pointer", fontFamily:"inherit", fontWeight:600, whiteSpace:"nowrap" }}>
+                    Gerar contrato
+                  </button>
+                )}
                 <button
                   onClick={() => { setMenuOpen(false); onAction && onAction("perdido", orc); }}
                   style={{
@@ -1893,6 +1928,13 @@ function OrcRow({ orc, clientes, onAbrir, onAction, showCliente = true,
                 fontWeight: status === "ganho" ? 600 : 400 }}>
               {status === "ganho" ? "✓ Ganho" : "Ganho"}
             </button>
+            {status === "ganho" && (
+              <button data-vk-orc-contrato="1"
+                onClick={() => { setMenuOpen(false); onAction && onAction("contrato", orc); }}
+                style={{ ...menuItemStyle, color:"#0474f4", fontWeight:600 }}>
+                Gerar contrato
+              </button>
+            )}
             <button
               onClick={() => { setMenuOpen(false); onAction && onAction("perdido", orc); }}
               style={{ ...menuItemStyle,

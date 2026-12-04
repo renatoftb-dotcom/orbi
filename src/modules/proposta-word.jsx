@@ -399,8 +399,41 @@ function pwLerProposta(raiz) {
     return { top: lado("Top"), left: lado("Left"), bottom: lado("Bottom"), right: lado("Right") };
   }
 
+  // <table> de verdade (o contrato): vira tabela do Word, linha a linha,
+  // com as colunas na proporção da tela e as bordas de cada célula
+  function tabelaHtml(el) {
+    const trs = Array.from(el.querySelectorAll("tr")).filter((tr) => !fora(tr) && tr.closest("table") === el);
+    const linhas = trs.map((tr) => Array.from(tr.children).filter((c) => /^(TD|TH)$/.test(c.tagName) && !fora(c)));
+    const largura = linhas.reduce((m, l) => (l.length > m.length ? l : m), []);
+    if (!largura.length) return [];
+    const totalPx = largura.reduce((s, c) => s + c.getBoundingClientRect().width, 0) || 1;
+    const alvo = Math.min(PW_LARGURA_TWIP, el.getBoundingClientRect().width * escala);
+    const larguras = largura.map((c) => alvo * (c.getBoundingClientRect().width / totalPx));
+    return [pwTabela({
+      larguras,
+      linhas: linhas.filter((l) => l.length === largura.length).map((l) => l.map((c) => {
+        const f = pwCor(pwCs(c).backgroundColor);
+        return { blocos: paragrafoDe(c), fundo: f && f !== "FFFFFF" ? f : null, bordas: bordasDe(c) };
+      })),
+    }), pwParagrafo({ runs: [], depois: 60 })];
+  }
+
+  // Quebra de página marcada na tela (o anexo do contrato começa em folha nova)
+  const quebraAntes = (el) => {
+    const cs = pwCs(el);
+    return cs.breakBefore === "page" || cs.pageBreakBefore === "always";
+  };
+
   function visita(el) {
     if (fora(el)) return [];
+    if (el.tagName === "TABLE") return tabelaHtml(el);
+    if (quebraAntes(el) && el !== raiz) {
+      const resto = visitaSemQuebra(el);
+      return resto.length ? ['<w:p><w:r><w:br w:type="page"/></w:r></w:p>', ...resto] : resto;
+    }
+    return visitaSemQuebra(el);
+  }
+  function visitaSemQuebra(el) {
     if (el.tagName === "IMG") { const im = imagem(el); return im ? [pwParagrafo({ runs: [{ imagem: im }] })] : []; }
     if (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || temTextoDireto(el)) return paragrafoDe(el);
     let filhos = filhosVisiveis(el);

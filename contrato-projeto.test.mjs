@@ -1,0 +1,101 @@
+// Testes do contrato do orçamento ganho (src/modules/contrato-projeto.jsx)
+//   node contrato-projeto.test.mjs
+import { readFileSync } from "fs";
+import { fileURLToPath } from "url";
+import { dirname, join } from "path";
+import assert from "assert";
+
+const raiz = dirname(fileURLToPath(import.meta.url));
+const ler = (f) => readFileSync(join(raiz, "src", "modules", f), "utf8");
+const fatia = (src, de, ate) => { const i = src.indexOf(de), j = src.indexOf(ate, i); if (i < 0 || j < 0) throw new Error("trecho não encontrado: " + de); return src.slice(i, j); };
+const ctr = ler("contratos-obra.jsx"), cp = ler("contrato-projeto.jsx"), txt = ler("shared-textos.jsx");
+const codigo = txt + "\n"
+  + fatia(ctr, "const CTR_UNI", "// ── Máscaras de digitação")
+  + fatia(ctr, "const ID_PRESTADOR_ESCRITORIO", "// Grava a fatia de um cliente")
+  + fatia(ctr, "const CTR_ORDINAIS", "function numCtr")
+  + fatia(cp, "// ── Contrato do projeto: parte pura", "// ── Contrato do projeto: fim da parte pura")
+  + "\nreturn { montarContratoDoProjeto, cpServicos, cpEscopo, cpNaoInclusos, cpPrazos };";
+const C = new Function(codigo)();
+
+const testes = [];
+let falhas = 0;
+const teste = (nome, fn) => testes.push([nome, fn]);
+const texto = (d) => [d.titulo, d.subtitulo, ...d.preambulo, ...d.clausulas.flatMap((c) => [c.titulo, ...c.itens]), ...d.anexo.flatMap((a) => [a.titulo, a.texto])].join("\n");
+
+const escritorio = { nome: "Escritório Exemplo Arquitetura", cnpj: "00.000.000/0001-00", endereco: "Rua do Escritório", numero: "10", bairro: "Centro",
+  cidade: "Ourinhos", estado: "SP", cep: "19900-000", responsaveis: [{ nome: "Arquiteta Exemplo", cpf: "000.000.000-11", cau: "A00000-0" }],
+  pixChave: "00.000.000/0001-00", banco: "Banco Exemplo", agencia: "0001", conta: "12345-6" };
+const cliente = { id: "c1", tipo: "PF", nome: "Cliente Exemplo", cpfCnpj: "111.111.111-11", logradouro: "Rua do Cliente", numero: "20", bairro: "Jardim", cidade: "Ourinhos", estado: "SP", cep: "19900-100" };
+const escopoState = [
+  { etapaId: 1, titulo: "1. Estudo de Viabilidade", objetivo: "Viabilidade", itens: ["a"], entregaveis: [] },
+  { etapaId: 2, titulo: "2. Estudo Preliminar", objetivo: "Conceito", itens: ["Briefing", "Programa"], entregaveis: ["Planta preliminar"], obs: "" },
+  { etapaId: 4, titulo: "3. Projeto Executivo", objetivo: "Detalhar", itens: ["Desenhos"], entregaveis: ["Executivo"] },
+  { etapaId: 5, titulo: "4. Projetos Complementares de Engenharia", itens: ["Estrutural"], isEng: true },
+  { etapaId: "marc", titulo: "Projeto de Marcenaria", itens: ["Móveis"], isMarc: true },
+];
+const orc = { id: "ORC-0042", clienteId: "c1", status: "ganho", tipo: "Residencial",
+  propostas: [{ tipoPgto: "padrao", incluiArq: true, incluiEng: true, incluiMarcenaria: false, resumoEdit: "Construção nova de residência térrea, totalizando 150,00m².",
+    escopoState, naoInclEdit: ["Impostos", "Projeto de paisagismo", { label: "Taxas municipais", sub: "e emolumentos" }], prazoEdit: ["Arquitetônico: 30 dias úteis."] }],
+  fechamento: { inclArq: true, inclEng: true, inclMarc: false, valorArqFechado: 18000, valorEngFechado: 6000, valorMarcFechado: 0, valorTotalFechado: 24000,
+    descontoRs: 1000, incluirImposto: true,
+    condicao: { tipo: "parcelado", parcelas: [{ numero: 1, nome: "Entrada", valor: 12000, data: "2026-12-10", recebida: true }, { numero: 2, nome: "Executivo", valor: 12000, data: "2027-02-10" }] } } };
+
+teste("partes, objeto, preço e parcelas saem do cadastro e do fechamento", () => {
+  const d = C.montarContratoDoProjeto(orc, { cliente, escritorio, dataAssinatura: "2026-12-04" });
+  const t = texto(d);
+  assert.ok(d.preambulo[0].startsWith("CONTRATANTE: CLIENTE EXEMPLO, pessoa física, inscrito no CPF sob o nº 111.111.111-11, residente e domiciliado na Rua do Cliente, nº 20"), d.preambulo[0]);
+  assert.ok(d.preambulo[1].includes("ESCRITÓRIO EXEMPLO ARQUITETURA, pessoa jurídica de direito privado, inscrita no CNPJ sob o nº 00.000.000/0001-00"));
+  assert.ok(d.preambulo[1].includes("ARQUITETA EXEMPLO, inscrito no CPF sob o nº 000.000.000-11, CAU nº A00000-0"));
+  assert.ok(t.includes("referentes a: Construção nova de residência térrea, totalizando 150,00m²."));
+  assert.ok(t.includes("R$ 24.000,00 (vinte e quatro mil reais)"), t.slice(0, 2000));
+  assert.ok(t.includes("desconto de R$ 1.000,00"));
+  const preco = d.clausulas.find((c) => /PREÇO/.test(c.titulo));
+  assert.deepStrictEqual(preco.tabela.linhas.map((l) => l[2]), ["18.000,00", "6.000,00"]);
+  const pg = d.clausulas.find((c) => /PAGAMENTO/.test(c.titulo));
+  assert.deepStrictEqual(pg.tabela.linhas.map((l) => [l[1], l[2], l[3]]), [["Entrada", "recebida", "12.000,00"], ["Executivo", "10/02/2027", "12.000,00"]]);
+  assert.ok(t.includes("PIX (chave 00.000.000/0001-00) ou transferência para o banco Banco Exemplo, agência 0001, conta 12345-6"));
+  assert.ok(t.includes("foro da Comarca de Ourinhos/SP"));
+  assert.strictEqual(d.numeroContrato, "CTR-0042");
+  assert.strictEqual(d.dataAssinaturaExtenso, "4 de dezembro de 2026");
+  assert.deepStrictEqual(d.faltaCliente, []);
+  assert.deepStrictEqual(d.faltaEscritorio, []);
+  assert.ok(d.clausulas[0].titulo.startsWith("CLÁUSULA PRIMEIRA — DO OBJETO"));
+});
+
+teste("escopo do Anexo I: etapas da proposta fechada, sem a viabilidade no padrão e sem a marcenaria que não entrou", () => {
+  const e = C.cpEscopo(orc);
+  assert.deepStrictEqual(e.map((b) => b.titulo), ["Estudo Preliminar", "Projeto Executivo", "Projetos Complementares de Engenharia"]);
+  assert.ok(e[0].texto.includes("Compreende:\n• Briefing\n• Programa") && e[0].texto.includes("Entregáveis:\n• Planta preliminar"));
+  // fechado só a arquitetura: engenharia sai do escopo e entra em "não incluídos"
+  const soArq = { ...orc, fechamento: { ...orc.fechamento, inclEng: false, valorEngFechado: 0, valorArqFechado: 24000 } };
+  assert.ok(!C.cpEscopo(soArq).some((b) => /Engenharia/.test(b.titulo)));
+  assert.ok(C.cpNaoInclusos(soArq).some((x) => /engenharia/i.test(x)));
+  // com imposto no fechamento, "Impostos" não aparece como não incluso
+  assert.ok(!C.cpNaoInclusos(orc).includes("Impostos"));
+  assert.ok(C.cpNaoInclusos(orc).includes("Taxas municipais — e emolumentos"));
+});
+
+teste("por etapas: só as etapas fechadas; texto do Template tem prioridade", () => {
+  const porEtapas = { ...orc, propostas: [{ ...orc.propostas[0], tipoPgto: "etapas" }],
+    fechamento: { ...orc.fechamento, etapasFechadas: [{ id: 1, nome: "Estudo de Viabilidade" }, { id: 2, nome: "Estudo Preliminar" }] } };
+  assert.deepStrictEqual(C.cpEscopo(porEtapas).map((b) => b.titulo), ["Estudo de Viabilidade", "Estudo Preliminar", "Projetos Complementares de Engenharia"]);
+  assert.ok(C.cpServicos(porEtapas)[0].descricao.includes("Estudo de Viabilidade e Estudo Preliminar"));
+  const comTpl = { ...orc, template: { textos: { escopo: "1. Levantamento\nMedição do imóvel\n\n────────\n\n2. Projeto\nDesenhos", prazo: "• 20 dias úteis" } } };
+  assert.deepStrictEqual(C.cpEscopo(comTpl), [{ titulo: "Levantamento", texto: "Medição do imóvel" }, { titulo: "Projeto", texto: "Desenhos" }]);
+  assert.deepStrictEqual(C.cpPrazos(comTpl), ["20 dias úteis"]);
+});
+
+teste("cadastro incompleto: lista o que falta e deixa linha em branco", () => {
+  const d = C.montarContratoDoProjeto(orc, { cliente: { tipo: "PJ", nome: "Empresa X" }, escritorio: { nome: "Escritório" } });
+  assert.deepStrictEqual(d.faltaCliente, ["CNPJ", "endereço", "representante legal"]);
+  assert.ok(d.faltaEscritorio.includes("CNPJ"));
+  assert.ok(texto(d).includes("foro da Comarca de ______________________"));
+  assert.strictEqual(d.dataAssinaturaExtenso, "");
+});
+
+for (const [nome, fn] of testes) {
+  try { await fn(); console.log("  ok   " + nome); }
+  catch (e) { falhas++; console.log("  FALHOU " + nome + "\n         " + e.message); }
+}
+console.log(`\n${testes.length - falhas}/${testes.length} passaram`);
+process.exit(falhas ? 1 : 0);
