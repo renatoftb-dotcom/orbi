@@ -110,6 +110,11 @@ teste("quem assina pelo escritório: representante legal ou procurador escolhido
   assert.strictEqual(C.montarContratoDoProjeto(orc, { cliente, escritorio }).assinanteId, "resp:r1");
 });
 
+teste("testemunhas: com (padrão) ou sem", () => {
+  assert.strictEqual(C.montarContratoDoProjeto(orc, { cliente, escritorio }).testemunhas, true);
+  assert.strictEqual(C.montarContratoDoProjeto(orc, { cliente, escritorio, testemunhas: false }).testemunhas, false);
+});
+
 teste("cadastro incompleto: lista o que falta e deixa linha em branco", () => {
   const d = C.montarContratoDoProjeto(orc, { cliente: { tipo: "PJ", nome: "Empresa X" }, escritorio: { nome: "Escritório" } });
   assert.deepStrictEqual(d.faltaCliente, ["CNPJ", "endereço", "representante legal"]);

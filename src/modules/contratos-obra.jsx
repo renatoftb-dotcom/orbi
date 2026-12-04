@@ -1589,7 +1589,9 @@ function ContratoDocumento({ contrato, cliente, obra, prestador, documento }) {
       ))}
 
       {d.mostrarFecho === false ? null : (
-        <p style={{ ...CTR_S.p, marginTop: 18 }}>E, por estarem assim justas e contratadas, as partes assinam o presente instrumento em 2 (duas) vias de igual teor e forma, na presença das 2 (duas) testemunhas abaixo.</p>
+        <p style={{ ...CTR_S.p, marginTop: 18 }}>{d.testemunhas === false
+          ? "E, por estarem assim justas e contratadas, as partes assinam o presente instrumento em 2 (duas) vias de igual teor e forma."
+          : "E, por estarem assim justas e contratadas, as partes assinam o presente instrumento em 2 (duas) vias de igual teor e forma, na presença das 2 (duas) testemunhas abaixo."}</p>
       )}
       <p style={{ ...CTR_S.p, textAlign: "center", marginTop: 14 }}>{`${d.cidadeAssinatura || "______________________"}, ${d.dataAssinaturaExtenso || "______ de ____________________ de __________"}.`}</p>
       {d.assinaturas.map((a, i) => (
@@ -1600,8 +1602,8 @@ function ContratoDocumento({ contrato, cliente, obra, prestador, documento }) {
           {a.cpf ? <div style={{ color: "#6b7280" }}>CPF {a.cpf}</div> : null}
         </div>
       ))}
-      <div style={{ ...CTR_S.assinatura, marginTop: 26, fontWeight: 700 }}>TESTEMUNHAS</div>
-      {[0, 1].map((i) => (
+      {d.testemunhas === false ? null : <div style={{ ...CTR_S.assinatura, marginTop: 26, fontWeight: 700 }}>TESTEMUNHAS</div>}
+      {(d.testemunhas === false ? [] : [0, 1]).map((i) => (
         <div key={i} style={CTR_S.assinatura}>
           <div style={CTR_S.linha} />
           <div>Nome: ______________________________</div>

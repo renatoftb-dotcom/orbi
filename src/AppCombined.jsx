@@ -37031,7 +37031,9 @@ function ContratoDocumento({ contrato, cliente, obra, prestador, documento }) {
       ))}
 
       {d.mostrarFecho === false ? null : (
-        <p style={{ ...CTR_S.p, marginTop: 18 }}>E, por estarem assim justas e contratadas, as partes assinam o presente instrumento em 2 (duas) vias de igual teor e forma, na presença das 2 (duas) testemunhas abaixo.</p>
+        <p style={{ ...CTR_S.p, marginTop: 18 }}>{d.testemunhas === false
+          ? "E, por estarem assim justas e contratadas, as partes assinam o presente instrumento em 2 (duas) vias de igual teor e forma."
+          : "E, por estarem assim justas e contratadas, as partes assinam o presente instrumento em 2 (duas) vias de igual teor e forma, na presença das 2 (duas) testemunhas abaixo."}</p>
       )}
       <p style={{ ...CTR_S.p, textAlign: "center", marginTop: 14 }}>{`${d.cidadeAssinatura || "______________________"}, ${d.dataAssinaturaExtenso || "______ de ____________________ de __________"}.`}</p>
       {d.assinaturas.map((a, i) => (
@@ -37042,8 +37044,8 @@ function ContratoDocumento({ contrato, cliente, obra, prestador, documento }) {
           {a.cpf ? <div style={{ color: "#6b7280" }}>CPF {a.cpf}</div> : null}
         </div>
       ))}
-      <div style={{ ...CTR_S.assinatura, marginTop: 26, fontWeight: 700 }}>TESTEMUNHAS</div>
-      {[0, 1].map((i) => (
+      {d.testemunhas === false ? null : <div style={{ ...CTR_S.assinatura, marginTop: 26, fontWeight: 700 }}>TESTEMUNHAS</div>}
+      {(d.testemunhas === false ? [] : [0, 1]).map((i) => (
         <div key={i} style={CTR_S.assinatura}>
           <div style={CTR_S.linha} />
           <div>Nome: ______________________________</div>
@@ -75060,7 +75062,7 @@ function cpNumeroDoContrato(orc) {
 }
 
 // O documento, no formato que ContratoDocumento (contratos-obra.jsx) desenha
-function montarContratoDoProjeto(orc, { cliente, escritorio, dataAssinatura, assinante } = {}) {
+function montarContratoDoProjeto(orc, { cliente, escritorio, dataAssinatura, assinante, testemunhas } = {}) {
   const f = (orc && orc.fechamento) || {};
   const qualificar = typeof qualificarParte === "function" ? qualificarParte : (p) => String((p && p.nome) || "").toUpperCase();
   const extensoMoeda = typeof moedaExtensoCtr === "function" ? moedaExtensoCtr : (v) => "R$ " + cpMoeda(v);
@@ -75170,6 +75172,8 @@ function montarContratoDoProjeto(orc, { cliente, escritorio, dataAssinatura, ass
       { nome: esc.nome, papel: "CONTRATADA", representante: esc.representanteNome ? (esc.representanteProcurador ? `${esc.representanteNome} (procurador)` : esc.representanteNome) : "", cpf: esc.representanteCpf || "" },
     ],
     assinanteId: esc.assinanteId || "",
+    // false = sem as 2 testemunhas (o fecho do contrato não as cita)
+    testemunhas: testemunhas !== false,
     faltaCliente: cpFaltaNoCliente(cliente),
     faltaEscritorio: typeof faltaNoEscritorio === "function" ? faltaNoEscritorio(escritorio) : [],
   };
@@ -75190,9 +75194,10 @@ function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile }) {
   // quem assina pelo escritório: representante legal ou um dos procuradores
   const assinantes = typeof assinantesDoEscritorio === "function" ? assinantesDoEscritorio(escritorio) : [];
   const [assinante, setAssinante] = useState(() => cpTexto(orc && orc.contrato && orc.contrato.assinante));
+  const [testemunhas, setTestemunhas] = useState(() => !(orc && orc.contrato && orc.contrato.testemunhas === false));
   const [gerandoWord, setGerandoWord] = useState(false);
   const docRef = useRef(null);
-  const d = montarContratoDoProjeto(orc, { cliente, escritorio, dataAssinatura: dataAss, assinante });
+  const d = montarContratoDoProjeto(orc, { cliente, escritorio, dataAssinatura: dataAss, assinante, testemunhas });
   // trava a rolagem da página de trás
   useEffect(() => {
     const prev = document.body.style.overflow;
@@ -75203,8 +75208,9 @@ function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile }) {
   const guardar = (extra) => {
     if (typeof aoGuardar !== "function" || !orc) return;
     const atual = orc.contrato || {};
-    const novo = { ...atual, numero: d.numeroContrato, data: dataAss, assinante: d.assinanteId || "", geradoEm: atual.geradoEm || new Date().toISOString(), ...(extra || {}) };
-    if (atual.data === novo.data && atual.numero === novo.numero && (atual.assinante || "") === novo.assinante && atual.geradoEm) return;
+    const novo = { ...atual, numero: d.numeroContrato, data: dataAss, assinante: d.assinanteId || "", testemunhas, geradoEm: atual.geradoEm || new Date().toISOString(), ...(extra || {}) };
+    if (atual.data === novo.data && atual.numero === novo.numero && (atual.assinante || "") === novo.assinante
+      && (atual.testemunhas !== false) === testemunhas && atual.geradoEm) return;
     aoGuardar({ ...orc, contrato: novo });
   };
   const gerarPdf = () => { guardar(); try { window.print(); } catch (e) { /* sem impressão */ } };
@@ -75221,7 +75227,7 @@ function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile }) {
       if (typeof dialogo !== "undefined" && dialogo.alertar) dialogo.alertar({ titulo: "Não foi possível gerar o Word", mensagem: String((e && e.message) || e), tipo: "erro" });
     } finally { setGerandoWord(false); }
   };
-  const btn = { background: "#fff", color: "#111827", border: "1.5px solid rgba(38,36,33,0.16)", borderRadius: 9, height: 38, padding: "0 14px",
+  const btn = { background: "#fff", color: "#111827", border: "1px solid rgba(38,36,33,0.18)", borderRadius: 8, height: 32, padding: "0 12px",
     fontSize: 13, fontWeight: 600, cursor: "pointer", fontFamily: "'Inter', system-ui, sans-serif", whiteSpace: "nowrap" };
   const btnP = { ...btn, background: "#111827", color: "#fff", border: "none" };
   const faltas = [
@@ -75235,36 +75241,41 @@ function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile }) {
         fontFamily: "'Inter', system-ui, sans-serif", minHeight: isMobile ? "100%" : "auto" }}>
         <div data-vk-noprint="1" style={{ position: "sticky", top: 0, zIndex: 2, background: "#fff", borderBottom: "1px solid #e5e7eb",
           padding: isMobile ? "12px 16px" : "14px 20px", borderRadius: isMobile ? 0 : "14px 14px 0 0" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-            <div style={{ flex: "1 1 220px", minWidth: 0 }}>
-              <div style={{ fontSize: 15, fontWeight: 700, color: "#111827" }}>Contrato do projeto</div>
-              <div style={{ fontSize: 12, color: "#4b5563", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          {/* Linha 1: título e ações. Linha 2: as escolhas do contrato, enxutas. */}
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <div style={{ flex: isMobile ? "1 1 100%" : "1 1 200px", minWidth: 0 }}>
+              <div style={{ fontSize: 14, fontWeight: 700, color: "#111827" }}>Contrato do projeto</div>
+              <div style={{ fontSize: 11.5, color: "#6b7280", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                 {[orc && orc.id, cliente && cliente.nome].filter(Boolean).join(" · ")}</div>
             </div>
+            <button type="button" data-vk-contrato-pdf="1" style={btnP} onClick={gerarPdf}>Gerar PDF</button>
+            <button type="button" data-vk-contrato-word="1" style={btn} disabled={gerandoWord} onClick={gerarWord}>{gerandoWord ? "Gerando…" : "Word"}</button>
+            <button type="button" data-vk-contrato-fechar="1" style={btn} onClick={onClose}>Fechar</button>
+          </div>
+          <div data-vk-contrato-opcoes="1" style={{ display: "flex", alignItems: "center", gap: isMobile ? 10 : 16, flexWrap: "wrap", marginTop: 8, fontSize: 12, color: "#4b5563" }}>
             {assinantes.length > 0 && (
-              <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "#4b5563", flexWrap: "wrap" }}>
-                Assina pelo escritório
-                <span data-vk-contrato-assinante="1" style={{ display: "inline-block", maxWidth: "100%" }}>
+              <label style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, maxWidth: "100%" }}>
+                <span style={{ whiteSpace: "nowrap" }}>Assina</span>
+                <span data-vk-contrato-assinante="1" style={{ display: "inline-block", minWidth: 0, maxWidth: isMobile ? "calc(100vw - 90px)" : 300 }}>
                 <Selecao value={d.assinanteId} onChange={(e) => setAssinante(e.target.value)}
-                  style={{ height: 34, minWidth: isMobile ? 0 : 240, maxWidth: "100%", border: "1.5px solid rgba(38,36,33,0.16)", borderRadius: 8, padding: "0 8px", fontFamily: "inherit", fontSize: 13, background: "#fff" }}>
+                  style={{ height: 30, maxWidth: "100%", border: "1px solid rgba(38,36,33,0.18)", borderRadius: 7, padding: "0 8px", fontFamily: "inherit", fontSize: 12.5, background: "#fff" }}>
                   {assinantes.map((a) => (
-                    <option key={a.id} value={a.id}>{`${a.nome} — ${a.tipo === "procurador" ? "Procurador" : "Representante legal"}`}</option>
+                    <option key={a.id} value={a.id}>{`${a.nome} — ${a.tipo === "procurador" ? "procurador" : "representante legal"}`}</option>
                   ))}
                 </Selecao>
                 </span>
               </label>
             )}
-            <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "#4b5563" }}>
-              Data do contrato
+            <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <span>Data</span>
               <input type="date" data-vk-contrato-data="1" value={dataAss} onChange={(e) => setDataAss(e.target.value)}
-                style={{ height: 34, border: "1.5px solid rgba(38,36,33,0.16)", borderRadius: 8, padding: "0 8px", fontFamily: "inherit", fontSize: 13 }} />
+                style={{ height: 30, border: "1px solid rgba(38,36,33,0.18)", borderRadius: 7, padding: "0 6px", fontFamily: "inherit", fontSize: 12.5 }} />
             </label>
-          </div>
-          <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
-            <button type="button" data-vk-contrato-pdf="1" style={btnP} onClick={gerarPdf}>Gerar PDF</button>
-            <button type="button" data-vk-contrato-word="1" style={btn} disabled={gerandoWord} onClick={gerarWord}>{gerandoWord ? "Gerando…" : "Gerar Word"}</button>
-            <div style={{ flex: 1 }} />
-            <button type="button" data-vk-contrato-fechar="1" style={btn} onClick={onClose}>Fechar</button>
+            <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+              <input type="checkbox" data-vk-contrato-testemunhas="1" checked={testemunhas} onChange={(e) => setTestemunhas(e.target.checked)}
+                style={{ width: 15, height: 15, margin: 0, accentColor: "#111827", cursor: "pointer" }} />
+              <span>Testemunhas</span>
+            </label>
           </div>
           {faltas.length > 0 && (
             <div data-vk-contrato-faltas="1" style={{ fontSize: 12, color: "#b45309", marginTop: 10, lineHeight: 1.5 }}>
