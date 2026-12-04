@@ -11,7 +11,7 @@ import assert from "assert";
 const raiz = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(raiz, "src", "modules", "documentacao-servico.jsx"), "utf8");
 const a = src.indexOf("// ── Documentação: parte pura"), b = src.indexOf("// ── Documentação: fim da parte pura");
-const F = new Function(src.slice(a, b) + "\nreturn { dcNormalizar, dcNomesEmSerie, dcProgresso, dcConferirProjeto, dcNum };")();
+const F = new Function(src.slice(a, b) + "\nreturn { dcNormalizar, dcNomesEmSerie, dcProgresso, dcConferirProjeto, dcNum, dcLerNumero, dcNomeDoProjeto };")();
 const caminho = join(raiz, "..", "vicke-backend", "documentacao.js");
 const S = existsSync(caminho) ? createRequire(import.meta.url)(caminho) : null;
 
@@ -106,7 +106,8 @@ teste("projeto sem quadro de frações: o VICKE calcula; fração fora da propor
   assert.ok(Math.abs(c.unidades[2].fracaoIdeal - 51.45141) < 0.00001);
   assert.ok(Math.abs(c.unidades[2].fracaoPercentual - 21.58287) < 0.00001);
   assert.deepStrictEqual(c.avisos, []);
-  const torta = { ...projetoEx, unidades: projetoEx.unidades.map((u, i) => (i === 0 ? { ...u, fracaoIdeal: 70 } : u)) };
+  // critério de fração diferente da área (fração e % coerentes entre si, fora da proporção): avisa
+  const torta = { ...projetoEx, unidades: projetoEx.unidades.map((u, i) => (i === 0 ? { ...u, fracaoIdeal: 70, fracaoPercentual: 70 / 238.39 * 100 } : u)) };
   const t = F.dcConferirProjeto(torta);
   assert.ok(t.avisos.some((x) => /Galpão 01: a fração do projeto/.test(x)), t.avisos.join(" | "));
   assert.ok(t.avisos.some((x) => /não fecha com o terreno/.test(x)));
@@ -132,6 +133,49 @@ teste("servidor: aplicar o projeto cria/atualiza os itens, guarda os dados e ane
   const r2 = S.aplicarNaDocumentacao(r.doc, { acao: "aplicarProjeto", conjunto: c.conjunto, unidades: c.unidades }, ctxE);
   assert.strictEqual(r2.doc.itens.length, 5);
   assert.strictEqual(S.aplicarNaDocumentacao(r.doc, { acao: "aplicarProjeto", conjunto: {}, unidades: [] }, ctxC).status, 403);
+});
+
+teste("leitura com a fração errada (igual à área): o % do projeto corrige", () => {
+  const errada = { ...projetoEx, unidades: projetoEx.unidades.map((u) => ({ ...u, fracaoIdeal: u.areaConstruida })) };
+  const c = F.dcConferirProjeto(errada);
+  assert.ok(c.unidades.every((u) => u.fracaoCorrigida), JSON.stringify(c.unidades.map((u) => u.fracaoIdeal)));
+  assert.ok(Math.abs(c.unidades[0].fracaoIdeal - 68.85003) < 0.0001);
+  assert.ok(Math.abs(c.somaFracoes - 238.39) < 0.001);
+  assert.ok(!c.avisos.some((x) => /não fecha com o terreno/.test(x)));
+  assert.ok(c.avisos.some((x) => /usou o percentual/.test(x)));
+  assert.strictEqual(F.dcLerNumero("61,374"), 61.374);
+  assert.strictEqual(F.dcLerNumero("1.238,39 m²"), 1238.39);
+  assert.strictEqual(F.dcLerNumero("28,88126%"), 28.88126);
+  assert.strictEqual(F.dcNomeDoProjeto({ lote: "42", quadra: "M" }), "Lote 42 Quadra M");
+});
+
+teste("servidor: projeto de um item (com as unidades dentro) e limpar", () => {
+  if (!S) return;
+  let r = S.aplicarNaDocumentacao(null, { acao: "addItens", nomes: ["Galpão A", "Galpão B"] }, ctxE);
+  const ga = r.doc.itens[1].id;
+  const c = F.dcConferirProjeto(projetoEx);
+  r = S.aplicarNaDocumentacao(r.doc, { acao: "aplicarProjeto", conjunto: c.conjunto, unidades: c.unidades, arquivo: { ...arq, nome: "projeto-a.pdf" }, destino: { modo: "item", itemId: ga } }, ctxE);
+  const it = r.doc.itens.find((i) => i.id === ga);
+  assert.strictEqual(r.doc.itens.length, 3, "não cria um item por unidade");
+  assert.deepStrictEqual(it.projeto.unidades.map((u) => u.nome), ["Galpão 01", "Galpão 02", "Galpão 03", "Galpão 04"]);
+  assert.strictEqual(it.projeto.conjunto.areaTerreno, 238.39);
+  assert.deepStrictEqual([it.entradas[0].nome, it.entradas[0].arquivos[0].nome], ["Projeto", "projeto-a.pdf"]);
+  assert.strictEqual(r.doc.dados, undefined);
+  // item novo pelo nome
+  const r2 = S.aplicarNaDocumentacao(r.doc, { acao: "aplicarProjeto", conjunto: c.conjunto, unidades: c.unidades, destino: { modo: "item", novoNome: "Lote 42 Quadra M" } }, ctxE);
+  assert.strictEqual(r2.doc.itens[3].nome, "Lote 42 Quadra M");
+  assert.strictEqual(S.aplicarNaDocumentacao(r.doc, { acao: "aplicarProjeto", conjunto: {}, unidades: [], destino: { modo: "item" } }, ctxE).status, 400);
+  // limpar o item: os dados saem, o arquivo fica
+  const r3 = S.aplicarNaDocumentacao(r.doc, { acao: "limparProjeto", itemId: ga }, ctxE);
+  const it3 = r3.doc.itens.find((i) => i.id === ga);
+  assert.strictEqual(it3.projeto, undefined);
+  assert.strictEqual(it3.entradas[0].arquivos.length, 1);
+  // limpar o do serviço (modo "cada unidade vira item")
+  let r4 = S.aplicarNaDocumentacao(null, { acao: "aplicarProjeto", conjunto: c.conjunto, unidades: c.unidades }, ctxE);
+  r4 = S.aplicarNaDocumentacao(r4.doc, { acao: "limparProjeto" }, ctxE);
+  assert.strictEqual(r4.doc.dados, undefined);
+  assert.ok(r4.doc.itens.every((i) => !i.dados));
+  assert.strictEqual(S.aplicarNaDocumentacao(r4.doc, { acao: "limparProjeto" }, ctxC).status, 403);
 });
 
 for (const [nome, fn] of testes) {
