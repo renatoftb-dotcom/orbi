@@ -28,6 +28,10 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
     agencia:     cfg.agencia     || "",
     conta:       cfg.conta       || "",
     tipoConta:   cfg.tipoConta   || "Corrente",
+    // Procurador: quem assina os contratos pelo escritório (procuração)
+    procuradorNome: cfg.procuradorNome || "",
+    procuradorCpf:  cfg.procuradorCpf  || "",
+    procuradorRg:   cfg.procuradorRg   || "",
     pixTipo:     cfg.pixTipo     || "CNPJ",
     pixChave:    cfg.pixChave    || "",
     logo:        cfg.logo        || null,  // base64 data URL (ex: "data:image/png;base64,...")
@@ -279,6 +283,7 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
       banco: "", agencia: "", conta: "",
       tipoConta: "Corrente",
       pixTipo: "CNPJ", pixChave: "",
+      procuradorNome: "", procuradorCpf: "", procuradorRg: "",
       // Logo NÃO mexe — preservar
     }));
     setResponsaveis([]);
@@ -559,6 +564,7 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
 
       {/* Identificação */}
       <div style={E.secao}>
+        <style>{`@media (max-width: 600px) { [data-vk-esc-procurador], [data-vk-esc-procurador-form] { grid-template-columns: 1fr !important; } }`}</style>
         <div style={E.secTitulo}>Identificação</div>
 
         {!editandoDados ? (
@@ -579,6 +585,16 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
                     <Campo label="CPF"       valor={r.cpf} />
                   </div>
                 ))}
+              </div>
+            )}
+            <div style={{ fontSize:12, color:"#4b5563", fontWeight:500, margin:"18px 0 10px" }}>Procurador (assina os contratos pelo escritório)</div>
+            {!form.procuradorNome ? (
+              <div style={E.viewVazio}>Nenhum procurador cadastrado</div>
+            ) : (
+              <div data-vk-esc-procurador="1" style={{ display:"grid", gridTemplateColumns:"2fr 1fr 1fr", gap:16 }}>
+                <Campo label="Nome" valor={form.procuradorNome} />
+                <Campo label="CPF"  valor={form.procuradorCpf} />
+                <Campo label="RG"   valor={form.procuradorRg} />
               </div>
             )}
           </>
@@ -616,6 +632,16 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
                   style={{ background:"none", border:"none", color:"#4b5563", fontSize:18, cursor:"pointer", padding:"8px", alignSelf:"flex-end" }}>×</button>
               </div>
             ))}
+            <div style={{ fontSize:12, color:"#4b5563", fontWeight:500, margin:"18px 0 4px" }}>Procurador (assina os contratos pelo escritório)</div>
+            <div style={{ fontSize:11.5, color:"#4b5563", marginBottom:10 }}>Preenchido, os contratos saem com o escritório representado pelo procurador, que assina. Em branco, assina o responsável técnico.</div>
+            <div data-vk-esc-procurador-form="1" style={{ display:"grid", gridTemplateColumns:"2fr 1fr 1fr", gap:10, marginBottom:10 }}>
+              {[["Nome","procuradorNome","Digite o nome completo"],["CPF","procuradorCpf","Digite o CPF"],["RG","procuradorRg","Digite o RG e o órgão emissor"]].map(([lbl,fld,ph]) => (
+                <div key={fld} style={E.campo}>
+                  <label style={E.label}>{lbl}</label>
+                  <input style={E.input} value={form[fld]||""} placeholder={ph} onChange={e => setF(fld, e.target.value)} />
+                </div>
+              ))}
+            </div>
           </>
         )}
       </div>

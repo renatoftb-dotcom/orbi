@@ -277,7 +277,7 @@ function montarContratoDoProjeto(orc, { cliente, escritorio, dataAssinatura } = 
     dataAssinaturaExtenso: dataAss && typeof dataExtensoCtr === "function" ? dataExtensoCtr(dataAss) : "",
     assinaturas: [
       { nome: contratante.nome, papel: "CONTRATANTE", representante: contratante.tipo === "PJ" ? contratante.representanteNome : "", cpf: contratante.tipo === "PJ" ? contratante.representanteCpf : contratante.cnpjCpf },
-      { nome: esc.nome, papel: "CONTRATADA", representante: esc.representanteNome || "", cpf: esc.representanteCpf || "" },
+      { nome: esc.nome, papel: "CONTRATADA", representante: esc.representanteNome ? (esc.representanteProcurador ? `${esc.representanteNome} (procurador)` : esc.representanteNome) : "", cpf: esc.representanteCpf || "" },
     ],
     faltaCliente: cpFaltaNoCliente(cliente),
     faltaEscritorio: typeof faltaNoEscritorio === "function" ? faltaNoEscritorio(escritorio) : [],

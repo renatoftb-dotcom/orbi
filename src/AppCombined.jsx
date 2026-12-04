@@ -35891,7 +35891,9 @@ function qualificarParte(p) {
   if (end) partes.push(pj ? `com sede na ${end}` : `residente e domiciliado na ${end}`);
   // Representante só faz sentido em pessoa jurídica; a pessoa física assina
   // por si.
-  if (pj && o.representanteNome) {
+  if (pj && o.representanteNome && o.representanteProcurador) {
+    partes.push(`neste ato representada por seu procurador, ${String(o.representanteNome).toUpperCase()}${o.representanteCpf ? `, inscrito no CPF sob o nº ${o.representanteCpf}` : ""}`);
+  } else if (pj && o.representanteNome) {
     partes.push(`neste ato representada por ${String(o.representanteNome).toUpperCase()}${o.representanteCpf ? `, inscrito no CPF sob o nº ${o.representanteCpf}` : ""}${o.representanteCau ? `, CAU nº ${o.representanteCau}` : ""}`);
   }
   return partes.join(", ");
@@ -36156,9 +36158,17 @@ function prestadorDoEscritorio(escritorio) {
     logradouro: e.endereco || e.logradouro || "",
     numero: e.numero || "", bairro: e.bairro || "",
     cidade: e.cidade || "", estado: e.estado || "", cep: e.cep || "",
-    representanteNome: (resp && resp.nome) || e.responsavel || "",
-    representanteCpf: (resp && resp.cpf) || e.cpfResponsavel || "",
-    representanteCau: (resp && resp.cau) || e.cau || "",
+    // com procurador cadastrado, é ele quem representa e assina pelo escritório
+    ...(String(e.procuradorNome || "").trim() ? {
+      representanteNome: String(e.procuradorNome).trim(),
+      representanteCpf: String(e.procuradorCpf || "").trim(),
+      representanteCau: "",
+      representanteProcurador: true,
+    } : {
+      representanteNome: (resp && resp.nome) || e.responsavel || "",
+      representanteCpf: (resp && resp.cpf) || e.cpfResponsavel || "",
+      representanteCau: (resp && resp.cau) || e.cau || "",
+    }),
     telefone: e.telefone || "", email: e.email || "",
     ativo: true,
   };
@@ -36802,7 +36812,7 @@ function montarContrato(contrato, { cliente, obra, prestador }) {
     dataAssinaturaExtenso: dataExtensoCtr(c.dataAssinatura),
     assinaturas: [
       { nome: contratante.nome, papel: "CONTRATANTE", representante: contratante.representanteNome, cpf: contratante.representanteCpf },
-      { nome: contratado.nome, papel: rotuloContratado, representante: contratado.representanteNome, cpf: contratado.representanteCpf },
+      { nome: contratado.nome, papel: rotuloContratado, representante: contratado.representanteNome && contratado.representanteProcurador ? `${contratado.representanteNome} (procurador)` : contratado.representanteNome, cpf: contratado.representanteCpf },
     ],
   };
 }
@@ -67612,6 +67622,11 @@ const MUTUO_CONFIG_PADRAO = {
   administradorNome: "LEONARDO DIBA GONÇALVES PADOVAN",
   administradorRg: "",
   administradorCpf: "",
+  // Procurador da mutuária: com nome, é ele quem representa e assina o
+  // contrato e a nota (procuração outorgada pelo sócio administrador)
+  procuradorNome: "",
+  procuradorCpf: "",
+  procuradorRg: "",
   descricaoEmpreendimento: "condomínio de 3 (três) casas em construção nos lotes 20 e 21 da Quadra 5, Rua Sri Chinmoy, Jardim Morada do Sol, Jacarezinho/PR (Residências nº 219, 225 e 237)",
   descricaoCurta: "condomínio de 3 casas nos lotes 20 e 21 da Quadra 5, Rua Sri Chinmoy, Jardim Morada do Sol, Jacarezinho/PR",
   matricula: "",
@@ -67809,6 +67824,19 @@ function mtDataLinha(iso, cidade) {
   const d = mtIso(iso);
   return `${cidade}, ${d ? dataPorExtenso(d) : "____ de ______________ de ______"}.`;
 }
+// Quem representa e assina pela mutuária: o procurador, se houver
+function mtTemProcurador(c) { return !!String((c && c.procuradorNome) || "").trim(); }
+function mtRepresentacao(c) {
+  if (mtTemProcurador(c)) {
+    return `neste ato representada por seu procurador, ${String(c.procuradorNome).trim().toUpperCase()}${String(c.procuradorRg || "").trim() ? `, portador do RG nº ${String(c.procuradorRg).trim()}` : ""} e inscrito no CPF sob o nº ${mtCampo(c.procuradorCpf)}, nos termos da procuração outorgada por seu sócio administrador, ${c.administradorNome}`;
+  }
+  return `neste ato representada por seu sócio administrador, ${c.administradorNome}, portador do RG nº ${mtCampo(c.administradorRg)} e inscrito no CPF sob o nº ${mtCampo(c.administradorCpf)}`;
+}
+function mtQuemAssina(c) {
+  return mtTemProcurador(c)
+    ? `${String(c.procuradorNome).trim().toUpperCase()} — Procurador — CPF ${mtCampo(c.procuradorCpf)}`
+    : `${c.administradorNome} — Sócio Administrador — CPF ${mtCampo(c.administradorCpf)}`;
+}
 function mtRuns(...partes) {
   return partes.map((p) => (typeof p === "string" ? { x: p } : p));
 }
@@ -67825,7 +67853,7 @@ function documentoDoContrato(inv, cfg) {
   blocos.push({ t: "secao", x: "Partes" });
   blocos.push({ t: "p", runs: mtRuns("Pelo presente instrumento particular, as partes abaixo qualificadas celebram este Contrato de Mútuo, que se regerá pelos arts. 586 a 592 do Código Civil e pelas cláusulas seguintes.") });
   blocos.push({ t: "p", runs: mtRuns(B("MUTUANTE: "), `${mtCampo(i.nome && String(i.nome).toUpperCase())}, ${mtCampo(i.nacionalidade)}, ${mtCampo(i.estadoCivil)}, ${mtCampo(i.profissao)}, portador(a) do RG nº ${mtCampo(i.rg)} e inscrito(a) no CPF sob o nº ${mtCampo(i.cpf)}, residente e domiciliado(a) em ${mtCampo(i.endereco)}.`) });
-  blocos.push({ t: "p", runs: mtRuns(B("MUTUÁRIA: "), `${c.mutuariaNome}, pessoa jurídica de direito privado inscrita no CNPJ sob o nº ${c.mutuariaCnpj}, com sede em ${mtCampo(c.sedeEndereco)}, neste ato representada por seu sócio administrador, ${c.administradorNome}, portador do RG nº ${mtCampo(c.administradorRg)} e inscrito no CPF sob o nº ${mtCampo(c.administradorCpf)}, na qualidade de incorporadora do empreendimento descrito abaixo.`) });
+  blocos.push({ t: "p", runs: mtRuns(B("MUTUÁRIA: "), `${c.mutuariaNome}, pessoa jurídica de direito privado inscrita no CNPJ sob o nº ${c.mutuariaCnpj}, com sede em ${mtCampo(c.sedeEndereco)}, ${mtRepresentacao(c)}, na qualidade de incorporadora do empreendimento descrito abaixo.`) });
   if (temGarantidor) {
     const g = i.garantidor || {};
     blocos.push({ t: "p", runs: mtRuns(B("INTERVENIENTE GARANTIDOR: "), `${String(g.nome).toUpperCase()}, ${mtCampo(g.qualificacao)}, inscrito(a) no CPF sob o nº ${mtCampo(g.cpf)}, que assina este contrato como fiador e principal pagador das obrigações da MUTUÁRIA.`) });
@@ -67857,7 +67885,7 @@ function documentoDoContrato(inv, cfg) {
   blocos.push({ t: "p", runs: mtRuns("E, por estarem de acordo, as partes assinam este contrato em 2 (duas) vias de igual teor, na presença de 2 (duas) testemunhas.") });
   blocos.push({ t: "p", runs: mtRuns(mtDataLinha(i.dataContrato, c.cidade)) });
   blocos.push({ t: "assin", linhas: [`MUTUANTE: ${mtCampo(i.nome && String(i.nome).toUpperCase())}`, `CPF ${mtCampo(i.cpf)}`] });
-  blocos.push({ t: "assin", linhas: [`MUTUÁRIA: ${c.mutuariaNome} — CNPJ ${c.mutuariaCnpj}`, `${c.administradorNome} — Sócio Administrador — CPF ${mtCampo(c.administradorCpf)}`] });
+  blocos.push({ t: "assin", linhas: [`MUTUÁRIA: ${c.mutuariaNome} — CNPJ ${c.mutuariaCnpj}`, mtQuemAssina(c)] });
   if (temGarantidor) blocos.push({ t: "assin", linhas: [`INTERVENIENTE GARANTIDOR: ${String(i.garantidor.nome).toUpperCase()}`, `CPF ${mtCampo(i.garantidor.cpf)}`] });
   blocos.push({ t: "secao", x: "Testemunhas" });
   blocos.push({ t: "assin", linhas: ["1. Nome: ______________________________", "CPF ____________"] });
@@ -67885,7 +67913,7 @@ function documentoDaNota(inv, cfg) {
   blocos.push({ t: "p", runs: mtRuns(B("Emitente: "), `${c.mutuariaNome} — CNPJ ${c.mutuariaCnpj}`) });
   blocos.push({ t: "p", runs: mtRuns(B("Endereço: "), mtCampo(c.sedeEndereco)) });
   blocos.push({ t: "p", runs: mtRuns(B("Local e data de emissão: "), mtDataLinha(i.dataContrato, c.cidade)) });
-  blocos.push({ t: "assin", linhas: [c.mutuariaNome, `${c.administradorNome} — Sócio Administrador — CPF ${mtCampo(c.administradorCpf)}`] });
+  blocos.push({ t: "assin", linhas: [c.mutuariaNome, mtQuemAssina(c)] });
   const av = i.avalista || {};
   if (String(av.nome || "").trim()) {
     blocos.push({ t: "secao", x: "Aval" });
@@ -67911,7 +67939,8 @@ function mutuoPendencias(inv, cfg) {
   if (!(mtValor(i.valor) > 0)) f.push("valor");
   if (vazio((i.contaDevolucao || {}).conta)) f.push("conta do investidor para a devolução");
   if (vazio(c.sedeEndereco)) f.push("endereço da sede");
-  if (vazio(c.administradorCpf)) f.push("CPF do sócio administrador");
+  if (mtTemProcurador(c)) { if (vazio(c.procuradorCpf)) f.push("CPF do procurador"); }
+  else if (vazio(c.administradorCpf)) f.push("CPF do sócio administrador");
   if (vazio(c.matricula)) f.push("matrícula");
   if (vazio(c.registroIncorporacao)) f.push("registro da incorporação (R.)");
   if (vazio(c.averbacaoAfetacao)) f.push("averbação do patrimônio de afetação (AV.)");
@@ -68413,6 +68442,7 @@ function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar
             <div style={{ fontSize: 12, color: pendCfg.length ? "#b45309" : "#047857", marginTop: 2 }}>
               {pendCfg.length ? `Falta preencher: ${pendCfg.join(", ")}. Sem isso o contrato sai com linha em branco.` : "Incorporadora, matrícula, registro e conta do patrimônio de afetação preenchidos."}
             </div>
+            <div data-vk-mutuo-assina="1" style={{ fontSize: 12, color: "#4b5563", marginTop: 2 }}>Assina pela incorporadora: {mtQuemAssina(cfg)}</div>
           </div>
           {podeEditar && !cfgForm && <button data-vk-mutuo-config-editar="1" style={btn} onClick={() => setCfgForm({ ...cfg })}>Editar</button>}
         </div>
@@ -68422,6 +68452,11 @@ function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar
               {campo("Endereço da sede", cfgForm.sedeEndereco, (v) => setCfgForm({ ...cfgForm, sedeEndereco: v }), { placeholder: "Digite o endereço completo" })}
               {campo("RG do sócio administrador", cfgForm.administradorRg, (v) => setCfgForm({ ...cfgForm, administradorRg: v }), { placeholder: "Digite o RG" })}
               {campo("CPF do sócio administrador", cfgForm.administradorCpf, (v) => setCfgForm({ ...cfgForm, administradorCpf: v }), { placeholder: "Digite o CPF" })}
+            </div>
+            <div style={grid("2fr 1fr 1fr")}>
+              {campo("Procurador (assina pela incorporadora)", cfgForm.procuradorNome, (v) => setCfgForm({ ...cfgForm, procuradorNome: v }), { placeholder: "Digite o nome completo, ou deixe em branco" })}
+              {campo("RG do procurador", cfgForm.procuradorRg, (v) => setCfgForm({ ...cfgForm, procuradorRg: v }), { placeholder: "Digite o RG" })}
+              {campo("CPF do procurador", cfgForm.procuradorCpf, (v) => setCfgForm({ ...cfgForm, procuradorCpf: v }), { placeholder: "Digite o CPF" })}
             </div>
             <div style={grid("1fr 1fr 1fr 1fr")}>
               {campo("Matrícula", cfgForm.matricula, (v) => setCfgForm({ ...cfgForm, matricula: v }), { placeholder: "Digite o número" })}
@@ -75112,7 +75147,7 @@ function montarContratoDoProjeto(orc, { cliente, escritorio, dataAssinatura } = 
     dataAssinaturaExtenso: dataAss && typeof dataExtensoCtr === "function" ? dataExtensoCtr(dataAss) : "",
     assinaturas: [
       { nome: contratante.nome, papel: "CONTRATANTE", representante: contratante.tipo === "PJ" ? contratante.representanteNome : "", cpf: contratante.tipo === "PJ" ? contratante.representanteCpf : contratante.cnpjCpf },
-      { nome: esc.nome, papel: "CONTRATADA", representante: esc.representanteNome || "", cpf: esc.representanteCpf || "" },
+      { nome: esc.nome, papel: "CONTRATADA", representante: esc.representanteNome ? (esc.representanteProcurador ? `${esc.representanteNome} (procurador)` : esc.representanteNome) : "", cpf: esc.representanteCpf || "" },
     ],
     faltaCliente: cpFaltaNoCliente(cliente),
     faltaEscritorio: typeof faltaNoEscritorio === "function" ? faltaNoEscritorio(escritorio) : [],
@@ -87573,6 +87608,10 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
     agencia:     cfg.agencia     || "",
     conta:       cfg.conta       || "",
     tipoConta:   cfg.tipoConta   || "Corrente",
+    // Procurador: quem assina os contratos pelo escritório (procuração)
+    procuradorNome: cfg.procuradorNome || "",
+    procuradorCpf:  cfg.procuradorCpf  || "",
+    procuradorRg:   cfg.procuradorRg   || "",
     pixTipo:     cfg.pixTipo     || "CNPJ",
     pixChave:    cfg.pixChave    || "",
     logo:        cfg.logo        || null,  // base64 data URL (ex: "data:image/png;base64,...")
@@ -87824,6 +87863,7 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
       banco: "", agencia: "", conta: "",
       tipoConta: "Corrente",
       pixTipo: "CNPJ", pixChave: "",
+      procuradorNome: "", procuradorCpf: "", procuradorRg: "",
       // Logo NÃO mexe — preservar
     }));
     setResponsaveis([]);
@@ -88104,6 +88144,7 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
 
       {/* Identificação */}
       <div style={E.secao}>
+        <style>{`@media (max-width: 600px) { [data-vk-esc-procurador], [data-vk-esc-procurador-form] { grid-template-columns: 1fr !important; } }`}</style>
         <div style={E.secTitulo}>Identificação</div>
 
         {!editandoDados ? (
@@ -88124,6 +88165,16 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
                     <Campo label="CPF"       valor={r.cpf} />
                   </div>
                 ))}
+              </div>
+            )}
+            <div style={{ fontSize:12, color:"#4b5563", fontWeight:500, margin:"18px 0 10px" }}>Procurador (assina os contratos pelo escritório)</div>
+            {!form.procuradorNome ? (
+              <div style={E.viewVazio}>Nenhum procurador cadastrado</div>
+            ) : (
+              <div data-vk-esc-procurador="1" style={{ display:"grid", gridTemplateColumns:"2fr 1fr 1fr", gap:16 }}>
+                <Campo label="Nome" valor={form.procuradorNome} />
+                <Campo label="CPF"  valor={form.procuradorCpf} />
+                <Campo label="RG"   valor={form.procuradorRg} />
               </div>
             )}
           </>
@@ -88161,6 +88212,16 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
                   style={{ background:"none", border:"none", color:"#4b5563", fontSize:18, cursor:"pointer", padding:"8px", alignSelf:"flex-end" }}>×</button>
               </div>
             ))}
+            <div style={{ fontSize:12, color:"#4b5563", fontWeight:500, margin:"18px 0 4px" }}>Procurador (assina os contratos pelo escritório)</div>
+            <div style={{ fontSize:11.5, color:"#4b5563", marginBottom:10 }}>Preenchido, os contratos saem com o escritório representado pelo procurador, que assina. Em branco, assina o responsável técnico.</div>
+            <div data-vk-esc-procurador-form="1" style={{ display:"grid", gridTemplateColumns:"2fr 1fr 1fr", gap:10, marginBottom:10 }}>
+              {[["Nome","procuradorNome","Digite o nome completo"],["CPF","procuradorCpf","Digite o CPF"],["RG","procuradorRg","Digite o RG e o órgão emissor"]].map(([lbl,fld,ph]) => (
+                <div key={fld} style={E.campo}>
+                  <label style={E.label}>{lbl}</label>
+                  <input style={E.input} value={form[fld]||""} placeholder={ph} onChange={e => setF(fld, e.target.value)} />
+                </div>
+              ))}
+            </div>
           </>
         )}
       </div>

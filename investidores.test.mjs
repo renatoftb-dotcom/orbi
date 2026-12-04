@@ -109,6 +109,19 @@ teste("contrato preenchido: partes, valor, conta, data; sem fiador não sai a cl
   assert.ok(M.mutuoPendencias({ nome: "X" }, {}).includes("CPF do investidor"));
 });
 
+teste("procurador da mutuária: representa e assina o contrato e a nota", () => {
+  const cfg = { sedeEndereco: "Rua Exemplo, 100", administradorCpf: "000.000.000-00", procuradorNome: "Procurador Exemplo", procuradorCpf: "111.111.111-11" };
+  const inv = { nome: "Fulano", valor: 1000, dataCredito: "2026-12-01" };
+  const t = texto(M.documentoDoContrato(inv, cfg));
+  assert.ok(t.includes("neste ato representada por seu procurador, PROCURADOR EXEMPLO e inscrito no CPF sob o nº 111.111.111-11, nos termos da procuração outorgada por seu sócio administrador, LEONARDO DIBA GONÇALVES PADOVAN"), t.slice(0, 900));
+  assert.ok(t.includes("PROCURADOR EXEMPLO — Procurador — CPF 111.111.111-11"));
+  assert.ok(texto(M.documentoDaNota(inv, cfg)).includes("PROCURADOR EXEMPLO — Procurador — CPF 111.111.111-11"));
+  assert.ok(!M.mutuoPendencias(inv, { ...cfg, administradorCpf: "" }).includes("CPF do sócio administrador"));
+  assert.ok(M.mutuoPendencias(inv, { ...cfg, procuradorCpf: "" }).includes("CPF do procurador"));
+  // sem procurador, continua o sócio administrador
+  assert.ok(texto(M.documentoDoContrato(inv, { administradorCpf: "000.000.000-00" })).includes("representada por seu sócio administrador"));
+});
+
 teste("nota promissória: valor com 15%, vencimento 6 meses após o crédito, aval só se houver", () => {
   const inv = { nome: "Fulano", cpf: "111", valor: 100000, dataContrato: "2026-12-01", dataCredito: "2026-12-03" };
   const t = texto(M.documentoDaNota(inv, {}));

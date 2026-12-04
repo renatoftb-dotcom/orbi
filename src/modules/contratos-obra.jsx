@@ -449,7 +449,9 @@ function qualificarParte(p) {
   if (end) partes.push(pj ? `com sede na ${end}` : `residente e domiciliado na ${end}`);
   // Representante só faz sentido em pessoa jurídica; a pessoa física assina
   // por si.
-  if (pj && o.representanteNome) {
+  if (pj && o.representanteNome && o.representanteProcurador) {
+    partes.push(`neste ato representada por seu procurador, ${String(o.representanteNome).toUpperCase()}${o.representanteCpf ? `, inscrito no CPF sob o nº ${o.representanteCpf}` : ""}`);
+  } else if (pj && o.representanteNome) {
     partes.push(`neste ato representada por ${String(o.representanteNome).toUpperCase()}${o.representanteCpf ? `, inscrito no CPF sob o nº ${o.representanteCpf}` : ""}${o.representanteCau ? `, CAU nº ${o.representanteCau}` : ""}`);
   }
   return partes.join(", ");
@@ -714,9 +716,17 @@ function prestadorDoEscritorio(escritorio) {
     logradouro: e.endereco || e.logradouro || "",
     numero: e.numero || "", bairro: e.bairro || "",
     cidade: e.cidade || "", estado: e.estado || "", cep: e.cep || "",
-    representanteNome: (resp && resp.nome) || e.responsavel || "",
-    representanteCpf: (resp && resp.cpf) || e.cpfResponsavel || "",
-    representanteCau: (resp && resp.cau) || e.cau || "",
+    // com procurador cadastrado, é ele quem representa e assina pelo escritório
+    ...(String(e.procuradorNome || "").trim() ? {
+      representanteNome: String(e.procuradorNome).trim(),
+      representanteCpf: String(e.procuradorCpf || "").trim(),
+      representanteCau: "",
+      representanteProcurador: true,
+    } : {
+      representanteNome: (resp && resp.nome) || e.responsavel || "",
+      representanteCpf: (resp && resp.cpf) || e.cpfResponsavel || "",
+      representanteCau: (resp && resp.cau) || e.cau || "",
+    }),
     telefone: e.telefone || "", email: e.email || "",
     ativo: true,
   };
@@ -1360,7 +1370,7 @@ function montarContrato(contrato, { cliente, obra, prestador }) {
     dataAssinaturaExtenso: dataExtensoCtr(c.dataAssinatura),
     assinaturas: [
       { nome: contratante.nome, papel: "CONTRATANTE", representante: contratante.representanteNome, cpf: contratante.representanteCpf },
-      { nome: contratado.nome, papel: rotuloContratado, representante: contratado.representanteNome, cpf: contratado.representanteCpf },
+      { nome: contratado.nome, papel: rotuloContratado, representante: contratado.representanteNome && contratado.representanteProcurador ? `${contratado.representanteNome} (procurador)` : contratado.representanteNome, cpf: contratado.representanteCpf },
     ],
   };
 }

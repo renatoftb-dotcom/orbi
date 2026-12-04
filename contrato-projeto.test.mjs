@@ -85,6 +85,13 @@ teste("por etapas: só as etapas fechadas; texto do Template tem prioridade", ()
   assert.deepStrictEqual(C.cpPrazos(comTpl), ["20 dias úteis"]);
 });
 
+teste("procurador do escritório representa e assina pela contratada", () => {
+  const d = C.montarContratoDoProjeto(orc, { cliente, escritorio: { ...escritorio, procuradorNome: "Procurador Exemplo", procuradorCpf: "222.222.222-22" } });
+  assert.ok(d.preambulo[1].includes("neste ato representada por seu procurador, PROCURADOR EXEMPLO, inscrito no CPF sob o nº 222.222.222-22."), d.preambulo[1]);
+  assert.ok(!d.preambulo[1].includes("CAU"));
+  assert.deepStrictEqual([d.assinaturas[1].representante, d.assinaturas[1].cpf], ["Procurador Exemplo (procurador)", "222.222.222-22"]);
+});
+
 teste("cadastro incompleto: lista o que falta e deixa linha em branco", () => {
   const d = C.montarContratoDoProjeto(orc, { cliente: { tipo: "PJ", nome: "Empresa X" }, escritorio: { nome: "Escritório" } });
   assert.deepStrictEqual(d.faltaCliente, ["CNPJ", "endereço", "representante legal"]);
