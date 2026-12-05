@@ -2653,6 +2653,33 @@ function ModalServicosDiversos({ inicial, aoSalvar, aoCancelar }) {
   // "Um valor só": os serviços marcados saem juntos, com um total (sem valor por serviço)
   const [unico, setUnico] = useState(() => (inicial || []).some(x => x && x.valorUnico));
   const [total, setTotal] = useState(() => fmtCampo((inicial || []).filter(x => x && x.valorUnico).reduce((s, x) => s + (Number(x.valor) || 0), 0)));
+  // Pedido para a IA: "um total único de 7.500 para instituição e regularização"
+  const iaOk = typeof useIaDisponivel === "function" ? useIaDisponivel() : false;
+  const [pedido, setPedido] = useState("");
+  const [iaEstado, setIaEstado] = useState(null); // { ocupado } | { ok, mensagem, duvida } | { erro }
+  async function pedirIA() {
+    const texto = String(pedido || "").trim();
+    if (!texto || (iaEstado && iaEstado.ocupado)) return;
+    setIaEstado({ ocupado: true }); setErro("");
+    try {
+      const r = await api.ia.comandoDiversos({
+        pedido: texto,
+        catalogo: TXT_SERVICOS_DIVERSOS.map(c => ({ id: c.id, nome: c.nome })),
+        atual: { valorUnico: unico, total: orcParseValorDiverso(total), marcados: lista.filter(x => x.marcado).map(x => ({ id: x.id, valor: orcParseValorDiverso(x.valor) })) },
+      });
+      const d = (r && r.diversos) || {};
+      const porId = new Map((d.servicos || []).map(x => [x.id, x]));
+      setLista(l => l.map(x => {
+        const v = porId.get(x.id);
+        if (!v) return { ...x, marcado: false };
+        return { ...x, marcado: true, valor: !d.valorUnico && v.valor > 0 ? fmtCampo(v.valor) : x.valor };
+      }));
+      setUnico(!!d.valorUnico);
+      if (d.valorUnico && d.total > 0) setTotal(fmtCampo(d.total));
+      setIaEstado({ ok: true, mensagem: d.mensagem || "Pronto. Confira e salve.", duvida: d.duvida || "" });
+      setPedido("");
+    } catch (e) { setIaEstado({ erro: (e && e.message) || "A IA não conseguiu entender o pedido." }); }
+  }
   const muda = (id, campo, valor) => setLista(l => l.map(x => x.id === id ? { ...x, [campo]: valor } : x));
   const restaurar = (id) => {
     const cat = txtServicoDiverso(id);
@@ -2690,6 +2717,21 @@ function ModalServicosDiversos({ inicial, aoSalvar, aoCancelar }) {
           <button type="button" onClick={aoCancelar} aria-label="Fechar" style={{ background: "none", border: "none", color: "#9ca3af", fontSize: 18, cursor: "pointer", fontFamily: "inherit", padding: "2px 6px", lineHeight: 1 }}>✕</button>
         </div>
         <div style={{ padding: "12px 20px", overflowY: "auto", display: "grid", gap: 10 }}>
+          {iaOk && (
+            <div data-vk-diversos-ia style={{ display: "grid", gap: 6, background: "#f8fafc", border: "1px solid #e5e7eb", borderRadius: 12, padding: "10px 12px" }}>
+              <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+                <textarea data-vk-diversos-ia-pedido rows={2} value={pedido} placeholder="Digite o que quer, a IA marca os serviços e preenche os valores"
+                  onChange={e => setPedido(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); pedirIA(); } }}
+                  style={{ ...inp, resize: "vertical", minHeight: 40, lineHeight: 1.4, flex: 1 }} />
+                <button type="button" data-vk-diversos-ia-enviar onClick={pedirIA} disabled={!String(pedido).trim() || !!(iaEstado && iaEstado.ocupado)}
+                  style={{ padding: "9px 14px", borderRadius: 10, border: "1px solid #0474f4", background: String(pedido).trim() ? "#0474f4" : "#93c5fd", color: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}>
+                  {iaEstado && iaEstado.ocupado ? "Pensando…" : "Aplicar"}</button>
+              </div>
+              {iaEstado && iaEstado.ok && <div data-vk-diversos-ia-msg style={{ fontSize: 12.5, color: "#047857" }}>{iaEstado.mensagem}</div>}
+              {iaEstado && iaEstado.ok && iaEstado.duvida && <div style={{ fontSize: 12.5, color: "#b45309" }}>{iaEstado.duvida}</div>}
+              {iaEstado && iaEstado.erro && <div style={{ fontSize: 12.5, color: "#b91c1c" }}>{iaEstado.erro}</div>}
+            </div>
+          )}
           {lista.map(x => (
             <div key={x.id} data-vk-diverso={x.id} style={{ border: "1px solid " + (x.marcado ? "#262421" : "#e5e7eb"), borderRadius: 12, padding: "10px 12px" }}>
               <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>

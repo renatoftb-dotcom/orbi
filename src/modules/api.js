@@ -345,6 +345,15 @@ const api = {
       return api.ia._ler("/api/ia/ler-projeto", fd, "do projeto", aoProgresso);
     },
 
+    // Pedido escrito na janela "Diversos" do orçamento: volta { diversos:
+    // { servicos: [{ id, valor }], valorUnico, total, mensagem, duvida } }.
+    comandoDiversos: async ({ pedido, catalogo, atual }, aoProgresso) => {
+      const fd = new FormData();
+      fd.append("pedido", pedido || "");
+      fd.append("estado", JSON.stringify({ catalogo: catalogo || [], atual: atual || {} }));
+      return api.ia._ler("/api/ia/diversos", fd, "do pedido", aoProgresso);
+    },
+
     lerOrcamento: async (arquivo, itens, aoProgresso) => {
       const fd = new FormData();
       fd.append("arquivo", arquivo);
