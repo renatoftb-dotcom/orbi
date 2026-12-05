@@ -366,6 +366,13 @@ const api = {
     // Condições do contrato escritas pelo escritório: volta { contrato: {
     // condicoes: [{ clausula, titulo, substitui, texto }], observacoes, mensagem } }.
     // Com rascunho + historico, é um ajuste da conversa: volta a lista inteira atualizada.
+    // Assistente do imóvel: conversa e ações propostas (nada é gravado aqui)
+    comandoImovel: async ({ pedido, contexto, historico }, aoProgresso) => {
+      const fd = new FormData();
+      fd.append("pedido", pedido || "");
+      fd.append("estado", JSON.stringify({ contexto: contexto || {}, historico: historico || [] }));
+      return api.ia._ler("/api/ia/imovel", fd, "da resposta", aoProgresso);
+    },
     comandoContrato: async ({ pedido, clausulas, contexto, rascunho, historico, alteracao }, aoProgresso) => {
       const fd = new FormData();
       fd.append("pedido", pedido || "");

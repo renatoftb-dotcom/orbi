@@ -129,6 +129,8 @@ function DocumentacaoDoServico({ orc, modo, podeEditar, isMobile }) {
   const sugerido = useMemo(() => (modelosOk ? dcModeloSugerido(dcTextosDoServico(orc)) : ""), [orc]);
   const [escolhaModelo, setEscolhaModelo] = useState(null); // { id, lista } com o cartão aberto
   const [modeloDispensado, setModeloDispensado] = useState(false);
+  const iaOk = typeof useIaDisponivel === "function" ? useIaDisponivel() : false;
+  const [assistente, setAssistente] = useState({});   // { itemId: true } = conversa aberta
   const [obsAberta, setObsAberta] = useState({});
   const [emissao, setEmissao] = useState(null); // { entradaId, valor }
   // leitura do projeto pela IA: { etapa } lendo; { conferido, arquivo } para conferir
@@ -192,6 +194,7 @@ function DocumentacaoDoServico({ orc, modo, podeEditar, isMobile }) {
   // serviço a executar em cada imóvel: o que a proposta sugere
   const sugServ = typeof dcServicoSugerido === "function" ? dcServicoSugerido(typeof dcTextosDoServico === "function" ? dcTextosDoServico(orc) : []) : "";
   const servicosOk = modelosOk && typeof DC_SERVICOS !== "undefined";
+  const temAssistente = !ehCliente && pode && iaOk && typeof AssistenteDoImovel === "function";
   const abrirChecklist = (it, modelo) => {
     setEscolhaModelo({ id: modelo || dcModeloDoItem(it) || (doc.modelo && doc.modelo.id) || sugerido || DC_MODELOS[0].id, lista: false, alvo: it.id });
     setTimeout(() => { const el = document.querySelector("[data-vk-doc-modelo]"); if (el && el.scrollIntoView) el.scrollIntoView({ block: "center", behavior: "smooth" }); }, 50);
@@ -319,10 +322,10 @@ function DocumentacaoDoServico({ orc, modo, podeEditar, isMobile }) {
     const feitos = it.entradas.filter((e) => e.feito).length;
     const fechado = !!fechados[it.id];
     return (
-      <div key={it.id} data-vk-doc-item={it.id} style={card}>
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+      <div key={it.id} data-vk-doc-item={it.id} style={{ ...card, minWidth: 0 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: isMobile ? 4 : 8, flexWrap: isMobile ? "wrap" : "nowrap" }}>
           <button type="button" onClick={() => setFechados((m) => ({ ...m, [it.id]: !fechado }))} aria-expanded={!fechado}
-            style={{ background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: "inherit", display: "flex", alignItems: "center", gap: 8, flex: 1, minWidth: 0, textAlign: "left" }}>
+            style={{ background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: "inherit", display: "flex", alignItems: "center", gap: 8, flex: isMobile && it.id !== DC_ID_GERAL ? "1 1 100%" : 1, minWidth: 0, textAlign: "left" }}>
             <span style={{ color: "#6b7280", fontSize: 11, width: 10 }}>{fechado ? "▸" : "▾"}</span>
             <span style={{ fontSize: 14, fontWeight: 700, color: "#111827", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{it.nome}</span>
             <span style={{ fontSize: 11.5, color: it.entradas.length && feitos === it.entradas.length ? "#047857" : "#6b7280", whiteSpace: "nowrap" }}>
@@ -332,6 +335,10 @@ function DocumentacaoDoServico({ orc, modo, podeEditar, isMobile }) {
           {!ehCliente && pode && modelosOk && (it.modelo || (it.id === DC_ID_GERAL && (doc.modelo || it.entradas.some((e) => e.modeloId)))) && (
             <button type="button" data-vk-doc-item-checklist={it.id} style={{ ...btnLink, color: "#4b5563", fontWeight: 500 }} disabled={!!ocupado}
               onClick={() => abrirChecklist(it)}>Checklist</button>
+          )}
+          {temAssistente && it.id !== DC_ID_GERAL && (
+            <button type="button" data-vk-imovel-ia-abrir={it.id} style={{ ...btnLink, fontWeight: 600 }}
+              onClick={() => { setAssistente((m) => ({ ...m, [it.id]: !m[it.id] })); setFechados((m) => ({ ...m, [it.id]: false })); }}>{assistente[it.id] ? "Fechar IA" : "Conversar com a IA"}</button>
           )}
           {!ehCliente && pode && it.id !== DC_ID_GERAL && (
             <>
@@ -368,6 +375,11 @@ function DocumentacaoDoServico({ orc, modo, podeEditar, isMobile }) {
             </div>
           );
         })()}
+        {temAssistente && assistente[it.id] && it.id !== DC_ID_GERAL && (
+          <AssistenteDoImovel key={"ia" + it.id} orc={orc} doc={doc} item={it} agir={agir} isMobile={isMobile}
+            servicoDaProposta={typeof dcTextosDoServico === "function" ? dcTextosDoServico(orc).filter(Boolean).join(" · ").slice(0, 600) : ""}
+            onFechar={() => setAssistente((m) => ({ ...m, [it.id]: false }))} />
+        )}
         {it.dados && (it.dados.areaConstruida || it.dados.fracaoIdeal) ? (
           <div data-vk-doc-item-dados={it.id} style={{ fontSize: 12, color: "#4b5563", marginTop: 6, display: "flex", gap: 12, flexWrap: "wrap" }}>
             {it.dados.areaConstruida ? <span>Área construída <b style={{ color: "#111827", fontWeight: 600 }}>{dcNum(it.dados.areaConstruida)} m²</b></span> : null}

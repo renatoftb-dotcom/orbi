@@ -92,6 +92,8 @@ const ORDER = [
   // pecas-condominio.jsx: gera as peças (requerimentos, instrumento, convenção,
   // memoriais) a partir da ficha, em PDF e Word
   "pecas-condominio.jsx",
+  // imovel-ia.jsx: o assistente (conversa com a IA) dentro de cada imóvel
+  "imovel-ia.jsx",
   // revisar-fechamento.jsx: revisar serviços e parcelas de um orçamento ganho
   "revisar-fechamento.jsx",
   "servico-projeto.jsx",
