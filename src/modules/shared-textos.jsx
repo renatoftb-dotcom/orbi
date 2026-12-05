@@ -270,7 +270,24 @@ function txtDiversosParaValores(lista) {
   if (!juntos.length) return l;
   const soma = Math.round(juntos.reduce((s, x) => s + (Number(x.valor) || 0), 0) * 100) / 100;
   const nomes = juntos.map((x) => String(x.nome).trim());
-  return [{ id: "conjunto", nome: txtLista(nomes), valor: soma, valorUnico: true, partes: nomes }, ...l.filter((x) => !x.valorUnico)];
+  const comEtapas = juntos.find((x) => Array.isArray(x.etapasPgto) && x.etapasPgto.length);
+  return [{ id: "conjunto", nome: txtLista(nomes), valor: soma, valorUnico: true, partes: nomes, ...(comEtapas ? { etapasPgto: comEtapas.etapasPgto } : {}) },
+    ...l.filter((x) => !x.valorUnico)];
+}
+// Um serviço diverso dividido em etapas de pagamento ("Entrada 20%, conclusão
+// da documentação 40%…"): cada etapa com o seu valor; a última fecha os
+// centavos. Sem divisão, volta vazio.
+function txtEtapasDoDiverso(d) {
+  const ps = (d && Array.isArray(d.etapasPgto) ? d.etapasPgto : []).filter((p) => p && String(p.nome || "").trim());
+  if (!ps.length) return [];
+  const v = Math.round((Number(d.valor) || 0) * 100) / 100;
+  const out = ps.map((p) => ({ nome: String(p.nome).trim(), pct: Number(p.pct) || 0, valor: Math.round(v * (Number(p.pct) || 0)) / 100 }));
+  const somaPct = Math.round(out.reduce((s, p) => s + p.pct, 0) * 100) / 100;
+  if (Math.abs(somaPct - 100) < 0.011) {
+    const antes = out.slice(0, -1).reduce((s, p) => s + p.valor, 0);
+    out[out.length - 1].valor = Math.round((v - antes) * 100) / 100;
+  }
+  return out;
 }
 // Bloco de escopo de um serviço diverso, no formato dos blocos das etapas.
 function txtEscopoDoDiverso(x, numero) {

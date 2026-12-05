@@ -354,6 +354,15 @@ const api = {
       return api.ia._ler("/api/ia/diversos", fd, "do pedido", aoProgresso);
     },
 
+    // Pedido escrito na tela "Pagamento por etapa": volta { pagamento: {
+    // etapasArquitetura: [{ id, pct }], divisoes: [{ linhaId, etapas: [{ nome, pct }] }], mensagem, duvida } }.
+    comandoPagamento: async ({ pedido, linhas }, aoProgresso) => {
+      const fd = new FormData();
+      fd.append("pedido", pedido || "");
+      fd.append("estado", JSON.stringify({ linhas: linhas || [] }));
+      return api.ia._ler("/api/ia/pagamento-etapas", fd, "do pedido", aoProgresso);
+    },
+
     lerOrcamento: async (arquivo, itens, aoProgresso) => {
       const fd = new FormData();
       fd.append("arquivo", arquivo);

@@ -110,6 +110,29 @@ function orcDividirIgual(n, total) {
 }
 
 // N parcelas iguais, uma por mês a partir de hoje (ou de `hoje`, AAAA-MM-DD).
+// O % da linha Total da tabela por etapa: o da arquitetura; sem arquitetura,
+// o da divisão do serviço avulso (100%), ou "—".
+function orcPctDoTotal(incluiArq, pctTotal, listaDiv) {
+  if (incluiArq) return `${pctTotal}%`;
+  const div = (listaDiv || []).filter((d) => d && Array.isArray(d.etapasPgto) && d.etapasPgto.length);
+  if (div.length !== 1 || (listaDiv || []).length !== 1) return "—";
+  const soma = Math.round(div[0].etapasPgto.reduce((s, p) => s + (Number(p.pct) || 0), 0) * 100) / 100;
+  return `${String(soma).replace(".", ",")}%`;
+}
+// Parcelas do Ganho a partir de um serviço dividido em etapas de pagamento
+// ("Entrada 20%, conclusão da documentação 40%…"): uma parcela por etapa,
+// pelo percentual do total fechado; a última fecha os centavos. Datas mês a
+// mês a partir de hoje, para a pessoa acertar.
+function orcParcelasDasEtapas(etapasPgto, total, hoje) {
+  const ps = (etapasPgto || []).filter((p) => p && String(p.nome || "").trim());
+  if (!ps.length) return [];
+  const base = hoje || orcHojeLocal();
+  const T = Math.round((Number(total) || 0) * 100);
+  const out = ps.map((p, i) => ({ nome: String(p.nome).trim(), valor: Math.round(T * (Number(p.pct) || 0) / 100) / 100, data: orcSomarMeses(base, i) }));
+  const antes = out.slice(0, -1).reduce((s, p) => s + Math.round(p.valor * 100), 0);
+  out[out.length - 1].valor = (T - antes) / 100;
+  return out;
+}
 function orcGerarParcelasIguais(n, total, nomeBase = "Parcela", hoje) {
   if (n <= 0) return [];
   const base = hoje || orcHojeLocal();
@@ -2647,6 +2670,7 @@ function ModalServicosDiversos({ inicial, aoSalvar, aoCancelar }) {
       entregaveisTxt: (Array.isArray(base.entregaveis) ? base.entregaveis : cat.entregaveis).join("\n"),
       obs: base.obs != null ? base.obs : cat.obs,
       prazo: base.prazo != null ? base.prazo : cat.prazo,
+      etapasPgto: atual && Array.isArray(atual.etapasPgto) ? atual.etapasPgto : null,
     };
   }));
   const [erro, setErro] = useState("");
@@ -2700,6 +2724,7 @@ function ModalServicosDiversos({ inicial, aoSalvar, aoCancelar }) {
     aoSalvar(marcados.map((x, i) => ({
       id: x.id, nome: String(x.nome).trim(), valor: unico ? (i === 0 ? vTotal : 0) : orcParseValorDiverso(x.valor),
       ...(unico ? { valorUnico: true } : {}),
+      ...(x.etapasPgto && x.etapasPgto.length ? { etapasPgto: x.etapasPgto } : {}),
       objetivo: String(x.objetivo || "").trim(), itens: linhas(x.itensTxt), entregaveis: linhas(x.entregaveisTxt),
       obs: String(x.obs || "").trim(), prazo: String(x.prazo || "").trim(),
     })));
@@ -3103,6 +3128,12 @@ function ModalConfirmarGanho({ orc, onClose, onConfirmar, indiceVersao, aoTrocar
   const baseMarc = Math.round((baseMarcSo + baseDiv) * 100) / 100;
   const fonteDiversos = (ultPropImp && Array.isArray(ultPropImp.diversos)) ? ultPropImp : orc;
   const rotuloExtra = txtLista([baseMarcSo > 0 && "Marcenaria", ...txtDiversosDe(fonteDiversos).map(x => x.nome)]) || "Marcenaria";
+  // serviço avulso dividido em etapas de pagamento na proposta (só ele no orçamento)
+  const divisaoPgto = (() => {
+    if (baseArq > 0 || baseEng > 0 || baseMarcSo > 0 || typeof txtDiversosParaValores !== "function") return null;
+    const l = txtDiversosParaValores(fonteDiversos.diversos || []);
+    return l.length === 1 && Array.isArray(l[0].etapasPgto) && l[0].etapasPgto.length ? l[0].etapasPgto : null;
+  })();
 
   // ── Estados principais ──
   const [incluirImposto, setIncluirImposto] = useState(temImpostoOrc);   // começa marcado se orçamento tem imposto
@@ -3289,6 +3320,7 @@ function ModalConfirmarGanho({ orc, onClose, onConfirmar, indiceVersao, aoTrocar
     const totalCalc = Math.round(propAtual * (1 - descBase/100) * 100) / 100;
     descAplicadoRef.current = descBase;
     setTotalFechado(totalCalc);
+    if (divisaoPgto) { setParcelas(orcParcelasDasEtapas(divisaoPgto, totalCalc)); setModoEtapas(true); return; }
     setParcelas(gerarParcelasIguais(qtdBase, totalCalc, "Parcela"));
     setModoEtapas(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -3308,6 +3340,8 @@ function ModalConfirmarGanho({ orc, onClose, onConfirmar, indiceVersao, aoTrocar
       const novoTotal = Math.round(propAtual * (1 - descBase/100) * 100) / 100;
       descAplicadoRef.current = descBase;
       setTotalFechado(novoTotal);
+      // dividido em etapas na proposta: as parcelas já saem por etapa
+      if (divisaoPgto) { setParcelas(orcParcelasDasEtapas(divisaoPgto, novoTotal)); setModoEtapas(true); return; }
       setParcelas(gerarParcelasIguais(qtdBase, novoTotal, "Parcela"));
       return;
     }
@@ -5621,7 +5655,12 @@ function BlocoFormaPagamentoView({ formaPagamento, valorArq, valorEng, incluiArq
     // Marcenaria entra como linha fixa no fim da tabela (não é etapa da arq).
     const etapas = [...(etapaCfg.etapas || []).filter(e => !e.marc),
       ...(incluiMarc ? [{ id: 'marc', nome: 'Projeto de Marcenaria', pct: 0, marc: true }] : []),
-      ...listaDiv.map(d => ({ id: 'div:' + d.id, nome: d.nome, pct: 0, marc: true, div: true, valorFixo: Number(d.valor) || 0 }))];
+      ...listaDiv.flatMap(d => {
+        const partes = typeof txtEtapasDoDiverso === "function" ? txtEtapasDoDiverso(d) : [];
+        if (!partes.length) return [{ id: 'div:' + d.id, nome: d.nome, pct: 0, marc: true, div: true, valorFixo: Number(d.valor) || 0 }];
+        const so = !incluiArq && !incluiEng && !incluiMarc && listaDiv.length === 1;
+        return partes.map((p, i) => ({ id: 'div:' + d.id + ':' + i, nome: so ? p.nome : `${d.nome} — ${p.nome}`, pct: 0, pctDiv: p.pct, marc: true, div: true, valorFixo: p.valor }));
+      })];
     const isoladasArr = etapaCfg.isoladas || [];
     const isoladasSet = new Set(isoladasArr);
     // Patch 1: novos parâmetros (defaults 5/2 etapa a etapa, 10/4 etapas completas)
@@ -5724,8 +5763,8 @@ function BlocoFormaPagamentoView({ formaPagamento, valorArq, valorEng, incluiArq
                   {et.eng && <span style={{ fontSize: 10, color: '#9ca3af' }}> · Estrutural · Elétrico · Hidrossanitário</span>}
                   {et.marc && !et.div && <span style={{ fontSize: 10, color: '#9ca3af' }}> · Composição interna · Materiais · Iluminação</span>}
                 </span>
-                <span style={{ textAlign: 'center', color: fixa ? '#9ca3af' : '#6b7280' }}>
-                  {fixa ? '—' : `${et.pct}%`}
+                <span style={{ textAlign: 'center', color: fixa && et.pctDiv == null ? '#9ca3af' : '#6b7280' }}>
+                  {et.pctDiv != null ? `${String(et.pctDiv).replace('.', ',')}%` : fixa ? '—' : `${et.pct}%`}
                 </span>
                 <span style={{ textAlign: 'right', fontWeight: 500 }}>
                   {fmtBRL(Math.round(valor * 100) / 100)}
@@ -5740,7 +5779,7 @@ function BlocoFormaPagamentoView({ formaPagamento, valorArq, valorEng, incluiArq
             fontSize: 13, color: '#111', alignItems: 'center',
           }}>
             <span style={{ fontWeight: 500 }}>Total</span>
-            <span style={{ textAlign: 'center', fontWeight: 500 }}>{pctTotal}%</span>
+            <span style={{ textAlign: 'center', fontWeight: 500 }}>{orcPctDoTotal(incluiArq, pctTotal, listaDiv)}</span>
             <span style={{ textAlign: 'right', fontWeight: 500 }}>
               {fmtBRL(Math.round(valorTotal * 100) / 100)}
             </span>
@@ -5939,6 +5978,8 @@ function EtapaFormaPagamento({
   // Patch 1: novos props pra "Contratação etapa a etapa" (5%/2x default)
   descEtapa, setDescEtapa, parcEtapa, setParcEtapa,
   modalidadesEtapa, setModalidadesEtapa,
+  // Divide um serviço diverso em etapas de pagamento: (id, [{ nome, pct }])
+  aoDividirDiverso,
   resetValoresPagamento, // Callback opcional: chamado quando muda forma exclusiva
   // Callbacks de navegação
   onVoltar, onContinuar,
@@ -5954,6 +5995,34 @@ function EtapaFormaPagamento({
   // Coluna "Apenas ...": a primeira parte incluída (Arq, senão Eng, senão Marcenaria, senão o 1º diverso)
   const valorApenas = incluiArq ? valorArq : incluiEng ? valorEng : incluiMarc ? valorMarc : (listaDiv.length ? (Number(listaDiv[0].valor) || 0) : 0);
   const qtdPartes = [incluiArq, incluiEng, incluiMarc].filter(Boolean).length + listaDiv.length;
+  // etapas de pagamento de cada diverso (dividido = várias linhas)
+  const linhasDoDiverso = (d) => Math.max(1, (Array.isArray(d.etapasPgto) ? d.etapasPgto.length : 0));
+  const qtdLinhasDiv = listaDiv.reduce((s, d) => s + linhasDoDiverso(d), 0);
+  const divisaoErrada = listaDiv.find(d => Array.isArray(d.etapasPgto) && d.etapasPgto.length
+    && Math.abs(d.etapasPgto.reduce((s, p) => s + (Number(p.pct) || 0), 0) - 100) > 0.01);
+  // Pedido para a IA: "quebra em entrada 20%, 40% na conclusão da documentação…"
+  const iaOkFP = typeof useIaDisponivel === "function" ? useIaDisponivel() : false;
+  const [pedidoFP, setPedidoFP] = useState("");
+  const [iaFP, setIaFP] = useState(null); // { ocupado } | { ok, mensagem, duvida } | { erro }
+  async function pedirIAPagamento() {
+    const texto = String(pedidoFP || "").trim();
+    if (!texto || (iaFP && iaFP.ocupado)) return;
+    setIaFP({ ocupado: true });
+    try {
+      const linhas = [
+        ...etapas.filter(e => !e.eng && incluiArq).map(e => ({ id: String(e.id), tipo: "etapa_arquitetura", nome: e.nome, pct: e.pct })),
+        ...(incluiEng ? [{ id: "eng", tipo: "fixa", nome: "Engenharia", valor: valorEng }] : []),
+        ...(incluiMarc ? [{ id: "marc", tipo: "fixa", nome: "Projeto de Marcenaria", valor: valorMarc }] : []),
+        ...listaDiv.map(d => ({ id: "div:" + d.id, tipo: "servico", nome: d.nome, valor: Number(d.valor) || 0, etapas: d.etapasPgto || [] })),
+      ];
+      const r = await api.ia.comandoPagamento({ pedido: texto, linhas });
+      const d = (r && r.pagamento) || {};
+      (d.etapasArquitetura || []).forEach(x => { const e = etapas.find(et => String(et.id) === String(x.id)); if (e && typeof atualizarEtapaPct === "function") atualizarEtapaPct(e.id, x.pct); });
+      (d.divisoes || []).forEach(x => { if (typeof aoDividirDiverso === "function" && /^div:/.test(x.linhaId)) aoDividirDiverso(x.linhaId.slice(4), x.etapas || []); });
+      setIaFP({ ok: true, mensagem: d.mensagem || "Pronto. Confira os percentuais.", duvida: d.duvida || "" });
+      setPedidoFP("");
+    } catch (e) { setIaFP({ erro: (e && e.message) || "A IA não conseguiu entender o pedido." }); }
+  }
 
   // ── Tela 1: Seleção de formas ─────────────────────────────────
   function toggleForma(formaId) {
@@ -6309,7 +6378,7 @@ function EtapaFormaPagamento({
     let qtdEtapasMostradas = 0;
     if (temIso) {
       if (incluiMarc) { valorTotal += valorMarc; qtdEtapasMostradas++; }
-      valorTotal += valorDiv; qtdEtapasMostradas += listaDiv.length;
+      valorTotal += valorDiv; qtdEtapasMostradas += qtdLinhasDiv;
       etapas.forEach(e => {
         // Patch (Toggle Arq/Eng): respeita incluiArq/incluiEng também aqui
         if (e.eng && !incluiEng) return;
@@ -6334,7 +6403,7 @@ function EtapaFormaPagamento({
       });
       valorTotal = (incluiArq ? valorArq : 0) + (incluiEng ? valorEng : 0) + (incluiMarc ? valorMarc : 0) + valorDiv;
       if (incluiMarc) qtdEtapasMostradas++;
-      qtdEtapasMostradas += listaDiv.length;
+      qtdEtapasMostradas += qtdLinhasDiv;
     }
 
     // Patch: decide quais blocos de configuração mostrar baseado na quantidade
@@ -6365,6 +6434,22 @@ function EtapaFormaPagamento({
         <div style={S.perguntaSub}>
           Defina o percentual de cada etapa do projeto. <strong style={{ color: '#111' }}>Todas aparecem por padrão.</strong> Desmarque pra excluir alguma da proposta.
         </div>
+
+        {iaOkFP && (
+          <div data-vk-fp-ia style={{ display: 'grid', gap: 6, background: '#f8fafc', border: '1px solid #e5e7eb', borderRadius: 12, padding: '10px 12px', marginBottom: 14 }}>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+              <textarea data-vk-fp-ia-pedido rows={2} value={pedidoFP} placeholder="Digite como quer dividir o pagamento, a IA ajusta as etapas e os percentuais"
+                onChange={e => setPedidoFP(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); pedirIAPagamento(); } }}
+                style={{ flex: 1, minWidth: 0, boxSizing: 'border-box', padding: '8px 10px', border: '1px solid #d1d5db', borderRadius: 8, fontSize: 13, fontFamily: 'inherit', resize: 'vertical', minHeight: 40, lineHeight: 1.4 }} />
+              <button type="button" data-vk-fp-ia-enviar onClick={pedirIAPagamento} disabled={!String(pedidoFP).trim() || !!(iaFP && iaFP.ocupado)}
+                style={{ padding: '9px 14px', borderRadius: 10, border: '1px solid #0474f4', background: String(pedidoFP).trim() ? '#0474f4' : '#93c5fd', color: '#fff', fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap' }}>
+                {iaFP && iaFP.ocupado ? 'Pensando…' : 'Aplicar'}</button>
+            </div>
+            {iaFP && iaFP.ok && <div data-vk-fp-ia-msg style={{ fontSize: 12.5, color: '#047857' }}>{iaFP.mensagem}</div>}
+            {iaFP && iaFP.ok && iaFP.duvida && <div style={{ fontSize: 12.5, color: '#b45309' }}>{iaFP.duvida}</div>}
+            {iaFP && iaFP.erro && <div style={{ fontSize: 12.5, color: '#b91c1c' }}>{iaFP.erro}</div>}
+          </div>
+        )}
 
         <div style={{ border: '2px solid #d1d5db', borderRadius: 14, padding: '4px 0', background: '#fff', marginBottom: 16 }}>
           <div className="vk-fp-etapa-header">
@@ -6435,20 +6520,60 @@ function EtapaFormaPagamento({
               <span></span>
             </div>
           )}
-          {/* Diversos: linhas fixas, uma por serviço */}
-          {listaDiv.map(d => (
-            <div key={d.id} className="vk-fp-etapa-row incluida eng" data-vk-fp-etapa-diverso={d.id}>
-              <span className="vk-fp-checkbox" style={{ opacity: 0.5, cursor: 'default' }} title="Incluído — tire em Diversos no orçamento">
-                <span className="vk-fp-checkbox-inner">✓</span>
-              </span>
-              <span>
-                <input type="text" className="vk-fp-etapa-nome" value={d.nome} readOnly />
-              </span>
-              <span style={{ textAlign: 'center', color: '#d1d5db' }}>—</span>
-              <span className="vk-fp-etapa-valor">{fmtBRL_FP(Math.round((Number(d.valor) || 0) * 100) / 100)}</span>
-              <span></span>
-            </div>
-          ))}
+          {/* Diversos: uma linha por serviço, ou dividido em etapas de pagamento */}
+          {listaDiv.map(d => {
+            const partes = Array.isArray(d.etapasPgto) ? d.etapasPgto : [];
+            const dividir = (novas) => { if (typeof aoDividirDiverso === 'function') aoDividirDiverso(d.id, novas); };
+            if (!partes.length) return (
+              <div key={d.id} className="vk-fp-etapa-row incluida eng" data-vk-fp-etapa-diverso={d.id}>
+                <span className="vk-fp-checkbox" style={{ opacity: 0.5, cursor: 'default' }} title="Incluído — tire em Diversos no orçamento">
+                  <span className="vk-fp-checkbox-inner">✓</span>
+                </span>
+                <span>
+                  <input type="text" className="vk-fp-etapa-nome" value={d.nome} readOnly />
+                  {typeof aoDividirDiverso === 'function' && (
+                    <button type="button" data-vk-fp-dividir={d.id} onClick={() => dividir([{ nome: 'Entrada', pct: 50 }, { nome: 'Conclusão do serviço', pct: 50 }])}
+                      style={{ background: 'none', border: 'none', padding: '0 4px', color: '#0474f4', fontSize: 11.5, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}>Dividir em etapas</button>
+                  )}
+                </span>
+                <span style={{ textAlign: 'center', color: '#d1d5db' }}>—</span>
+                <span className="vk-fp-etapa-valor">{fmtBRL_FP(Math.round((Number(d.valor) || 0) * 100) / 100)}</span>
+                <span></span>
+              </div>
+            );
+            const calc = typeof txtEtapasDoDiverso === 'function' ? txtEtapasDoDiverso(d) : partes;
+            const soma = Math.round(partes.reduce((s, p) => s + (Number(p.pct) || 0), 0) * 100) / 100;
+            return (
+              <div key={d.id} data-vk-fp-etapa-diverso={d.id} data-vk-fp-dividido="1">
+                <div style={{ padding: '8px 14px 2px', fontSize: 11.5, color: '#6b7280', display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                  <span><b style={{ color: '#111', fontWeight: 600 }}>{d.nome}</b> · {fmtBRL_FP(Math.round((Number(d.valor) || 0) * 100) / 100)} em etapas</span>
+                  <button type="button" data-vk-fp-juntar={d.id} onClick={() => dividir([])}
+                    style={{ background: 'none', border: 'none', padding: 0, color: '#6b7280', fontSize: 11.5, cursor: 'pointer', fontFamily: 'inherit', textDecoration: 'underline' }}>Não dividir</button>
+                </div>
+                {partes.map((p, i) => (
+                  <div key={i} className="vk-fp-etapa-row incluida" data-vk-fp-parte={i}>
+                    <span className="vk-fp-checkbox" style={{ opacity: 0.5, cursor: 'default' }}><span className="vk-fp-checkbox-inner">✓</span></span>
+                    <span>
+                      <input type="text" className="vk-fp-etapa-nome" value={p.nome} placeholder="Digite o nome da etapa"
+                        onChange={e => dividir(partes.map((x, j) => (j === i ? { ...x, nome: e.target.value } : x)))} />
+                    </span>
+                    <span style={{ textAlign: 'center', display: 'flex', justifyContent: 'center' }}>
+                      <NumStepper valor={Number(p.pct) || 0} onChange={n => dividir(partes.map((x, j) => (j === i ? { ...x, pct: n } : x)))} min={0} max={100} step={1} width={28} />
+                    </span>
+                    <span className="vk-fp-etapa-valor">{fmtBRL_FP((calc[i] && calc[i].valor) || 0)}</span>
+                    {partes.length > 1
+                      ? <span className="vk-fp-etapa-rm" onClick={() => dividir(partes.filter((_, j) => j !== i))} title="Remover etapa">×</span>
+                      : <span></span>}
+                  </div>
+                ))}
+                <div style={{ padding: '4px 14px 8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <button type="button" data-vk-fp-add-parte={d.id} onClick={() => dividir([...partes, { nome: 'Nova etapa', pct: Math.max(0, Math.round((100 - soma) * 100) / 100) }])}
+                    style={{ background: 'none', border: 'none', padding: 0, color: '#0474f4', fontSize: 11.5, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}>+ Etapa</button>
+                  <span style={{ fontSize: 11.5, fontWeight: 600, color: Math.abs(soma - 100) < 0.01 ? '#047857' : '#b45309' }}>{String(soma).replace('.', ',')}%{Math.abs(soma - 100) < 0.01 ? '' : ' — tem de somar 100%'}</span>
+                </div>
+              </div>
+            );
+          })}
 
           {/* Patch (Toggle Arq/Eng): esconde "+ Adicionar etapa" quando arq OFF,
               já que esse botão só cria etapas de arquitetura. */}
@@ -6464,7 +6589,7 @@ function EtapaFormaPagamento({
           <div className="vk-fp-etapa-total">
             <span></span>
             <span style={{ fontWeight: 600, color: '#111', fontSize: 13 }}>Total</span>
-            <span style={{ fontWeight: 600, color: '#111', fontSize: 13, textAlign: 'center' }}>{pctTotal}%</span>
+            <span style={{ fontWeight: 600, color: '#111', fontSize: 13, textAlign: 'center' }}>{orcPctDoTotal(incluiArq, pctTotal, listaDiv)}</span>
             <span style={{ fontWeight: 700, color: '#111', fontSize: 14, textAlign: 'right' }}>{fmtBRL_FP(Math.round(valorTotal * 100) / 100)}</span>
             <span></span>
           </div>
@@ -6909,6 +7034,10 @@ function EtapaFormaPagamento({
               setErroValidacao('Selecione ao menos uma forma de contratação (Apenas Arquitetura ou Pacote).');
               return;
             }
+            if (temEtapa && divisaoErrada) {
+              setErroValidacao(`As etapas de ${divisaoErrada.nome} têm de somar 100%.`);
+              return;
+            }
             // Patch 1: validação de modalidadesEtapa removida — agora as 2
             // modalidades sempre estão configuradas e o Preview decide qual
             // mostrar dinamicamente baseado em quantas etapas selecionadas.
@@ -7251,6 +7380,15 @@ function FormOrcamentoProjetoTeste({ onSalvar, orcBase, clienteNome, clienteWA, 
   const [incluiMarcenaria, setIncluiMarcenaria] = useState(orcBase?.incluiMarcenaria || false);
   // Serviços diversos (botão "Diversos"): [{ id, nome, valor, objetivo, itens, entregaveis, obs, prazo }]
   const [diversos, setDiversos] = useState(Array.isArray(orcBase?.diversos) ? orcBase.diversos : []);
+  // Divide um serviço diverso (ou o conjunto de "um valor só") em etapas de
+  // pagamento: [{ nome, pct }]. Lista vazia tira a divisão.
+  const dividirDiversoPgto = (id, partes) => setDiversos(ds => {
+    const lim = (partes || []).filter(p => p && String(p.nome || "").trim()).map(p => ({ nome: String(p.nome).trim(), pct: Math.round((Number(p.pct) || 0) * 100) / 100 }));
+    const poe = (x) => { const { etapasPgto, ...r } = x; return lim.length ? { ...r, etapasPgto: lim } : r; };
+    const tira = (x) => { const { etapasPgto, ...r } = x; return r; };
+    if (id === "conjunto") { let feito = false; return (ds || []).map(x => { if (!x || !x.valorUnico) return x; if (!feito) { feito = true; return poe(x); } return tira(x); }); }
+    return (ds || []).map(x => (x && x.id === id ? poe(x) : x));
+  });
   const [modalDiversos, setModalDiversos] = useState(false);
   const diversosValidos = txtDiversosDe({ diversos });
 
@@ -9395,7 +9533,8 @@ function FormOrcamentoProjetoTeste({ onSalvar, orcBase, clienteNome, clienteWA, 
           incluiEng={incluiEng}
           valorMarc={propostaData.calculo?.precoMarc != null ? propostaData.calculo.precoMarc : orcPrecoMarcenaria(propostaData.calculo?.precoArq)}
           incluiMarc={!!incluiMarcenaria}
-          diversos={(typeof txtDiversosParaValores === "function" ? txtDiversosParaValores(diversosValidos) : diversosValidos).map(d => ({ id: d.id, nome: d.nome, valor: Number(d.valor) || 0 }))}
+          diversos={(typeof txtDiversosParaValores === "function" ? txtDiversosParaValores(diversosValidos) : diversosValidos).map(d => ({ id: d.id, nome: d.nome, valor: Number(d.valor) || 0, ...(d.etapasPgto ? { etapasPgto: d.etapasPgto } : {}) }))}
+          aoDividirDiverso={dividirDiversoPgto}
           formasSelecionadas={formasSelecionadas}
           setFormasSelecionadas={setFormasSelecionadas}
           contratacoesSelecionadas={contratacoesSelecionadas}
