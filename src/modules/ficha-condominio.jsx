@@ -313,6 +313,7 @@ function FichaDoCondominio({ orc, cliente, escritorio, podeEditar, isMobile }) {
   const [aviso, setAviso] = useState("");
   const [abertas, setAbertas] = useState({ imovel: true });
   const [verConf, setVerConf] = useState(false);
+  const [vendoPecas, setVendoPecas] = useState(false);
   useEffect(() => {
     let vivo = true;
     if (!orc || !orc.id || typeof api === "undefined" || !api.orcamentos || !api.orcamentos.get) return;
@@ -412,15 +413,22 @@ function FichaDoCondominio({ orc, cliente, escritorio, podeEditar, isMobile }) {
 
   return (
     <div data-vk-ficha="1" style={{ display: "grid", gap: 12 }}>
+      {vendoPecas && typeof ModalPecasCondominio === "function" && (
+        <ModalPecasCondominio orc={orc} montado={montado} conf={conf} modeloId={modeloId} isMobile={isMobile} onClose={() => setVendoPecas(false)} />
+      )}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap" }}>
         <div style={{ minWidth: 0 }}>
           <div style={{ fontSize: 14, fontWeight: 700, color: "#111827" }}>Ficha do condomínio</div>
           <div style={{ fontSize: 12, color: "#4b5563", marginTop: 2 }}>{modeloNome ? `${modeloNome} · ` : ""}os dados que vão para as peças. O VICKE sugere o que já sabe; confira e grave.</div>
         </div>
-        {pode && <div style={{ display: "flex", gap: 8 }}>
-          {mudou && <button type="button" data-vk-ficha-descartar="1" style={btn} disabled={ocupado} onClick={() => { setRasc({ campos: {}, unidades: {} }); setErro(""); }}>Descartar</button>}
-          <button type="button" data-vk-ficha-gravar="1" style={btnP} disabled={!mudou || ocupado} onClick={gravar}>{ocupado ? "Gravando…" : "Gravar ficha"}</button>
-        </div>}
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          {typeof ModalPecasCondominio === "function" && (
+            <button type="button" data-vk-ficha-pecas="1" style={btn} disabled={mudou} title={mudou ? "Grave a ficha antes de gerar as peças" : ""}
+              onClick={() => setVendoPecas(true)}>Gerar peças</button>
+          )}
+          {pode && mudou && <button type="button" data-vk-ficha-descartar="1" style={btn} disabled={ocupado} onClick={() => { setRasc({ campos: {}, unidades: {} }); setErro(""); }}>Descartar</button>}
+          {pode && <button type="button" data-vk-ficha-gravar="1" style={btnP} disabled={!mudou || ocupado} onClick={gravar}>{ocupado ? "Gravando…" : "Gravar ficha"}</button>}
+        </div>
       </div>
       {alvos.length > 1 && (
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>

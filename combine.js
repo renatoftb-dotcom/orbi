@@ -89,6 +89,9 @@ const ORDER = [
   "documentacao-servico.jsx",
   // ficha-condominio.jsx: a ficha de dados das peças (instituição/incorporação)
   "ficha-condominio.jsx",
+  // pecas-condominio.jsx: gera as peças (requerimentos, instrumento, convenção,
+  // memoriais) a partir da ficha, em PDF e Word
+  "pecas-condominio.jsx",
   // revisar-fechamento.jsx: revisar serviços e parcelas de um orçamento ganho
   "revisar-fechamento.jsx",
   "servico-projeto.jsx",
