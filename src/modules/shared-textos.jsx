@@ -271,7 +271,8 @@ function txtDiversosParaValores(lista) {
   const soma = Math.round(juntos.reduce((s, x) => s + (Number(x.valor) || 0), 0) * 100) / 100;
   const nomes = juntos.map((x) => String(x.nome).trim());
   const comEtapas = juntos.find((x) => Array.isArray(x.etapasPgto) && x.etapasPgto.length);
-  return [{ id: "conjunto", nome: txtLista(nomes), valor: soma, valorUnico: true, partes: nomes, ...(comEtapas ? { etapasPgto: comEtapas.etapasPgto } : {}) },
+  return [{ id: "conjunto", nome: txtLista(nomes), valor: soma, valorUnico: true, partes: nomes,
+    ...(comEtapas ? { etapasPgto: comEtapas.etapasPgto, ...(comEtapas.mostrarModalidades ? { mostrarModalidades: true } : {}) } : {}) },
     ...l.filter((x) => !x.valorUnico)];
 }
 // Um serviço diverso dividido em etapas de pagamento ("Entrada 20%, conclusão

@@ -71132,7 +71132,8 @@ function txtDiversosParaValores(lista) {
   const soma = Math.round(juntos.reduce((s, x) => s + (Number(x.valor) || 0), 0) * 100) / 100;
   const nomes = juntos.map((x) => String(x.nome).trim());
   const comEtapas = juntos.find((x) => Array.isArray(x.etapasPgto) && x.etapasPgto.length);
-  return [{ id: "conjunto", nome: txtLista(nomes), valor: soma, valorUnico: true, partes: nomes, ...(comEtapas ? { etapasPgto: comEtapas.etapasPgto } : {}) },
+  return [{ id: "conjunto", nome: txtLista(nomes), valor: soma, valorUnico: true, partes: nomes,
+    ...(comEtapas ? { etapasPgto: comEtapas.etapasPgto, ...(comEtapas.mostrarModalidades ? { mostrarModalidades: true } : {}) } : {}) },
     ...l.filter((x) => !x.valorUnico)];
 }
 // Um serviço diverso dividido em etapas de pagamento ("Entrada 20%, conclusão
@@ -72020,7 +72021,7 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
   // nos valores, os serviços com "um valor só" saem numa linha (o escopo segue um por serviço)
   const divValCalc = (typeof txtDiversosParaValores === "function" ? txtDiversosParaValores(diversosLista) : divCalc)
     .map(d => ({ ...d, si: Number(d.valor) || 0, ci: comImposto(Number(d.valor) || 0) }));
-  const divParaPagamento = divValCalc.map(d => ({ id: d.id, nome: d.nome, valor: d.ci, ...(d.etapasPgto ? { etapasPgto: d.etapasPgto } : {}) }));
+  const divParaPagamento = divValCalc.map(d => ({ id: d.id, nome: d.nome, valor: d.ci, ...(d.etapasPgto ? { etapasPgto: d.etapasPgto } : {}), ...(d.mostrarModalidades ? { mostrarModalidades: true } : {}) }));
 
   // Recalcula totais com valores editados
   const totSIEdit   = Math.round((arqCI + engCI + marcCI + divSI) * 100) / 100;
@@ -79191,9 +79192,14 @@ function orcDividirIgual(n, total) {
 // N parcelas iguais, uma por mês a partir de hoje (ou de `hoje`, AAAA-MM-DD).
 // Só um serviço avulso, dividido em etapas de pagamento (entrada, conclusão…):
 // o pagamento é nessas etapas, sem as modalidades de parcelamento/desconto.
-function orcSoEtapasDoServico(incluiArq, incluiEng, incluiMarc, listaDiv) {
+// Com "Oferecer também parcelamento e desconto" (mostrarModalidades), as
+// modalidades voltam a aparecer.
+function orcServicoDividido(incluiArq, incluiEng, incluiMarc, listaDiv) {
   const l = listaDiv || [];
   return !incluiArq && !incluiEng && !incluiMarc && l.length === 1 && Array.isArray(l[0].etapasPgto) && l[0].etapasPgto.length > 0;
+}
+function orcSoEtapasDoServico(incluiArq, incluiEng, incluiMarc, listaDiv) {
+  return orcServicoDividido(incluiArq, incluiEng, incluiMarc, listaDiv) && !(listaDiv[0] && listaDiv[0].mostrarModalidades);
 }
 // O % da linha Total da tabela por etapa: o da arquitetura; sem arquitetura,
 // o da divisão do serviço avulso (100%), ou "—".
@@ -81756,6 +81762,7 @@ function ModalServicosDiversos({ inicial, aoSalvar, aoCancelar }) {
       obs: base.obs != null ? base.obs : cat.obs,
       prazo: base.prazo != null ? base.prazo : cat.prazo,
       etapasPgto: atual && Array.isArray(atual.etapasPgto) ? atual.etapasPgto : null,
+      mostrarModalidades: !!(atual && atual.mostrarModalidades),
     };
   }));
   const [erro, setErro] = useState("");
@@ -81809,7 +81816,7 @@ function ModalServicosDiversos({ inicial, aoSalvar, aoCancelar }) {
     aoSalvar(marcados.map((x, i) => ({
       id: x.id, nome: String(x.nome).trim(), valor: unico ? (i === 0 ? vTotal : 0) : orcParseValorDiverso(x.valor),
       ...(unico ? { valorUnico: true } : {}),
-      ...(x.etapasPgto && x.etapasPgto.length ? { etapasPgto: x.etapasPgto } : {}),
+      ...(x.etapasPgto && x.etapasPgto.length ? { etapasPgto: x.etapasPgto, ...(x.mostrarModalidades ? { mostrarModalidades: true } : {}) } : {}),
       objetivo: String(x.objetivo || "").trim(), itens: linhas(x.itensTxt), entregaveis: linhas(x.entregaveisTxt),
       obs: String(x.obs || "").trim(), prazo: String(x.prazo || "").trim(),
     })));
@@ -82217,7 +82224,7 @@ function ModalConfirmarGanho({ orc, onClose, onConfirmar, indiceVersao, aoTrocar
   const divisaoPgto = (() => {
     if (baseArq > 0 || baseEng > 0 || baseMarcSo > 0 || typeof txtDiversosParaValores !== "function") return null;
     const l = txtDiversosParaValores(fonteDiversos.diversos || []);
-    return l.length === 1 && Array.isArray(l[0].etapasPgto) && l[0].etapasPgto.length ? l[0].etapasPgto : null;
+    return l.length === 1 && Array.isArray(l[0].etapasPgto) && l[0].etapasPgto.length && !l[0].mostrarModalidades ? l[0].etapasPgto : null;
   })();
 
   // ── Estados principais ──
@@ -85072,6 +85079,8 @@ function EtapaFormaPagamento({
   modalidadesEtapa, setModalidadesEtapa,
   // Divide um serviço diverso em etapas de pagamento: (id, [{ nome, pct }])
   aoDividirDiverso,
+  // Serviço dividido: (id, true/false) oferecer também parcelamento e desconto
+  aoModalidadesDiverso,
   resetValoresPagamento, // Callback opcional: chamado quando muda forma exclusiva
   // Callbacks de navegação
   onVoltar, onContinuar,
@@ -85105,12 +85114,15 @@ function EtapaFormaPagamento({
         ...etapas.filter(e => !e.eng && incluiArq).map(e => ({ id: String(e.id), tipo: "etapa_arquitetura", nome: e.nome, pct: e.pct })),
         ...(incluiEng ? [{ id: "eng", tipo: "fixa", nome: "Engenharia", valor: valorEng }] : []),
         ...(incluiMarc ? [{ id: "marc", tipo: "fixa", nome: "Projeto de Marcenaria", valor: valorMarc }] : []),
-        ...listaDiv.map(d => ({ id: "div:" + d.id, tipo: "servico", nome: d.nome, valor: Number(d.valor) || 0, etapas: d.etapasPgto || [] })),
+        ...listaDiv.map(d => ({ id: "div:" + d.id, tipo: "servico", nome: d.nome, valor: Number(d.valor) || 0, etapas: d.etapasPgto || [],
+          ...(d.etapasPgto && d.etapasPgto.length ? { parcelamentoEDesconto: !!d.mostrarModalidades } : {}) })),
       ];
       const r = await api.ia.comandoPagamento({ pedido: texto, linhas });
       const d = (r && r.pagamento) || {};
       (d.etapasArquitetura || []).forEach(x => { const e = etapas.find(et => String(et.id) === String(x.id)); if (e && typeof atualizarEtapaPct === "function") atualizarEtapaPct(e.id, x.pct); });
       (d.divisoes || []).forEach(x => { if (typeof aoDividirDiverso === "function" && /^div:/.test(x.linhaId)) aoDividirDiverso(x.linhaId.slice(4), x.etapas || []); });
+      // depois da divisão: oferecer ou não parcelamento e desconto
+      (d.modalidades || []).forEach(x => { if (typeof aoModalidadesDiverso === "function" && /^div:/.test(x.linhaId)) aoModalidadesDiverso(x.linhaId.slice(4), !!x.mostrar); });
       setIaFP({ ok: true, mensagem: d.mensagem || "Pronto. Confira os percentuais.", duvida: d.duvida || "" });
       setPedidoFP("");
     } catch (e) { setIaFP({ erro: (e && e.message) || "A IA não conseguiu entender o pedido." }); }
@@ -85501,6 +85513,7 @@ function EtapaFormaPagamento({
     // Patch: decide quais blocos de configuração mostrar baseado na quantidade
     // de etapas que vão aparecer pro cliente. Espelha a lógica do Preview.
     const soEtapasServico        = orcSoEtapasDoServico(incluiArq, incluiEng, incluiMarc, listaDiv);
+    const servicoDividido        = orcServicoDividido(incluiArq, incluiEng, incluiMarc, listaDiv);
     const mostraEtapaUnica       = qtdEtapasMostradas >= 1 && !soEtapasServico;
     const mostraEtapasCompletas  = qtdEtapasMostradas >= 2 && !soEtapasServico;
     // Quando só 1 etapa marcada, o "Contratação etapa a etapa" mostra o valor
@@ -85688,9 +85701,16 @@ function EtapaFormaPagamento({
           </div>
         </div>
 
+        {servicoDividido && typeof aoModalidadesDiverso === 'function' && (
+          <label data-vk-fp-mostrar-modalidades="1" style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 16, fontSize: 13, color: '#111', cursor: 'pointer' }}>
+            <input type="checkbox" checked={!soEtapasServico} onChange={e => aoModalidadesDiverso(listaDiv[0].id, e.target.checked)}
+              style={{ width: 16, height: 16, margin: 0, accentColor: '#111827', cursor: 'pointer' }} />
+            Oferecer também parcelamento e desconto na proposta
+          </label>
+        )}
         {soEtapasServico ? (
-          <div data-vk-fp-so-etapas="1" style={{ marginTop: 16, marginBottom: 8, fontSize: 13, color: '#4b5563', lineHeight: 1.5 }}>
-            O cliente paga nas etapas acima, sem parcelamento nem desconto. Para oferecer parcelamento, clique em "Não dividir".
+          <div data-vk-fp-so-etapas="1" style={{ marginTop: 8, marginBottom: 8, fontSize: 13, color: '#4b5563', lineHeight: 1.5 }}>
+            O cliente paga nas etapas acima, sem parcelamento nem desconto.
           </div>
         ) : (
         <div style={{ marginTop: 16, marginBottom: 8, fontSize: 13, color: '#6b7280', lineHeight: 1.5 }}>
@@ -86483,10 +86503,16 @@ function FormOrcamentoProjetoTeste({ onSalvar, orcBase, clienteNome, clienteWA, 
   // pagamento: [{ nome, pct }]. Lista vazia tira a divisão.
   const dividirDiversoPgto = (id, partes) => setDiversos(ds => {
     const lim = (partes || []).filter(p => p && String(p.nome || "").trim()).map(p => ({ nome: String(p.nome).trim(), pct: Math.round((Number(p.pct) || 0) * 100) / 100 }));
-    const poe = (x) => { const { etapasPgto, ...r } = x; return lim.length ? { ...r, etapasPgto: lim } : r; };
-    const tira = (x) => { const { etapasPgto, ...r } = x; return r; };
+    const poe = (x) => { const { etapasPgto, mostrarModalidades, ...r } = x; return lim.length ? { ...r, etapasPgto: lim, ...(mostrarModalidades ? { mostrarModalidades } : {}) } : r; };
+    const tira = (x) => { const { etapasPgto, mostrarModalidades, ...r } = x; return r; };
     if (id === "conjunto") { let feito = false; return (ds || []).map(x => { if (!x || !x.valorUnico) return x; if (!feito) { feito = true; return poe(x); } return tira(x); }); }
     return (ds || []).map(x => (x && x.id === id ? poe(x) : x));
+  });
+  // Serviço dividido em etapas: oferecer também parcelamento e desconto (padrão: não)
+  const modalidadesDiversoPgto = (id, mostrar) => setDiversos(ds => {
+    const muda = (x) => { const { mostrarModalidades, ...r } = x; return mostrar ? { ...r, mostrarModalidades: true } : r; };
+    if (id === "conjunto") { const i = (ds || []).findIndex(x => x && x.valorUnico && Array.isArray(x.etapasPgto) && x.etapasPgto.length); return (ds || []).map((x, j) => (j === i ? muda(x) : x)); }
+    return (ds || []).map(x => (x && x.id === id ? muda(x) : x));
   });
   const [modalDiversos, setModalDiversos] = useState(false);
   const diversosValidos = txtDiversosDe({ diversos });
@@ -88632,8 +88658,9 @@ function FormOrcamentoProjetoTeste({ onSalvar, orcBase, clienteNome, clienteWA, 
           incluiEng={incluiEng}
           valorMarc={propostaData.calculo?.precoMarc != null ? propostaData.calculo.precoMarc : orcPrecoMarcenaria(propostaData.calculo?.precoArq)}
           incluiMarc={!!incluiMarcenaria}
-          diversos={(typeof txtDiversosParaValores === "function" ? txtDiversosParaValores(diversosValidos) : diversosValidos).map(d => ({ id: d.id, nome: d.nome, valor: Number(d.valor) || 0, ...(d.etapasPgto ? { etapasPgto: d.etapasPgto } : {}) }))}
+          diversos={(typeof txtDiversosParaValores === "function" ? txtDiversosParaValores(diversosValidos) : diversosValidos).map(d => ({ id: d.id, nome: d.nome, valor: Number(d.valor) || 0, ...(d.etapasPgto ? { etapasPgto: d.etapasPgto } : {}), ...(d.mostrarModalidades ? { mostrarModalidades: true } : {}) }))}
           aoDividirDiverso={dividirDiversoPgto}
+          aoModalidadesDiverso={modalidadesDiversoPgto}
           formasSelecionadas={formasSelecionadas}
           setFormasSelecionadas={setFormasSelecionadas}
           contratacoesSelecionadas={contratacoesSelecionadas}

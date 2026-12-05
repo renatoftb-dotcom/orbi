@@ -459,7 +459,7 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
   // nos valores, os serviços com "um valor só" saem numa linha (o escopo segue um por serviço)
   const divValCalc = (typeof txtDiversosParaValores === "function" ? txtDiversosParaValores(diversosLista) : divCalc)
     .map(d => ({ ...d, si: Number(d.valor) || 0, ci: comImposto(Number(d.valor) || 0) }));
-  const divParaPagamento = divValCalc.map(d => ({ id: d.id, nome: d.nome, valor: d.ci, ...(d.etapasPgto ? { etapasPgto: d.etapasPgto } : {}) }));
+  const divParaPagamento = divValCalc.map(d => ({ id: d.id, nome: d.nome, valor: d.ci, ...(d.etapasPgto ? { etapasPgto: d.etapasPgto } : {}), ...(d.mostrarModalidades ? { mostrarModalidades: true } : {}) }));
 
   // Recalcula totais com valores editados
   const totSIEdit   = Math.round((arqCI + engCI + marcCI + divSI) * 100) / 100;
