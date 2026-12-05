@@ -177,13 +177,19 @@ function cpNumeroDoContrato(orc) {
 // Condições escritas pelo escritório (e redigidas com a IA) entram no
 // contrato: num item novo da cláusula indicada, no lugar de um item que
 // substituem, ou numa cláusula nova, antes do foro.
-// condicoes: [{ id, clausula, titulo, substitui, texto }]
+// condicoes: [{ id, clausula, titulo, substitui, texto, remover? }]
+// remover: tira do contrato o item `substitui` da cláusula (pedido do cliente)
 const cpNorm = (t) => cpTexto(t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ");
 function cpAplicarCondicoes(cl, condicoes) {
   const lista = cl.map((x) => ({ ...x, itens: [...x.itens] }));
-  for (const c of (condicoes || []).filter((x) => x && cpTexto(x.texto))) {
+  for (const c of (condicoes || []).filter((x) => x && (cpTexto(x.texto) || (x.remover && cpTexto(x.substitui))))) {
     const texto = cpTexto(c.texto);
     const alvo = cpTexto(c.clausula) ? lista.find((x) => cpNorm(x.nome) === cpNorm(c.clausula)) : null;
+    if (c.remover) {
+      const onde = alvo ? [alvo] : lista;
+      for (const x of onde) { const i = x.itens.findIndex((t) => cpNorm(t) === cpNorm(c.substitui)); if (i >= 0) { x.itens.splice(i, 1); break; } }
+      continue;
+    }
     if (alvo) {
       const i = cpTexto(c.substitui) ? alvo.itens.findIndex((t) => cpNorm(t) === cpNorm(c.substitui)) : -1;
       if (i >= 0) alvo.itens[i] = texto; else alvo.itens.push(texto);
@@ -195,7 +201,57 @@ function cpAplicarCondicoes(cl, condicoes) {
     const foro = lista.findIndex((x) => cpNorm(x.nome) === "do foro");
     lista.splice(foro >= 0 ? foro : lista.length, 0, { nome, itens: [texto] });
   }
-  return lista;
+  return lista.filter((x) => x.itens.length || x.tabela);
+}
+
+// ── Versões do contrato ──
+// Depois de gerado e enviado, o cliente pede mudanças: a versão atual fica
+// guardada como estava (o documento inteiro, para sair igual em PDF/Word) e
+// a nova recebe as alterações. contrato.versao: nº da atual (1 se não tem);
+// contrato.versoes: [{ versao, documento, condicoes, data, geradoEm,
+// substituidaEm, motivo }] — as anteriores, da mais antiga à mais nova.
+const CP_MAX_VERSOES = 12;
+function cpNovaVersao(contrato, documento, motivo, agora) {
+  const c = contrato || {};
+  const v = Number(c.versao) || 1;
+  const quando = agora || new Date().toISOString();
+  const { faltaCliente, faltaEscritorio, ...doc } = documento || {};
+  const guardada = { versao: v, documento: doc, condicoes: c.condicoes || [], data: c.data || "", geradoEm: c.geradoEm || "",
+    substituidaEm: quando, motivo: cpTexto(motivo).slice(0, 600) };
+  const versoes = [...(Array.isArray(c.versoes) ? c.versoes : []), guardada].slice(-CP_MAX_VERSOES);
+  return { ...c, versao: v + 1, versoes, alteradoEm: quando, motivo: cpTexto(motivo).slice(0, 600), pendenteGerar: true };
+}
+// O que mudou da versão anterior para a atual: condições novas, alteradas e retiradas
+function cpMudancasDaVersao(atuais, anteriores) {
+  const ant = new Map((anteriores || []).filter(Boolean).map((c) => [c.id, c]));
+  const at = new Set((atuais || []).filter(Boolean).map((c) => c.id));
+  const marca = {};
+  for (const c of (atuais || []).filter(Boolean)) {
+    const a = ant.get(c.id);
+    if (!a) marca[c.id] = "nova";
+    else if (cpNorm(a.texto) !== cpNorm(c.texto) || !!a.remover !== !!c.remover) marca[c.id] = "alterada";
+  }
+  const retiradas = [...ant.values()].filter((c) => !at.has(c.id));
+  return { marca, retiradas };
+}
+// Inclui as sugestões da IA nas condições: a que substitui o texto de uma
+// condição já incluída troca aquela condição (não empilha); a que tira um
+// item que veio de uma condição tira a condição.
+function cpIncluirPropostas(condicoes, propostas, idBase) {
+  let lista = (condicoes || []).filter(Boolean).map((c) => ({ ...c }));
+  let n = 0;
+  (propostas || []).forEach((p, i) => {
+    const texto = cpTexto(p.texto);
+    if (!texto && !(p.remover && cpTexto(p.substitui))) return;
+    const j = cpTexto(p.substitui) ? lista.findIndex((c) => !c.remover && cpNorm(c.texto) === cpNorm(p.substitui)) : -1;
+    if (j >= 0) {
+      if (p.remover) lista = lista.filter((_, k) => k !== j); else lista[j] = { ...lista[j], texto };
+      n++; return;
+    }
+    lista.push({ id: `${idBase || "cd"}${i}`, clausula: p.clausula || "", titulo: p.titulo || "", substitui: p.substitui || "", texto: p.remover ? "" : texto, ...(p.remover ? { remover: true } : {}) });
+    n++;
+  });
+  return { condicoes: lista, n };
 }
 
 // O documento, no formato que ContratoDocumento (contratos-obra.jsx) desenha
@@ -325,7 +381,7 @@ function cpHojeIso() {
 
 // Janela do contrato: documento + PDF + Word. `aoGuardar(orc)` grava a data
 // do contrato no orçamento (para reabrir igual); sem ele, só mostra.
-function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile }) {
+function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile, iniciarAlteracao }) {
   const cliente = ((data && data.clientes) || []).find((c) => c && c.id === (orc && orc.clienteId)) || null;
   const escritorio = (data && data.escritorio) || {};
   const [dataAss, setDataAss] = useState(() => cpTexto(orc && orc.contrato && orc.contrato.data) || cpHojeIso());
@@ -337,17 +393,35 @@ function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile }) {
   const docRef = useRef(null);
   // condições do escritório (redigidas com a IA): ficam em orc.contrato.condicoes
   const [condicoes, setCondicoes] = useState(() => ((orc && orc.contrato && orc.contrato.condicoes) || []).filter(Boolean));
-  const [painel, setPainel] = useState(false);
+  const ctAtual = (orc && orc.contrato) || {};
+  const versaoAtual = Number(ctAtual.versao) || 1;
+  const versoes = Array.isArray(ctAtual.versoes) ? ctAtual.versoes : [];
+  // alteração pedida pelo cliente depois de gerado: a 1ª mudança abre a versão nova
+  const podeAlterar = typeof aoGuardar === "function" && !!ctAtual.geradoEm;
+  const [alterando, setAlterando] = useState(() => !!iniciarAlteracao && typeof aoGuardar === "function" && !!(orc && orc.contrato && orc.contrato.geradoEm));
+  const versionadoRef = useRef(false);
+  const [verVersao, setVerVersao] = useState(0);   // 0 = a atual
+  const [editando, setEditando] = useState(null);  // { id, texto }
+  const [painel, setPainel] = useState(() => !!iniciarAlteracao);
   // conversa com a IA: [{ autor: "voce", texto } | { autor: "ia", mensagem, observacoes, propostas } | { autor: "ia", erro }]
   const [conversa, setConversa] = useState([]);
   const [entrada, setEntrada] = useState("");
   const [pensando, setPensando] = useState(false);
   const fimRef = useRef(null);
   const iaOk = typeof useIaDisponivel === "function" ? useIaDisponivel() : false;
-  const d = montarContratoDoProjeto(orc, { cliente, escritorio, dataAssinatura: dataAss, assinante, testemunhas, condicoes });
+  const dBase = montarContratoDoProjeto(orc, { cliente, escritorio, dataAssinatura: dataAss, assinante, testemunhas, condicoes });
+  const d = versaoAtual > 1 && dBase.numeroContrato ? { ...dBase, numeroContrato: `${dBase.numeroContrato} — versão ${versaoAtual}` } : dBase;
+  const antiga = verVersao ? versoes.find((v) => v.versao === verVersao) || null : null;
+  const dMostra = antiga && antiga.documento ? { ...antiga.documento, faltaCliente: [], faltaEscritorio: [] } : d;
+  const anterior = versoes.length ? versoes[versoes.length - 1] : null;
+  const mud = versaoAtual > 1 && anterior ? cpMudancasDaVersao(condicoes, anterior.condicoes) : { marca: {}, retiradas: [] };
+  const motivoDaAlteracao = () => { const m = conversa.find((x) => x.autor === "voce"); return m ? m.texto : "Alteração feita à mão"; };
   const gravarCondicoes = (novas) => {
     setCondicoes(novas);
-    if (typeof aoGuardar === "function" && orc) aoGuardar({ ...orc, contrato: { ...(orc.contrato || {}), condicoes: novas } });
+    if (typeof aoGuardar !== "function" || !orc) return;
+    let ct = orc.contrato || {};
+    if (alterando && !versionadoRef.current) { ct = cpNovaVersao(ct, d, motivoDaAlteracao()); versionadoRef.current = true; }
+    aoGuardar({ ...orc, contrato: { ...ct, condicoes: novas } });
   };
   const paraIA = () => ({
     clausulas: d.clausulas.map((c) => ({ nome: String(c.titulo || "").split(" — ").slice(1).join(" — "), itens: c.itens.map((t) => String(t).replace(/^\d+\.\d+\.\s*/, "")) })),
@@ -362,11 +436,11 @@ function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile }) {
     if (!texto || pensando) return;
     const historico = conversa.filter((m) => m.autor === "voce").map((m) => m.texto);
     // com sugestões na mesa, a mensagem é um ajuste delas (com as edições feitas à mão)
-    const rascunho = ultima ? ultima.propostas.filter((p) => p.incluir && cpTexto(p.texto)).map(({ clausula, titulo, substitui, texto: t }) => ({ clausula, titulo, substitui, texto: t })) : [];
+    const rascunho = ultima ? ultima.propostas.filter((p) => p.incluir && (cpTexto(p.texto) || p.remover)).map(({ clausula, titulo, substitui, texto: t, remover }) => ({ clausula, titulo, substitui, texto: t, remover: !!remover })) : [];
     setConversa((cv) => [...cv, { autor: "voce", texto }]);
     setEntrada(""); setPensando(true);
     try {
-      const r = await api.ia.comandoContrato({ pedido: texto, ...paraIA(), ...(rascunho.length ? { rascunho, historico } : {}) });
+      const r = await api.ia.comandoContrato({ pedido: texto, ...paraIA(), ...(rascunho.length ? { rascunho, historico } : {}), ...(alterando ? { alteracao: true } : {}) });
       const c = (r && r.contrato) || {};
       const rodada = conversa.length;
       setConversa((cv) => [...cv, { autor: "ia", mensagem: c.mensagem || "", observacoes: c.observacoes || "",
@@ -376,12 +450,12 @@ function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile }) {
   };
   useEffect(() => { if (fimRef.current && fimRef.current.scrollIntoView) fimRef.current.scrollIntoView({ block: "nearest" }); }, [conversa.length, pensando]);
   const incluir = () => {
-    const novas = ((ultima && ultima.propostas) || []).filter((p) => p.incluir && cpTexto(p.texto))
-      .map((p, i) => ({ id: "cd" + Date.now().toString(36) + i, clausula: p.clausula, titulo: p.titulo, substitui: p.substitui, texto: cpTexto(p.texto) }));
-    if (!novas.length) return;
-    gravarCondicoes([...condicoes, ...novas]);
+    const r = cpIncluirPropostas(condicoes, ((ultima && ultima.propostas) || []).filter((p) => p.incluir), "cd" + Date.now().toString(36));
+    if (!r.n) return;
+    const novaVersao = alterando && !versionadoRef.current;
+    gravarCondicoes(r.condicoes);
     setConversa((cv) => [...cv.map((m, i) => (i === iUltima ? { ...m, incluidas: true } : m)),
-      { autor: "ia", mensagem: `${novas.length === 1 ? "Incluí 1 condição" : `Incluí ${novas.length} condições`} no contrato.`, incluido: true }]);
+      { autor: "ia", mensagem: `${r.n === 1 ? "1 mudança aplicada" : `${r.n} mudanças aplicadas`} no contrato${novaVersao ? ` — agora é a versão ${versaoAtual + 1}; a versão ${versaoAtual} ficou guardada` : ""}.`, incluido: true }]);
   };
 
   // trava a rolagem da página de trás
@@ -395,22 +469,22 @@ function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile }) {
     if (typeof aoGuardar !== "function" || !orc) return;
     const atual = orc.contrato || {};
     // gerado de novo depois de revisar o fechamento: deixa de estar desatualizado
-    const novo = { ...atual, numero: d.numeroContrato, data: dataAss, assinante: d.assinanteId || "", testemunhas,
-      geradoEm: (!atual.desatualizado && atual.geradoEm) || new Date().toISOString(), ...(extra || {}) };
-    delete novo.desatualizado;
-    if (!atual.desatualizado && atual.data === novo.data && atual.numero === novo.numero && (atual.assinante || "") === novo.assinante
+    const novo = { ...atual, numero: dBase.numeroContrato, data: dataAss, assinante: d.assinanteId || "", testemunhas,
+      geradoEm: (!atual.desatualizado && !atual.pendenteGerar && atual.geradoEm) || new Date().toISOString(), ...(extra || {}) };
+    delete novo.desatualizado; delete novo.pendenteGerar;
+    if (!atual.desatualizado && !atual.pendenteGerar && atual.data === novo.data && atual.numero === novo.numero && (atual.assinante || "") === novo.assinante
       && (atual.testemunhas !== false) === testemunhas && atual.geradoEm) return;
     aoGuardar({ ...orc, contrato: novo });
   };
-  const gerarPdf = () => { guardar(); try { window.print(); } catch (e) { /* sem impressão */ } };
+  const gerarPdf = () => { if (!antiga) guardar(); try { window.print(); } catch (e) { /* sem impressão */ } };
   const gerarWord = async () => {
     if (gerandoWord) return;
-    guardar();
+    if (!antiga) guardar();
     setGerandoWord(true);
     try {
       await new Promise((r) => setTimeout(r, 30));
       const raiz = docRef.current && docRef.current.querySelector("[data-vk-contrato]");
-      const nome = `contrato-${(d.numeroContrato || "projeto")}-${String((cliente && cliente.nome) || "cliente").replace(/[^a-zA-Z0-9]+/g, "_")}`;
+      const nome = `contrato-${String(dMostra.numeroContrato || "projeto").replace(/\s*—\s*/g, "-").replace(/\s+/g, "")}-${String((cliente && cliente.nome) || "cliente").replace(/[^a-zA-Z0-9]+/g, "_")}`;
       await gerarWordDaProposta(raiz, nome);
     } catch (e) {
       if (typeof dialogo !== "undefined" && dialogo.alertar) dialogo.alertar({ titulo: "Não foi possível gerar o Word", mensagem: String((e && e.message) || e), tipo: "erro" });
@@ -419,6 +493,7 @@ function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile }) {
   const btn = { background: "#fff", color: "#111827", border: "1px solid rgba(38,36,33,0.18)", borderRadius: 8, height: 32, padding: "0 12px",
     fontSize: 13, fontWeight: 600, cursor: "pointer", fontFamily: "'Inter', system-ui, sans-serif", whiteSpace: "nowrap" };
   const btnP = { ...btn, background: "#111827", color: "#fff", border: "none" };
+  const LINK_CT = { background: "none", border: "none", padding: 0, color: "#0474f4", fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" };
   const faltas = [
     d.faltaCliente.length ? `Cadastro do cliente: ${d.faltaCliente.join(", ")}` : "",
     d.faltaEscritorio.length ? `Cadastro do escritório: ${d.faltaEscritorio.join(", ")}` : "",
@@ -465,38 +540,101 @@ function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile }) {
                 style={{ width: 15, height: 15, margin: 0, accentColor: "#111827", cursor: "pointer" }} />
               <span>Testemunhas</span>
             </label>
-            {(iaOk || condicoes.length > 0) && (
+            {versoes.length > 0 && (
+              <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <span>Versão</span>
+                <span data-vk-contrato-versao="1" style={{ display: "inline-block", minWidth: 0 }}>
+                <Selecao value={String(verVersao)} onChange={(e) => { setVerVersao(Number(e.target.value) || 0); setEditando(null); }}
+                  style={{ height: 30, border: "1px solid rgba(38,36,33,0.18)", borderRadius: 7, padding: "0 8px", fontFamily: "inherit", fontSize: 12.5, background: "#fff" }}>
+                  <option value="0">{`${versaoAtual} (atual)`}</option>
+                  {[...versoes].reverse().map((v) => <option key={v.versao} value={String(v.versao)}>{`${v.versao} · até ${cpDataBR(String(v.substituidaEm || "").slice(0, 10))}`}</option>)}
+                </Selecao>
+                </span>
+              </label>
+            )}
+            {!antiga && podeAlterar && !alterando && (
+              <button type="button" data-vk-contrato-alterar="1" onClick={() => { setAlterando(true); versionadoRef.current = false; setPainel(true); setConversa([]); setEntrada(""); }}
+                style={LINK_CT}>Alterar contrato</button>
+            )}
+            {!antiga && (iaOk || condicoes.length > 0) && (
               <button type="button" data-vk-contrato-condicoes-abrir="1" onClick={() => setPainel((x) => !x)}
                 style={{ background: "none", border: "none", padding: 0, color: "#0474f4", fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>
                 {painel ? "Fechar condições" : `Condições${condicoes.length ? ` (${condicoes.length})` : ""}`}</button>
             )}
           </div>
-          {faltas.length > 0 && (
+          {antiga && (
+            <div data-vk-contrato-vendo-versao="1" style={{ fontSize: 12, color: "#1e40af", background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 8, padding: "7px 10px", marginTop: 10, lineHeight: 1.5 }}>
+              Você está vendo a versão {antiga.versao}, como foi gerada{antiga.geradoEm ? ` em ${cpDataBR(String(antiga.geradoEm).slice(0, 10))}` : ""}. Foi substituída em {cpDataBR(String(antiga.substituidaEm || "").slice(0, 10))}{antiga.motivo ? ` — pedido: “${antiga.motivo}”` : ""}.{" "}
+              <button type="button" onClick={() => setVerVersao(0)} style={{ ...LINK_CT, fontSize: 12 }}>Voltar para a atual</button>
+            </div>
+          )}
+          {!antiga && ctAtual.pendenteGerar && (
+            <div data-vk-contrato-pendente="1" style={{ fontSize: 12, color: "#4b5563", marginTop: 8 }}>
+              Versão {versaoAtual} alterada — gere o PDF ou o Word para enviar ao cliente.</div>
+          )}
+          {!antiga && faltas.length > 0 && (
             <div data-vk-contrato-faltas="1" style={{ fontSize: 12, color: "#b45309", marginTop: 10, lineHeight: 1.5 }}>
               Para o contrato sair completo, falta preencher — {faltas.join(" · ")}. Os espaços ficam em branco no documento.
             </div>
           )}
         </div>
-        {painel && (
+        {painel && !antiga && (
           <div data-vk-noprint="1" data-vk-contrato-condicoes="1" style={{ margin: isMobile ? "12px 16px 0" : "16px 20px 0", border: "1px solid #e5e7eb", borderRadius: 12, padding: 12, background: "#f8fafc", display: "grid", gap: 10 }}>
-            {condicoes.length > 0 && (
+            {alterando && (
+              <div data-vk-contrato-alteracao="1" style={{ display: "flex", gap: 10, alignItems: "flex-start", flexWrap: "wrap", fontSize: 12.5, color: "#1e3a8a", background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 8, padding: "8px 10px", lineHeight: 1.5 }}>
+                <div style={{ flex: "1 1 240px", minWidth: 0 }}>
+                  {versionadoRef.current
+                    ? <>Versão {versaoAtual} em alteração. A versão {versaoAtual - 1} está guardada em <b>Versão</b>, lá em cima.</>
+                    : <>Alteração a pedido do cliente: escreva o que ele pediu. A primeira mudança cria a versão {versaoAtual + 1}; a versão {versaoAtual}, que ele recebeu, fica guardada.</>}
+                </div>
+                <button type="button" data-vk-contrato-concluir="1" onClick={() => { setAlterando(false); versionadoRef.current = false; setConversa([]); setEditando(null); }}
+                  style={{ ...btn, height: 28 }}>Concluir alteração</button>
+              </div>
+            )}
+            {(condicoes.length > 0 || mud.retiradas.length > 0) && (
               <div style={{ display: "grid", gap: 6 }}>
-                <div style={{ fontSize: 12, fontWeight: 700, color: "#111827" }}>No contrato</div>
+                <div style={{ fontSize: 12, fontWeight: 700, color: "#111827" }}>No contrato{versaoAtual > 1 ? <span style={{ fontWeight: 400, color: "#6b7280" }}> · o que mudou da versão {versaoAtual - 1} está marcado</span> : null}</div>
                 {condicoes.map((c) => (
                   <div key={c.id} data-vk-contrato-condicao={c.id} style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 12.5, color: "#111827", background: "#fff", border: "1px solid #e5e7eb", borderRadius: 8, padding: "6px 8px" }}>
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: 11, color: "#6b7280" }}>{c.clausula ? `${c.clausula}${c.substitui ? " · substitui um item" : ""}` : `Cláusula nova · ${c.titulo}`}</div>
-                      <div style={{ lineHeight: 1.45 }}>{c.texto}</div>
+                      <div style={{ fontSize: 11, color: "#6b7280", display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                        <span>{c.remover ? `${c.clausula || "Contrato"} · item tirado` : c.clausula ? `${c.clausula}${c.substitui ? " · substitui um item" : ""}` : `Cláusula nova · ${c.titulo}`}</span>
+                        {mud.marca[c.id] && <span data-vk-contrato-marca={mud.marca[c.id]} style={{ fontSize: 10.5, fontWeight: 700, color: "#1d4ed8", background: "#dbeafe", borderRadius: 4, padding: "0 5px" }}>{c.remover ? `tirado na versão ${versaoAtual}` : mud.marca[c.id] === "nova" ? `nova na versão ${versaoAtual}` : `alterada na versão ${versaoAtual}`}</span>}
+                      </div>
+                      {editando && editando.id === c.id ? (
+                        <div style={{ display: "grid", gap: 6, marginTop: 4 }}>
+                          <textarea data-vk-contrato-editar-texto="1" rows={3} value={editando.texto} onChange={(e) => setEditando({ id: c.id, texto: e.target.value })}
+                            style={{ width: "100%", boxSizing: "border-box", border: "1px solid #d1d5db", borderRadius: 6, padding: "6px 8px", fontSize: 12.5, fontFamily: "inherit", resize: "vertical", lineHeight: 1.45 }} />
+                          <div style={{ display: "flex", gap: 6 }}>
+                            <button type="button" data-vk-contrato-editar-gravar="1" style={{ ...btnP, height: 28 }} disabled={!cpTexto(editando.texto)}
+                              onClick={() => { gravarCondicoes(condicoes.map((x) => (x.id === c.id ? { ...x, texto: cpTexto(editando.texto) } : x))); setEditando(null); }}>Gravar</button>
+                            <button type="button" style={{ ...btn, height: 28 }} onClick={() => setEditando(null)}>Cancelar</button>
+                          </div>
+                        </div>
+                      ) : c.remover
+                        ? <div style={{ lineHeight: 1.45, color: "#9ca3af", textDecoration: "line-through" }}>{c.substitui}</div>
+                        : <div style={{ lineHeight: 1.45 }}>{c.texto}</div>}
                     </div>
-                    {typeof aoGuardar === "function" && <button type="button" aria-label="Tirar condição" onClick={() => gravarCondicoes(condicoes.filter((x) => x.id !== c.id))}
+                    {typeof aoGuardar === "function" && !c.remover && !(editando && editando.id === c.id) && (
+                      <button type="button" data-vk-contrato-editar={c.id} onClick={() => setEditando({ id: c.id, texto: c.texto })} style={{ ...LINK_CT, fontSize: 11.5, fontWeight: 500, padding: "0 2px" }}>editar</button>
+                    )}
+                    {typeof aoGuardar === "function" && <button type="button" aria-label={c.remover ? "Devolver o item ao contrato" : "Tirar condição"} title={c.remover ? "Devolver o item ao contrato" : "Tirar condição"} onClick={() => gravarCondicoes(condicoes.filter((x) => x.id !== c.id))}
                       style={{ border: "none", background: "none", color: "#9ca3af", cursor: "pointer", fontSize: 16, padding: "0 4px" }}>×</button>}
+                  </div>
+                ))}
+                {mud.retiradas.map((c) => (
+                  <div key={"r" + c.id} data-vk-contrato-retirada={c.id} style={{ fontSize: 12, color: "#6b7280", background: "#fff", border: "1px dashed #e5e7eb", borderRadius: 8, padding: "6px 8px" }}>
+                    <span style={{ fontSize: 10.5, fontWeight: 700, color: "#b45309", marginRight: 6 }}>{`saiu na versão ${versaoAtual}`}</span>
+                    <span style={{ textDecoration: "line-through" }}>{c.remover ? c.substitui : c.texto}</span>
                   </div>
                 ))}
               </div>
             )}
             {iaOk && (
               <div data-vk-contrato-conversa="1" style={{ display: "grid", gap: 8 }}>
-                {conversa.length === 0 && <div style={{ fontSize: 12.5, color: "#6b7280" }}>Escreva as condições que quer no contrato. A IA redige, põe na cláusula certa e você pode pedir ajustes na conversa.</div>}
+                {conversa.length === 0 && <div style={{ fontSize: 12.5, color: "#6b7280" }}>{alterando
+                  ? "Escreva a alteração que o cliente pediu: mudar, acrescentar ou tirar. A IA mexe só no que foi pedido e você confere antes de aplicar."
+                  : "Escreva as condições que quer no contrato. A IA redige, põe na cláusula certa e você pode pedir ajustes na conversa."}</div>}
                 <div style={{ display: "grid", gap: 8, maxHeight: isMobile ? 420 : 520, overflowY: "auto", paddingRight: 2 }}>
                   {conversa.map((m, i) => (m.autor === "voce" ? (
                     <div key={i} data-vk-contrato-msg="voce" style={{ justifySelf: "end", maxWidth: "88%", background: "#111827", color: "#fff", borderRadius: "12px 12px 4px 12px", padding: "8px 11px", fontSize: 13, lineHeight: 1.45, whiteSpace: "pre-wrap" }}>{m.texto}</div>
@@ -511,15 +649,15 @@ function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile }) {
                         <div key={p.chave} data-vk-contrato-proposta={p.chave} style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 8, display: "grid", gap: 6, background: "#fafafb" }}>
                           <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 11.5, color: "#4b5563", cursor: "pointer" }}>
                             <input type="checkbox" checked={p.incluir} onChange={(e) => mudaProposta(p.chave, { incluir: e.target.checked })} style={{ width: 15, height: 15, margin: 0, accentColor: "#111827" }} />
-                            {p.clausula ? `Na cláusula ${p.clausula}${p.substitui ? " — no lugar do item atual" : ""}` : `Cláusula nova — ${p.titulo}`}
+                            {p.remover ? `Tirar do contrato${p.clausula ? ` (cláusula ${p.clausula})` : ""}` : p.clausula ? `Na cláusula ${p.clausula}${p.substitui ? " — no lugar do item atual" : ""}` : `Cláusula nova — ${p.titulo}`}
                           </label>
                           {p.substitui && <div style={{ fontSize: 11.5, color: "#9ca3af", textDecoration: "line-through", lineHeight: 1.4 }}>{p.substitui}</div>}
-                          <textarea value={p.texto} rows={3} onChange={(e) => mudaProposta(p.chave, { texto: e.target.value })}
-                            style={{ width: "100%", boxSizing: "border-box", border: "1px solid #d1d5db", borderRadius: 6, padding: "6px 8px", fontSize: 12.5, fontFamily: "inherit", resize: "vertical", lineHeight: 1.45, background: "#fff" }} />
+                          {!p.remover && <textarea value={p.texto} rows={3} onChange={(e) => mudaProposta(p.chave, { texto: e.target.value })}
+                            style={{ width: "100%", boxSizing: "border-box", border: "1px solid #d1d5db", borderRadius: 6, padding: "6px 8px", fontSize: 12.5, fontFamily: "inherit", resize: "vertical", lineHeight: 1.45, background: "#fff" }} />}
                         </div>
                       ))}
                       {m.propostas && i === iUltima && m.propostas.length > 0 && (
-                        <div><button type="button" data-vk-contrato-incluir="1" style={btnP} disabled={!m.propostas.some((p) => p.incluir && cpTexto(p.texto))} onClick={incluir}>Incluir no contrato</button></div>
+                        <div><button type="button" data-vk-contrato-incluir="1" style={btnP} disabled={!m.propostas.some((p) => p.incluir && (cpTexto(p.texto) || p.remover))} onClick={incluir}>{alterando ? "Aplicar no contrato" : "Incluir no contrato"}</button></div>
                       )}
                     </div>
                   )))}
@@ -529,7 +667,7 @@ function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile }) {
                 <div style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
                   <textarea data-vk-contrato-entrada="1" rows={2} value={entrada} onChange={(e) => setEntrada(e.target.value)}
                     onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enviar(); } }}
-                    placeholder={ultima ? "Digite o que quer mudar nas sugestões" : "Digite as condições que quer no contrato"}
+                    placeholder={ultima ? "Digite o que quer mudar nas sugestões" : alterando ? "Digite a alteração que o cliente pediu" : "Digite as condições que quer no contrato"}
                     style={{ flex: 1, minWidth: 0, boxSizing: "border-box", border: "1px solid #d1d5db", borderRadius: 10, padding: "8px 10px", fontSize: 13, fontFamily: "inherit", resize: "vertical", lineHeight: 1.45, background: "#fff" }} />
                   <button type="button" data-vk-contrato-enviar="1" style={{ ...btnP, height: 38, background: cpTexto(entrada) && !pensando ? "#0474f4" : "#93c5fd" }} disabled={!cpTexto(entrada) || pensando} onClick={enviar}>Enviar</button>
                 </div>
@@ -541,7 +679,7 @@ function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile }) {
           </div>
         )}
         <div ref={docRef} style={{ padding: isMobile ? "18px 16px 28px" : "26px 34px 36px" }}>
-          <ContratoDocumento documento={d} />
+          <ContratoDocumento documento={dMostra} />
         </div>
       </div>
     </div>

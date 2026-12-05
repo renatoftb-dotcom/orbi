@@ -55,7 +55,7 @@ function ServicoDoProjeto({ orc, cliente, data, save, isMobile, onVoltar, onAbri
   const perm = typeof getPermissoes === "function" ? getPermissoes("projetos") : { podeEditar: true, podeExcluir: false };
   const [aba, setAba] = useState("orcamento");
   const [vendoProposta, setVendoProposta] = useState(null);
-  const [contratoAberto, setContratoAberto] = useState(false);
+  const [contratoAberto, setContratoAberto] = useState(false);   // true | "alterar"
   const [revisando, setRevisando] = useState(false);
   if (!orc) return null;
   const r = spResumoDoFechamento(orc);
@@ -194,7 +194,11 @@ function ServicoDoProjeto({ orc, cliente, data, save, isMobile, onVoltar, onAbri
             )}
             {ct && ct.geradoEm ? (
               <div style={{ display: "grid", gap: 4, fontSize: 13, color: "#111827", marginBottom: 12 }}>
-                <div>Contrato nº <b>{ct.numero || "—"}</b>{ct.data ? ` · data ${spDataBR(ct.data)}` : ""}</div>
+                <div>Contrato nº <b>{ct.numero || "—"}</b>{Number(ct.versao) > 1 ? ` · versão ${ct.versao}` : ""}{ct.data ? ` · data ${spDataBR(ct.data)}` : ""}</div>
+                {Number(ct.versao) > 1 && (
+                  <div data-vk-servico-contrato-versao="1" style={{ color: "#4b5563" }}>Alterado em {spDataBR(ct.alteradoEm)}{ct.motivo ? ` — pedido: “${ct.motivo}”` : ""}
+                    {ct.pendenteGerar ? <span style={{ color: "#b45309" }}> · falta gerar o PDF/Word desta versão</span> : null}</div>
+                )}
                 <div style={{ color: "#4b5563" }}>Gerado em {spDataBR(ct.geradoEm)}{quemAssina ? ` · assina pelo escritório: ${quemAssina.nome} (${quemAssina.tipo === "procurador" ? "procurador" : "representante legal"})` : ""}
                   {` · ${ct.testemunhas === false ? "sem" : "com"} testemunhas`}</div>
               </div>
@@ -202,14 +206,19 @@ function ServicoDoProjeto({ orc, cliente, data, save, isMobile, onVoltar, onAbri
               <div style={{ fontSize: 12.5, color: "#4b5563", marginBottom: 12 }}>O contrato ainda não foi gerado. Ele sai preenchido com o fechamento deste orçamento, o cadastro do cliente e o do escritório.</div>
             )}
             {typeof ModalContratoDoProjeto === "function" && (
-              <button data-vk-servico-abrir-contrato="1" style={btnP} onClick={() => setContratoAberto(true)}>{ct && ct.desatualizado ? "Gerar contrato de novo" : ct && ct.geradoEm ? "Abrir contrato" : "Gerar contrato"}</button>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button data-vk-servico-abrir-contrato="1" style={btnP} onClick={() => setContratoAberto(true)}>{ct && ct.desatualizado ? "Gerar contrato de novo" : ct && ct.geradoEm ? "Abrir contrato" : "Gerar contrato"}</button>
+                {ct && ct.geradoEm && !ct.desatualizado && perm.podeEditar && (
+                  <button data-vk-servico-alterar-contrato="1" style={btn} onClick={() => setContratoAberto("alterar")}>Alterar a pedido do cliente</button>
+                )}
+              </div>
             )}
           </div>
         )}
       </div>
 
       {contratoAberto && typeof ModalContratoDoProjeto === "function" && (
-        <ModalContratoDoProjeto orc={orc} data={data} isMobile={isMobile} onClose={() => setContratoAberto(false)}
+        <ModalContratoDoProjeto orc={orc} data={data} isMobile={isMobile} iniciarAlteracao={contratoAberto === "alterar"} onClose={() => setContratoAberto(false)}
           aoGuardar={perm.podeEditar ? (novo) => gravarOrc({ ...orc, contrato: novo.contrato }) : null} />
       )}
       {revisando && typeof ModalRevisarFechamento === "function" && (

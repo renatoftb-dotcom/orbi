@@ -15,7 +15,7 @@ const codigo = txt + "\n"
   + fatia(ctr, "const CTR_ORDINAIS", "function numCtr")
   + fatia(cp, "// ── Contrato do projeto: parte pura", "// ── Contrato do projeto: fim da parte pura")
   + fatia(ler("servico-projeto.jsx"), "// ── Módulo do serviço: parte pura", "// ── Módulo do serviço: fim da parte pura")
-  + "\nreturn { montarContratoDoProjeto, cpAplicarCondicoes, cpServicos, cpEscopo, cpNaoInclusos, cpPrazos, spResumoDoFechamento, spTituloDoServico };";
+  + "\nreturn { montarContratoDoProjeto, cpAplicarCondicoes, cpNovaVersao, cpMudancasDaVersao, cpIncluirPropostas, cpServicos, cpEscopo, cpNaoInclusos, cpPrazos, spResumoDoFechamento, spTituloDoServico };";
 const C = new Function(codigo)();
 
 const testes = [];
@@ -147,6 +147,33 @@ teste("condições do escritório: substitui item, acrescenta e cria cláusula a
   assert.deepStrictEqual(r.map((x) => x.nome), ["DA RESCISÃO", "DO REAJUSTE", "DO FORO"]);
   assert.deepStrictEqual(r[0].itens, ["Aviso de 30 (trinta) dias.", "Outro item.", "Item novo."]);
   assert.deepStrictEqual(cl[0].itens, ["Aviso de 15 (quinze) dias.", "Outro item."]); // não mexe no original
+});
+
+teste("alteração do cliente: tirar item, trocar condição já incluída, versão guardada e o que mudou", () => {
+  const cl = [{ nome: "DA RESCISÃO", itens: ["Aviso de 15 (quinze) dias.", "Multa de 10%."] }, { nome: "DO REAJUSTE", itens: ["Só IPCA."] }, { nome: "DO FORO", itens: ["Foro."] }];
+  // tirar item da base; cláusula que fica vazia some
+  const r = C.cpAplicarCondicoes(cl, [{ clausula: "DA RESCISÃO", substitui: "Multa de 10%.", texto: "", remover: true }, { clausula: "DO REAJUSTE", substitui: "só ipca.", remover: true }]);
+  assert.deepStrictEqual(r.map((x) => x.nome), ["DA RESCISÃO", "DO FORO"]);
+  assert.deepStrictEqual(r[0].itens, ["Aviso de 15 (quinze) dias."]);
+  // condições v1 → pedido do cliente muda uma delas e tira outra
+  const v1 = [{ id: "a", clausula: "DA RESCISÃO", texto: "Aviso de 30 (trinta) dias.", substitui: "Aviso de 15 (quinze) dias." }, { id: "b", clausula: "", titulo: "DO SIGILO", texto: "Sigilo." }];
+  const inc = C.cpIncluirPropostas(v1, [
+    { clausula: "DA RESCISÃO", substitui: "Aviso de 30 (trinta) dias.", texto: "Aviso de 45 (quarenta e cinco) dias." },
+    { clausula: "DO SIGILO", substitui: "Sigilo.", texto: "", remover: true },
+    { clausula: "DO FORO", substitui: "Foro.", texto: "", remover: true },
+    { clausula: "", titulo: "DO REAJUSTE", texto: "IPCA anual." }], "x");
+  assert.strictEqual(inc.n, 4);
+  assert.deepStrictEqual(inc.condicoes.map((c) => [c.id, c.texto, !!c.remover]), [["a", "Aviso de 45 (quarenta e cinco) dias.", false], ["x2", "", true], ["x3", "IPCA anual.", false]]);
+  // versão: a anterior fica com o documento como foi
+  const ct = C.cpNovaVersao({ numero: "CTR-1", condicoes: v1, geradoEm: "2026-12-05T10:00:00Z", data: "2026-12-05" }, { titulo: "DOC", faltaCliente: ["x"] }, "cliente pediu 45 dias", "2026-12-08T09:00:00Z");
+  assert.strictEqual(ct.versao, 2); assert.strictEqual(ct.pendenteGerar, true); assert.strictEqual(ct.motivo, "cliente pediu 45 dias");
+  assert.deepStrictEqual(ct.versoes.map((v) => [v.versao, v.documento.titulo, v.condicoes.length, v.substituidaEm]), [[1, "DOC", 2, "2026-12-08T09:00:00Z"]]);
+  assert.ok(!("faltaCliente" in ct.versoes[0].documento));
+  const ct3 = C.cpNovaVersao(ct, { titulo: "DOC2" }, "outra");
+  assert.deepStrictEqual(ct3.versoes.map((v) => v.versao), [1, 2]);
+  const m = C.cpMudancasDaVersao(inc.condicoes, v1);
+  assert.deepStrictEqual(m.marca, { a: "alterada", x2: "nova", x3: "nova" });
+  assert.deepStrictEqual(m.retiradas.map((c) => c.id), ["b"]);
 });
 
 for (const [nome, fn] of testes) {
