@@ -138,7 +138,7 @@ teste("cadastro incompleto: lista o que falta e deixa linha em branco", () => {
 
 teste("condições do escritório: substitui item, acrescenta e cria cláusula antes do foro", () => {
   const cl = [{ nome: "DA RESCISÃO", itens: ["Aviso de 15 (quinze) dias.", "Outro item."] }, { nome: "DO FORO", itens: ["Foro."] }];
-  const r = F.cpAplicarCondicoes(cl, [
+  const r = C.cpAplicarCondicoes(cl, [
     { clausula: "DA RESCISÃO", substitui: "aviso de 15 (quinze) dias.", texto: "Aviso de 30 (trinta) dias." },
     { clausula: "DA RESCISÃO", substitui: "", texto: "Item novo." },
     { clausula: "", titulo: "do reajuste", texto: "Reajuste pelo IPCA." },

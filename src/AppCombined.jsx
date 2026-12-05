@@ -3499,6 +3499,15 @@ const api = {
       return api.ia._ler("/api/ia/pagamento-etapas", fd, "do pedido", aoProgresso);
     },
 
+    // Condições do contrato escritas pelo escritório: volta { contrato: {
+    // condicoes: [{ clausula, titulo, substitui, texto }], observacoes, mensagem } }.
+    comandoContrato: async ({ pedido, clausulas, contexto }, aoProgresso) => {
+      const fd = new FormData();
+      fd.append("pedido", pedido || "");
+      fd.append("estado", JSON.stringify({ clausulas: clausulas || [], contexto: contexto || {} }));
+      return api.ia._ler("/api/ia/contrato-condicoes", fd, "das condições", aoProgresso);
+    },
+
     lerOrcamento: async (arquivo, itens, aoProgresso) => {
       const fd = new FormData();
       fd.append("arquivo", arquivo);
@@ -75147,8 +75156,32 @@ function cpNumeroDoContrato(orc) {
   return id ? id.replace(/^ORC-/i, "CTR-") : "";
 }
 
+// Condições escritas pelo escritório (e redigidas com a IA) entram no
+// contrato: num item novo da cláusula indicada, no lugar de um item que
+// substituem, ou numa cláusula nova, antes do foro.
+// condicoes: [{ id, clausula, titulo, substitui, texto }]
+const cpNorm = (t) => cpTexto(t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ");
+function cpAplicarCondicoes(cl, condicoes) {
+  const lista = cl.map((x) => ({ ...x, itens: [...x.itens] }));
+  for (const c of (condicoes || []).filter((x) => x && cpTexto(x.texto))) {
+    const texto = cpTexto(c.texto);
+    const alvo = cpTexto(c.clausula) ? lista.find((x) => cpNorm(x.nome) === cpNorm(c.clausula)) : null;
+    if (alvo) {
+      const i = cpTexto(c.substitui) ? alvo.itens.findIndex((t) => cpNorm(t) === cpNorm(c.substitui)) : -1;
+      if (i >= 0) alvo.itens[i] = texto; else alvo.itens.push(texto);
+      continue;
+    }
+    const nome = (cpTexto(c.titulo) || cpTexto(c.clausula) || "DAS DISPOSIÇÕES ESPECIAIS").toUpperCase();
+    const existente = lista.find((x) => cpNorm(x.nome) === cpNorm(nome));
+    if (existente) { existente.itens.push(texto); continue; }
+    const foro = lista.findIndex((x) => cpNorm(x.nome) === "do foro");
+    lista.splice(foro >= 0 ? foro : lista.length, 0, { nome, itens: [texto] });
+  }
+  return lista;
+}
+
 // O documento, no formato que ContratoDocumento (contratos-obra.jsx) desenha
-function montarContratoDoProjeto(orc, { cliente, escritorio, dataAssinatura, assinante, testemunhas } = {}) {
+function montarContratoDoProjeto(orc, { cliente, escritorio, dataAssinatura, assinante, testemunhas, condicoes } = {}) {
   const f = (orc && orc.fechamento) || {};
   const qualificar = typeof qualificarParte === "function" ? qualificarParte : (p) => String((p && p.nome) || "").toUpperCase();
   const extensoMoeda = typeof moedaExtensoCtr === "function" ? moedaExtensoCtr : (v) => "R$ " + cpMoeda(v);
@@ -75228,7 +75261,8 @@ function montarContratoDoProjeto(orc, { cliente, escritorio, dataAssinatura, ass
   ] });
 
   const ORD = typeof CTR_ORDINAIS !== "undefined" ? CTR_ORDINAIS : [];
-  const clausulas = cl.map((x, i) => ({
+  const clFinal = cpAplicarCondicoes(cl, condicoes !== undefined ? condicoes : ((orc && orc.contrato && orc.contrato.condicoes) || []));
+  const clausulas = clFinal.map((x, i) => ({
     titulo: `CLÁUSULA ${ORD[i] || `${i + 1}ª`} — ${x.nome}`,
     subtitulo: "",
     itens: x.itens.map((t, j) => `${i + 1}.${j + 1}. ${t}`),
@@ -75283,7 +75317,36 @@ function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile }) {
   const [testemunhas, setTestemunhas] = useState(() => !(orc && orc.contrato && orc.contrato.testemunhas === false));
   const [gerandoWord, setGerandoWord] = useState(false);
   const docRef = useRef(null);
-  const d = montarContratoDoProjeto(orc, { cliente, escritorio, dataAssinatura: dataAss, assinante, testemunhas });
+  // condições do escritório (redigidas com a IA): ficam em orc.contrato.condicoes
+  const [condicoes, setCondicoes] = useState(() => ((orc && orc.contrato && orc.contrato.condicoes) || []).filter(Boolean));
+  const [painel, setPainel] = useState(false);
+  const [pedido, setPedido] = useState("");
+  const [ia, setIa] = useState(null); // { ocupado } | { erro } | { propostas, observacoes, mensagem }
+  const iaOk = typeof useIaDisponivel === "function" ? useIaDisponivel() : false;
+  const d = montarContratoDoProjeto(orc, { cliente, escritorio, dataAssinatura: dataAss, assinante, testemunhas, condicoes });
+  const gravarCondicoes = (novas) => {
+    setCondicoes(novas);
+    if (typeof aoGuardar === "function" && orc) aoGuardar({ ...orc, contrato: { ...(orc.contrato || {}), condicoes: novas } });
+  };
+  const analisar = async () => {
+    const texto = cpTexto(pedido);
+    if (!texto || (ia && ia.ocupado)) return;
+    setIa({ ocupado: true });
+    try {
+      const clausulas = d.clausulas.map((c) => ({ nome: String(c.titulo || "").split(" — ").slice(1).join(" — "), itens: c.itens.map((t) => String(t).replace(/^\d+\.\d+\.\s*/, "")) }));
+      const contexto = { contratante: (cliente && cliente.tipo) || "", servicos: (d.servicos || []).map((s) => s.descricao).join("; "), total: d.total };
+      const r = await api.ia.comandoContrato({ pedido: texto, clausulas, contexto });
+      const c = (r && r.contrato) || {};
+      setIa({ propostas: (c.condicoes || []).map((x, i) => ({ ...x, chave: "p" + i, incluir: true })), observacoes: c.observacoes || "", mensagem: c.mensagem || "" });
+    } catch (e) { setIa({ erro: (e && e.message) || "A IA não conseguiu redigir as condições." }); }
+  };
+  const incluir = () => {
+    const novas = ((ia && ia.propostas) || []).filter((p) => p.incluir && cpTexto(p.texto))
+      .map((p, i) => ({ id: "cd" + Date.now().toString(36) + i, clausula: p.clausula, titulo: p.titulo, substitui: p.substitui, texto: cpTexto(p.texto) }));
+    if (!novas.length) return;
+    gravarCondicoes([...condicoes, ...novas]);
+    setIa(null); setPedido("");
+  };
   // trava a rolagem da página de trás
   useEffect(() => {
     const prev = document.body.style.overflow;
@@ -75365,6 +75428,11 @@ function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile }) {
                 style={{ width: 15, height: 15, margin: 0, accentColor: "#111827", cursor: "pointer" }} />
               <span>Testemunhas</span>
             </label>
+            {(iaOk || condicoes.length > 0) && (
+              <button type="button" data-vk-contrato-condicoes-abrir="1" onClick={() => setPainel((x) => !x)}
+                style={{ background: "none", border: "none", padding: 0, color: "#0474f4", fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>
+                {painel ? "Fechar condições" : `Condições${condicoes.length ? ` (${condicoes.length})` : ""}`}</button>
+            )}
           </div>
           {faltas.length > 0 && (
             <div data-vk-contrato-faltas="1" style={{ fontSize: 12, color: "#b45309", marginTop: 10, lineHeight: 1.5 }}>
@@ -75372,6 +75440,61 @@ function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile }) {
             </div>
           )}
         </div>
+        {painel && (
+          <div data-vk-noprint="1" data-vk-contrato-condicoes="1" style={{ margin: isMobile ? "12px 16px 0" : "16px 20px 0", border: "1px solid #e5e7eb", borderRadius: 12, padding: 12, background: "#f8fafc", display: "grid", gap: 10 }}>
+            {condicoes.length > 0 && (
+              <div style={{ display: "grid", gap: 6 }}>
+                <div style={{ fontSize: 12, fontWeight: 700, color: "#111827" }}>No contrato</div>
+                {condicoes.map((c) => (
+                  <div key={c.id} data-vk-contrato-condicao={c.id} style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 12.5, color: "#111827", background: "#fff", border: "1px solid #e5e7eb", borderRadius: 8, padding: "6px 8px" }}>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontSize: 11, color: "#6b7280" }}>{c.clausula ? `${c.clausula}${c.substitui ? " · substitui um item" : ""}` : `Cláusula nova · ${c.titulo}`}</div>
+                      <div style={{ lineHeight: 1.45 }}>{c.texto}</div>
+                    </div>
+                    {typeof aoGuardar === "function" && <button type="button" aria-label="Tirar condição" onClick={() => gravarCondicoes(condicoes.filter((x) => x.id !== c.id))}
+                      style={{ border: "none", background: "none", color: "#9ca3af", cursor: "pointer", fontSize: 16, padding: "0 4px" }}>×</button>}
+                  </div>
+                ))}
+              </div>
+            )}
+            {iaOk && !(ia && ia.propostas) && (
+              <div style={{ display: "grid", gap: 6 }}>
+                <textarea data-vk-contrato-pedido="1" rows={3} value={pedido} onChange={(e) => setPedido(e.target.value)}
+                  placeholder="Digite as condições que quer no contrato; a IA redige e põe na cláusula certa"
+                  style={{ width: "100%", boxSizing: "border-box", border: "1px solid #d1d5db", borderRadius: 8, padding: "8px 10px", fontSize: 13, fontFamily: "inherit", resize: "vertical", lineHeight: 1.45 }} />
+                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                  <button type="button" data-vk-contrato-analisar="1" style={{ ...btnP, background: cpTexto(pedido) ? "#0474f4" : "#93c5fd" }} disabled={!cpTexto(pedido) || !!(ia && ia.ocupado)} onClick={analisar}>
+                    {ia && ia.ocupado ? "Analisando…" : "Analisar e redigir"}</button>
+                  {ia && ia.erro && <span style={{ fontSize: 12.5, color: "#b91c1c" }}>{ia.erro}</span>}
+                </div>
+              </div>
+            )}
+            {ia && ia.propostas && (
+              <div data-vk-contrato-propostas="1" style={{ display: "grid", gap: 8 }}>
+                {ia.mensagem && <div style={{ fontSize: 12.5, color: "#047857" }}>{ia.mensagem}</div>}
+                {ia.observacoes && <div data-vk-contrato-observacoes="1" style={{ fontSize: 12.5, color: "#b45309", lineHeight: 1.5 }}>{ia.observacoes}</div>}
+                {ia.propostas.length === 0 && <div style={{ fontSize: 12.5, color: "#6b7280" }}>Nada para incluir.</div>}
+                {ia.propostas.map((p) => (
+                  <div key={p.chave} data-vk-contrato-proposta={p.chave} style={{ background: "#fff", border: "1px solid #e5e7eb", borderRadius: 8, padding: 8, display: "grid", gap: 6 }}>
+                    <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 11.5, color: "#4b5563", cursor: "pointer" }}>
+                      <input type="checkbox" checked={p.incluir} onChange={(e) => setIa((x) => ({ ...x, propostas: x.propostas.map((y) => (y.chave === p.chave ? { ...y, incluir: e.target.checked } : y)) }))}
+                        style={{ width: 15, height: 15, margin: 0, accentColor: "#111827" }} />
+                      {p.clausula ? `Na cláusula ${p.clausula}${p.substitui ? " — no lugar do item atual" : ""}` : `Cláusula nova — ${p.titulo}`}
+                    </label>
+                    {p.substitui && <div style={{ fontSize: 11.5, color: "#9ca3af", textDecoration: "line-through", lineHeight: 1.4 }}>{p.substitui}</div>}
+                    <textarea value={p.texto} rows={3} onChange={(e) => setIa((x) => ({ ...x, propostas: x.propostas.map((y) => (y.chave === p.chave ? { ...y, texto: e.target.value } : y)) }))}
+                      style={{ width: "100%", boxSizing: "border-box", border: "1px solid #d1d5db", borderRadius: 6, padding: "6px 8px", fontSize: 12.5, fontFamily: "inherit", resize: "vertical", lineHeight: 1.45 }} />
+                  </div>
+                ))}
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <button type="button" data-vk-contrato-incluir="1" style={btnP} disabled={!ia.propostas.some((p) => p.incluir && cpTexto(p.texto))} onClick={incluir}>Incluir no contrato</button>
+                  <button type="button" style={btn} onClick={() => setIa(null)}>Descartar</button>
+                </div>
+              </div>
+            )}
+            <div style={{ fontSize: 11, color: "#9ca3af" }}>A redação é uma sugestão: confira antes de assinar e, em caso de dúvida, consulte um advogado.</div>
+          </div>
+        )}
         <div ref={docRef} style={{ padding: isMobile ? "18px 16px 28px" : "26px 34px 36px" }}>
           <ContratoDocumento documento={d} />
         </div>
