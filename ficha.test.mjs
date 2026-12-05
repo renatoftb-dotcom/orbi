@@ -101,6 +101,35 @@ teste("conferência: faltas, frações, área x alvará, averbação", () => {
   assert.strictEqual(r("fracoes_somam_um").ok, null); // um coeficiente digitado: as outras unidades ficam sem
 });
 
+teste("campos novos: marcadores, vaga por unidade, cônjuge, frações em m² e titulares", () => {
+  const sug = F.fcSugestoes({ doc, alvo: "g1", modeloId: "instituicao", cliente, escritorio });
+  let m = F.fcMontar({ ficha: {}, sugestoes: sug, modeloId: "instituicao" });
+  assert.deepStrictEqual([m.conj.eh_instituicao.valor, m.conj.eh_incorporacao.valor, m.conj.pessoa_pj.valor, m.conj.tem_vagas.valor], ["sim", "nao", "sim", "nao"]);
+  assert.strictEqual(m.conj.proprietarios_quantidade.valor, 1);
+  assert.strictEqual(m.conj.pessoa_fracao_titularidade.valor, 1);
+  assert.ok(!F.fcCamposDoModelo("instituicao").some((c) => c.id === "pessoa_pj"));
+  let c = F.fcConferir(m, "instituicao");
+  const r = (id) => c.regras.find((x) => x.id === id);
+  assert.strictEqual(r("fracoes_m2_somam_terreno").ok, true);
+  // sem dizer se tem vaga: falta; com "não", os campos da vaga não são cobrados
+  assert.ok(c.faltam.some((f) => f.id === "unidade_tem_vaga" && f.unidade === "Galpão 01"));
+  const semVaga = {}; ["galpao 1", "galpao 2", "galpao 3", "galpao 4"].forEach((k) => { semVaga[k] = { unidade_tem_vaga: "nao" }; });
+  c = F.fcConferir(F.fcMontar({ ficha: { unidades: semVaga }, sugestoes: sug, modeloId: "instituicao" }), "instituicao");
+  assert.ok(!c.faltam.some((f) => /vaga/.test(f.id)));
+  // pessoa física casada: cônjuge assina, salvo separação total
+  const pf = { pessoa_tipo: "pessoa_fisica", pessoa_cpf_cnpj: "111.222.333-44", pessoa_estado_civil: "casado", pessoa_regime_bens: "comunhao_parcial" };
+  c = F.fcConferir(F.fcMontar({ ficha: { campos: pf }, sugestoes: sug, modeloId: "instituicao" }), "instituicao");
+  assert.strictEqual(r("conjuge_assina_quando_pf_casada").ok, false);
+  c = F.fcConferir(F.fcMontar({ ficha: { campos: { ...pf, conjuge_nome: "Cônjuge", conjuge_cpf: "555.666.777-88" } }, sugestoes: sug, modeloId: "instituicao" }), "instituicao");
+  assert.strictEqual(r("conjuge_assina_quando_pf_casada").ok, true);
+  c = F.fcConferir(F.fcMontar({ ficha: { campos: { ...pf, pessoa_regime_bens: "separacao_convencional" } }, sugestoes: sug, modeloId: "instituicao" }), "instituicao");
+  assert.strictEqual(r("conjuge_assina_quando_pf_casada").ok, true);
+  // mais de um titular: alerta
+  c = F.fcConferir(F.fcMontar({ ficha: { campos: { proprietarios_quantidade: 2 } }, sugestoes: sug, modeloId: "instituicao" }), "instituicao");
+  assert.strictEqual(r("titulares_assinam_todos").ok, false);
+  assert.ok(c.faltam.some((f) => f.id === "pessoa_fracao_titularidade") === false); // não é obrigatório
+});
+
 if (S) teste("servidor: gravar a ficha, apagar campo, só o escritório", () => {
   const ctxE = { perfil: "escritorio", usuarioId: "u1", nome: "Escritório", agora: "2026-12-04T10:00:00Z" };
   let r = S.aplicarNaDocumentacao(doc, { acao: "gravarFicha", alvo: "g1", campos: { matricula_numero: "12.345", area_comum_real: 25.8854, "x-y": 1 }, unidades: { "galpao 1": { unidade_composicao: "salão e sanitário" } } }, ctxE);
