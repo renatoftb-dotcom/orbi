@@ -89,6 +89,8 @@ const ORDER = [
   "documentacao-servico.jsx",
   // ficha-condominio.jsx: a ficha de dados das peças (instituição/incorporação)
   "ficha-condominio.jsx",
+  // revisar-fechamento.jsx: revisar serviços e parcelas de um orçamento ganho
+  "revisar-fechamento.jsx",
   "servico-projeto.jsx",
   "modelos-registry.jsx",
   // template-edicao.jsx vem antes de orcamento-teste.jsx pq esta usa

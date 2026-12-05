@@ -33,7 +33,7 @@ function spResumoDoFechamento(orc) {
   const servicos = typeof cpServicos === "function" ? cpServicos(o) : [];
   const total = Number(f.valorTotalFechado) || servicos.reduce((s, x) => s + (Number(x.valor) || 0), 0);
   const parcelas = ((f.condicao || {}).parcelas || []).filter((p) => p && (Number(p.valor) || 0) > 0)
-    .map((p, i) => ({ n: i + 1, nome: String(p.nome || "").trim() || `Parcela ${i + 1}`, data: p.data || "", valor: Number(p.valor) || 0, recebida: !!p.recebida }));
+    .map((p, i) => ({ n: i + 1, nome: String(p.nome || "").trim() || `Parcela ${i + 1}`, data: p.data || "", quando: String(p.quando || ""), valor: Number(p.valor) || 0, recebida: !!p.recebida }));
   const props = o.propostas || [];
   const fechada = props.length ? props[props.length - 1] : null;
   return {
@@ -46,6 +46,7 @@ function spResumoDoFechamento(orc) {
     temProposta: !!fechada,
     escopo: (typeof cpEscopo === "function" ? cpEscopo(o) : []).map((b) => b.titulo).filter(Boolean),
     recebido: parcelas.filter((p) => p.recebida).reduce((s, p) => s + p.valor, 0),
+    revisadoEm: String(f.revisadoEm || "").slice(0, 10),
   };
 }
 // ── Módulo do serviço: fim da parte pura ───────────────────────
@@ -55,6 +56,7 @@ function ServicoDoProjeto({ orc, cliente, data, save, isMobile, onVoltar, onAbri
   const [aba, setAba] = useState("orcamento");
   const [vendoProposta, setVendoProposta] = useState(null);
   const [contratoAberto, setContratoAberto] = useState(false);
+  const [revisando, setRevisando] = useState(false);
   if (!orc) return null;
   const r = spResumoDoFechamento(orc);
   // a Ficha (dados das peças) só aparece em serviço de instituição/incorporação
@@ -127,7 +129,7 @@ function ServicoDoProjeto({ orc, cliente, data, save, isMobile, onVoltar, onAbri
               {tile("Valor fechado", spMoeda(r.total), r.desconto ? `desconto de ${spMoeda(r.desconto)}` : (r.comImposto ? "com impostos" : ""))}
               {tile("Recebido no ganho", spMoeda(r.recebido), r.total > 0 ? `a receber ${spMoeda(Math.max(0, r.total - r.recebido))}` : "", r.recebido > 0 ? "#047857" : null)}
               {tile("Pagamento", r.condicao || "—", r.parcelas.length ? `${r.parcelas.length} ${r.parcelas.length === 1 ? "parcela" : "parcelas"}` : "")}
-              {tile("Proposta fechada", r.versao || (r.temProposta ? "enviada" : "—"), r.ganhoEm ? `ganho em ${spDataBR(r.ganhoEm)}` : "")}
+              {tile("Proposta fechada", r.versao || (r.temProposta ? "enviada" : "—"), [r.ganhoEm ? `ganho em ${spDataBR(r.ganhoEm)}` : "", r.revisadoEm ? `revisado em ${spDataBR(r.revisadoEm)}` : ""].filter(Boolean).join(" · "))}
             </div>
 
             <div style={card}>
@@ -148,8 +150,8 @@ function ServicoDoProjeto({ orc, cliente, data, save, isMobile, onVoltar, onAbri
               {r.parcelas.map((p) => (
                 <div key={p.n} data-vk-servico-parcela={p.n} style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr auto" : "1fr 120px 120px 110px", gap: 8, alignItems: "center",
                   padding: "8px 0", borderTop: "1px solid #f1f2f4", fontSize: 13, color: "#111827" }}>
-                  <span style={{ minWidth: 0 }}><b style={{ fontWeight: 600 }}>{p.n}ª</b> · {p.nome}{isMobile && p.data ? <span style={{ color: "#6b7280" }}> · {spDataBR(p.data)}</span> : null}</span>
-                  {!isMobile && <span style={{ color: "#4b5563" }}>{p.data ? spDataBR(p.data) : "—"}</span>}
+                  <span style={{ minWidth: 0 }}><b style={{ fontWeight: 600 }}>{p.n}ª</b> · {p.nome}{isMobile && (p.data || p.quando) ? <span style={{ color: "#6b7280" }}> · {p.data ? spDataBR(p.data) : p.quando}</span> : null}</span>
+                  {!isMobile && <span style={{ color: "#4b5563" }}>{p.data ? spDataBR(p.data) : p.quando || "—"}</span>}
                   <span style={{ textAlign: "right", fontWeight: 600 }}>{spMoeda(p.valor)}</span>
                   {!isMobile && <span style={{ textAlign: "right", fontSize: 11.5, fontWeight: 600, color: p.recebida ? "#047857" : "#6b7280" }}>{p.recebida ? "recebida" : "a receber"}</span>}
                 </div>
@@ -169,6 +171,7 @@ function ServicoDoProjeto({ orc, cliente, data, save, isMobile, onVoltar, onAbri
 
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               {r.temProposta && typeof PropostaVisualizer === "function" && <button data-vk-servico-ver-proposta="1" style={btnP} onClick={verProposta}>Ver proposta</button>}
+              {perm.podeEditar && typeof ModalRevisarFechamento === "function" && <button data-vk-servico-revisar="1" style={btn} onClick={() => setRevisando(true)}>Revisar fechamento</button>}
               {perm.podeEditar && onAbrirOrcamento && <button data-vk-servico-editar="1" style={btn} onClick={() => onAbrirOrcamento(cliente, orc, "editar")}>Editar orçamento</button>}
             </div>
           </div>
@@ -185,6 +188,10 @@ function ServicoDoProjeto({ orc, cliente, data, save, isMobile, onVoltar, onAbri
         {aba === "contrato" && (
           <div data-vk-servico-contrato="1" style={card}>
             <h2 style={h2}>Contrato de prestação de serviços</h2>
+            {ct && ct.desatualizado && (
+              <div data-vk-servico-contrato-desatualizado="1" style={{ fontSize: 12.5, color: "#b45309", background: "#fffbeb", border: "1px solid #fcd34d", borderRadius: 10, padding: "8px 10px", marginBottom: 12 }}>
+                O fechamento foi revisado depois deste contrato. Gere o contrato de novo para ele sair com os serviços e as parcelas atuais.</div>
+            )}
             {ct && ct.geradoEm ? (
               <div style={{ display: "grid", gap: 4, fontSize: 13, color: "#111827", marginBottom: 12 }}>
                 <div>Contrato nº <b>{ct.numero || "—"}</b>{ct.data ? ` · data ${spDataBR(ct.data)}` : ""}</div>
@@ -195,7 +202,7 @@ function ServicoDoProjeto({ orc, cliente, data, save, isMobile, onVoltar, onAbri
               <div style={{ fontSize: 12.5, color: "#4b5563", marginBottom: 12 }}>O contrato ainda não foi gerado. Ele sai preenchido com o fechamento deste orçamento, o cadastro do cliente e o do escritório.</div>
             )}
             {typeof ModalContratoDoProjeto === "function" && (
-              <button data-vk-servico-abrir-contrato="1" style={btnP} onClick={() => setContratoAberto(true)}>{ct && ct.geradoEm ? "Abrir contrato" : "Gerar contrato"}</button>
+              <button data-vk-servico-abrir-contrato="1" style={btnP} onClick={() => setContratoAberto(true)}>{ct && ct.desatualizado ? "Gerar contrato de novo" : ct && ct.geradoEm ? "Abrir contrato" : "Gerar contrato"}</button>
             )}
           </div>
         )}
@@ -204,6 +211,10 @@ function ServicoDoProjeto({ orc, cliente, data, save, isMobile, onVoltar, onAbri
       {contratoAberto && typeof ModalContratoDoProjeto === "function" && (
         <ModalContratoDoProjeto orc={orc} data={data} isMobile={isMobile} onClose={() => setContratoAberto(false)}
           aoGuardar={perm.podeEditar ? (novo) => gravarOrc({ ...orc, contrato: novo.contrato }) : null} />
+      )}
+      {revisando && typeof ModalRevisarFechamento === "function" && (
+        <ModalRevisarFechamento orc={orc} data={data} isMobile={isMobile} onClose={() => setRevisando(false)}
+          onSalvar={async (novo) => { await gravarOrc(novo); setRevisando(false); if (typeof toast !== "undefined" && toast.sucesso) toast.sucesso("Fechamento revisado"); }} />
       )}
       {vendoProposta && typeof PropostaVisualizer === "function" && (
         <PropostaVisualizer proposta={vendoProposta} versoes={orc.propostas || []}

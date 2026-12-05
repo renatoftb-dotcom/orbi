@@ -66,7 +66,10 @@ function cpServicos(orc) {
     lista.push({ descricao: cpLista(nomes) || "Projeto de Marcenaria", valor: marc, tipo: "marc" });
   }
   // fechamento antigo, sem a divisão: uma linha com o total
-  if (!lista.length && (Number(f.valorTotalFechado) || 0) > 0) lista.push({ descricao: "Serviços de projeto", valor: Number(f.valorTotalFechado), tipo: "total" });
+  const extras = (f.servicosAdicionais || []).filter((x) => x && cpTexto(x.descricao) && (Number(x.valor) || 0) > 0);
+  if (!lista.length && !extras.length && (Number(f.valorTotalFechado) || 0) > 0) lista.push({ descricao: "Serviços de projeto", valor: Number(f.valorTotalFechado), tipo: "total" });
+  // serviços incluídos depois do Ganho (Revisar fechamento)
+  extras.forEach((x) => lista.push({ descricao: cpTexto(x.descricao), valor: Number(x.valor), tipo: "extra", id: x.id }));
   return lista;
 }
 
@@ -114,6 +117,8 @@ function cpEscopo(orc) {
   if (temMarc && typeof txtDiversosDe === "function" && typeof txtEscopoDoDiverso === "function") {
     blocos = blocos.concat(txtDiversosDe(d).map((x) => txtEscopoDoDiverso(x)));
   }
+  (f.servicosAdicionais || []).filter((x) => x && cpTexto(x.descricao) && (Number(x.valor) || 0) > 0)
+    .forEach((x) => blocos.push({ titulo: cpTexto(x.descricao), itens: [], entregaveis: [] }));
   return blocos.map(blocoEmTexto).filter((b) => b.titulo || b.texto);
 }
 
@@ -206,14 +211,14 @@ function montarContratoDoProjeto(orc, { cliente, escritorio, dataAssinatura, ass
   const contaEsc = [cpTexto(e.pixChave) ? `PIX (chave ${cpTexto(e.pixChave)})` : "",
     cpTexto(e.banco) && cpTexto(e.conta) ? `transferência para o banco ${cpTexto(e.banco)}${cpTexto(e.agencia) ? `, agência ${cpTexto(e.agencia)}` : ""}, conta ${cpTexto(e.conta)}` : ""].filter(Boolean);
   const pag = [];
-  if (parcelas.length === 1) pag.push(`O pagamento será feito em parcela única de R$ ${cpMoeda(parcelas[0].valor)}${parcelas[0].data ? `, com vencimento em ${cpDataBR(parcelas[0].data)}` : ""}${parcelas[0].recebida ? ", já recebida pela CONTRATADA" : ""}.`);
+  if (parcelas.length === 1) pag.push(`O pagamento será feito em parcela única de R$ ${cpMoeda(parcelas[0].valor)}${parcelas[0].data ? `, com vencimento em ${cpDataBR(parcelas[0].data)}` : cpTexto(parcelas[0].quando) ? `, ${cpTexto(parcelas[0].quando)}` : ""}${parcelas[0].recebida ? ", já recebida pela CONTRATADA" : ""}.`);
   else if (parcelas.length > 1) pag.push(`O pagamento será feito em ${parcelas.length} (${typeof porExtensoCtr === "function" ? porExtensoCtr(parcelas.length) : parcelas.length}) parcelas, conforme o quadro abaixo:`);
   else pag.push("O pagamento será feito na forma acordada entre as partes.");
   pag.push(`Os pagamentos serão feitos em favor da CONTRATADA${contaEsc.length ? `, por ${contaEsc.join(" ou ")}` : ""}, valendo o comprovante como recibo.`);
   pag.push("O atraso no pagamento sujeita o valor devido a multa de 2% (dois por cento), juros de mora de 1% (um por cento) ao mês, calculados dia a dia, e correção monetária pelo IPCA.");
   pag.push("O atraso superior a 30 (trinta) dias faculta à CONTRATADA suspender os serviços até a regularização, prorrogando-se os prazos pelo mesmo período.");
   cl.push({ nome: "DA FORMA DE PAGAMENTO", itens: pag, ...(parcelas.length > 1 ? { tabela: { colunas: [{ t: "Parcela", largura: 56 }, { t: "Referente a" }, { t: "Vencimento", largura: 90 }, { t: "Valor (R$)", direita: true }],
-    linhas: parcelas.map((p, i) => [`${i + 1}ª`, cpTexto(p.nome) || "—", p.recebida ? "recebida" : (cpDataBR(p.data) || "—"), cpMoeda(p.valor)]),
+    linhas: parcelas.map((p, i) => [`${i + 1}ª`, cpTexto(p.nome) || "—", p.recebida ? "recebida" : (cpDataBR(p.data) || cpTexto(p.quando) || "—"), cpMoeda(p.valor)]),
     total: ["", "TOTAL", "", cpMoeda(parcelas.reduce((s, p) => s + (Number(p.valor) || 0), 0))] }, tabelaApos: 0 } : {}) });
 
   cl.push({ nome: "DOS PRAZOS", itens: [
@@ -316,8 +321,11 @@ function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile }) {
   const guardar = (extra) => {
     if (typeof aoGuardar !== "function" || !orc) return;
     const atual = orc.contrato || {};
-    const novo = { ...atual, numero: d.numeroContrato, data: dataAss, assinante: d.assinanteId || "", testemunhas, geradoEm: atual.geradoEm || new Date().toISOString(), ...(extra || {}) };
-    if (atual.data === novo.data && atual.numero === novo.numero && (atual.assinante || "") === novo.assinante
+    // gerado de novo depois de revisar o fechamento: deixa de estar desatualizado
+    const novo = { ...atual, numero: d.numeroContrato, data: dataAss, assinante: d.assinanteId || "", testemunhas,
+      geradoEm: (!atual.desatualizado && atual.geradoEm) || new Date().toISOString(), ...(extra || {}) };
+    delete novo.desatualizado;
+    if (!atual.desatualizado && atual.data === novo.data && atual.numero === novo.numero && (atual.assinante || "") === novo.assinante
       && (atual.testemunhas !== false) === testemunhas && atual.geradoEm) return;
     aoGuardar({ ...orc, contrato: novo });
   };
