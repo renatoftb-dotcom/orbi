@@ -449,6 +449,30 @@ function DocumentacaoDoServico({ orc, modo, podeEditar, isMobile }) {
   );
   const th = { textAlign: "left", fontSize: 11, color: "#4b5563", fontWeight: 600, padding: "6px 8px", borderBottom: "1px solid #e5e7eb", whiteSpace: "nowrap" };
   const td = { fontSize: 12.5, color: "#111827", padding: "6px 8px", borderBottom: "1px solid #f1f2f4", whiteSpace: "nowrap" };
+  // colar o projeto (Ctrl+V): arquivo copiado no computador ou imagem da área
+  // de transferência. Vale na página toda, menos quando se digita num campo.
+  const arquivoColado = (ev) => {
+    const cd = ev && ev.clipboardData; if (!cd) return null;
+    const fs = Array.from(cd.files || []);
+    if (fs.length) return fs[0];
+    const it = Array.from(cd.items || []).find((x) => x.kind === "file");
+    return it ? it.getAsFile() : null;
+  };
+  const lerProjetoRef = useRef(null);
+  lerProjetoRef.current = podeLer && !leitura ? lerProjeto : null;
+  useEffect(() => {
+    const colar = (ev) => {
+      const alvo = ev.target;
+      if (alvo && (alvo.closest && alvo.closest("input, textarea, [contenteditable='true'], [contenteditable='']"))) return;
+      if (!lerProjetoRef.current) return;
+      const f = arquivoColado(ev);
+      if (!f) return;
+      ev.preventDefault();
+      lerProjetoRef.current(f);
+    };
+    document.addEventListener("paste", colar);
+    return () => document.removeEventListener("paste", colar);
+  }, []);
   const linhaConj = (rot, v) => (v ? <div style={{ fontSize: 12.5, color: "#111827" }}><span style={{ color: "#6b7280" }}>{rot}: </span>{v}</div> : null);
   const enderecoConj = (d) => [d.endereco, d.lote && `Lote ${d.lote}`, d.quadra && `Quadra ${d.quadra}`, d.loteamento, [d.cidade, d.uf].filter(Boolean).join("/")].filter(Boolean).join(", ");
 
@@ -478,8 +502,11 @@ function DocumentacaoDoServico({ orc, modo, podeEditar, isMobile }) {
         </div>
       </div>
       {podeLer && !leitura && !dadosConj && (
-        <div style={{ fontSize: 12, color: "#4b5563", border: "1px dashed rgba(38,36,33,0.22)", borderRadius: 10, padding: "10px 12px", background: "#fafafb" }}>
-          Arraste o projeto (PDF) para cá: a IA lê o quadro de áreas e as frações, cria um item para cada unidade e anexa o arquivo em Projeto.
+        <div data-vk-doc-solta="1" role="button" tabIndex={0} title="Clique para escolher, ou cole (Ctrl+V) o arquivo copiado"
+          onClick={() => projetoRef.current && projetoRef.current.click()}
+          onKeyDown={(ev) => { if ((ev.key === "Enter" || ev.key === " ") && projetoRef.current) { ev.preventDefault(); projetoRef.current.click(); } }}
+          style={{ fontSize: 12, color: "#4b5563", border: "1px dashed rgba(38,36,33,0.22)", borderRadius: 10, padding: "10px 12px", background: "#fafafb", cursor: "pointer" }}>
+          Arraste, cole (Ctrl+V) ou clique para escolher o projeto (PDF): a IA lê o quadro de áreas e as frações, cria um item para cada unidade e anexa o arquivo em Projeto.
         </div>
       )}
       {leitura && !c && (
