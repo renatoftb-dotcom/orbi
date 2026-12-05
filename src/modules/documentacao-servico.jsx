@@ -114,10 +114,11 @@ const DC_ACEITA = "application/pdf,image/jpeg,image/png,image/webp";
 const DC_ETAPAS_IA = { fila: "Na fila da IA…", ligando: "Preparando a leitura…", lendo: "Lendo o projeto…", conferindo: "Conferindo os dados…",
   reconectando: "Reconectando ao servidor…", sem_sinal: "Sem sinal — a leitura continua no servidor…" };
 
-function DocumentacaoDoServico({ orc, modo, podeEditar, isMobile }) {
+function DocumentacaoDoServico({ orc, modo, podeEditar, isMobile, aoMudar }) {
   const ehCliente = modo === "cliente";
   const pode = ehCliente || !!podeEditar;
   const [doc, setDoc] = useState(() => dcNormalizar(orc && orc.documentacao));
+  useEffect(() => { if (typeof aoMudar === "function") aoMudar(doc); }, [doc]);
   const [ocupado, setOcupado] = useState("");   // id do que está gravando/enviando
   const [erro, setErro] = useState("");
   const [novoItem, setNovoItem] = useState(null); // { nome, qtd, copiarDe }

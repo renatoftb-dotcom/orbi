@@ -57,11 +57,15 @@ function ServicoDoProjeto({ orc, cliente, data, save, isMobile, onVoltar, onAbri
   const [vendoProposta, setVendoProposta] = useState(null);
   const [contratoAberto, setContratoAberto] = useState(false);   // true | "alterar"
   const [revisando, setRevisando] = useState(false);
+  // a documentação como está agora (a aba Documentação avisa quando muda):
+  // escolher o serviço do imóvel já mostra a aba Ficha, sem recarregar
+  const [docVivo, setDocVivo] = useState(null);
   if (!orc) return null;
   const r = spResumoDoFechamento(orc);
   // a Ficha (dados das peças) só aparece em serviço de instituição/incorporação
-  const temFicha = typeof FichaDoCondominio === "function" && !!((orc.documentacao && orc.documentacao.modelo)
-    || ((orc.documentacao && orc.documentacao.itens) || []).some((i) => i && (i.servico || i.modelo))
+  const docAtual = docVivo || orc.documentacao;
+  const temFicha = typeof FichaDoCondominio === "function" && !!((docAtual && docAtual.modelo)
+    || ((docAtual && docAtual.itens) || []).some((i) => i && (i.servico || i.modelo))
     || (typeof dcModeloSugerido === "function" && typeof dcTextosDoServico === "function" && dcModeloSugerido(dcTextosDoServico(orc))));
   const ct = orc.contrato || null;
   const esc = (data && data.escritorio) || {};
@@ -179,7 +183,7 @@ function ServicoDoProjeto({ orc, cliente, data, save, isMobile, onVoltar, onAbri
         )}
 
         {aba === "documentacao" && typeof DocumentacaoDoServico === "function" && (
-          <DocumentacaoDoServico orc={orc} modo="escritorio" podeEditar={!!perm.podeEditar} isMobile={isMobile} />
+          <DocumentacaoDoServico orc={orc} modo="escritorio" podeEditar={!!perm.podeEditar} isMobile={isMobile} aoMudar={setDocVivo} />
         )}
 
         {aba === "ficha" && temFicha && (

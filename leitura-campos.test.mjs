@@ -143,6 +143,24 @@ if (existsSync(join(back, "ia.js"))) {
   });
 }
 
+if (existsSync(join(back, "documentacao.js"))) {
+  const req2 = createRequire(join(back, "documentacao.js"));
+  teste("servidor: o cliente não recebe ficha, leitura, conversa nem dados do projeto; tirar o imóvel tira a ficha e a leitura", () => {
+    const D = req2(join(back, "documentacao.js"));
+    const doc = { modelo: { id: "x" }, fichas: { i1: { campos: { pessoa_cpf_cnpj: "000" } } }, leituras: { i1: { campos: {} } },
+      itens: [{ id: "geral", entradas: [] }, { id: "i1", nome: "Lote", conversa: [{ texto: "oi" }], projeto: { conjunto: {} }, servico: { id: "incorporacao" },
+        entradas: [{ id: "e", nome: "Matrícula", obs: "nota interna", arquivos: [] }] }] };
+    const c = D.documentacaoParaCliente(doc);
+    assert.ok(!c.fichas && !c.leituras && !c.modelo);
+    assert.ok(!c.itens[1].conversa && !c.itens[1].projeto && !c.itens[1].entradas[0].obs);
+    assert.strictEqual(c.itens[1].entradas[0].nome, "Matrícula");
+    assert.ok(!JSON.stringify(c).includes("000"));
+    assert.strictEqual(D.orcamentoParaCliente({ id: "o", documentacao: doc }).documentacao.fichas, undefined);
+    const r = D.aplicarNaDocumentacao(doc, { acao: "removerItem", itemId: "i1" }, { perfil: "escritorio" });
+    assert.deepStrictEqual([Object.keys(r.doc.fichas), Object.keys(r.doc.leituras)], [[], []]);
+  });
+}
+
 for (const [n, fn] of testes) { try { await fn(); console.log("  ok   " + n); } catch (e) { falhas++; console.log("  FALHOU " + n + "\n         " + e.message); } }
 console.log(`\n${testes.length - falhas}/${testes.length} passaram`);
 process.exit(falhas ? 1 : 0);
