@@ -188,7 +188,7 @@ function DocumentacaoDoServico({ orc, modo, podeEditar, isMobile }) {
   const prog = dcProgresso(doc);
   // o cartão do modelo abre sozinho quando o serviço sugere um e ainda não foi aplicado
   const cartaoModelo = !ehCliente && pode && modelosOk
-    ? (escolhaModelo || (!doc.modelo && sugerido && !modeloDispensado ? { id: sugerido, lista: false } : null)) : null;
+    ? (escolhaModelo || (!doc.modelo && !doc.itens.some((i) => i.modelo) && !doc.modeloRemovidoEm && sugerido && !modeloDispensado ? { id: sugerido, lista: false } : null)) : null;
   const azul = typeof AZUL_VK !== "undefined" ? AZUL_VK : "#0474f4";
   const card = { background: "#fff", border: "1px solid rgba(38,36,33,0.12)", borderRadius: 14, padding: isMobile ? 12 : 16 };
   const btn = { background: "#fff", color: "#111827", border: "1px solid rgba(38,36,33,0.18)", borderRadius: 8, height: 32, padding: "0 12px",
@@ -320,7 +320,12 @@ function DocumentacaoDoServico({ orc, modo, podeEditar, isMobile }) {
             <span style={{ fontSize: 14, fontWeight: 700, color: "#111827", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{it.nome}</span>
             <span style={{ fontSize: 11.5, color: it.entradas.length && feitos === it.entradas.length ? "#047857" : "#6b7280", whiteSpace: "nowrap" }}>
               {it.entradas.length ? `${feitos}/${it.entradas.length}` : "vazio"}</span>
+            {it.modelo && !isMobile && <span data-vk-doc-item-modelo={it.id} style={{ fontSize: 11, color: "#1d4ed8", background: "#eff6ff", borderRadius: 999, padding: "1px 8px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{it.modelo.nome || "checklist do modelo"}</span>}
           </button>
+          {!ehCliente && pode && modelosOk && (it.modelo || (it.id === DC_ID_GERAL && (doc.modelo || it.entradas.some((e) => e.modeloId)))) && (
+            <button type="button" data-vk-doc-item-checklist={it.id} style={{ ...btnLink, color: "#4b5563", fontWeight: 500 }} disabled={!!ocupado}
+              onClick={() => { setEscolhaModelo({ id: (it.modelo && it.modelo.id) || (doc.modelo && doc.modelo.id) || sugerido || DC_MODELOS[0].id, lista: false, alvo: it.id }); setTimeout(() => { const el = document.querySelector("[data-vk-doc-modelo]"); if (el && el.scrollIntoView) el.scrollIntoView({ block: "center", behavior: "smooth" }); }, 50); }}>Checklist</button>
+          )}
           {!ehCliente && pode && it.id !== DC_ID_GERAL && (
             <>
               <button type="button" style={{ ...btnLink, color: "#4b5563", fontWeight: 500 }} disabled={!!ocupado}
@@ -467,7 +472,8 @@ function DocumentacaoDoServico({ orc, modo, podeEditar, isMobile }) {
           {podeLer && !leitura && <button type="button" data-vk-doc-ler-projeto="1" style={btn} title="Também dá para arrastar o arquivo do projeto para cá"
             onClick={() => projetoRef.current && projetoRef.current.click()}>Ler projeto</button>}
           {!ehCliente && pode && modelosOk && !cartaoModelo && <button type="button" data-vk-doc-abrir-modelo="1" style={btn}
-            onClick={() => setEscolhaModelo({ id: (doc.modelo && doc.modelo.id) || sugerido || DC_MODELOS[0].id, lista: false })}>Checklist do modelo</button>}
+            onClick={() => setEscolhaModelo({ id: (doc.modelo && doc.modelo.id) || ((outros.find((i) => i.modelo) || {}).modelo || {}).id || sugerido || DC_MODELOS[0].id, lista: false,
+              ...(doc.modelo && !outros.some((i) => i.modelo) ? { alvo: DC_ID_GERAL } : {}) })}>Checklist do modelo</button>}
           {!ehCliente && pode && !novoItem && <button type="button" data-vk-doc-novo-item="1" style={btnP} onClick={() => setNovoItem({ nome: "", qtd: 1, copiarDe: "" })}>+ Itens</button>}
         </div>
       </div>
@@ -575,45 +581,87 @@ function DocumentacaoDoServico({ orc, modo, podeEditar, isMobile }) {
         const { gerais, porUnidade } = dcDocsDoModelo(m.id);
         const todos = [...gerais, ...porUnidade];
         const jaTem = (i, d) => i.entradas.some((x) => x.modeloId === d.modeloId || String(x.nome || "").trim().toLowerCase() === d.nome.trim().toLowerCase());
+        // o checklist vai dentro de um imóvel (item): um que já existe ou um novo
         const geral = doc.itens.find((i) => i.id === DC_ID_GERAL);
-        const novosGerais = gerais.filter((d) => !jaTem(geral, d)).length;
-        const novosUnid = outros.reduce((s, i) => s + porUnidade.filter((d) => !jaTem(i, d)).length, 0);
+        const legado = geral && (doc.modelo || geral.entradas.some((e) => e.modeloId)) ? geral : null;
+        const alvoId = cartaoModelo.alvo || ((outros.find((i) => !i.modelo) || outros[0] || {}).id) || "novo";
+        const alvo = alvoId === "novo" ? null : doc.itens.find((i) => i.id === alvoId) || null;
+        const nomeNovo = String(cartaoModelo.nomeNovo || "");
+        const novos = alvo ? (alvo.id === DC_ID_GERAL ? 0 : todos.filter((d) => !jaTem(alvo, d)).length) : todos.length;
+        const muda = (x) => setEscolhaModelo({ ...cartaoModelo, alvo: alvoId, ...x });
         const fechar = () => { setEscolhaModelo(null); setModeloDispensado(true); };
         const aplicar = async () => {
-          const ok = await agir({ acao: "aplicarModelo", modelo: m.id, nomeModelo: m.nome, documentos: todos }, "modelo");
+          const ok = await agir({ acao: "aplicarModelo", modelo: m.id, nomeModelo: m.nome, documentos: todos,
+            ...(alvo ? { itemId: alvo.id } : { novoItem: nomeNovo.trim() }) }, "modelo");
           if (ok) { setEscolhaModelo(null); setModeloDispensado(true); }
         };
         const grupo = (d) => (d.quem === "cliente" ? "cliente envia" : d.fonte === "cartorio" ? "cartório" : "escritório");
+        // desfazer o checklist do imóvel: saem os documentos do modelo ainda vazios
+        const doModelo = alvo ? alvo.entradas.filter((e) => e.modeloId) : [];
+        const usados = doModelo.filter((e) => e.arquivos.length || e.feito || e.emitidoEm).length;
+        const vazios = doModelo.length - usados;
+        const remover = async () => {
+          const onde = alvo.id === DC_ID_GERAL ? "de Documentos gerais" : `de ${alvo.nome}`;
+          const sim = await (typeof dialogo !== "undefined" && dialogo.confirmar
+            ? dialogo.confirmar({ titulo: `Remover o checklist ${onde}?`, confirmar: "Remover", destrutivo: true,
+                mensagem: `Saem ${vazios} ${vazios === 1 ? "documento" : "documentos"} que vieram do modelo e ainda estão vazios.${usados ? ` ${usados} que já ${usados === 1 ? "tem" : "têm"} arquivo, data de emissão ou ${usados === 1 ? "está marcado fica" : "estão marcados ficam"} no checklist.` : ""} Os documentos que você criou à mão não mudam.` })
+            : window.confirm("Remover o checklist?"));
+          if (!sim) return;
+          const ok = await agir({ acao: "removerModelo", itemId: alvo.id }, "remover-modelo");
+          if (ok) setEscolhaModelo({ ...cartaoModelo, alvo: alvo.id === DC_ID_GERAL ? undefined : alvo.id });
+        };
         return (
           <div data-vk-doc-modelo="1" style={{ ...card, display: "grid", gap: 10, border: `1.5px solid ${azul}` }}>
             <div>
               <div style={{ fontSize: 13.5, fontWeight: 700, color: "#111827" }}>Checklist de documentos</div>
               <div style={{ fontSize: 12.5, color: "#4b5563", marginTop: 2 }}>
-                {sugerido === m.id && !(doc.modelo && doc.modelo.id) ? "Pelo serviço fechado na proposta, o modelo é este. Confira e aplique." : "Escolha o tipo de serviço para montar o checklist."}</div>
+                {sugerido === m.id && !outros.some((i) => i.modelo) ? "Pelo serviço fechado na proposta, o modelo é este. Escolha o imóvel e aplique." : "Escolha o tipo de serviço e o imóvel que recebe o checklist."}</div>
             </div>
-            <Selecao value={m.id} onChange={(ev) => setEscolhaModelo({ ...cartaoModelo, id: ev.target.value })} style={{ ...inp, width: isMobile ? "100%" : 280 }} data-vk-doc-modelo-tipo="1">
-              {DC_MODELOS.map((x) => <option key={x.id} value={x.id}>{x.nome}</option>)}
-            </Selecao>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+              <span style={{ width: isMobile ? "100%" : 280 }}>
+                <Selecao value={m.id} onChange={(ev) => muda({ id: ev.target.value })} style={{ ...inp, width: "100%" }} data-vk-doc-modelo-tipo="1">
+                  {DC_MODELOS.map((x) => <option key={x.id} value={x.id}>{x.nome}</option>)}
+                </Selecao>
+              </span>
+              <span data-vk-doc-modelo-alvo="1" style={{ width: isMobile ? "100%" : 260 }}>
+                <Selecao value={alvoId} onChange={(ev) => muda({ alvo: ev.target.value })} style={{ ...inp, width: "100%" }}>
+                  {outros.map((i) => <option key={i.id} value={i.id}>{`${i.nome}${i.modelo ? " · já tem checklist" : ""}`}</option>)}
+                  <option value="novo">Novo imóvel</option>
+                  {legado && <option value={DC_ID_GERAL}>Documentos gerais · checklist antigo</option>}
+                </Selecao>
+              </span>
+              {!alvo && (
+                <input data-vk-doc-modelo-novo="1" style={{ ...inp, flex: "1 1 200px" }} value={nomeNovo} placeholder="Digite o nome do imóvel"
+                  onChange={(ev) => muda({ nomeNovo: ev.target.value })} />
+              )}
+            </div>
             <div data-vk-doc-modelo-resumo="1" style={{ fontSize: 12.5, color: "#111827", lineHeight: 1.5 }}>
-              {gerais.length} documentos gerais ({gerais.filter((d) => d.quem === "cliente").length} o cliente envia, {gerais.filter((d) => d.fonte === "cartorio").length} de cartório ou órgão, {gerais.filter((d) => d.quem !== "cliente" && d.fonte !== "cartorio").length} o escritório produz)
-              {porUnidade.length > 0 && <> e {porUnidade.length} em cada item{outros.length ? ` (${outros.length} ${outros.length === 1 ? "item" : "itens"})` : ", nos itens que você criar"}</>}.
-              {" "}{(novosGerais + novosUnid) === 0 ? "Tudo já está no checklist." : `Entram ${novosGerais + novosUnid}; o que já está no checklist não se repete.`}
+              {alvo && alvo.id === DC_ID_GERAL
+                ? "Este é o checklist aplicado antes em Documentos gerais. Remova e aplique de novo dentro do imóvel."
+                : <>{todos.length} documentos ({todos.filter((d) => d.quem === "cliente").length} o cliente envia, {todos.filter((d) => d.fonte === "cartorio").length} de cartório ou órgão, {todos.filter((d) => d.quem !== "cliente" && d.fonte !== "cartorio").length} o escritório produz), dentro de {alvo ? alvo.nome : (nomeNovo.trim() || "o imóvel novo")}.
+                  {" "}{novos === 0 ? "Tudo já está no checklist deste imóvel." : alvo && novos < todos.length ? `Entram ${novos}; o que já está no checklist não se repete.` : ""}</>}
             </div>
-            <button type="button" data-vk-doc-modelo-ver="1" style={{ ...btnLink, justifySelf: "start", padding: 0 }} onClick={() => setEscolhaModelo({ ...cartaoModelo, lista: !cartaoModelo.lista })}>
+            <button type="button" data-vk-doc-modelo-ver="1" style={{ ...btnLink, justifySelf: "start", padding: 0 }} onClick={() => muda({ lista: !cartaoModelo.lista })}>
               {cartaoModelo.lista ? "Esconder a lista" : "Ver a lista"}</button>
             {cartaoModelo.lista && (
               <div data-vk-doc-modelo-lista="1" style={{ display: "grid", gap: 4, fontSize: 12.5, color: "#111827", maxHeight: 320, overflowY: "auto", background: "#f8fafc", borderRadius: 10, padding: "8px 10px" }}>
                 {todos.map((d) => (
                   <div key={d.modeloId} style={{ display: "flex", gap: 8, justifyContent: "space-between", alignItems: "baseline" }}>
-                    <span style={{ minWidth: 0 }}>{d.nome}{d.nivel === "unidade" ? " · em cada item" : ""}{d.obrigatorio ? "" : " · se houver"}</span>
+                    <span style={{ minWidth: 0 }}>{d.nome}{d.obrigatorio ? "" : " · se houver"}</span>
                     <span style={{ fontSize: 11, color: "#6b7280", whiteSpace: "nowrap" }}>{grupo(d)}</span>
                   </div>
                 ))}
               </div>
             )}
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <button type="button" data-vk-doc-modelo-aplicar="1" style={btnP} disabled={!!ocupado || (novosGerais + novosUnid) === 0} onClick={aplicar}>{ocupado === "modelo" ? "Aplicando…" : "Aplicar checklist"}</button>
+              {!(alvo && alvo.id === DC_ID_GERAL) && (
+                <button type="button" data-vk-doc-modelo-aplicar="1" style={btnP} disabled={!!ocupado || novos === 0 || (!alvo && !nomeNovo.trim())} onClick={aplicar}>{ocupado === "modelo" ? "Aplicando…" : "Aplicar checklist"}</button>
+              )}
               <button type="button" data-vk-doc-modelo-fechar="1" style={btn} onClick={fechar}>{escolhaModelo ? "Cancelar" : "Agora não"}</button>
+              {alvo && (alvo.modelo || vazios > 0 || alvo.id === DC_ID_GERAL) && (
+                <button type="button" data-vk-doc-modelo-remover="1" style={{ ...btn, color: "#b91c1c", borderColor: "#fecaca", marginLeft: isMobile ? 0 : "auto" }}
+                  disabled={!!ocupado} onClick={remover}>{ocupado === "remover-modelo" ? "Removendo…" : "Remover checklist"}</button>
+              )}
             </div>
           </div>
         );
