@@ -15,7 +15,7 @@ const codigo = txt + "\n"
   + fatia(ctr, "const CTR_ORDINAIS", "function numCtr")
   + fatia(cp, "// ── Contrato do projeto: parte pura", "// ── Contrato do projeto: fim da parte pura")
   + fatia(ler("servico-projeto.jsx"), "// ── Módulo do serviço: parte pura", "// ── Módulo do serviço: fim da parte pura")
-  + "\nreturn { montarContratoDoProjeto, cpServicos, cpEscopo, cpNaoInclusos, cpPrazos, spResumoDoFechamento, spTituloDoServico };";
+  + "\nreturn { montarContratoDoProjeto, cpAplicarCondicoes, cpServicos, cpEscopo, cpNaoInclusos, cpPrazos, spResumoDoFechamento, spTituloDoServico };";
 const C = new Function(codigo)();
 
 const testes = [];
@@ -134,6 +134,19 @@ teste("cadastro incompleto: lista o que falta e deixa linha em branco", () => {
   assert.ok(d.faltaEscritorio.includes("CNPJ"));
   assert.ok(texto(d).includes("foro da Comarca de ______________________"));
   assert.strictEqual(d.dataAssinaturaExtenso, "");
+});
+
+teste("condições do escritório: substitui item, acrescenta e cria cláusula antes do foro", () => {
+  const cl = [{ nome: "DA RESCISÃO", itens: ["Aviso de 15 (quinze) dias.", "Outro item."] }, { nome: "DO FORO", itens: ["Foro."] }];
+  const r = F.cpAplicarCondicoes(cl, [
+    { clausula: "DA RESCISÃO", substitui: "aviso de 15 (quinze) dias.", texto: "Aviso de 30 (trinta) dias." },
+    { clausula: "DA RESCISÃO", substitui: "", texto: "Item novo." },
+    { clausula: "", titulo: "do reajuste", texto: "Reajuste pelo IPCA." },
+    { clausula: "", titulo: "", texto: "   " },
+  ]);
+  assert.deepStrictEqual(r.map((x) => x.nome), ["DA RESCISÃO", "DO REAJUSTE", "DO FORO"]);
+  assert.deepStrictEqual(r[0].itens, ["Aviso de 30 (trinta) dias.", "Outro item.", "Item novo."]);
+  assert.deepStrictEqual(cl[0].itens, ["Aviso de 15 (quinze) dias.", "Outro item."]); // não mexe no original
 });
 
 for (const [nome, fn] of testes) {

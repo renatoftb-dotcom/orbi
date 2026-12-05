@@ -363,6 +363,15 @@ const api = {
       return api.ia._ler("/api/ia/pagamento-etapas", fd, "do pedido", aoProgresso);
     },
 
+    // Condições do contrato escritas pelo escritório: volta { contrato: {
+    // condicoes: [{ clausula, titulo, substitui, texto }], observacoes, mensagem } }.
+    comandoContrato: async ({ pedido, clausulas, contexto }, aoProgresso) => {
+      const fd = new FormData();
+      fd.append("pedido", pedido || "");
+      fd.append("estado", JSON.stringify({ clausulas: clausulas || [], contexto: contexto || {} }));
+      return api.ia._ler("/api/ia/contrato-condicoes", fd, "das condições", aoProgresso);
+    },
+
     lerOrcamento: async (arquivo, itens, aoProgresso) => {
       const fd = new FormData();
       fd.append("arquivo", arquivo);
