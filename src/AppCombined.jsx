@@ -3475,6 +3475,23 @@ const api = {
 
     // Projeto (pranchas) de um serviço: conjunto e unidades com áreas e
     // fração ideal. Volta { projeto: { conjunto, unidades, documentos } }.
+    // Leitura por campos (incorporação): a miniatura da prancha → rotação e
+    // regiões; depois os recortes + alvará + matrícula → campos com confiança
+    regioesDoProjeto: async (imagem, aoProgresso) => {
+      const fd = new FormData();
+      fd.append("imagem", imagem, "prancha.jpg");
+      return api.ia._ler("/api/ia/projeto-regioes", fd, "da prancha", aoProgresso);
+    },
+    lerCampos: async ({ imagens, projeto, alvara, matricula, campos, camposDaUnidade, unidadesEsperadas }, aoProgresso) => {
+      const fd = new FormData();
+      (imagens || []).forEach((im, i) => fd.append("imagens", im.blob, `recorte-${i + 1}.jpg`));
+      if (projeto) fd.append("projeto", projeto);
+      if (alvara) fd.append("alvara", alvara);
+      if (matricula) fd.append("matricula", matricula);
+      fd.append("estado", JSON.stringify({ legendas: (imagens || []).map((im) => im.legenda || ""), campos: campos || [], camposDaUnidade: camposDaUnidade || [],
+        ...(Number(unidadesEsperadas) > 0 ? { unidadesEsperadas: Number(unidadesEsperadas) } : {}) }));
+      return api.ia._ler("/api/ia/ler-campos", fd, "dos documentos", aoProgresso);
+    },
     lerProjeto: async (arquivo, aoProgresso) => {
       const fd = new FormData();
       fd.append("arquivo", arquivo);
@@ -76834,7 +76851,7 @@ const FC_SECOES = [
 const FC_TEXTO_LONGO = ["md_fundacoes", "md_impermeabilizacao", "md_estrutura", "md_fechamento", "md_piso", "md_cobertura", "md_esquadrias", "md_acabamentos_internos",
   "md_forro", "md_eletrica", "md_hidraulica", "md_incendio", "md_pintura", "md_areas_externas", "descricao_terreno", "confrontacoes_terreno", "confrontacoes_area_comum", "pessoa_qualificacao", "unidade_composicao", "unidade_confrontacoes"];
 const FC_NUMERICOS = ["area_m2", "numero_br", "fracao", "fracao_m2", "percentual", "moeda"];
-const FC_FONTES = { voce: "", projeto: "do projeto", cadastro: "do cadastro", escritorio: "do escritório", calculado: "calculado", modelo: "do serviço" };
+const FC_FONTES = { voce: "", lido: "lido · confiança alta", lido_media: "lido · confiança média", projeto: "do projeto", cadastro: "do cadastro", escritorio: "do escritório", calculado: "calculado", modelo: "do serviço" };
 
 // "Digite o nome…": mantém siglas (CEP, RRT) como estão
 const fcDica = (rotulo) => /^Memorial — /.test(rotulo) ? "Descreva " + rotulo.replace(/^Memorial — /, "") : "Digite " + (/^[A-ZÀ-Ý]{2}/.test(rotulo) ? rotulo : rotulo.charAt(0).toLowerCase() + rotulo.slice(1));
@@ -76875,7 +76892,10 @@ function fcCamposDoModelo(modeloId) {
 // unidades) ou, sem isso, o serviço inteiro
 function fcAlvos(doc) {
   const itens = ((doc && doc.itens) || []).filter((i) => i && i.id !== "geral");
-  const comProjeto = itens.filter((i) => i.projeto).map((i) => ({ id: i.id, nome: i.nome }));
+  // imóvel com projeto lido, com leitura dos documentos ou com serviço que tem ficha
+  const temModelo = (i) => typeof dcModeloDoItem === "function" && !!dcModeloDoItem(i);
+  const leituras = (doc && doc.leituras) || {};
+  const comProjeto = itens.filter((i) => i.projeto || leituras[i.id] || temModelo(i)).map((i) => ({ id: i.id, nome: i.nome }));
   return comProjeto.length && !(doc && doc.dados) ? comProjeto : [{ id: "servico", nome: "Serviço inteiro" }, ...comProjeto];
 }
 function fcOrigemDoAlvo(doc, alvo) {
@@ -76892,6 +76912,17 @@ function fcSugestoes({ doc, alvo, modeloId, cliente, escritorio }) {
   const { conj: c, unidades } = fcOrigemDoAlvo(doc, alvo);
   const S = {};
   const poe = (id, valor, fonte) => { if (fcTem(valor) && !(typeof valor === "number" && !(valor > 0)) && !S[id]) S[id] = { valor, fonte }; };
+  // a leitura dos documentos (projeto, alvará, matrícula) vem primeiro; a de
+  // confiança baixa não vira sugestão: fica em "duvidas" até alguém conferir
+  const L = ((doc && doc.leituras) || {})[alvo] || null;
+  const fmtDe = (id) => { const x = (typeof DC_CAMPOS !== "undefined" ? DC_CAMPOS : []).find((k) => k.id === id); return x ? x.formato : "texto"; };
+  const fonteLida = (x) => (x.confianca === "alta" ? "lido" : "lido_media");
+  const duvidas = { conj: {}, unidades: {} };
+  if (L) Object.entries(L.campos || {}).forEach(([id, x]) => {
+    if (!x || !fcTem(x.valor)) return;
+    if (x.confianca === "baixa") { duvidas.conj[id] = x; return; }
+    poe(id, fcValorDigitado(x.valor, fmtDe(id)), fonteLida(x));
+  });
   const lq = [c.lote && `Lote ${c.lote}`, c.quadra && `Quadra ${c.quadra}`].filter(Boolean).join(", ");
   poe("endereco_imovel", [c.endereco, lq, c.loteamento].filter(Boolean).join(", "), "projeto");
   poe("cidade_uf", [c.cidade, c.uf].filter(Boolean).join("/"), "projeto");
@@ -76929,7 +76960,24 @@ function fcSugestoes({ doc, alvo, modeloId, cliente, escritorio }) {
     if (dest) p("unidade_destinacao", dest, "projeto");
     return { chave: fcChave(u.nome), campos: U };
   });
-  return { conj: S, unidades: us };
+  if (L && (L.unidades || []).length) {
+    const lus = L.unidades.filter((lu) => lu && fcChave(lu.designacao));
+    // nomes diferentes (Unidade 1 × Casa 1) mas a mesma quantidade: casa pela ordem
+    const pelaOrdem = !lus.some((lu) => us.some((u) => u.chave === fcChave(lu.designacao))) && us.length === lus.length;
+    lus.forEach((lu, i) => {
+      let u = pelaOrdem ? us[i] : us.find((x) => x.chave === fcChave(lu.designacao));
+      if (!u) { u = { chave: fcChave(lu.designacao), campos: {} }; us.push(u); }
+      if (!u.campos.unidade_designacao) u.campos.unidade_designacao = { valor: String(lu.designacao).trim(), fonte: "lido" };
+      Object.entries(lu.campos || {}).forEach(([id, x]) => {
+        if (!x || !fcTem(x.valor)) return;
+        if (x.confianca === "baixa") { (duvidas.unidades[u.chave] = duvidas.unidades[u.chave] || {})[id] = x; return; }
+        const v = fcValorDigitado(x.valor, fmtDe(id));
+        if (!fcTem(v) || (typeof v === "number" && !(v >= 0))) return;
+        u.campos[id] = { valor: v, fonte: fonteLida(x) };
+      });
+    });
+  }
+  return { conj: S, unidades: us, duvidas };
 }
 // Frações em 5 casas que somam exatamente 1 (maiores restos)
 function fcCoeficientes(pesos) {
@@ -77077,6 +77125,8 @@ function FichaDoCondominio({ orc, cliente, escritorio, podeEditar, isMobile }) {
   const [abertas, setAbertas] = useState({ imovel: true });
   const [verConf, setVerConf] = useState(false);
   const [vendoPecas, setVendoPecas] = useState(false);
+  const [lendoDocs, setLendoDocs] = useState(false);
+  const iaOk = typeof useIaDisponivel === "function" ? useIaDisponivel() : false;
   useEffect(() => {
     let vivo = true;
     if (!orc || !orc.id || typeof api === "undefined" || !api.orcamentos || !api.orcamentos.get) return;
@@ -77133,7 +77183,7 @@ function FichaDoCondominio({ orc, cliente, escritorio, podeEditar, isMobile }) {
   const inp = { width: "100%", minHeight: 34, border: "1px solid rgba(38,36,33,0.18)", borderRadius: 8, padding: "6px 10px", fontSize: 13, fontFamily: "inherit", boxSizing: "border-box", background: "#fff" };
 
   // um campo: o valor gravado/sugerido, o que foi digitado e de onde veio
-  const campo = (c, atual, digitado, mudar) => {
+  const campo = (c, atual, digitado, mudar, duvida) => {
     const texto = digitado !== undefined ? digitado : fcFormatar(atual && atual.valor, c.formato);
     const fonte = digitado !== undefined ? "" : (atual && FC_FONTES[atual.fonte]) || "";
     const longo = FC_TEXTO_LONGO.includes(c.id);
@@ -77158,6 +77208,13 @@ function FichaDoCondominio({ orc, cliente, escritorio, podeEditar, isMobile }) {
           <input value={texto} disabled={!pode} inputMode={FC_NUMERICOS.includes(c.formato) ? "decimal" : undefined}
             placeholder={c.formato === "data" ? "dd/mm/aaaa" : fcDica(c.rotulo)}
             onChange={(ev) => mudar(ev.target.value)} style={{ ...inp, border: borda }} />
+        )}
+        {duvida && digitado === undefined && !(atual && atual.fonte === "voce") && (
+          <span data-vk-ficha-duvida={c.id} style={{ fontSize: 11.5, color: "#b45309", lineHeight: 1.4, overflowWrap: "anywhere" }}>
+            Lido com dúvida: «{duvida.valor}»{duvida.observacao ? ` — ${duvida.observacao}` : ""}.{" "}
+            {pode && <button type="button" onClick={(ev) => { ev.preventDefault(); mudar(String(duvida.valor)); }}
+              style={{ background: "none", border: "none", padding: 0, color: "#0474f4", fontWeight: 600, fontSize: 11.5, cursor: "pointer", fontFamily: "inherit" }}>Conferi, usar</button>}
+          </span>
         )}
       </label>
     );
@@ -77199,12 +77256,21 @@ function FichaDoCondominio({ orc, cliente, escritorio, podeEditar, isMobile }) {
       {vendoPecas && typeof ModalPecasCondominio === "function" && (
         <ModalPecasCondominio orc={orc} montado={montado} conf={conf} modeloId={modeloId} isMobile={isMobile} onClose={() => setVendoPecas(false)} />
       )}
+      {lendoDocs && typeof LeituraDosDocumentos === "function" && (
+        <LeituraDosDocumentos orc={orc} alvo={alvoId} nomeDoAlvo={(alvos.find((a) => a.id === alvoId) || {}).nome} modeloId={modeloId}
+          unidadesEsperadas={((itemAlvo && itemAlvo.projeto && itemAlvo.projeto.unidades) || []).length} isMobile={isMobile}
+          aoGravado={(d) => { if (d) setDoc(d); }} onClose={() => setLendoDocs(false)} />
+      )}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap" }}>
         <div style={{ minWidth: 0 }}>
           <div style={{ fontSize: 14, fontWeight: 700, color: "#111827" }}>Ficha do condomínio</div>
           <div style={{ fontSize: 12, color: "#4b5563", marginTop: 2 }}>{modeloNome ? `${modeloNome} · ` : ""}os dados que vão para as peças. O VICKE sugere o que já sabe; confira e grave.</div>
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          {pode && iaOk && typeof LeituraDosDocumentos === "function" && (
+            <button type="button" data-vk-ficha-ler="1" style={btn} disabled={mudou} title={mudou ? "Grave a ficha antes de ler os documentos" : ""}
+              onClick={() => setLendoDocs(true)}>Ler documentos com IA</button>
+          )}
           {typeof ModalPecasCondominio === "function" && (
             <button type="button" data-vk-ficha-pecas="1" style={btn} disabled={mudou} title={mudou ? "Grave a ficha antes de gerar as peças" : ""}
               onClick={() => setVendoPecas(true)}>Gerar peças</button>
@@ -77213,6 +77279,16 @@ function FichaDoCondominio({ orc, cliente, escritorio, podeEditar, isMobile }) {
           {pode && <button type="button" data-vk-ficha-gravar="1" style={btnP} disabled={!mudou || ocupado} onClick={gravar}>{ocupado ? "Gravando…" : "Gravar ficha"}</button>}
         </div>
       </div>
+      {((doc.leituras || {})[alvoId]) && (() => {
+        const L = doc.leituras[alvoId];
+        const nDuv = Object.keys((sug.duvidas || {}).conj || {}).length + Object.values((sug.duvidas || {}).unidades || {}).reduce((s, o) => s + Object.keys(o).length, 0);
+        return (
+          <div data-vk-ficha-leitura="1" style={{ fontSize: 12, color: "#4b5563" }}>
+            Documentos lidos em {String(L.em || "").slice(0, 10).split("-").reverse().join("/")}{(L.arquivos || []).length ? ` (${L.arquivos.map((a) => ({ projeto: "projeto", alvara: "alvará", matricula: "matrícula" }[a.tipo] || a.tipo)).join(", ")})` : ""}.
+            {nDuv ? <span style={{ color: "#b45309" }}>{` ${nDuv} ${nDuv === 1 ? "dado lido com dúvida espera" : "dados lidos com dúvida esperam"} conferência.`}</span> : null}
+          </div>
+        );
+      })()}
       {alvos.length > 1 && (
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
           <span style={{ fontSize: 12.5, color: "#4b5563" }}>Condomínio</span>
@@ -77258,7 +77334,7 @@ function FichaDoCondominio({ orc, cliente, escritorio, podeEditar, isMobile }) {
               <span style={{ fontSize: 13.5, fontWeight: 700, color: "#111827", textAlign: "left" }}>{aberta ? "▾" : "▸"} {s.titulo}</span>
               <span style={{ fontSize: 11.5, color: falta ? "#b45309" : "#047857", whiteSpace: "nowrap" }}>{falta ? `faltam ${falta}` : "completo"}</span>
             </button>
-            {aberta && <div style={{ ...grade, marginTop: 12 }}>{s.lista.filter((c) => fcCampoAparece(c.id, valorConj)).map((c) => campo(c, montado.conj[c.id], rasc.campos[c.id], mudaConj(c.id)))}</div>}
+            {aberta && <div style={{ ...grade, marginTop: 12 }}>{s.lista.filter((c) => fcCampoAparece(c.id, valorConj)).map((c) => campo(c, montado.conj[c.id], rasc.campos[c.id], mudaConj(c.id), ((sug.duvidas || {}).conj || {})[c.id]))}</div>}
           </div>
         );
       })}
@@ -77282,10 +77358,330 @@ function FichaDoCondominio({ orc, cliente, escritorio, podeEditar, isMobile }) {
                   {falta ? <span style={{ color: "#b45309" }}>{` · faltam ${falta}`}</span> : null}
                 </span>
               </button>
-              {aberta && <div style={{ ...grade, marginTop: 10 }}>{camposUnid.filter((c) => fcCampoDaUnidadeAparece(c.id, (id) => (U[id] ? U[id].valor : null))).map((c) => campo(c, U[c.id], (rasc.unidades[u.chave] || {})[c.id], mudaUnid(u.chave, c.id)))}</div>}
+              {aberta && <div style={{ ...grade, marginTop: 10 }}>{camposUnid.filter((c) => fcCampoDaUnidadeAparece(c.id, (id) => (U[id] ? U[id].valor : null))).map((c) => campo(c, U[c.id], (rasc.unidades[u.chave] || {})[c.id], mudaUnid(u.chave, c.id), (((sug.duvidas || {}).unidades || {})[u.chave] || {})[c.id]))}</div>}
             </div>
           );
         })}
+      </div>
+    </div>
+  );
+}
+
+
+// ════════════════════════════════════════════════════════════
+// leitura-campos.jsx
+// ════════════════════════════════════════════════════════════
+
+// ═══════════════════════════════════════════════════════════════
+// LEITURA DOS DOCUMENTOS POR CAMPOS (módulo de incorporação, fase 1)
+// O projeto aprovado costuma ser uma prancha A0/A1 escaneada: uma imagem
+// enorme, às vezes deitada. Mandada inteira, a IA a vê reduzida e não lê o
+// carimbo. Aqui, no navegador:
+//   1. tira a imagem de dentro do PDF (escaneado = um JPEG dentro do PDF);
+//   2. manda uma miniatura → a IA diz a rotação e onde estão as regiões;
+//   3. recorta cada região na resolução cheia, de pé, e manda os recortes,
+//      o alvará e a matrícula com a lista fechada de campos;
+//   4. grava a leitura no imóvel (valor, confiança e origem de cada campo).
+// A ficha usa a leitura como sugestão; confiança baixa só depois de conferir.
+// Nenhum script de terceiros: só canvas do próprio navegador.
+// ═══════════════════════════════════════════════════════════════
+
+// ── Leitura por campos: parte pura ─────────────────────────────
+// onde procurar cada campo (vai para a IA junto com o rótulo)
+const LC_ONDE = {
+  cartorio_ri: "matrícula: cabeçalho do cartório", matricula_numero: "matrícula (número no alto) e alvará",
+  descricao_terreno: "matrícula: o texto do imóvel, copiado letra a letra", endereco_imovel: "alvará, carimbo e matrícula",
+  cep_imovel: "matrícula ou carimbo", cidade_uf: "matrícula", cadastro_municipal: "carimbo, alvará ou matrícula",
+  area_terreno: "matrícula (confira com o carimbo e o quadro de áreas)", confrontacoes_terreno: "matrícula",
+  construcao_averbada: "matrícula: há averbação (Av.) da construção desta edificação? sim ou nao",
+  pessoa_fracao_titularidade: "matrícula: fração de cada titular, se houver mais de um",
+  alvara_numero: "alvará: número, sem separador de milhar", alvara_data: "alvará: data em que foi dado/deferido",
+  habite_se_numero: "habite-se, se vier", area_aprovada: "alvará e carimbo: área total a construir/aprovada",
+  area_coberta_padrao: "carimbo ou quadro de áreas: área construída total (soma dos pavimentos)",
+  area_descoberta_privativa: "quadro de áreas: área descoberta privativa somada", numero_pavimentos: "cortes e carimbo",
+  numero_unidades: "alvará e implantação", destinacao_empreendimento: "alvará e carimbo: residencial, comercial, misto ou industrial",
+  area_comum_real: "quadro de áreas: área de uso comum", vagas_total: "implantação: quantas vagas demarcadas",
+  vagas_area_comum: "implantação: vagas demarcadas na área comum", vagas_acessorias_unidade: "implantação: vagas dentro da área privativa das unidades",
+  confrontacoes_area_comum: "implantação: com o que a área comum confronta (via, lotes, unidades)",
+  pessoa_nome: "carimbo (proprietário) e matrícula (titular atual)", pessoa_cpf_cnpj: "carimbo e matrícula",
+  pessoa_tipo: "pessoa_fisica (CPF) ou pessoa_juridica (CNPJ)", rt_nome: "carimbo: responsável técnico",
+  rt_registro: "carimbo: CAU ou CREA do responsável técnico", rt_rrt_art: "carimbo: número do RRT ou da ART",
+  tem_forro: "cortes: há forro? sim ou nao", tem_escada: "cortes e plantas: há escada? sim ou nao", pe_direito_livre: "cortes: pé-direito",
+  unidade_designacao: "implantação, plantas e quadro de áreas: nome de cada unidade", unidade_destinacao: "alvará e carimbo",
+  unidade_area_coberta_padrao: "quadro de áreas e alvará: área construída da unidade", unidade_area_descoberta: "quadro de áreas: área descoberta privativa da unidade",
+  unidade_composicao: "planta baixa da unidade: ambientes por pavimento (suíte só se a porta do banheiro abre no dormitório)",
+  unidade_confrontacoes: "implantação: frente, laterais e fundos da unidade", unidade_tem_vaga: "implantação: a unidade tem vaga? sim ou nao",
+  unidade_vaga_identificacao: "implantação: como a vaga está identificada", unidade_vaga_largura: "implantação: largura da vaga (m)",
+  unidade_vaga_comprimento: "implantação: comprimento da vaga (m)",
+};
+// campos de documento do cliente que também se leem nos papéis
+const LC_EXTRAS = ["alvara_numero", "alvara_data", "habite_se_numero", "pessoa_nome", "pessoa_cpf_cnpj", "pessoa_tipo", "rt_nome", "rt_registro", "rt_rrt_art"];
+const LC_PULA = ["eh_incorporacao", "eh_instituicao", "tem_vagas", "pessoa_pj", "pessoa_pf", "prazo_carencia_existe", "tipo_servico", "unidade_indice"];
+const lcDoc = (c) => ({ id: c.id, rotulo: c.rotulo, formato: c.formato, onde: LC_ONDE[c.id] || (c.origem === "matricula" ? "matrícula" : "prancha do projeto"),
+  ...(Array.isArray(c.valores) ? { valores: c.valores } : {}) });
+function lcCamposParaLer(modeloId) {
+  return (typeof DC_CAMPOS !== "undefined" ? DC_CAMPOS : [])
+    .filter((c) => c.tipos.includes(modeloId) && c.nivel !== "unidade" && !LC_PULA.includes(c.id)
+      && (c.origem === "projeto" || c.origem === "matricula" || LC_EXTRAS.includes(c.id)))
+    .map(lcDoc);
+}
+function lcCamposDaUnidade(modeloId) {
+  return (typeof DC_CAMPOS !== "undefined" ? DC_CAMPOS : [])
+    .filter((c) => c.tipos.includes(modeloId) && c.nivel === "unidade" && !LC_PULA.includes(c.id) && c.origem === "projeto")
+    .map(lcDoc);
+}
+// A imagem de dentro de um PDF escaneado: o maior JPEG (stream que começa em
+// FF D8 FF). Sem nenhum (PDF de desenho, vetorial) → null.
+function lcJpegDoPdf(b) {
+  if (!b || b.length < 16) return null;
+  const n = b.length;
+  const acha = (txt, de) => {
+    const c0 = txt.charCodeAt(0);
+    for (let i = de; i <= n - txt.length; i++) {
+      if (b[i] !== c0) continue;
+      let ok = true;
+      for (let k = 1; k < txt.length; k++) if (b[i + k] !== txt.charCodeAt(k)) { ok = false; break; }
+      if (ok) return i;
+    }
+    return -1;
+  };
+  let melhor = null;
+  let i = 0;
+  while (i < n) {
+    const s = acha("stream", i);
+    if (s < 0) break;
+    let j = s + 6;
+    if (b[j] === 0x0d) j++;
+    if (b[j] === 0x0a) j++;
+    const e = acha("endstream", j);
+    if (b[j] === 0xff && b[j + 1] === 0xd8 && b[j + 2] === 0xff && e > j) {
+      let fim = e;
+      while (fim > j && (b[fim - 1] === 0x0a || b[fim - 1] === 0x0d || b[fim - 1] === 0x20)) fim--;
+      if (!melhor || fim - j > melhor.fim - melhor.inicio) melhor = { inicio: j, fim };
+    }
+    i = e > 0 ? e + 9 : s + 6;
+  }
+  return melhor ? b.subarray(melhor.inicio, melhor.fim) : null;
+}
+// A caixa da região em pixels da imagem original, com folga
+function lcCaixa(reg, W, H, folga) {
+  const f = folga == null ? 0.03 : folga;
+  const x0 = Math.max(0, (reg.x - f) * W), y0 = Math.max(0, (reg.y - f) * H);
+  const x1 = Math.min(W, (reg.x + reg.w + f) * W), y1 = Math.min(H, (reg.y + reg.h + f) * H);
+  return { sx: Math.round(x0), sy: Math.round(y0), sw: Math.max(1, Math.round(x1 - x0)), sh: Math.max(1, Math.round(y1 - y0)) };
+}
+// Região grande demais → pedaços com sobreposição (cada um vira uma imagem)
+function lcPedacos(caixa, lim) {
+  const L = lim || 2400;
+  const nx = Math.max(1, Math.ceil(caixa.sw / L)), ny = Math.max(1, Math.ceil(caixa.sh / L));
+  if (nx === 1 && ny === 1) return [caixa];
+  const pw = caixa.sw / nx, ph = caixa.sh / ny, ox = nx > 1 ? pw * 0.08 : 0, oy = ny > 1 ? ph * 0.08 : 0;
+  const out = [];
+  for (let r = 0; r < ny; r++) for (let c = 0; c < nx; c++) {
+    const sx = Math.max(caixa.sx, Math.round(caixa.sx + c * pw - ox)), sy = Math.max(caixa.sy, Math.round(caixa.sy + r * ph - oy));
+    const ex = Math.min(caixa.sx + caixa.sw, Math.round(caixa.sx + (c + 1) * pw + ox)), ey = Math.min(caixa.sy + caixa.sh, Math.round(caixa.sy + (r + 1) * ph + oy));
+    out.push({ sx, sy, sw: ex - sx, sh: ey - sy });
+  }
+  return out;
+}
+// A ordem do que vale mais para os campos; fachada e "outro" só se sobrar vaga
+const LC_PRIORIDADE = { carimbo: 0, quadro_areas: 1, tabela: 2, implantacao: 3, planta_baixa: 4, corte: 5, situacao: 6, fachada: 7, outro: 8 };
+// Os recortes a mandar: [{ caixa, legenda }], no máximo `max`
+function lcRecortes(regioes, W, H, max) {
+  const M = max || 22;
+  const ordem = (regioes || []).slice().sort((a, b) => (LC_PRIORIDADE[a.tipo] ?? 9) - (LC_PRIORIDADE[b.tipo] ?? 9));
+  const out = [];
+  for (const r of ordem) {
+    const ps = lcPedacos(lcCaixa(r, W, H));
+    if (out.length + ps.length > M) { if (r.tipo === "fachada" || r.tipo === "outro") continue; if (out.length >= M) break; }
+    const nome = { carimbo: "carimbo", quadro_areas: "quadro de áreas", tabela: "tabela", implantacao: "implantação", planta_baixa: "planta baixa",
+      corte: "corte", situacao: "situação", fachada: "fachada", outro: "detalhe" }[r.tipo] || "detalhe";
+    ps.slice(0, M - out.length).forEach((caixa, k) => out.push({ caixa,
+      legenda: `${nome}${r.rotulo ? ` — ${r.rotulo}` : ""}${r.unidade ? ` (${r.unidade})` : ""}${ps.length > 1 ? ` · parte ${k + 1} de ${ps.length}` : ""}` }));
+  }
+  return out;
+}
+// A prancha inteira em pedaços (quando a IA não achou as regiões)
+function lcGrade(W, H) {
+  return lcPedacos({ sx: 0, sy: 0, sw: W, sh: H }, Math.max(W, H) / 3).map((caixa, k, l) => ({ caixa, legenda: `prancha · parte ${k + 1} de ${l.length}` }));
+}
+// Quantas leituras de cada confiança (para o resumo)
+function lcResumo(leitura) {
+  const L = leitura || {};
+  const todos = [...(L.campos || []), ...((L.unidades || []).flatMap((u) => u.campos || []))];
+  const r = { alta: 0, media: 0, baixa: 0, total: todos.length, unidades: (L.unidades || []).length };
+  todos.forEach((x) => { if (r[x.confianca] != null) r[x.confianca]++; });
+  return r;
+}
+// ── Leitura por campos: fim da parte pura ──────────────────────
+
+// Desenha um pedaço da imagem, de pé (rotação em graus, horário), no máximo `lim` px
+async function lcRecorteEmJpeg(fonte, caixa, rotacao, lim) {
+  const L = lim || 1568;
+  const esc = Math.min(1, L / Math.max(caixa.sw, caixa.sh));
+  const dw = Math.max(1, Math.round(caixa.sw * esc)), dh = Math.max(1, Math.round(caixa.sh * esc));
+  const deitado = rotacao === 90 || rotacao === 270;
+  const cv = document.createElement("canvas");
+  cv.width = deitado ? dh : dw; cv.height = deitado ? dw : dh;
+  const ctx = cv.getContext("2d");
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, cv.width, cv.height);
+  if (rotacao === 90) { ctx.translate(cv.width, 0); ctx.rotate(Math.PI / 2); }
+  else if (rotacao === 180) { ctx.translate(cv.width, cv.height); ctx.rotate(Math.PI); }
+  else if (rotacao === 270) { ctx.translate(0, cv.height); ctx.rotate(-Math.PI / 2); }
+  ctx.drawImage(fonte, caixa.sx, caixa.sy, caixa.sw, caixa.sh, 0, 0, dw, dh);
+  return await new Promise((ok, falha) => cv.toBlob((b) => (b ? ok(b) : falha(new Error("Não consegui recortar a prancha."))), "image/jpeg", 0.86));
+}
+
+function LeituraDosDocumentos({ orc, alvo, nomeDoAlvo, modeloId, unidadesEsperadas, isMobile, onClose, aoGravado }) {
+  const [arq, setArq] = useState({ projeto: null, alvara: null, matricula: null });
+  const [etapa, setEtapa] = useState("");
+  const [erro, setErro] = useState("");
+  const [result, setResult] = useState(null);   // { leitura, regioes, rotacao, observacao, arquivos }
+  const refs = { projeto: useRef(null), alvara: useRef(null), matricula: useRef(null) };
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = prev; };
+  }, []);
+  const ocupado = !!etapa && etapa !== "pronto";
+  const ACEITA = "application/pdf,image/jpeg,image/png,image/webp";
+  const ETAPAS = { preparando: "Preparando a prancha…", regioes: "Achando o carimbo, os quadros e as plantas…", recortando: "Recortando as regiões…",
+    lendo: "Lendo os campos (pode levar alguns minutos)…", gravando: "Gravando a leitura…", fila: "Na fila da IA…" };
+
+  const ler = async () => {
+    if (!arq.projeto || ocupado) return;
+    setErro(""); setResult(null);
+    try {
+      setEtapa("preparando");
+      const p = arq.projeto;
+      let imagem = null;
+      if (p.type === "application/pdf") {
+        const bytes = new Uint8Array(await p.arrayBuffer());
+        const jpg = lcJpegDoPdf(bytes);
+        if (jpg) imagem = new Blob([jpg], { type: "image/jpeg" });
+      } else if (/^image\//.test(p.type)) imagem = p;
+      const imagens = [];
+      let regioes = [], rotacao = 0, observacao = "";
+      if (imagem) {
+        let bmp;
+        try { bmp = await createImageBitmap(imagem); }
+        catch (e) { throw new Error("A prancha é grande demais para abrir neste aparelho. Tente pelo computador."); }
+        const W = bmp.width, H = bmp.height;
+        const mini = await lcRecorteEmJpeg(bmp, { sx: 0, sy: 0, sw: W, sh: H }, 0, 1568);
+        setEtapa("regioes");
+        const rg = await api.ia.regioesDoProjeto(mini, (pr) => { if (pr && pr.etapa === "fila") setEtapa("fila"); });
+        const R = (rg && rg.regioes) || {};
+        regioes = R.regioes || []; rotacao = R.rotacao || 0; observacao = R.observacao || "";
+        setEtapa("recortando");
+        imagens.push({ blob: await lcRecorteEmJpeg(bmp, { sx: 0, sy: 0, sw: W, sh: H }, rotacao, 1568), legenda: "visão geral da prancha (miniatura)" });
+        const lista = regioes.length ? lcRecortes(regioes, W, H, 22) : lcGrade(W, H);
+        for (const r of lista) imagens.push({ blob: await lcRecorteEmJpeg(bmp, r.caixa, rotacao, 1568), legenda: r.legenda });
+        if (bmp.close) bmp.close();
+      }
+      setEtapa("lendo");
+      const r = await api.ia.lerCampos({
+        imagens, projeto: imagem ? null : p, alvara: arq.alvara, matricula: arq.matricula,
+        campos: lcCamposParaLer(modeloId), camposDaUnidade: lcCamposDaUnidade(modeloId), unidadesEsperadas,
+      }, (pr) => { if (pr && pr.etapa === "fila") setEtapa("fila"); else setEtapa("lendo"); });
+      const leitura = (r && r.leitura) || { campos: [], unidades: [], observacoes: "" };
+      const arquivos = ["projeto", "alvara", "matricula"].filter((k) => arq[k]).map((k) => ({ tipo: k, nome: arq[k].name }));
+      setEtapa("gravando");
+      const g = await api.orcamentos.documentacao(orc.id, { acao: "gravarLeitura", alvo, leitura: { ...leitura, arquivos, regioes } });
+      if (typeof aoGravado === "function") aoGravado(g && g.documentacao);
+      setResult({ leitura, regioes, rotacao, observacao, arquivos, recortes: imagens.length });
+      setEtapa("pronto");
+    } catch (e) {
+      setErro((e && e.message) || "Não consegui ler os documentos.");
+      setEtapa("");
+    }
+  };
+  // o resultado em JSON, para comparar com o gabarito do caso
+  const baixar = () => {
+    if (!result) return;
+    const dados = { geradoEm: new Date().toISOString(), orcamento: orc && orc.id, alvo, imovel: nomeDoAlvo || "", modelo: modeloId,
+      arquivos: result.arquivos, rotacao: result.rotacao, regioes: result.regioes, observacao: result.observacao, recortes: result.recortes, leitura: result.leitura };
+    const blob = new Blob([JSON.stringify(dados, null, 1)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `leitura-${String(nomeDoAlvo || alvo).normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "").toLowerCase() || "imovel"}.json`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  };
+
+  const azul = typeof AZUL_VK !== "undefined" ? AZUL_VK : "#0474f4";
+  const btn = { background: "#fff", color: "#111827", border: "1px solid rgba(38,36,33,0.18)", borderRadius: 8, height: 34, padding: "0 12px",
+    fontSize: 13, fontWeight: 600, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" };
+  const btnP = { ...btn, background: "#111827", color: "#fff", border: "none" };
+  const rotulos = {}; (typeof DC_CAMPOS !== "undefined" ? DC_CAMPOS : []).forEach((c) => { rotulos[c.id] = c.rotulo; });
+  const selo = (cf) => ({ alta: ["#047857", "#d1fae5", "alta"], media: ["#92400e", "#fef3c7", "média"], baixa: ["#b91c1c", "#fee2e2", "baixa"] }[cf] || ["#6b7280", "#f3f4f6", cf]);
+  const linha = (x) => {
+    const [cor, fundo, nome] = selo(x.confianca);
+    return (
+      <div key={x.id} data-vk-leitura-campo={x.id} style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "minmax(0,220px) minmax(0,1fr) auto", gap: isMobile ? 2 : 10, padding: "6px 0", borderTop: "1px solid #f1f5f9", fontSize: 12.5 }}>
+        <span style={{ color: "#4b5563" }}>{rotulos[x.id] || x.id}</span>
+        <span style={{ color: "#111827", overflowWrap: "anywhere" }}>{x.valor}{x.observacao ? <span style={{ display: "block", color: "#9ca3af", fontSize: 11.5 }}>{x.observacao}</span> : null}</span>
+        <span style={{ justifySelf: isMobile ? "start" : "end", fontSize: 10.5, fontWeight: 700, color: cor, background: fundo, borderRadius: 999, padding: "1px 8px", height: "fit-content" }}>{nome}</span>
+      </div>
+    );
+  };
+  const slot = (k, rotulo, obrig) => (
+    <div key={k} data-vk-leitura-slot={k} style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", border: "1px dashed rgba(38,36,33,0.22)", borderRadius: 10, padding: "8px 10px", background: "#fafafb" }}>
+      <input ref={refs[k]} type="file" accept={ACEITA} style={{ display: "none" }} data-vk-leitura-input={k}
+        onChange={(ev) => { const f = (ev.target.files || [])[0]; ev.target.value = ""; if (f) setArq((a) => ({ ...a, [k]: f })); }} />
+      <span style={{ fontSize: 12.5, fontWeight: 600, color: "#111827", minWidth: 90 }}>{rotulo}{obrig ? " *" : ""}</span>
+      <span style={{ flex: "1 1 160px", minWidth: 0, fontSize: 12.5, color: arq[k] ? "#111827" : "#9ca3af", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{arq[k] ? arq[k].name : "nenhum arquivo"}</span>
+      <button type="button" style={{ ...btn, height: 30 }} disabled={ocupado} onClick={() => refs[k].current && refs[k].current.click()}>{arq[k] ? "Trocar" : "Escolher"}</button>
+      {arq[k] && !obrig && <button type="button" style={{ background: "none", border: "none", color: "#9ca3af", cursor: "pointer", fontSize: 16 }} disabled={ocupado} aria-label="Tirar" onClick={() => setArq((a) => ({ ...a, [k]: null }))}>×</button>}
+    </div>
+  );
+  const res = result ? lcResumo(result.leitura) : null;
+  return (
+    <div data-vk-leitura="1" style={{ position: "fixed", inset: 0, zIndex: 9999, background: "rgba(17,24,39,0.45)", display: "flex", alignItems: isMobile ? "stretch" : "flex-start",
+      justifyContent: "center", padding: isMobile ? 0 : "24px 16px", overflowY: "auto" }}>
+      <div style={{ background: "#fff", width: "100%", maxWidth: 760, borderRadius: isMobile ? 0 : 14, boxShadow: "0 20px 50px rgba(0,0,0,0.2)", fontFamily: "'Inter', system-ui, sans-serif",
+        padding: isMobile ? 16 : 20, display: "grid", gap: 12, alignContent: "start", minHeight: isMobile ? "100%" : "auto", boxSizing: "border-box" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 15, fontWeight: 700, color: "#111827" }}>Ler documentos com IA</div>
+            <div style={{ fontSize: 12, color: "#6b7280", marginTop: 2 }}>{nomeDoAlvo ? `${nomeDoAlvo} · ` : ""}a IA extrai os dados; a ficha mostra a confiança de cada um para você conferir.</div>
+          </div>
+          <button type="button" data-vk-leitura-fechar="1" style={btn} disabled={ocupado} onClick={onClose}>{result ? "Fechar" : "Cancelar"}</button>
+        </div>
+        {!result && (
+          <div style={{ display: "grid", gap: 8 }}>
+            {slot("projeto", "Projeto", true)}
+            {slot("alvara", "Alvará", false)}
+            {slot("matricula", "Matrícula", false)}
+            <div style={{ fontSize: 11.5, color: "#6b7280", lineHeight: 1.5 }}>O projeto pode ser o PDF da prancha escaneada ou uma imagem. Alvará e matrícula ajudam a conferir números e a descrição do terreno.</div>
+          </div>
+        )}
+        {ocupado && <div data-vk-leitura-etapa={etapa} style={{ fontSize: 13, color: "#111827", background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 10, padding: "10px 12px" }}>{ETAPAS[etapa] || "Lendo…"}</div>}
+        {erro && <div data-vk-leitura-erro="1" style={{ fontSize: 12.5, color: "#b91c1c" }}>{erro}</div>}
+        {!result && (
+          <div><button type="button" data-vk-leitura-ler="1" style={{ ...btnP, background: arq.projeto && !ocupado ? azul : "#93c5fd" }} disabled={!arq.projeto || ocupado} onClick={ler}>Ler documentos</button></div>
+        )}
+        {result && (
+          <div data-vk-leitura-resultado="1" style={{ display: "grid", gap: 10 }}>
+            <div style={{ fontSize: 13, color: "#111827", lineHeight: 1.5 }}>
+              Leitura gravada: <b>{res.total}</b> dados ({res.alta} com confiança alta, {res.media} média, {res.baixa} baixa){res.unidades ? `, ${res.unidades} ${res.unidades === 1 ? "unidade" : "unidades"}` : ""}.
+              {" "}Os de confiança baixa aparecem na ficha como dúvida, para você conferir.
+            </div>
+            {(result.leitura.observacoes || result.observacao) && <div style={{ fontSize: 12.5, color: "#b45309", lineHeight: 1.5 }}>{[result.observacao, result.leitura.observacoes].filter(Boolean).join(" · ")}</div>}
+            <div style={{ maxHeight: isMobile ? "none" : 420, overflowY: isMobile ? "visible" : "auto", border: "1px solid #e5e7eb", borderRadius: 10, padding: "4px 10px" }}>
+              {(result.leitura.campos || []).map(linha)}
+              {(result.leitura.unidades || []).map((u) => (
+                <div key={u.designacao} data-vk-leitura-unidade={u.designacao} style={{ marginTop: 8 }}>
+                  <div style={{ fontSize: 12.5, fontWeight: 700, color: "#111827", paddingTop: 6 }}>{u.designacao}</div>
+                  {(u.campos || []).map(linha)}
+                </div>
+              ))}
+            </div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button type="button" data-vk-leitura-baixar="1" style={btn} onClick={baixar}>Baixar leitura (JSON)</button>
+              <button type="button" style={btnP} onClick={onClose}>Ir para a ficha</button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -77445,7 +77841,7 @@ const PC_MODELOS = {
    "incorporacao"
   ],
   "assina": "todos os titulares do domínio",
-  "texto": "REQUERIMENTO DE AVERBAÇÃO DA CONSTRUÇÃO\n(artigo 167, II, nº 4, da Lei nº 6.015/73)\n\nAo Ilustríssimo Senhor Oficial do {{cartorio_ri}}\n\n{{#proprietarios}}\n\n{{> qualificacao_pessoa}},\n\n{{/proprietarios}}\n\ntitular(es) do domínio do imóvel objeto da matrícula nº {{matricula_numero}} deste Registro de Imóveis, vem REQUERER a AVERBAÇÃO DA CONSTRUÇÃO erguida sobre o referido imóvel, nos termos do artigo 167, inciso II, nº 4, da Lei nº 6.015, de 31 de dezembro de 1973.\n\n1.\tDO IMÓVEL\n\nO imóvel situa-se na {{endereco_imovel}}, {{cidade_uf}}, CEP {{cep_imovel}}, cadastrado na Prefeitura Municipal sob o nº {{cadastro_municipal}}, com área de terreno de {{area_terreno}} m², assim descrito na matrícula:\n\n\"{{descricao_terreno}}\"\n\n2.\tDA CONSTRUÇÃO\n\nSobre o terreno foi erguida edificação de destinação {{destinacao_empreendimento}}, com {{area_coberta_padrao}} m² de área construída, em {{numero_pavimentos}} pavimentos, licenciada pelo Alvará de Construção nº {{alvara_numero}}, deferido em {{alvara_data}}, cuja área licenciada é de {{area_aprovada}} m², coincidente com a área ora averbada.\n\nA obra foi concluída e recebeu o habite-se {{habite_se_numero}}, expedido pela Prefeitura Municipal.\n\n3.\tDOS DOCUMENTOS QUE INSTRUEM O PEDIDO\n\na) habite-se ou certificado de conclusão de obra {{habite_se_numero}}; b) Certidão Negativa de Débitos relativa à obra inscrita no Cadastro Nacional de Obras sob o nº {{cno_numero}}, nos termos do artigo 47 da Lei nº 8.212/91; c) cópia do projeto aprovado e do alvará de construção nº {{alvara_numero}}; d) ART ou RRT nº {{rt_rrt_art}}, do responsável técnico {{rt_nome}}, {{rt_registro}}; e) certidão negativa de débitos de IPTU e certidão de valor venal do imóvel.\n\n4.\tDO PEDIDO\n\nRequer, assim, a averbação da construção acima descrita na matrícula nº {{matricula_numero}}, para que dela passe a constar a edificação de {{area_coberta_padrao}} m², ficando o imóvel apto aos atos subsequentes.\n\nNestes termos, pede deferimento.\n\n{{cidade_assinatura}}, {{data_assinatura}}.\n\n{{> assinaturas}}"
+  "texto": "REQUERIMENTO DE AVERBAÇÃO DA CONSTRUÇÃO\n(artigo 167, II, nº 4, da Lei nº 6.015/73)\n\nAo Ilustríssimo Senhor Oficial do {{cartorio_ri}}\n\n{{#proprietarios}}\n{{> qualificacao_pessoa}},\n{{/proprietarios}}\n\ntitular(es) do domínio do imóvel objeto da matrícula nº {{matricula_numero}} deste Registro de Imóveis, vem REQUERER a AVERBAÇÃO DA CONSTRUÇÃO erguida sobre o referido imóvel, nos termos do artigo 167, inciso II, nº 4, da Lei nº 6.015, de 31 de dezembro de 1973.\n\n1. DO IMÓVEL\n\nO imóvel situa-se na {{endereco_imovel}}, {{cidade_uf}}, CEP {{cep_imovel}}, cadastrado na Prefeitura Municipal sob o nº {{cadastro_municipal}}, com área de terreno de {{area_terreno}} m², assim descrito na matrícula:\n\n\"{{descricao_terreno}}\"\n\n2. DA CONSTRUÇÃO\n\nSobre o terreno foi erguida edificação de destinação {{destinacao_empreendimento}}, com {{area_coberta_padrao}} m² de área construída, em {{numero_pavimentos}} pavimentos, licenciada pelo Alvará de Construção nº {{alvara_numero}}, deferido em {{alvara_data}}, cuja área licenciada é de {{area_aprovada}} m², coincidente com a área ora averbada.\n\nA obra foi concluída e recebeu o habite-se {{habite_se_numero}}, expedido pela Prefeitura Municipal.\n\n3. DOS DOCUMENTOS QUE INSTRUEM O PEDIDO\n\na) habite-se ou certificado de conclusão de obra {{habite_se_numero}};\nb) Certidão Negativa de Débitos relativa à obra inscrita no Cadastro Nacional de Obras sob o nº {{cno_numero}}, nos termos do artigo 47 da Lei nº 8.212/91;\nc) cópia do projeto aprovado e do alvará de construção nº {{alvara_numero}};\nd) ART ou RRT nº {{rt_rrt_art}}, do responsável técnico {{rt_nome}}, {{rt_registro}};\ne) certidão negativa de débitos de IPTU e certidão de valor venal do imóvel.\n\n4. DO PEDIDO\n\nRequer, assim, a averbação da construção acima descrita na matrícula nº {{matricula_numero}}, para que dela passe a constar a edificação de {{area_coberta_padrao}} m², ficando o imóvel apto aos atos subsequentes.\n\nNestes termos, pede deferimento.\n\n{{cidade_assinatura}}, {{data_assinatura}}.\n\n{{> assinaturas}}"
  },
  "requerimento_patrimonio_afetacao": {
   "nome": "Requerimento de averbação do patrimônio de afetação",

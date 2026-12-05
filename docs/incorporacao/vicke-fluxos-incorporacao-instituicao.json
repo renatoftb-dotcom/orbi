@@ -1,0 +1,2743 @@
+{
+  "tipos": [
+    "incorporacao",
+    "instituicao"
+  ],
+  "checklist": [
+    {
+      "id": "matricula_atualizada",
+      "nome": "Certidão de matrícula atualizada com negativa de ônus",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "geral",
+      "quem": "cartorio_orgao",
+      "obrigatorio": true,
+      "validade_dias": 30,
+      "observacao": "Título de propriedade, art. 32 'a'. Na instituição é o primeiro documento a pedir: indica se a construção já está averbada. A descrição do terreno usada nas peças deve ser copiada dela caractere a caractere."
+    },
+    {
+      "id": "titulo_aquisitivo",
+      "nome": "Certidão ou traslado digital da escritura de aquisição",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "geral",
+      "quem": "cliente",
+      "obrigatorio": true,
+      "validade_dias": null,
+      "observacao": "Art. 32 'a'. O RI de Ourinhos exigiu o traslado da escritura mesmo com o registro já lançado na matrícula (nota 166.563, item 1). Pedir sempre, com livro e folhas."
+    },
+    {
+      "id": "historico_vintenario",
+      "nome": "Histórico vintenário dos títulos de domínio",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "geral",
+      "quem": "escritorio",
+      "obrigatorio": true,
+      "validade_dias": null,
+      "observacao": "Art. 32 'b'. Elaborado a partir da certidão de filiação vintenária; deve cobrir no mínimo 20 anos e citar o título de aquisição atual. Fechar com parágrafo declarando a conferência ato a ato e a inexistência de ato posterior."
+    },
+    {
+      "id": "certidao_filiacao_vintenaria",
+      "nome": "Certidão de filiação vintenária do RI",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "geral",
+      "quem": "cartorio_orgao",
+      "obrigatorio": true,
+      "validade_dias": 30,
+      "observacao": "Base do histórico vintenário. É a fonte, não a peça; guardar junto para conferência do registrador."
+    },
+    {
+      "id": "cnd_tributos_federais",
+      "nome": "Certidão negativa de tributos federais (RFB/PGFN)",
+      "tipos": [
+        "incorporacao"
+      ],
+      "nivel": "geral",
+      "quem": "cliente",
+      "obrigatorio": true,
+      "validade_dias": 180,
+      "observacao": "Art. 32 'b'. Em nome do incorporador, na razão social ATUAL. Certidão em denominação anterior (EIRELI) foi devolvida pelo RI."
+    },
+    {
+      "id": "cnd_tributos_estaduais",
+      "nome": "Certidão negativa de tributos estaduais",
+      "tipos": [
+        "incorporacao"
+      ],
+      "nivel": "geral",
+      "quem": "cliente",
+      "obrigatorio": true,
+      "validade_dias": 180,
+      "observacao": "Art. 32 'b'."
+    },
+    {
+      "id": "cnd_tributos_municipais",
+      "nome": "Certidão negativa de tributos municipais",
+      "tipos": [
+        "incorporacao"
+      ],
+      "nivel": "geral",
+      "quem": "cliente",
+      "obrigatorio": true,
+      "validade_dias": 180,
+      "observacao": "Art. 32 'b'. Conferir se o endereço do imóvel na certidão bate com o da matrícula: divergência de logradouro gerou exigência."
+    },
+    {
+      "id": "cnd_protesto",
+      "nome": "Certidões negativas de protesto de títulos",
+      "tipos": [
+        "incorporacao"
+      ],
+      "nivel": "geral",
+      "quem": "cliente",
+      "obrigatorio": true,
+      "validade_dias": 30,
+      "observacao": "Art. 32 'b'. Exigidas na comarca do imóvel e na da sede do incorporador. No caso Salaro: Ourinhos e São Paulo."
+    },
+    {
+      "id": "cnd_acoes_civeis_criminais",
+      "nome": "Certidões negativas de distribuição cível e criminal (e-SAJ e e-proc)",
+      "tipos": [
+        "incorporacao"
+      ],
+      "nivel": "geral",
+      "quem": "cliente",
+      "obrigatorio": true,
+      "validade_dias": 180,
+      "observacao": "Art. 32 'b'. Estaduais, nos dois sistemas. Emitir na razão social atual."
+    },
+    {
+      "id": "cnd_onus_reais",
+      "nome": "Certidão negativa de ônus reais",
+      "tipos": [
+        "incorporacao"
+      ],
+      "nivel": "geral",
+      "quem": "cartorio_orgao",
+      "obrigatorio": true,
+      "validade_dias": 30,
+      "observacao": "Art. 32 'b'. Prazo curto: é a certidão que vence primeiro e costuma obrigar a reemissão se a prenotação cair."
+    },
+    {
+      "id": "cnd_acoes_reipersecutorias",
+      "nome": "Certidão negativa de ações reais e pessoais reipersecutórias",
+      "tipos": [
+        "incorporacao"
+      ],
+      "nivel": "geral",
+      "quem": "cartorio_orgao",
+      "obrigatorio": true,
+      "validade_dias": 30,
+      "observacao": "Art. 32 'b'. Relativa ao imóvel."
+    },
+    {
+      "id": "cnd_previdenciaria",
+      "nome": "Certidão negativa de débitos previdenciários",
+      "tipos": [
+        "incorporacao"
+      ],
+      "nivel": "geral",
+      "quem": "cliente",
+      "obrigatorio": true,
+      "validade_dias": 180,
+      "observacao": "Art. 32 'f'. Hoje absorvida pela certidão conjunta RFB/PGFN, mas o RI pode pedir em separado."
+    },
+    {
+      "id": "atestado_idoneidade_financeira",
+      "nome": "Atestado de idoneidade financeira",
+      "tipos": [
+        "incorporacao"
+      ],
+      "nivel": "geral",
+      "quem": "cliente",
+      "obrigatorio": true,
+      "validade_dias": 180,
+      "observacao": "Art. 32 'o'. Emitido por instituição financeira em nome do incorporador."
+    },
+    {
+      "id": "projeto_aprovado",
+      "nome": "Projeto aprovado pela Prefeitura, com carimbo de aprovação",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "geral",
+      "quem": "cliente",
+      "obrigatorio": true,
+      "validade_dias": null,
+      "observacao": "Art. 32 'c'. Original, cópia autenticada ou arquivo com assinatura digital. É a fonte de verdade para áreas, composição dos cômodos, vagas e confrontações. Conferir CAU/CREA e CNPJ do carimbo: ambos já vieram errados."
+    },
+    {
+      "id": "alvara_construcao",
+      "nome": "Alvará de construção",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "geral",
+      "quem": "cliente",
+      "obrigatorio": true,
+      "validade_dias": null,
+      "observacao": "Número e data de deferimento. A área coberta do Quadro I tem de ser idêntica à área licenciada."
+    },
+    {
+      "id": "quadros_nbr_12721",
+      "nome": "Quadros da ABNT NBR 12721, assinados pelo incorporador e pelo responsável técnico",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "geral",
+      "quem": "escritorio",
+      "obrigatorio": true,
+      "validade_dias": null,
+      "observacao": "Art. 32 'e' e 'h'. Na incorporação, o conjunto completo (Informações Preliminares e Quadros I a VIII). Na instituição, o quadro de áreas (Quadro II e Quadro IV-B), sem avaliação de custo. Sem as assinaturas digitais de ambos a qualificação fica prejudicada e o título volta."
+    },
+    {
+      "id": "art_rrt",
+      "nome": "ART ou RRT do responsável técnico pelos cálculos e memoriais",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "geral",
+      "quem": "cliente",
+      "obrigatorio": true,
+      "validade_dias": null,
+      "observacao": "Conferir número, CAU/CREA, CEP e logradouro da obra contra o carimbo do projeto e contra o SICCAU. Divergências entre RRT, carimbo e planilha são exigência certa."
+    },
+    {
+      "id": "memorial_incorporacao",
+      "nome": "Memorial de incorporação",
+      "tipos": [
+        "incorporacao"
+      ],
+      "nivel": "geral",
+      "quem": "escritorio",
+      "obrigatorio": true,
+      "validade_dias": null,
+      "observacao": "Peça central do art. 32. Reúne descrição do terreno, titularidade, discriminação das partes, áreas e frações por unidade, confrontações, valor global, carência, permuta e vagas."
+    },
+    {
+      "id": "memorial_descritivo_geral",
+      "nome": "Memorial descritivo das especificações da obra",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "geral",
+      "quem": "escritorio",
+      "obrigatorio": true,
+      "validade_dias": null,
+      "observacao": "Art. 32 'g'. Acabamentos, estrutura, cobertura e instalações, conforme os cortes e as notas do projeto. Assinado pelo responsável técnico."
+    },
+    {
+      "id": "memorial_descritivo_unidade",
+      "nome": "Memorial descritivo por unidade autônoma",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "unidade",
+      "quem": "escritorio",
+      "obrigatorio": true,
+      "validade_dias": null,
+      "observacao": "Uma peça por unidade, com dados de área, fração ideal, composição e confrontações. Falta de uma só unidade já gerou devolução."
+    },
+    {
+      "id": "discriminacao_fracoes_ideais",
+      "nome": "Discriminação das frações ideais do terreno por unidade",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "geral",
+      "quem": "escritorio",
+      "obrigatorio": true,
+      "validade_dias": null,
+      "observacao": "Art. 32 'i' e art. 1.332, II, do Código Civil. Sai do Quadro II (coluna 31) e tem de bater com o memorial e a convenção."
+    },
+    {
+      "id": "minuta_convencao",
+      "nome": "Minuta da convenção de condomínio",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "geral",
+      "quem": "escritorio",
+      "obrigatorio": true,
+      "validade_dias": null,
+      "observacao": "Art. 32 'j' e arts. 1.333 e 1.334 do Código Civil. Na instituição, assinada por titulares de no mínimo 2/3 das frações ideais. Vagas em área comum não podem ser declaradas alienáveis em separado."
+    },
+    {
+      "id": "declaracao_vagas",
+      "nome": "Declaração sobre o número de veículos e as vagas de garagem",
+      "tipos": [
+        "incorporacao"
+      ],
+      "nivel": "geral",
+      "quem": "escritorio",
+      "obrigatorio": true,
+      "validade_dias": null,
+      "observacao": "Art. 32 'k'. Localização, identificação, dimensões, tipo, forma de utilização e quantidade total."
+    },
+    {
+      "id": "declaracao_carencia",
+      "nome": "Declaração expressa de prazo de carência",
+      "tipos": [
+        "incorporacao"
+      ],
+      "nivel": "geral",
+      "quem": "escritorio",
+      "obrigatorio": true,
+      "validade_dias": null,
+      "observacao": "Art. 32 'n' e art. 34. Declarar o prazo ou declarar expressamente que não há carência; o silêncio não serve."
+    },
+    {
+      "id": "declaracao_permuta",
+      "nome": "Declaração sobre a parcela do preço e eventual permuta do terreno",
+      "tipos": [
+        "incorporacao"
+      ],
+      "nivel": "geral",
+      "quem": "escritorio",
+      "obrigatorio": true,
+      "validade_dias": null,
+      "observacao": "Art. 32 'l' e art. 39, II. Havendo unidades dadas em pagamento do terreno, as colunas 43 a 47 do Quadro IV A passam a ser preenchidas; não havendo, ficam vazias."
+    },
+    {
+      "id": "declaracao_proprietario_unico",
+      "nome": "Declaração de proprietário único",
+      "tipos": [
+        "incorporacao"
+      ],
+      "nivel": "geral",
+      "quem": "escritorio",
+      "obrigatorio": false,
+      "validade_dias": null,
+      "observacao": "Quando o incorporador é o único titular do domínio. Tem de ser coerente com a ata da comissão de representantes."
+    },
+    {
+      "id": "contrato_padrao",
+      "nome": "Minuta do contrato padrão de venda das unidades",
+      "tipos": [
+        "incorporacao"
+      ],
+      "nivel": "geral",
+      "quem": "escritorio",
+      "obrigatorio": true,
+      "validade_dias": null,
+      "observacao": "Art. 32 'p' e art. 67, com o quadro-resumo da Lei 13.786/2018."
+    },
+    {
+      "id": "requerimento_registro",
+      "nome": "Requerimento de registro da incorporação",
+      "tipos": [
+        "incorporacao"
+      ],
+      "nivel": "geral",
+      "quem": "escritorio",
+      "obrigatorio": true,
+      "validade_dias": null,
+      "observacao": "Dirigido ao Oficial do RI, com a qualificação completa do incorporador e do representante."
+    },
+    {
+      "id": "requerimento_afetacao",
+      "nome": "Requerimento de averbação do patrimônio de afetação",
+      "tipos": [
+        "incorporacao"
+      ],
+      "nivel": "geral",
+      "quem": "escritorio",
+      "obrigatorio": false,
+      "validade_dias": null,
+      "observacao": "Arts. 31-A e 31-B da Lei 4.591/64, incluídos pela Lei 10.931/2004. Opcional, mas se a proposta prevê afetação a averbação é feita junto com o registro."
+    },
+    {
+      "id": "ata_comissao_representantes",
+      "nome": "Ata de constituição da comissão de representantes",
+      "tipos": [
+        "incorporacao"
+      ],
+      "nivel": "geral",
+      "quem": "escritorio",
+      "obrigatorio": false,
+      "validade_dias": null,
+      "observacao": "Art. 50. Sem adquirentes, não afirmar que 'todos os adquirentes se reuniram': declarar a constituição provisória pelo incorporador, com substituição automática na primeira venda. Confirmar com o registrador se aceita a forma provisória."
+    },
+    {
+      "id": "instrumento_instituicao",
+      "nome": "Instrumento de instituição e especificação de condomínio",
+      "tipos": [
+        "instituicao"
+      ],
+      "nivel": "geral",
+      "quem": "escritorio",
+      "obrigatorio": true,
+      "validade_dias": null,
+      "observacao": "Art. 1.332 do Código Civil e art. 7º da Lei 4.591/64. Escritura pública ou instrumento particular com firma reconhecida, assinado por todos os proprietários. Deve conter a individualização das unidades e partes comuns, a fração ideal de cada uma e a destinação. Confirmar a forma aceita pelo RI antes de redigir."
+    },
+    {
+      "id": "habite_se",
+      "nome": "Habite-se ou Certificado de Conclusão de Obra",
+      "tipos": [
+        "instituicao"
+      ],
+      "nivel": "geral",
+      "quem": "cliente",
+      "obrigatorio": true,
+      "validade_dias": null,
+      "observacao": "Pré-requisito da averbação da construção, que por sua vez antecede a instituição."
+    },
+    {
+      "id": "cnd_obra_rfb",
+      "nome": "CND de obra da Receita Federal (CNO e aferição na DCTFWeb)",
+      "tipos": [
+        "instituicao"
+      ],
+      "nivel": "geral",
+      "quem": "cliente",
+      "obrigatorio": true,
+      "validade_dias": 180,
+      "observacao": "Art. 47 da Lei 8.212/91. Costuma ser o item mais demorado: sem CNO aberto e aferido, leva semanas. Pedir no início."
+    },
+    {
+      "id": "avcb",
+      "nome": "AVCB do Corpo de Bombeiros",
+      "tipos": [
+        "instituicao"
+      ],
+      "nivel": "geral",
+      "quem": "cliente",
+      "obrigatorio": false,
+      "validade_dias": null,
+      "observacao": "Exigível quando a Prefeitura condiciona o habite-se a ele. Para galpões, praticamente sempre."
+    },
+    {
+      "id": "averbacao_construcao",
+      "nome": "Averbação da construção na matrícula",
+      "tipos": [
+        "instituicao"
+      ],
+      "nivel": "geral",
+      "quem": "cartorio_orgao",
+      "obrigatorio": true,
+      "validade_dias": null,
+      "observacao": "Art. 167, II, nº 4, da Lei 6.015/73. Tem de estar lançada antes do registro da instituição. Se a matrícula não a trouxer, é a primeira etapa do serviço."
+    },
+    {
+      "id": "anuencia_credor",
+      "nome": "Anuência do credor hipotecário ou fiduciário",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "geral",
+      "quem": "cliente",
+      "obrigatorio": false,
+      "validade_dias": null,
+      "observacao": "Exigida quando a matrícula registra hipoteca, alienação fiduciária ou penhora: o gravame se sub-roga nas unidades."
+    },
+    {
+      "id": "certidao_valor_venal",
+      "nome": "Certidão de valor venal do imóvel",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "geral",
+      "quem": "cliente",
+      "obrigatorio": true,
+      "validade_dias": 180,
+      "observacao": "Base dos emolumentos. Conferir o endereço: a certidão municipal já veio com logradouro diferente do da matrícula."
+    },
+    {
+      "id": "certidao_iptu",
+      "nome": "Certidão negativa de débitos de IPTU",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "geral",
+      "quem": "cliente",
+      "obrigatorio": true,
+      "validade_dias": 180,
+      "observacao": "Mesmo cuidado com o endereço."
+    },
+    {
+      "id": "certidao_numeracao_predial",
+      "nome": "Certidão de numeração predial",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "geral",
+      "quem": "cliente",
+      "obrigatorio": false,
+      "validade_dias": null,
+      "observacao": "Quando a Prefeitura emite e quando a matrícula não traz numeração compatível com o projeto."
+    },
+    {
+      "id": "docs_titular_pj",
+      "nome": "Documentos do titular pessoa jurídica",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "geral",
+      "quem": "cliente",
+      "obrigatorio": false,
+      "validade_dias": null,
+      "observacao": "Contrato social consolidado e alterações, cartão CNPJ emitido na data (razão social atual), ato de eleição dos administradores, RG e CPF dos representantes, comprovante de endereço da sede."
+    },
+    {
+      "id": "docs_titular_pf",
+      "nome": "Documentos do titular pessoa física",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "geral",
+      "quem": "cliente",
+      "obrigatorio": false,
+      "validade_dias": null,
+      "observacao": "RG, CPF, certidão de estado civil atualizada, pacto antenupcial registrado se houver, comprovante de endereço e documentos do cônjuge, que também assina."
+    },
+    {
+      "id": "procuracao",
+      "nome": "Instrumento público de mandato",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "geral",
+      "quem": "cliente",
+      "obrigatorio": false,
+      "validade_dias": null,
+      "observacao": "Art. 32 'l'. Quando quem assina é procurador; juntar certidão do instrumento."
+    }
+  ],
+  "campos": [
+    {
+      "id": "tipo_servico",
+      "rotulo": "Tipo de serviço",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "lista",
+      "origem": "escritorio",
+      "exemplo": "incorporacao",
+      "obrigatorio": true,
+      "valores": [
+        "incorporacao",
+        "instituicao"
+      ]
+    },
+    {
+      "id": "nome_empreendimento",
+      "rotulo": "Nome do empreendimento",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "texto",
+      "origem": "documento_cliente",
+      "exemplo": "Residencial Exemplo",
+      "obrigatorio": true
+    },
+    {
+      "id": "cartorio_ri",
+      "rotulo": "Cartório de Registro de Imóveis",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "texto",
+      "origem": "matricula",
+      "exemplo": "Oficial de Registro de Imóveis de Ourinhos/SP",
+      "obrigatorio": true
+    },
+    {
+      "id": "matricula_numero",
+      "rotulo": "Número da matrícula",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "texto",
+      "origem": "matricula",
+      "exemplo": "00.000",
+      "obrigatorio": true
+    },
+    {
+      "id": "descricao_terreno",
+      "rotulo": "Descrição do terreno conforme a matrícula",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "texto",
+      "origem": "matricula",
+      "exemplo": "Área com 000,00 m², situada em Ourinhos-SP, com frente para a Rua Exemplo, onde mede 00,00 metros...",
+      "obrigatorio": true
+    },
+    {
+      "id": "endereco_imovel",
+      "rotulo": "Endereço do imóvel",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "texto",
+      "origem": "matricula",
+      "exemplo": "Rua Exemplo, nº 000, Bairro Exemplo",
+      "obrigatorio": true
+    },
+    {
+      "id": "cep_imovel",
+      "rotulo": "CEP do imóvel",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "texto",
+      "origem": "matricula",
+      "exemplo": "00.000-000",
+      "obrigatorio": true
+    },
+    {
+      "id": "cidade_uf",
+      "rotulo": "Cidade / UF",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "texto",
+      "origem": "matricula",
+      "exemplo": "Ourinhos / SP",
+      "obrigatorio": true
+    },
+    {
+      "id": "cadastro_municipal",
+      "rotulo": "Cadastro municipal do imóvel",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "texto",
+      "origem": "matricula",
+      "exemplo": "0-00-00-00-0000-0000-000",
+      "obrigatorio": true
+    },
+    {
+      "id": "area_terreno",
+      "rotulo": "Área do terreno",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "area_m2",
+      "origem": "matricula",
+      "exemplo": "000,00",
+      "obrigatorio": true
+    },
+    {
+      "id": "confrontacoes_terreno",
+      "rotulo": "Confrontações do terreno",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "texto",
+      "origem": "matricula",
+      "exemplo": "Frente para a Rua Exemplo; à direita com o lote 00; à esquerda com o lote 00; nos fundos com o lote 00",
+      "obrigatorio": true
+    },
+    {
+      "id": "alvara_numero",
+      "rotulo": "Número do alvará de construção",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "texto",
+      "origem": "documento_cliente",
+      "exemplo": "00000",
+      "obrigatorio": true
+    },
+    {
+      "id": "alvara_data",
+      "rotulo": "Data de aprovação do projeto",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "data",
+      "origem": "documento_cliente",
+      "exemplo": "01/01/2026",
+      "obrigatorio": true
+    },
+    {
+      "id": "area_aprovada",
+      "rotulo": "Área de aprovação do projeto arquitetônico",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "area_m2",
+      "origem": "projeto",
+      "exemplo": "000,00",
+      "obrigatorio": true
+    },
+    {
+      "id": "numero_pavimentos",
+      "rotulo": "Número de pavimentos",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "numero_br",
+      "origem": "projeto",
+      "exemplo": "2",
+      "obrigatorio": true
+    },
+    {
+      "id": "numero_unidades",
+      "rotulo": "Número de unidades autônomas",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "numero_br",
+      "origem": "projeto",
+      "exemplo": "7",
+      "obrigatorio": true
+    },
+    {
+      "id": "destinacao_empreendimento",
+      "rotulo": "Destinação do empreendimento",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "lista",
+      "origem": "projeto",
+      "exemplo": "residencial",
+      "obrigatorio": true,
+      "valores": [
+        "residencial",
+        "comercial",
+        "misto",
+        "industrial"
+      ]
+    },
+    {
+      "id": "padrao_acabamento",
+      "rotulo": "Padrão de acabamento",
+      "tipos": [
+        "incorporacao"
+      ],
+      "nivel": "conjunto",
+      "formato": "lista",
+      "origem": "escritorio",
+      "exemplo": "Baixo",
+      "obrigatorio": true,
+      "valores": [
+        "Baixo",
+        "Normal",
+        "Alto"
+      ]
+    },
+    {
+      "id": "projeto_padrao_nbr",
+      "rotulo": "Projeto-padrão da NBR 12721 adotado",
+      "tipos": [
+        "incorporacao"
+      ],
+      "nivel": "conjunto",
+      "formato": "lista",
+      "origem": "escritorio",
+      "exemplo": "R1-B",
+      "obrigatorio": true,
+      "valores": [
+        "R1-B",
+        "R1-N",
+        "R1-A",
+        "RP1Q",
+        "PP-4-B",
+        "PP-4-N",
+        "R8-B",
+        "R8-N",
+        "R8-A",
+        "PIS",
+        "R16-N",
+        "R16-A",
+        "CAL-8",
+        "CSL-8",
+        "CSL-16",
+        "GI"
+      ]
+    },
+    {
+      "id": "cub_sindicato",
+      "rotulo": "Sindicato que publicou o CUB",
+      "tipos": [
+        "incorporacao"
+      ],
+      "nivel": "conjunto",
+      "formato": "texto",
+      "origem": "escritorio",
+      "exemplo": "Sinduscon-SP",
+      "obrigatorio": true
+    },
+    {
+      "id": "cub_mes",
+      "rotulo": "Mês de referência do CUB",
+      "tipos": [
+        "incorporacao"
+      ],
+      "nivel": "conjunto",
+      "formato": "data",
+      "origem": "escritorio",
+      "exemplo": "01/01/2026",
+      "obrigatorio": true
+    },
+    {
+      "id": "cub_valor",
+      "rotulo": "Valor do CUB por m²",
+      "tipos": [
+        "incorporacao"
+      ],
+      "nivel": "conjunto",
+      "formato": "moeda",
+      "origem": "escritorio",
+      "exemplo": "0.000,00",
+      "obrigatorio": true
+    },
+    {
+      "id": "area_coberta_padrao",
+      "rotulo": "Área coberta de padrão, global",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "area_m2",
+      "origem": "projeto",
+      "exemplo": "000,00",
+      "obrigatorio": true
+    },
+    {
+      "id": "area_descoberta_privativa",
+      "rotulo": "Área descoberta privativa, global",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "area_m2",
+      "origem": "projeto",
+      "exemplo": "0,00",
+      "obrigatorio": false
+    },
+    {
+      "id": "area_comum_real",
+      "rotulo": "Área real de uso comum, global",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "area_m2",
+      "origem": "projeto",
+      "exemplo": "000,00",
+      "obrigatorio": true
+    },
+    {
+      "id": "area_real_global",
+      "rotulo": "Área real global",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "area_m2",
+      "origem": "calculado",
+      "exemplo": "000,00",
+      "obrigatorio": true
+    },
+    {
+      "id": "area_equivalente_global",
+      "rotulo": "Área equivalente em área de custo padrão, global",
+      "tipos": [
+        "incorporacao"
+      ],
+      "nivel": "conjunto",
+      "formato": "area_m2",
+      "origem": "calculado",
+      "exemplo": "000,00",
+      "obrigatorio": true
+    },
+    {
+      "id": "custo_basico_global",
+      "rotulo": "Custo básico global da edificação",
+      "tipos": [
+        "incorporacao"
+      ],
+      "nivel": "conjunto",
+      "formato": "moeda",
+      "origem": "calculado",
+      "exemplo": "0.000.000,00",
+      "obrigatorio": true
+    },
+    {
+      "id": "emolumentos_cartoriais",
+      "rotulo": "Impostos, taxas e emolumentos cartoriais",
+      "tipos": [
+        "incorporacao"
+      ],
+      "nivel": "conjunto",
+      "formato": "moeda",
+      "origem": "escritorio",
+      "exemplo": "0.000,00",
+      "obrigatorio": false
+    },
+    {
+      "id": "custo_projeto_arquitetonico",
+      "rotulo": "Custo do projeto arquitetônico",
+      "tipos": [
+        "incorporacao"
+      ],
+      "nivel": "conjunto",
+      "formato": "moeda",
+      "origem": "escritorio",
+      "exemplo": "0.000,00",
+      "obrigatorio": false
+    },
+    {
+      "id": "custo_projeto_estrutural",
+      "rotulo": "Custo do projeto estrutural",
+      "tipos": [
+        "incorporacao"
+      ],
+      "nivel": "conjunto",
+      "formato": "moeda",
+      "origem": "escritorio",
+      "exemplo": "0.000,00",
+      "obrigatorio": false
+    },
+    {
+      "id": "custo_global",
+      "rotulo": "Custo global da construção",
+      "tipos": [
+        "incorporacao"
+      ],
+      "nivel": "conjunto",
+      "formato": "moeda",
+      "origem": "calculado",
+      "exemplo": "0.000.000,00",
+      "obrigatorio": true
+    },
+    {
+      "id": "custo_unitario",
+      "rotulo": "Custo unitário da obra por m²",
+      "tipos": [
+        "incorporacao"
+      ],
+      "nivel": "conjunto",
+      "formato": "moeda",
+      "origem": "calculado",
+      "exemplo": "0.000,00",
+      "obrigatorio": true
+    },
+    {
+      "id": "regime_construcao",
+      "rotulo": "Regime de construção",
+      "tipos": [
+        "incorporacao"
+      ],
+      "nivel": "conjunto",
+      "formato": "lista",
+      "origem": "escritorio",
+      "exemplo": "administracao",
+      "obrigatorio": true,
+      "valores": [
+        "administracao",
+        "empreitada"
+      ]
+    },
+    {
+      "id": "prazo_carencia",
+      "rotulo": "Prazo de carência",
+      "tipos": [
+        "incorporacao"
+      ],
+      "nivel": "conjunto",
+      "formato": "data",
+      "origem": "escritorio",
+      "exemplo": "",
+      "obrigatorio": false
+    },
+    {
+      "id": "tem_permuta",
+      "rotulo": "Há unidades dadas em pagamento do terreno",
+      "tipos": [
+        "incorporacao"
+      ],
+      "nivel": "conjunto",
+      "formato": "sim_nao",
+      "origem": "escritorio",
+      "exemplo": "nao",
+      "obrigatorio": true,
+      "valores": [
+        "sim",
+        "nao"
+      ]
+    },
+    {
+      "id": "tem_patrimonio_afetacao",
+      "rotulo": "Submete ao patrimônio de afetação",
+      "tipos": [
+        "incorporacao"
+      ],
+      "nivel": "conjunto",
+      "formato": "sim_nao",
+      "origem": "escritorio",
+      "exemplo": "sim",
+      "obrigatorio": true,
+      "valores": [
+        "sim",
+        "nao"
+      ]
+    },
+    {
+      "id": "vagas_total",
+      "rotulo": "Quantidade total de vagas de estacionamento",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "numero_br",
+      "origem": "projeto",
+      "exemplo": "7",
+      "obrigatorio": true
+    },
+    {
+      "id": "vagas_area_comum",
+      "rotulo": "Vagas demarcadas em área de uso comum (campo 3.8.3)",
+      "tipos": [
+        "incorporacao"
+      ],
+      "nivel": "conjunto",
+      "formato": "numero_br",
+      "origem": "projeto",
+      "exemplo": "7",
+      "obrigatorio": true
+    },
+    {
+      "id": "vagas_acessorias_unidade",
+      "rotulo": "Vagas acessórias da unidade autônoma (campo 3.8.2)",
+      "tipos": [
+        "incorporacao"
+      ],
+      "nivel": "conjunto",
+      "formato": "numero_br",
+      "origem": "projeto",
+      "exemplo": "0",
+      "obrigatorio": true
+    },
+    {
+      "id": "total_folhas_nbr",
+      "rotulo": "Total de folhas dos quadros da NBR",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "numero_br",
+      "origem": "calculado",
+      "exemplo": "10",
+      "obrigatorio": true
+    },
+    {
+      "id": "construcao_averbada",
+      "rotulo": "Construção já averbada na matrícula",
+      "tipos": [
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "sim_nao",
+      "origem": "matricula",
+      "exemplo": "nao",
+      "obrigatorio": true,
+      "valores": [
+        "sim",
+        "nao"
+      ]
+    },
+    {
+      "id": "habite_se_numero",
+      "rotulo": "Número e data do habite-se",
+      "tipos": [
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "texto",
+      "origem": "documento_cliente",
+      "exemplo": "nº 000, de 01/01/2026",
+      "obrigatorio": true
+    },
+    {
+      "id": "cno_numero",
+      "rotulo": "Número do CNO da obra",
+      "tipos": [
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "texto",
+      "origem": "documento_cliente",
+      "exemplo": "00.000.00000/00",
+      "obrigatorio": true
+    },
+    {
+      "id": "forma_instrumento",
+      "rotulo": "Forma do instrumento de instituição",
+      "tipos": [
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "lista",
+      "origem": "escritorio",
+      "exemplo": "escritura_publica",
+      "obrigatorio": true,
+      "valores": [
+        "escritura_publica",
+        "instrumento_particular"
+      ]
+    },
+    {
+      "id": "cidade_assinatura",
+      "rotulo": "Cidade da assinatura",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "texto",
+      "origem": "escritorio",
+      "exemplo": "Ourinhos/SP",
+      "obrigatorio": true
+    },
+    {
+      "id": "data_assinatura",
+      "rotulo": "Data da assinatura das peças",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "data",
+      "origem": "escritorio",
+      "exemplo": "01/01/2026",
+      "obrigatorio": true
+    },
+    {
+      "id": "prenotacao_data",
+      "rotulo": "Data da prenotação",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "data",
+      "origem": "cartorio_orgao",
+      "exemplo": "01/01/2026",
+      "obrigatorio": false
+    },
+    {
+      "id": "prenotacao_prazo",
+      "rotulo": "Prazo final para cumprir exigências",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "data",
+      "origem": "cartorio_orgao",
+      "exemplo": "01/02/2026",
+      "obrigatorio": false
+    },
+    {
+      "id": "unidade_indice",
+      "rotulo": "Número de ordem da unidade nas peças",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "unidade",
+      "formato": "numero_br",
+      "origem": "calculado",
+      "exemplo": "1",
+      "obrigatorio": true
+    },
+    {
+      "id": "unidade_designacao",
+      "rotulo": "Designação da unidade",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "unidade",
+      "formato": "texto",
+      "origem": "projeto",
+      "exemplo": "Unidade 1",
+      "obrigatorio": true
+    },
+    {
+      "id": "unidade_destinacao",
+      "rotulo": "Destinação da unidade",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "unidade",
+      "formato": "lista",
+      "origem": "projeto",
+      "exemplo": "residencial",
+      "obrigatorio": true,
+      "valores": [
+        "residencial",
+        "comercial",
+        "misto",
+        "industrial"
+      ]
+    },
+    {
+      "id": "unidade_area_coberta_padrao",
+      "rotulo": "Área coberta de padrão (coluna 20)",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "unidade",
+      "formato": "area_m2",
+      "origem": "projeto",
+      "exemplo": "00,00",
+      "obrigatorio": true
+    },
+    {
+      "id": "unidade_area_descoberta",
+      "rotulo": "Área coberta de padrão diferente ou descoberta (coluna 21)",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "unidade",
+      "formato": "area_m2",
+      "origem": "projeto",
+      "exemplo": "0,00",
+      "obrigatorio": false
+    },
+    {
+      "id": "unidade_area_privativa_total",
+      "rotulo": "Área privativa total (coluna 23)",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "unidade",
+      "formato": "area_m2",
+      "origem": "calculado",
+      "exemplo": "00,00",
+      "obrigatorio": true
+    },
+    {
+      "id": "unidade_area_comum_rateada",
+      "rotulo": "Área de uso comum rateada (coluna 35)",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "unidade",
+      "formato": "area_m2",
+      "origem": "calculado",
+      "exemplo": "00,00",
+      "obrigatorio": true
+    },
+    {
+      "id": "unidade_area_total",
+      "rotulo": "Área total da unidade (coluna 37)",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "unidade",
+      "formato": "area_m2",
+      "origem": "calculado",
+      "exemplo": "000,00",
+      "obrigatorio": true
+    },
+    {
+      "id": "unidade_area_equivalente",
+      "rotulo": "Área equivalente em área de custo padrão (coluna 38)",
+      "tipos": [
+        "incorporacao"
+      ],
+      "nivel": "unidade",
+      "formato": "area_m2",
+      "origem": "calculado",
+      "exemplo": "00,00",
+      "obrigatorio": true
+    },
+    {
+      "id": "unidade_coeficiente",
+      "rotulo": "Coeficiente de proporcionalidade / fração ideal (coluna 31)",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "unidade",
+      "formato": "fracao",
+      "origem": "calculado",
+      "exemplo": "0,00000",
+      "obrigatorio": true
+    },
+    {
+      "id": "unidade_fracao_percentual",
+      "rotulo": "Fração ideal em percentual",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "unidade",
+      "formato": "percentual",
+      "origem": "calculado",
+      "exemplo": "00,00",
+      "obrigatorio": false
+    },
+    {
+      "id": "unidade_custo",
+      "rotulo": "Custo de construção da unidade",
+      "tipos": [
+        "incorporacao"
+      ],
+      "nivel": "unidade",
+      "formato": "moeda",
+      "origem": "calculado",
+      "exemplo": "000.000,00",
+      "obrigatorio": true
+    },
+    {
+      "id": "unidade_composicao",
+      "rotulo": "Composição da unidade por pavimento",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "unidade",
+      "formato": "texto",
+      "origem": "projeto",
+      "exemplo": "pavimento térreo com sala, cozinha, lavabo, circulação com escada e lavanderia; pavimento superior com dois dormitórios e hall",
+      "obrigatorio": true
+    },
+    {
+      "id": "unidade_confrontacoes",
+      "rotulo": "Confrontações da unidade",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "unidade",
+      "formato": "texto",
+      "origem": "projeto",
+      "exemplo": "pela frente, integralmente com a área comum do condomínio, que por sua vez confronta com a calçada da Rua Exemplo; pela lateral direita, com a área comum; pela lateral esquerda, com o lote 00; pelos fundos, com o lote 00",
+      "obrigatorio": true
+    },
+    {
+      "id": "unidade_vaga_identificacao",
+      "rotulo": "Identificação da vaga no projeto",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "unidade",
+      "formato": "texto",
+      "origem": "projeto",
+      "exemplo": "vaga 1",
+      "obrigatorio": false
+    },
+    {
+      "id": "unidade_vaga_largura",
+      "rotulo": "Largura da vaga",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "unidade",
+      "formato": "numero_br",
+      "origem": "projeto",
+      "exemplo": "0,00",
+      "obrigatorio": false
+    },
+    {
+      "id": "unidade_vaga_comprimento",
+      "rotulo": "Comprimento da vaga",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "unidade",
+      "formato": "numero_br",
+      "origem": "projeto",
+      "exemplo": "0,00",
+      "obrigatorio": false
+    },
+    {
+      "id": "unidade_vaga_area",
+      "rotulo": "Área da vaga",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "unidade",
+      "formato": "area_m2",
+      "origem": "calculado",
+      "exemplo": "00,00",
+      "obrigatorio": false
+    },
+    {
+      "id": "unidade_quantidade_identicas",
+      "rotulo": "Quantidade de unidades idênticas",
+      "tipos": [
+        "incorporacao"
+      ],
+      "nivel": "unidade",
+      "formato": "numero_br",
+      "origem": "escritorio",
+      "exemplo": "1",
+      "obrigatorio": true
+    },
+    {
+      "id": "unidade_sub_rogada",
+      "rotulo": "Unidade dada em pagamento do terreno",
+      "tipos": [
+        "incorporacao"
+      ],
+      "nivel": "unidade",
+      "formato": "sim_nao",
+      "origem": "escritorio",
+      "exemplo": "nao",
+      "obrigatorio": true,
+      "valores": [
+        "sim",
+        "nao"
+      ]
+    },
+    {
+      "id": "confrontacoes_area_comum",
+      "rotulo": "Confrontações da área comum do condomínio",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "texto",
+      "origem": "projeto",
+      "exemplo": "pela frente, com a calçada da Rua Exemplo; pela lateral direita, com o lote 00; pela lateral esquerda, com o lote 00; pelos fundos, com as unidades, cujas frentes se abrem integralmente para ela",
+      "obrigatorio": true
+    },
+    {
+      "id": "pessoa_papel",
+      "rotulo": "Papel da pessoa no processo",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "pessoa",
+      "formato": "lista",
+      "origem": "documento_cliente",
+      "exemplo": "incorporador",
+      "obrigatorio": true,
+      "valores": [
+        "proprietario",
+        "incorporador",
+        "procurador"
+      ]
+    },
+    {
+      "id": "pessoa_tipo",
+      "rotulo": "Pessoa física ou jurídica",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "pessoa",
+      "formato": "lista",
+      "origem": "documento_cliente",
+      "exemplo": "pessoa_juridica",
+      "obrigatorio": true,
+      "valores": [
+        "pessoa_juridica",
+        "pessoa_fisica"
+      ]
+    },
+    {
+      "id": "pessoa_nome",
+      "rotulo": "Nome ou razão social",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "pessoa",
+      "formato": "texto",
+      "origem": "documento_cliente",
+      "exemplo": "Empresa Exemplo Ltda",
+      "obrigatorio": true
+    },
+    {
+      "id": "pessoa_cpf_cnpj",
+      "rotulo": "CPF ou CNPJ",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "pessoa",
+      "formato": "cpf_cnpj",
+      "origem": "documento_cliente",
+      "exemplo": "00.000.000/0001-00",
+      "obrigatorio": true
+    },
+    {
+      "id": "pessoa_qualificacao",
+      "rotulo": "Qualificação completa para as peças",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "pessoa",
+      "formato": "texto",
+      "origem": "documento_cliente",
+      "exemplo": "sociedade empresária limitada, com sede na Rua Exemplo, nº 000, Cidade/UF",
+      "obrigatorio": true
+    },
+    {
+      "id": "pessoa_endereco",
+      "rotulo": "Endereço da sede ou residência",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "pessoa",
+      "formato": "texto",
+      "origem": "documento_cliente",
+      "exemplo": "Rua Exemplo, nº 000, Bairro, Cidade/UF, CEP 00.000-000",
+      "obrigatorio": true
+    },
+    {
+      "id": "representante_nome",
+      "rotulo": "Nome do representante que assina",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "pessoa",
+      "formato": "texto",
+      "origem": "documento_cliente",
+      "exemplo": "Fulano de Tal",
+      "obrigatorio": false
+    },
+    {
+      "id": "representante_cpf",
+      "rotulo": "CPF do representante",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "pessoa",
+      "formato": "cpf_cnpj",
+      "origem": "documento_cliente",
+      "exemplo": "000.000.000-00",
+      "obrigatorio": false
+    },
+    {
+      "id": "representante_residencia",
+      "rotulo": "Residência e domicílio do representante",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "pessoa",
+      "formato": "texto",
+      "origem": "documento_cliente",
+      "exemplo": "Ourinhos/SP",
+      "obrigatorio": false
+    },
+    {
+      "id": "rt_nome",
+      "rotulo": "Responsável técnico",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "pessoa",
+      "formato": "texto",
+      "origem": "documento_cliente",
+      "exemplo": "Beltrano de Tal",
+      "obrigatorio": true
+    },
+    {
+      "id": "rt_registro",
+      "rotulo": "Registro profissional (CAU ou CREA)",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "pessoa",
+      "formato": "texto",
+      "origem": "documento_cliente",
+      "exemplo": "000A000000",
+      "obrigatorio": true
+    },
+    {
+      "id": "rt_rrt_art",
+      "rotulo": "Número do RRT ou da ART",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "pessoa",
+      "formato": "texto",
+      "origem": "documento_cliente",
+      "exemplo": "XX00000000X00XX000",
+      "obrigatorio": true
+    },
+    {
+      "id": "rt_endereco",
+      "rotulo": "Endereço do responsável técnico",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "pessoa",
+      "formato": "texto",
+      "origem": "documento_cliente",
+      "exemplo": "Rua Exemplo, nº 000, Cidade/UF",
+      "obrigatorio": false
+    },
+    {
+      "id": "eh_incorporacao",
+      "rotulo": "Fluxo é incorporação",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "sim_nao",
+      "origem": "calculado",
+      "exemplo": "sim",
+      "obrigatorio": true,
+      "valores": [
+        "sim",
+        "nao"
+      ]
+    },
+    {
+      "id": "eh_instituicao",
+      "rotulo": "Fluxo é instituição",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "sim_nao",
+      "origem": "calculado",
+      "exemplo": "nao",
+      "obrigatorio": true,
+      "valores": [
+        "sim",
+        "nao"
+      ]
+    },
+    {
+      "id": "tem_vagas",
+      "rotulo": "O empreendimento tem vagas de garagem",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "sim_nao",
+      "origem": "calculado",
+      "exemplo": "sim",
+      "obrigatorio": true,
+      "valores": [
+        "sim",
+        "nao"
+      ]
+    },
+    {
+      "id": "proprietarios_quantidade",
+      "rotulo": "Quantidade de titulares do domínio",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "numero_br",
+      "origem": "documento_cliente",
+      "exemplo": "1",
+      "obrigatorio": true
+    },
+    {
+      "id": "unidade_tem_vaga",
+      "rotulo": "A unidade tem vaga vinculada",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "unidade",
+      "formato": "sim_nao",
+      "origem": "projeto",
+      "exemplo": "sim",
+      "obrigatorio": true,
+      "valores": [
+        "sim",
+        "nao"
+      ]
+    },
+    {
+      "id": "unidade_area_comum_coberta_padrao",
+      "rotulo": "Área de divisão proporcional coberta padrão (coluna 32)",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "unidade",
+      "formato": "area_m2",
+      "origem": "calculado",
+      "exemplo": "0,00",
+      "obrigatorio": true
+    },
+    {
+      "id": "unidade_fracao_m2",
+      "rotulo": "Fração ideal do terreno em m²",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "unidade",
+      "formato": "area_m2",
+      "origem": "calculado",
+      "exemplo": "00,00",
+      "obrigatorio": true
+    },
+    {
+      "id": "pessoa_pj",
+      "rotulo": "Titular é pessoa jurídica",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "pessoa",
+      "formato": "sim_nao",
+      "origem": "calculado",
+      "exemplo": "sim",
+      "obrigatorio": true,
+      "valores": [
+        "sim",
+        "nao"
+      ]
+    },
+    {
+      "id": "pessoa_pf",
+      "rotulo": "Titular é pessoa física",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "pessoa",
+      "formato": "sim_nao",
+      "origem": "calculado",
+      "exemplo": "nao",
+      "obrigatorio": true,
+      "valores": [
+        "sim",
+        "nao"
+      ]
+    },
+    {
+      "id": "pessoa_natureza_juridica",
+      "rotulo": "Natureza jurídica da sociedade",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "pessoa",
+      "formato": "texto",
+      "origem": "documento_cliente",
+      "exemplo": "sociedade empresária limitada",
+      "obrigatorio": false
+    },
+    {
+      "id": "pessoa_nacionalidade",
+      "rotulo": "Nacionalidade",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "pessoa",
+      "formato": "texto",
+      "origem": "documento_cliente",
+      "exemplo": "brasileiro",
+      "obrigatorio": false
+    },
+    {
+      "id": "pessoa_estado_civil",
+      "rotulo": "Estado civil",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "pessoa",
+      "formato": "lista",
+      "origem": "documento_cliente",
+      "exemplo": "casado",
+      "obrigatorio": false,
+      "valores": [
+        "solteiro",
+        "casado",
+        "uniao_estavel",
+        "divorciado",
+        "separado",
+        "viuvo"
+      ]
+    },
+    {
+      "id": "pessoa_regime_bens",
+      "rotulo": "Regime de bens",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "pessoa",
+      "formato": "lista",
+      "origem": "documento_cliente",
+      "exemplo": "comunhao_parcial",
+      "obrigatorio": false,
+      "valores": [
+        "comunhao_parcial",
+        "comunhao_universal",
+        "separacao_convencional",
+        "separacao_obrigatoria",
+        "participacao_aquestos"
+      ]
+    },
+    {
+      "id": "pessoa_profissao",
+      "rotulo": "Profissão",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "pessoa",
+      "formato": "texto",
+      "origem": "documento_cliente",
+      "exemplo": "empresário",
+      "obrigatorio": false
+    },
+    {
+      "id": "pessoa_rg",
+      "rotulo": "RG e órgão expedidor",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "pessoa",
+      "formato": "texto",
+      "origem": "documento_cliente",
+      "exemplo": "00.000.000-0 SSP/UF",
+      "obrigatorio": false
+    },
+    {
+      "id": "pessoa_fracao_titularidade",
+      "rotulo": "Fração de titularidade do imóvel",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "pessoa",
+      "formato": "fracao",
+      "origem": "matricula",
+      "exemplo": "1,00000",
+      "obrigatorio": false
+    },
+    {
+      "id": "conjuge_nome",
+      "rotulo": "Nome do cônjuge",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "pessoa",
+      "formato": "texto",
+      "origem": "documento_cliente",
+      "exemplo": "Fulana de Tal",
+      "obrigatorio": false
+    },
+    {
+      "id": "conjuge_cpf",
+      "rotulo": "CPF do cônjuge",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "pessoa",
+      "formato": "cpf_cnpj",
+      "origem": "documento_cliente",
+      "exemplo": "000.000.000-00",
+      "obrigatorio": false
+    },
+    {
+      "id": "conjuge_rg",
+      "rotulo": "RG do cônjuge",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "pessoa",
+      "formato": "texto",
+      "origem": "documento_cliente",
+      "exemplo": "00.000.000-0 SSP/UF",
+      "obrigatorio": false
+    },
+    {
+      "id": "prazo_carencia_existe",
+      "rotulo": "Há prazo de carência",
+      "tipos": [
+        "incorporacao"
+      ],
+      "nivel": "conjunto",
+      "formato": "sim_nao",
+      "valores": [
+        "sim",
+        "nao"
+      ],
+      "origem": "calculado",
+      "exemplo": "nao",
+      "obrigatorio": true
+    },
+    {
+      "id": "tem_forro",
+      "rotulo": "A edificação tem forro",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "sim_nao",
+      "valores": [
+        "sim",
+        "nao"
+      ],
+      "origem": "projeto",
+      "exemplo": "nao",
+      "obrigatorio": true
+    },
+    {
+      "id": "tem_escada",
+      "rotulo": "A edificação tem escada",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "sim_nao",
+      "valores": [
+        "sim",
+        "nao"
+      ],
+      "origem": "projeto",
+      "exemplo": "nao",
+      "obrigatorio": true
+    },
+    {
+      "id": "pe_direito_livre",
+      "rotulo": "Pé-direito livre",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "numero_br",
+      "origem": "projeto",
+      "exemplo": "0,00",
+      "obrigatorio": false
+    },
+    {
+      "id": "vao_livre_estrutura",
+      "rotulo": "Vão livre entre pilares",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "numero_br",
+      "origem": "projeto",
+      "exemplo": "00,00",
+      "obrigatorio": false
+    },
+    {
+      "id": "piso_capacidade_carga",
+      "rotulo": "Capacidade de carga do piso em t/m²",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "numero_br",
+      "origem": "projeto",
+      "exemplo": "0,00",
+      "obrigatorio": false
+    },
+    {
+      "id": "md_fundacoes",
+      "rotulo": "Memorial — fundações",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "texto",
+      "origem": "projeto",
+      "exemplo": "estacas e blocos de coroamento conforme projeto estrutural",
+      "obrigatorio": true
+    },
+    {
+      "id": "md_impermeabilizacao",
+      "rotulo": "Memorial — impermeabilização",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "texto",
+      "origem": "projeto",
+      "exemplo": "argamassa impermeável nas baldrames e manta asfáltica nas áreas molhadas",
+      "obrigatorio": true
+    },
+    {
+      "id": "md_estrutura",
+      "rotulo": "Memorial — estrutura",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "texto",
+      "origem": "projeto",
+      "exemplo": "pórticos metálicos em perfil soldado, com terças e contraventamentos",
+      "obrigatorio": true
+    },
+    {
+      "id": "md_fechamento",
+      "rotulo": "Memorial — fechamento e paredes",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "texto",
+      "origem": "projeto",
+      "exemplo": "alvenaria de blocos de concreto até a altura indicada e telha metálica acima",
+      "obrigatorio": true
+    },
+    {
+      "id": "md_piso",
+      "rotulo": "Memorial — piso",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "texto",
+      "origem": "projeto",
+      "exemplo": "piso industrial de concreto armado com acabamento polido",
+      "obrigatorio": true
+    },
+    {
+      "id": "md_cobertura",
+      "rotulo": "Memorial — cobertura",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "texto",
+      "origem": "projeto",
+      "exemplo": "telhas metálicas trapezoidais sobre estrutura metálica, com calhas e rufos",
+      "obrigatorio": true
+    },
+    {
+      "id": "md_esquadrias",
+      "rotulo": "Memorial — esquadrias e portões",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "texto",
+      "origem": "projeto",
+      "exemplo": "portões de enrolar nos acessos de carga e esquadrias metálicas com vidro",
+      "obrigatorio": true
+    },
+    {
+      "id": "md_acabamentos_internos",
+      "rotulo": "Memorial — revestimentos e acabamentos internos",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "texto",
+      "origem": "projeto",
+      "exemplo": "reboco desempenado, cerâmica nas áreas molhadas e piso cerâmico no setor administrativo",
+      "obrigatorio": true
+    },
+    {
+      "id": "md_forro",
+      "rotulo": "Memorial — forro",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "texto",
+      "origem": "projeto",
+      "exemplo": "forro de PVC no setor administrativo e nos sanitários",
+      "obrigatorio": false
+    },
+    {
+      "id": "md_eletrica",
+      "rotulo": "Memorial — instalações elétricas",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "texto",
+      "origem": "projeto",
+      "exemplo": "entrada em baixa tensão, quadro geral e circuitos conforme projeto elétrico",
+      "obrigatorio": true
+    },
+    {
+      "id": "md_hidraulica",
+      "rotulo": "Memorial — instalações hidráulicas e sanitárias",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "texto",
+      "origem": "projeto",
+      "exemplo": "reservatório, rede de água fria, esgoto e águas pluviais conforme projeto",
+      "obrigatorio": true
+    },
+    {
+      "id": "md_incendio",
+      "rotulo": "Memorial — prevenção e combate a incêndio",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "texto",
+      "origem": "projeto",
+      "exemplo": "extintores, sinalização e iluminação de emergência conforme projeto aprovado pelo Corpo de Bombeiros",
+      "obrigatorio": true
+    },
+    {
+      "id": "md_pintura",
+      "rotulo": "Memorial — pintura",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "texto",
+      "origem": "projeto",
+      "exemplo": "látex acrílico nas alvenarias e esmalte sintético sobre fundo anticorrosivo nas peças metálicas",
+      "obrigatorio": true
+    },
+    {
+      "id": "md_areas_externas",
+      "rotulo": "Memorial — áreas de uso comum externas",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "conjunto",
+      "formato": "texto",
+      "origem": "projeto",
+      "exemplo": "pátio de manobra em concreto, drenagem superficial e portaria",
+      "obrigatorio": true
+    },
+    {
+      "id": "pessoa_feminino",
+      "rotulo": "Titular pessoa física do gênero feminino",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "pessoa",
+      "formato": "sim_nao",
+      "valores": [
+        "sim",
+        "nao"
+      ],
+      "origem": "documento_cliente",
+      "exemplo": "nao",
+      "obrigatorio": false
+    },
+    {
+      "id": "conjuge_feminino",
+      "rotulo": "Cônjuge do gênero feminino",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "nivel": "pessoa",
+      "formato": "sim_nao",
+      "valores": [
+        "sim",
+        "nao"
+      ],
+      "origem": "documento_cliente",
+      "exemplo": "sim",
+      "obrigatorio": false
+    }
+  ],
+  "regras": [
+    {
+      "id": "fracoes_somam_um",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "descricao": "A soma das frações ideais impressas, com cinco casas decimais, é exatamente 1,00000.",
+      "como_verificar": "SOMA(unidade_coeficiente x unidade_quantidade_identicas) = 1,00000. Como o arredondamento da quinta casa quase nunca fecha, fixar os coeficientes manualmente em todas as unidades, como manda a observação do modelo da NBR, em vez de deixá-los como fórmula. A soma de unidade_fracao_m2 deve igualar area_terreno.",
+      "gravidade": "bloqueia"
+    },
+    {
+      "id": "fixar_coeficiente_so_em_uma_unidade",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "descricao": "Não ajustar o coeficiente de uma única unidade deixando as demais como fórmula.",
+      "como_verificar": "Se qualquer unidade_coeficiente for valor fixo, todas devem ser. Fixar só uma derruba a soma interna e, com ela, os totais de área comum e de área real global.",
+      "gravidade": "bloqueia"
+    },
+    {
+      "id": "areas_fecham_com_terreno",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "descricao": "Quando o projeto distribui todo o terreno, a área privativa somada à área comum iguala a área do terreno.",
+      "como_verificar": "area_coberta_padrao + area_descoberta_privativa + area_comum_real = area_terreno, nos casos de pavimento único; com mais pavimentos, conferir apenas o térreo contra o terreno.",
+      "gravidade": "alerta"
+    },
+    {
+      "id": "area_coberta_igual_alvara",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "descricao": "A área coberta dos quadros é idêntica à área licenciada no alvará.",
+      "como_verificar": "area_coberta_padrao = area_aprovada",
+      "gravidade": "bloqueia"
+    },
+    {
+      "id": "soma_areas_unidades",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "descricao": "A soma das áreas das unidades fecha com os totais globais.",
+      "como_verificar": "SOMA(unidade_area_privativa_total) = area_coberta_padrao + area_descoberta_privativa; SOMA(unidade_area_comum_rateada) = area_comum_real; SOMA(unidade_area_total) = area_real_global",
+      "gravidade": "bloqueia"
+    },
+    {
+      "id": "totais_quadro_i_e_ii",
+      "tipos": [
+        "incorporacao"
+      ],
+      "descricao": "Os totais do Quadro I e do Quadro II são absolutamente iguais.",
+      "como_verificar": "Comparar área real global e área equivalente global nos dois quadros.",
+      "gravidade": "bloqueia"
+    },
+    {
+      "id": "custo_global_composicao",
+      "tipos": [
+        "incorporacao"
+      ],
+      "descricao": "O custo global é o custo básico somado às parcelas adicionais.",
+      "como_verificar": "custo_global = custo_basico_global + emolumentos_cartoriais + custo_projeto_arquitetonico + custo_projeto_estrutural + demais parcelas do item 6 do Quadro III",
+      "gravidade": "bloqueia"
+    },
+    {
+      "id": "custo_basico_pelo_cub",
+      "tipos": [
+        "incorporacao"
+      ],
+      "descricao": "O custo básico global é a área equivalente multiplicada pelo CUB.",
+      "como_verificar": "custo_basico_global = area_equivalente_global x cub_valor",
+      "gravidade": "bloqueia"
+    },
+    {
+      "id": "custos_unidades_somam_global",
+      "tipos": [
+        "incorporacao"
+      ],
+      "descricao": "A soma dos custos por unidade fecha com o custo global, sem resíduo de centavos.",
+      "como_verificar": "SOMA(unidade_custo) = custo_global. Resíduo indica coeficientes não ajustados.",
+      "gravidade": "bloqueia"
+    },
+    {
+      "id": "valor_memorial_igual_quadro_iii",
+      "tipos": [
+        "incorporacao"
+      ],
+      "descricao": "O valor atribuído ao empreendimento no memorial é o mesmo do item 13 do Quadro III.",
+      "como_verificar": "Valor por extenso e numérico do memorial = custo_global. Qualquer alteração no CUB ou nas parcelas adicionais obriga a refazer o memorial.",
+      "gravidade": "bloqueia"
+    },
+    {
+      "id": "coeficiente_memorial_igual_quadro_ii",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "descricao": "O coeficiente citado no memorial, na convenção e no memorial descritivo de cada unidade é o mesmo do quadro de áreas.",
+      "como_verificar": "Comparar unidade_coeficiente com o texto das três peças, unidade a unidade.",
+      "gravidade": "bloqueia"
+    },
+    {
+      "id": "vagas_no_campo_correto",
+      "tipos": [
+        "incorporacao"
+      ],
+      "descricao": "Vaga demarcada em área comum entra no campo 3.8.3; só vaga dentro da área privativa entra no 3.8.2.",
+      "como_verificar": "vagas_acessorias_unidade = vagas_total - vagas_area_comum. Conferir contra o projeto e contra a declaração de vagas do memorial.",
+      "gravidade": "bloqueia"
+    },
+    {
+      "id": "vaga_identificada_na_area_comum",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "descricao": "O item que descreve a área de uso comum rateada identifica a vaga de cada unidade dentro dessa área.",
+      "como_verificar": "O texto do item deve trazer unidade_vaga_identificacao, largura, comprimento e unidade_vaga_area. Aplicar no memorial e na convenção. Só aplicar às unidades com unidade_tem_vaga = sim.",
+      "gravidade": "bloqueia"
+    },
+    {
+      "id": "vaga_nao_alienavel_em_separado",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "descricao": "A convenção não pode declarar a vaga em área comum como propriedade exclusiva alienável em separado.",
+      "como_verificar": "Buscar no texto da convenção qualquer cláusula que autorize alienar, gravar, ceder ou locar a vaga apartada da unidade.",
+      "gravidade": "bloqueia"
+    },
+    {
+      "id": "confrontacao_pela_area_comum",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "descricao": "A confrontação de cada unidade é descrita pela área comum, que por sua vez confronta com a via e com os lotes vizinhos.",
+      "como_verificar": "unidade_confrontacoes deve mencionar a área comum na frente e nas laterais internas; confrontacoes_area_comum descreve o perímetro externo. Não confundir com as confrontações do terreno, que saem literalmente da matrícula.",
+      "gravidade": "bloqueia"
+    },
+    {
+      "id": "composicao_confere_projeto",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "descricao": "A composição descrita para cada unidade reproduz o que o projeto mostra, inclusive quais dormitórios são suíte.",
+      "como_verificar": "Conferir, na planta do pavimento, por qual ambiente cada banheiro é acessado. Banheiro com porta para o dormitório é suíte; com porta para o hall é banheiro social. Unidades do mesmo empreendimento podem ter composições diferentes.",
+      "gravidade": "bloqueia"
+    },
+    {
+      "id": "colunas_43_47_vazias",
+      "tipos": [
+        "incorporacao"
+      ],
+      "descricao": "Sem unidade dada em pagamento do terreno, as colunas 43 a 47 do Quadro IV A ficam vazias.",
+      "como_verificar": "Se tem_permuta = nao e nenhuma unidade_sub_rogada = sim, zerar as colunas 43 a 47 nas linhas das unidades e na linha de totais. Preenchidas, produzem resíduo na coluna 47.",
+      "gravidade": "bloqueia"
+    },
+    {
+      "id": "quadro_ivb1_apenas_quando_cabe",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "descricao": "O Quadro IV B.1 só substitui o IV B quando há discriminação de área de terreno de uso exclusivo.",
+      "como_verificar": "Não havendo, retirar o IV B.1 da impressão: ele sai numerado com a mesma folha do IV B e estoura o total de folhas declarado.",
+      "gravidade": "bloqueia"
+    },
+    {
+      "id": "total_folhas_confere",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "descricao": "O número de folhas declarado nos quadros é igual ao número de folhas impressas.",
+      "como_verificar": "total_folhas_nbr = páginas do PDF dos quadros, já descartadas a capa, as instruções e o Anexo I.",
+      "gravidade": "bloqueia"
+    },
+    {
+      "id": "formato_numerico_brasileiro",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "descricao": "Todo número sai no formato brasileiro, com ponto de milhar e vírgula decimal.",
+      "como_verificar": "Aplicar o prefixo de localidade sem trocar o padrão do formato, para não perder casas decimais. Coeficientes com cinco casas, áreas e moeda com duas.",
+      "gravidade": "alerta"
+    },
+    {
+      "id": "formato_data_brasileiro",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "descricao": "Toda data sai como dd/mm/aaaa.",
+      "como_verificar": "Verificar o formato de cada célula de data: o modelo da NBR traz mm-dd-yy, que faz 12/05/2026 sair como 5/12/2026.",
+      "gravidade": "bloqueia"
+    },
+    {
+      "id": "alvara_sem_separador_milhar",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "descricao": "O número do alvará é documento, não quantidade, e não leva separador de milhar.",
+      "como_verificar": "alvara_numero gravado como texto.",
+      "gravidade": "alerta"
+    },
+    {
+      "id": "data_fixa_nas_folhas",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "descricao": "A data das folhas dos quadros é fixa, nunca a data do dia.",
+      "como_verificar": "Não deixar fórmula de data corrente: o documento muda a cada abertura e deixa de coincidir com a assinatura.",
+      "gravidade": "bloqueia"
+    },
+    {
+      "id": "nome_empreendimento_nas_pecas",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "descricao": "O nome do empreendimento é o mesmo em todas as peças e nos quadros.",
+      "como_verificar": "Varrer as peças e os quadros procurando nome de outro empreendimento herdado de modelo anterior.",
+      "gravidade": "bloqueia"
+    },
+    {
+      "id": "endereco_incorporador_nao_e_o_da_obra",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "descricao": "O endereço do incorporador é o da sede, não o da obra, e o campo Cidade/UF traz apenas cidade e estado.",
+      "como_verificar": "Comparar pessoa_endereco com endereco_imovel; o campo de cidade não deve conter bairro nem CEP.",
+      "gravidade": "alerta"
+    },
+    {
+      "id": "descricao_terreno_literal",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "descricao": "A descrição do terreno nas peças é cópia literal da matrícula.",
+      "como_verificar": "Comparar caractere a caractere com descricao_terreno, inclusive medidas, rumos e pontuação.",
+      "gravidade": "bloqueia"
+    },
+    {
+      "id": "registro_profissional_confere",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "descricao": "O registro do responsável técnico é o mesmo no RRT/ART, no carimbo do projeto e nos quadros.",
+      "como_verificar": "Comparar rt_registro e rt_rrt_art com o carimbo e com o documento emitido pelo conselho. O carimbo do projeto já veio divergente.",
+      "gravidade": "alerta"
+    },
+    {
+      "id": "cnpj_confere",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "descricao": "O CPF ou CNPJ é o mesmo em todas as peças, no carimbo do projeto e no cartão oficial.",
+      "como_verificar": "Comparar pessoa_cpf_cnpj com o cartão CNPJ e com o carimbo.",
+      "gravidade": "bloqueia"
+    },
+    {
+      "id": "razao_social_atual",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "descricao": "Todas as certidões estão na razão social atual do titular.",
+      "como_verificar": "Comparar a denominação das certidões com pessoa_nome. Certidão em denominação anterior é devolvida.",
+      "gravidade": "bloqueia"
+    },
+    {
+      "id": "endereco_certidoes_municipais",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "descricao": "As certidões municipais trazem o mesmo endereço do imóvel que consta da matrícula.",
+      "como_verificar": "Comparar o logradouro das certidões de valor venal e de débitos com endereco_imovel e com confrontacoes_terreno.",
+      "gravidade": "bloqueia"
+    },
+    {
+      "id": "carencia_declarada",
+      "tipos": [
+        "incorporacao"
+      ],
+      "descricao": "A carência é declarada expressamente, mesmo quando não existe.",
+      "como_verificar": "prazo_carencia preenchido e declaração correspondente presente no pacote.",
+      "gravidade": "bloqueia"
+    },
+    {
+      "id": "permuta_declarada",
+      "tipos": [
+        "incorporacao"
+      ],
+      "descricao": "A existência ou inexistência de permuta do terreno é declarada.",
+      "como_verificar": "tem_permuta preenchido e cláusula correspondente no memorial.",
+      "gravidade": "bloqueia"
+    },
+    {
+      "id": "regime_construcao_declarado",
+      "tipos": [
+        "incorporacao"
+      ],
+      "descricao": "O regime de construção consta do memorial.",
+      "como_verificar": "regime_construcao preenchido e citado, com o artigo correspondente: administração pelo art. 48 ou empreitada pelo art. 43.",
+      "gravidade": "bloqueia"
+    },
+    {
+      "id": "afetacao_coerente",
+      "tipos": [
+        "incorporacao"
+      ],
+      "descricao": "Havendo opção pelo patrimônio de afetação, o requerimento de averbação acompanha o pacote.",
+      "como_verificar": "Se tem_patrimonio_afetacao = sim, o requerimento dos arts. 31-A e 31-B tem de estar presente.",
+      "gravidade": "bloqueia"
+    },
+    {
+      "id": "comissao_representantes_coerente",
+      "tipos": [
+        "incorporacao"
+      ],
+      "descricao": "A ata da comissão de representantes não contradiz a declaração de proprietário único.",
+      "como_verificar": "Sem adquirentes, a ata declara a constituição provisória pelo incorporador, com substituição na primeira venda; não pode afirmar reunião de adquirentes.",
+      "gravidade": "bloqueia"
+    },
+    {
+      "id": "fecho_assinatura_integro",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "descricao": "O bloco de assinatura fica inteiro numa página só.",
+      "como_verificar": "Data, linha, nome, CPF ou CNPJ e qualificação no mesmo bloco, sem quebra de página entre eles.",
+      "gravidade": "bloqueia"
+    },
+    {
+      "id": "fecho_nome_e_documento",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "descricao": "A linha de assinatura vem sempre acompanhada do nome e do CPF ou CNPJ de quem assina.",
+      "como_verificar": "Conferir em todas as peças, inclusive nas que o responsável técnico também assina.",
+      "gravidade": "bloqueia"
+    },
+    {
+      "id": "assinatura_digital_de_ambos",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "descricao": "Os quadros da NBR são assinados digitalmente pelo titular e pelo responsável técnico.",
+      "como_verificar": "Sem as duas assinaturas o registrador não qualifica a planilha e devolve o título.",
+      "gravidade": "bloqueia"
+    },
+    {
+      "id": "validade_certidoes",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "descricao": "Nenhuma certidão vence antes do protocolo.",
+      "como_verificar": "Para cada item do checklist com validade_dias, comparar a data de emissão com a data prevista de protocolo. Certidão sem prazo próprio: considerar 180 dias; ônus reais e protesto: 30 dias.",
+      "gravidade": "bloqueia"
+    },
+    {
+      "id": "prenotacao_prazo_vivo",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "descricao": "As exigências são cumpridas dentro do prazo da prenotação.",
+      "como_verificar": "A prenotação vale 20 dias úteis contados da primeira apresentação, nos termos do art. 205 da Lei 6.015/73. Acompanhar prenotacao_prazo.",
+      "gravidade": "bloqueia"
+    },
+    {
+      "id": "atualizar_cub_se_caducar",
+      "tipos": [
+        "incorporacao"
+      ],
+      "descricao": "Caducando a prenotação, o custo global é atualizado pelo CUB mais recente antes do reingresso.",
+      "como_verificar": "Se a data do reingresso for posterior ao vencimento, recalcular com o CUB do mês vigente e refazer o memorial e a convenção com o valor novo.",
+      "gravidade": "bloqueia"
+    },
+    {
+      "id": "construcao_averbada_antes",
+      "tipos": [
+        "instituicao"
+      ],
+      "descricao": "A construção está averbada na matrícula antes do registro da instituição.",
+      "como_verificar": "construcao_averbada = sim. Não estando, a averbação precede a instituição e depende do habite-se e da CND de obra.",
+      "gravidade": "bloqueia"
+    },
+    {
+      "id": "habite_se_e_cnd_obra",
+      "tipos": [
+        "instituicao"
+      ],
+      "descricao": "O habite-se e a CND de obra estão disponíveis quando a averbação ainda é necessária.",
+      "como_verificar": "Se construcao_averbada = nao, exigir habite_se_numero e cno_numero antes de abrir a redação das peças.",
+      "gravidade": "bloqueia"
+    },
+    {
+      "id": "instituicao_conteudo_minimo",
+      "tipos": [
+        "instituicao"
+      ],
+      "descricao": "O instrumento de instituição traz os três incisos do art. 1.332 do Código Civil.",
+      "como_verificar": "Individualização das unidades e das partes comuns, fração ideal de cada unidade sobre o terreno e partes comuns, e destinação das unidades.",
+      "gravidade": "bloqueia"
+    },
+    {
+      "id": "convencao_quorum",
+      "tipos": [
+        "instituicao"
+      ],
+      "descricao": "A convenção é subscrita por titulares de no mínimo dois terços das frações ideais.",
+      "como_verificar": "Somar unidade_coeficiente dos signatários. Com proprietário único, ele assina sozinho.",
+      "gravidade": "bloqueia"
+    },
+    {
+      "id": "instituicao_sem_pecas_de_incorporacao",
+      "tipos": [
+        "instituicao"
+      ],
+      "descricao": "O pacote de instituição não carrega peças próprias da incorporação.",
+      "como_verificar": "Não incluir memorial de incorporação, declaração de carência, requerimento de afetação, atestado de idoneidade, contrato padrão nem o quadro de custos da NBR.",
+      "gravidade": "alerta"
+    },
+    {
+      "id": "regerar_somente_o_alterado",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "descricao": "Ao cumprir exigência, só são regeradas e reenviadas as peças que realmente mudaram.",
+      "como_verificar": "Comparar cada arquivo com a versão protocolada e listar, na entrega, o que precisa de nova assinatura e de quem.",
+      "gravidade": "alerta"
+    },
+    {
+      "id": "titulares_assinam_todos",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "descricao": "Havendo mais de um titular do domínio, todos assinam o instrumento e a convenção.",
+      "como_verificar": "proprietarios_quantidade deve ser igual ao número de blocos de assinatura gerados; a soma de pessoa_fracao_titularidade deve ser 1,00000.",
+      "gravidade": "bloqueia"
+    },
+    {
+      "id": "conjuge_assina_quando_pf_casada",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "descricao": "Titular pessoa física casada tem a assinatura do cônjuge, salvo separação total de bens.",
+      "como_verificar": "Se pessoa_pf = sim e pessoa_estado_civil indicar casamento, exigir conjuge_nome e bloco de assinatura do cônjuge, conforme pessoa_regime_bens.",
+      "gravidade": "bloqueia"
+    },
+    {
+      "id": "lista_renderiza_rotulo",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "descricao": "Campo de formato lista é impresso nas peças pelo seu rótulo legível, nunca pelo valor codificado.",
+      "como_verificar": "comunhao_parcial sai como 'comunhão parcial de bens'; escritura_publica como 'escritura pública'; administracao como 'administração'. Varrer o documento gerado procurando underscore: nenhum valor de lista pode aparecer cru.",
+      "gravidade": "bloqueia"
+    },
+    {
+      "id": "concordancia_de_genero",
+      "tipos": [
+        "incorporacao",
+        "instituicao"
+      ],
+      "descricao": "A concordância das peças acompanha o titular: pessoa jurídica no feminino, pessoa física conforme o gênero.",
+      "como_verificar": "Dentro de pessoa_pj usar inscrita/representada; dentro de pessoa_pf alternar por pessoa_feminino, e o cônjuge por conjuge_feminino.",
+      "gravidade": "alerta"
+    }
+  ]
+}

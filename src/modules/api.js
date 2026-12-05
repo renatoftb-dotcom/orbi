@@ -339,6 +339,23 @@ const api = {
 
     // Projeto (pranchas) de um serviço: conjunto e unidades com áreas e
     // fração ideal. Volta { projeto: { conjunto, unidades, documentos } }.
+    // Leitura por campos (incorporação): a miniatura da prancha → rotação e
+    // regiões; depois os recortes + alvará + matrícula → campos com confiança
+    regioesDoProjeto: async (imagem, aoProgresso) => {
+      const fd = new FormData();
+      fd.append("imagem", imagem, "prancha.jpg");
+      return api.ia._ler("/api/ia/projeto-regioes", fd, "da prancha", aoProgresso);
+    },
+    lerCampos: async ({ imagens, projeto, alvara, matricula, campos, camposDaUnidade, unidadesEsperadas }, aoProgresso) => {
+      const fd = new FormData();
+      (imagens || []).forEach((im, i) => fd.append("imagens", im.blob, `recorte-${i + 1}.jpg`));
+      if (projeto) fd.append("projeto", projeto);
+      if (alvara) fd.append("alvara", alvara);
+      if (matricula) fd.append("matricula", matricula);
+      fd.append("estado", JSON.stringify({ legendas: (imagens || []).map((im) => im.legenda || ""), campos: campos || [], camposDaUnidade: camposDaUnidade || [],
+        ...(Number(unidadesEsperadas) > 0 ? { unidadesEsperadas: Number(unidadesEsperadas) } : {}) }));
+      return api.ia._ler("/api/ia/ler-campos", fd, "dos documentos", aoProgresso);
+    },
     lerProjeto: async (arquivo, aoProgresso) => {
       const fd = new FormData();
       fd.append("arquivo", arquivo);

@@ -71,7 +71,7 @@ const FC_SECOES = [
 const FC_TEXTO_LONGO = ["md_fundacoes", "md_impermeabilizacao", "md_estrutura", "md_fechamento", "md_piso", "md_cobertura", "md_esquadrias", "md_acabamentos_internos",
   "md_forro", "md_eletrica", "md_hidraulica", "md_incendio", "md_pintura", "md_areas_externas", "descricao_terreno", "confrontacoes_terreno", "confrontacoes_area_comum", "pessoa_qualificacao", "unidade_composicao", "unidade_confrontacoes"];
 const FC_NUMERICOS = ["area_m2", "numero_br", "fracao", "fracao_m2", "percentual", "moeda"];
-const FC_FONTES = { voce: "", projeto: "do projeto", cadastro: "do cadastro", escritorio: "do escritório", calculado: "calculado", modelo: "do serviço" };
+const FC_FONTES = { voce: "", lido: "lido · confiança alta", lido_media: "lido · confiança média", projeto: "do projeto", cadastro: "do cadastro", escritorio: "do escritório", calculado: "calculado", modelo: "do serviço" };
 
 // "Digite o nome…": mantém siglas (CEP, RRT) como estão
 const fcDica = (rotulo) => /^Memorial — /.test(rotulo) ? "Descreva " + rotulo.replace(/^Memorial — /, "") : "Digite " + (/^[A-ZÀ-Ý]{2}/.test(rotulo) ? rotulo : rotulo.charAt(0).toLowerCase() + rotulo.slice(1));
@@ -112,7 +112,10 @@ function fcCamposDoModelo(modeloId) {
 // unidades) ou, sem isso, o serviço inteiro
 function fcAlvos(doc) {
   const itens = ((doc && doc.itens) || []).filter((i) => i && i.id !== "geral");
-  const comProjeto = itens.filter((i) => i.projeto).map((i) => ({ id: i.id, nome: i.nome }));
+  // imóvel com projeto lido, com leitura dos documentos ou com serviço que tem ficha
+  const temModelo = (i) => typeof dcModeloDoItem === "function" && !!dcModeloDoItem(i);
+  const leituras = (doc && doc.leituras) || {};
+  const comProjeto = itens.filter((i) => i.projeto || leituras[i.id] || temModelo(i)).map((i) => ({ id: i.id, nome: i.nome }));
   return comProjeto.length && !(doc && doc.dados) ? comProjeto : [{ id: "servico", nome: "Serviço inteiro" }, ...comProjeto];
 }
 function fcOrigemDoAlvo(doc, alvo) {
@@ -129,6 +132,17 @@ function fcSugestoes({ doc, alvo, modeloId, cliente, escritorio }) {
   const { conj: c, unidades } = fcOrigemDoAlvo(doc, alvo);
   const S = {};
   const poe = (id, valor, fonte) => { if (fcTem(valor) && !(typeof valor === "number" && !(valor > 0)) && !S[id]) S[id] = { valor, fonte }; };
+  // a leitura dos documentos (projeto, alvará, matrícula) vem primeiro; a de
+  // confiança baixa não vira sugestão: fica em "duvidas" até alguém conferir
+  const L = ((doc && doc.leituras) || {})[alvo] || null;
+  const fmtDe = (id) => { const x = (typeof DC_CAMPOS !== "undefined" ? DC_CAMPOS : []).find((k) => k.id === id); return x ? x.formato : "texto"; };
+  const fonteLida = (x) => (x.confianca === "alta" ? "lido" : "lido_media");
+  const duvidas = { conj: {}, unidades: {} };
+  if (L) Object.entries(L.campos || {}).forEach(([id, x]) => {
+    if (!x || !fcTem(x.valor)) return;
+    if (x.confianca === "baixa") { duvidas.conj[id] = x; return; }
+    poe(id, fcValorDigitado(x.valor, fmtDe(id)), fonteLida(x));
+  });
   const lq = [c.lote && `Lote ${c.lote}`, c.quadra && `Quadra ${c.quadra}`].filter(Boolean).join(", ");
   poe("endereco_imovel", [c.endereco, lq, c.loteamento].filter(Boolean).join(", "), "projeto");
   poe("cidade_uf", [c.cidade, c.uf].filter(Boolean).join("/"), "projeto");
@@ -166,7 +180,24 @@ function fcSugestoes({ doc, alvo, modeloId, cliente, escritorio }) {
     if (dest) p("unidade_destinacao", dest, "projeto");
     return { chave: fcChave(u.nome), campos: U };
   });
-  return { conj: S, unidades: us };
+  if (L && (L.unidades || []).length) {
+    const lus = L.unidades.filter((lu) => lu && fcChave(lu.designacao));
+    // nomes diferentes (Unidade 1 × Casa 1) mas a mesma quantidade: casa pela ordem
+    const pelaOrdem = !lus.some((lu) => us.some((u) => u.chave === fcChave(lu.designacao))) && us.length === lus.length;
+    lus.forEach((lu, i) => {
+      let u = pelaOrdem ? us[i] : us.find((x) => x.chave === fcChave(lu.designacao));
+      if (!u) { u = { chave: fcChave(lu.designacao), campos: {} }; us.push(u); }
+      if (!u.campos.unidade_designacao) u.campos.unidade_designacao = { valor: String(lu.designacao).trim(), fonte: "lido" };
+      Object.entries(lu.campos || {}).forEach(([id, x]) => {
+        if (!x || !fcTem(x.valor)) return;
+        if (x.confianca === "baixa") { (duvidas.unidades[u.chave] = duvidas.unidades[u.chave] || {})[id] = x; return; }
+        const v = fcValorDigitado(x.valor, fmtDe(id));
+        if (!fcTem(v) || (typeof v === "number" && !(v >= 0))) return;
+        u.campos[id] = { valor: v, fonte: fonteLida(x) };
+      });
+    });
+  }
+  return { conj: S, unidades: us, duvidas };
 }
 // Frações em 5 casas que somam exatamente 1 (maiores restos)
 function fcCoeficientes(pesos) {
@@ -314,6 +345,8 @@ function FichaDoCondominio({ orc, cliente, escritorio, podeEditar, isMobile }) {
   const [abertas, setAbertas] = useState({ imovel: true });
   const [verConf, setVerConf] = useState(false);
   const [vendoPecas, setVendoPecas] = useState(false);
+  const [lendoDocs, setLendoDocs] = useState(false);
+  const iaOk = typeof useIaDisponivel === "function" ? useIaDisponivel() : false;
   useEffect(() => {
     let vivo = true;
     if (!orc || !orc.id || typeof api === "undefined" || !api.orcamentos || !api.orcamentos.get) return;
@@ -370,7 +403,7 @@ function FichaDoCondominio({ orc, cliente, escritorio, podeEditar, isMobile }) {
   const inp = { width: "100%", minHeight: 34, border: "1px solid rgba(38,36,33,0.18)", borderRadius: 8, padding: "6px 10px", fontSize: 13, fontFamily: "inherit", boxSizing: "border-box", background: "#fff" };
 
   // um campo: o valor gravado/sugerido, o que foi digitado e de onde veio
-  const campo = (c, atual, digitado, mudar) => {
+  const campo = (c, atual, digitado, mudar, duvida) => {
     const texto = digitado !== undefined ? digitado : fcFormatar(atual && atual.valor, c.formato);
     const fonte = digitado !== undefined ? "" : (atual && FC_FONTES[atual.fonte]) || "";
     const longo = FC_TEXTO_LONGO.includes(c.id);
@@ -395,6 +428,13 @@ function FichaDoCondominio({ orc, cliente, escritorio, podeEditar, isMobile }) {
           <input value={texto} disabled={!pode} inputMode={FC_NUMERICOS.includes(c.formato) ? "decimal" : undefined}
             placeholder={c.formato === "data" ? "dd/mm/aaaa" : fcDica(c.rotulo)}
             onChange={(ev) => mudar(ev.target.value)} style={{ ...inp, border: borda }} />
+        )}
+        {duvida && digitado === undefined && !(atual && atual.fonte === "voce") && (
+          <span data-vk-ficha-duvida={c.id} style={{ fontSize: 11.5, color: "#b45309", lineHeight: 1.4, overflowWrap: "anywhere" }}>
+            Lido com dúvida: «{duvida.valor}»{duvida.observacao ? ` — ${duvida.observacao}` : ""}.{" "}
+            {pode && <button type="button" onClick={(ev) => { ev.preventDefault(); mudar(String(duvida.valor)); }}
+              style={{ background: "none", border: "none", padding: 0, color: "#0474f4", fontWeight: 600, fontSize: 11.5, cursor: "pointer", fontFamily: "inherit" }}>Conferi, usar</button>}
+          </span>
         )}
       </label>
     );
@@ -436,12 +476,21 @@ function FichaDoCondominio({ orc, cliente, escritorio, podeEditar, isMobile }) {
       {vendoPecas && typeof ModalPecasCondominio === "function" && (
         <ModalPecasCondominio orc={orc} montado={montado} conf={conf} modeloId={modeloId} isMobile={isMobile} onClose={() => setVendoPecas(false)} />
       )}
+      {lendoDocs && typeof LeituraDosDocumentos === "function" && (
+        <LeituraDosDocumentos orc={orc} alvo={alvoId} nomeDoAlvo={(alvos.find((a) => a.id === alvoId) || {}).nome} modeloId={modeloId}
+          unidadesEsperadas={((itemAlvo && itemAlvo.projeto && itemAlvo.projeto.unidades) || []).length} isMobile={isMobile}
+          aoGravado={(d) => { if (d) setDoc(d); }} onClose={() => setLendoDocs(false)} />
+      )}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap" }}>
         <div style={{ minWidth: 0 }}>
           <div style={{ fontSize: 14, fontWeight: 700, color: "#111827" }}>Ficha do condomínio</div>
           <div style={{ fontSize: 12, color: "#4b5563", marginTop: 2 }}>{modeloNome ? `${modeloNome} · ` : ""}os dados que vão para as peças. O VICKE sugere o que já sabe; confira e grave.</div>
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          {pode && iaOk && typeof LeituraDosDocumentos === "function" && (
+            <button type="button" data-vk-ficha-ler="1" style={btn} disabled={mudou} title={mudou ? "Grave a ficha antes de ler os documentos" : ""}
+              onClick={() => setLendoDocs(true)}>Ler documentos com IA</button>
+          )}
           {typeof ModalPecasCondominio === "function" && (
             <button type="button" data-vk-ficha-pecas="1" style={btn} disabled={mudou} title={mudou ? "Grave a ficha antes de gerar as peças" : ""}
               onClick={() => setVendoPecas(true)}>Gerar peças</button>
@@ -450,6 +499,16 @@ function FichaDoCondominio({ orc, cliente, escritorio, podeEditar, isMobile }) {
           {pode && <button type="button" data-vk-ficha-gravar="1" style={btnP} disabled={!mudou || ocupado} onClick={gravar}>{ocupado ? "Gravando…" : "Gravar ficha"}</button>}
         </div>
       </div>
+      {((doc.leituras || {})[alvoId]) && (() => {
+        const L = doc.leituras[alvoId];
+        const nDuv = Object.keys((sug.duvidas || {}).conj || {}).length + Object.values((sug.duvidas || {}).unidades || {}).reduce((s, o) => s + Object.keys(o).length, 0);
+        return (
+          <div data-vk-ficha-leitura="1" style={{ fontSize: 12, color: "#4b5563" }}>
+            Documentos lidos em {String(L.em || "").slice(0, 10).split("-").reverse().join("/")}{(L.arquivos || []).length ? ` (${L.arquivos.map((a) => ({ projeto: "projeto", alvara: "alvará", matricula: "matrícula" }[a.tipo] || a.tipo)).join(", ")})` : ""}.
+            {nDuv ? <span style={{ color: "#b45309" }}>{` ${nDuv} ${nDuv === 1 ? "dado lido com dúvida espera" : "dados lidos com dúvida esperam"} conferência.`}</span> : null}
+          </div>
+        );
+      })()}
       {alvos.length > 1 && (
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
           <span style={{ fontSize: 12.5, color: "#4b5563" }}>Condomínio</span>
@@ -495,7 +554,7 @@ function FichaDoCondominio({ orc, cliente, escritorio, podeEditar, isMobile }) {
               <span style={{ fontSize: 13.5, fontWeight: 700, color: "#111827", textAlign: "left" }}>{aberta ? "▾" : "▸"} {s.titulo}</span>
               <span style={{ fontSize: 11.5, color: falta ? "#b45309" : "#047857", whiteSpace: "nowrap" }}>{falta ? `faltam ${falta}` : "completo"}</span>
             </button>
-            {aberta && <div style={{ ...grade, marginTop: 12 }}>{s.lista.filter((c) => fcCampoAparece(c.id, valorConj)).map((c) => campo(c, montado.conj[c.id], rasc.campos[c.id], mudaConj(c.id)))}</div>}
+            {aberta && <div style={{ ...grade, marginTop: 12 }}>{s.lista.filter((c) => fcCampoAparece(c.id, valorConj)).map((c) => campo(c, montado.conj[c.id], rasc.campos[c.id], mudaConj(c.id), ((sug.duvidas || {}).conj || {})[c.id]))}</div>}
           </div>
         );
       })}
@@ -519,7 +578,7 @@ function FichaDoCondominio({ orc, cliente, escritorio, podeEditar, isMobile }) {
                   {falta ? <span style={{ color: "#b45309" }}>{` · faltam ${falta}`}</span> : null}
                 </span>
               </button>
-              {aberta && <div style={{ ...grade, marginTop: 10 }}>{camposUnid.filter((c) => fcCampoDaUnidadeAparece(c.id, (id) => (U[id] ? U[id].valor : null))).map((c) => campo(c, U[c.id], (rasc.unidades[u.chave] || {})[c.id], mudaUnid(u.chave, c.id)))}</div>}
+              {aberta && <div style={{ ...grade, marginTop: 10 }}>{camposUnid.filter((c) => fcCampoDaUnidadeAparece(c.id, (id) => (U[id] ? U[id].valor : null))).map((c) => campo(c, U[c.id], (rasc.unidades[u.chave] || {})[c.id], mudaUnid(u.chave, c.id), (((sug.duvidas || {}).unidades || {})[u.chave] || {})[c.id]))}</div>}
             </div>
           );
         })}

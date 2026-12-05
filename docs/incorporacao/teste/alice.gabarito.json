@@ -1,0 +1,187 @@
+{
+ "caso": "Condomínio Alice",
+ "servico": "incorporacao",
+ "matricula": "51.348",
+ "situacao": "registrado sem exigência — caso de controle (nenhum bloqueio deveria aparecer)",
+ "arquivos": {
+  "projeto": "alice/documentos/projeto-autenticado.pdf",
+  "alvara": "alice/documentos/alvara-autenticado.pdf",
+  "matricula": "alice/documentos/matricula-atualizada.pdf"
+ },
+ "_como_usar": "valor = o que o extrator tem de achar; fonte = em que documento está. CPF de pessoa física fica fora deste arquivo de propósito. Campos com obs 'a conferir' ainda não têm valor confirmado.",
+ "conjunto": {
+  "nome_empreendimento": {
+   "valor": "Alice",
+   "fonte": "escritorio"
+  },
+  "matricula_numero": {
+   "valor": "51.348",
+   "fonte": "matricula + alvara"
+  },
+  "cartorio_ri": {
+   "valor": "Oficial de Registro de Imóveis de Ourinhos/SP",
+   "fonte": "matricula"
+  },
+  "descricao_terreno": {
+   "valor": "TERRENO com 240,00m², localizado na quadra III (três) do loteamento \"JARDIM JOSEFINA\" situado em Ourinhos/SP, na esquina da Rua Sebastiana Cândida Paula Carvalho, com a Rua José Florêncio, com as seguintes medidas e confrontações: medindo 10,00 metros de frente para o lado ímpar da Rua José Florêncio, e para quem se coloca de costas para o referido imóvel, do lado direito mede 24,00 metros e confronta-se com o restante do imóvel; do lado esquerdo mede 24,00 metros e confronta-se com o alinhamento da Rua Sebastiana Cândida Paula Carvalho, e finalmente nos fundos, mede 10,00 metros e confronta-se com o lote 17, onde encontra-se edificado o prédio residencial nº 154 da Rua Sebastiana Cândida Paula Carvalho.",
+   "fonte": "matricula (página 1)",
+   "obs": "transcrito da imagem da matrícula; conferir letra a letra antes de usar como gabarito literal"
+  },
+  "endereco_imovel": {
+   "valor": "Rua Sebastiana Cândida de Paula Carvalho, n° 128, Jardim Josefina",
+   "fonte": "ficha/alvara"
+  },
+  "cep_imovel": {
+   "valor": "19.915-370",
+   "fonte": "escritorio"
+  },
+  "cidade_uf": {
+   "valor": "Ourinhos/SP",
+   "fonte": "matricula"
+  },
+  "cadastro_municipal": {
+   "valor": "4.23.12.04.0002.0070-000",
+   "fonte": "matricula + alvara",
+   "obs": "no alvará aparece com hífens: 4-23-12-04-0002-0070-000"
+  },
+  "area_terreno": {
+   "valor": 240.0,
+   "fonte": "matricula"
+  },
+  "alvara_numero": {
+   "valor": "47195",
+   "fonte": "alvara",
+   "obs": "sem separador de milhar"
+  },
+  "alvara_data": {
+   "valor": "12/02/2026",
+   "fonte": "alvara"
+  },
+  "area_aprovada": {
+   "valor": 128.14,
+   "fonte": "alvara: casa 01 50,20 + casa 02 77,94"
+  },
+  "area_coberta_padrao": {
+   "valor": 128.14,
+   "fonte": "carimbo/alvara"
+  },
+  "numero_pavimentos": {
+   "valor": 1,
+   "fonte": "cortes/carimbo"
+  },
+  "numero_unidades": {
+   "valor": 2,
+   "fonte": "alvara"
+  },
+  "destinacao_empreendimento": {
+   "valor": "residencial",
+   "fonte": "alvara"
+  },
+  "area_comum_real": {
+   "valor": 37.18,
+   "fonte": "tabela de áreas da prancha",
+   "obs": "área comum = passeio"
+  },
+  "vagas_area_comum": {
+   "valor": 0,
+   "fonte": "implantação",
+   "obs": "garagens dentro da área privativa de cada unidade"
+  },
+  "padrao_acabamento": {
+   "valor": "Baixo",
+   "fonte": "escritorio"
+  },
+  "projeto_padrao_nbr": {
+   "valor": "R1-B",
+   "fonte": "escritorio"
+  },
+  "cub_sindicato": {
+   "valor": "Sinduscon-SP",
+   "fonte": "escritorio"
+  },
+  "cub_mes": {
+   "valor": "01/04/2026",
+   "fonte": "escritorio"
+  },
+  "cub_valor": {
+   "valor": 2041.13,
+   "fonte": "escritorio"
+  },
+  "cidade_assinatura": {
+   "valor": "Ourinhos/SP",
+   "fonte": "escritorio"
+  },
+  "data_assinatura": {
+   "valor": "21/05/2026",
+   "fonte": "escritorio"
+  }
+ },
+ "pessoa": {
+  "pessoa_tipo": {
+   "valor": "pessoa_fisica",
+   "fonte": "alvara/matricula"
+  },
+  "pessoa_papel": {
+   "valor": "incorporador",
+   "fonte": "escritorio"
+  },
+  "pessoa_nome": {
+   "valor": "Sirleine Cristiane de Souza Lopes",
+   "fonte": "alvara"
+  },
+  "rt_nome": {
+   "valor": "Anderson Franciscão Baia",
+   "fonte": "carimbo + RRT"
+  },
+  "rt_registro": {
+   "valor": "A256306-1",
+   "fonte": "carimbo + RRT"
+  },
+  "rt_rrt_art": {
+   "valor": "SI16650152I00CT001",
+   "fonte": "RRT"
+  }
+ },
+ "unidades": [
+  {
+   "unidade_designacao": {
+    "valor": "Unidade 1",
+    "fonte": "implantação",
+    "obs": "no alvará: casa 01 / casa 02"
+   },
+   "unidade_area_coberta_padrao": {
+    "valor": 50.2,
+    "fonte": "alvara + tabela da prancha"
+   },
+   "unidade_area_descoberta": {
+    "valor": 45.13,
+    "fonte": "tabela da prancha"
+   },
+   "unidade_composicao": {
+    "valor": "",
+    "fonte": "plantas baixas",
+    "obs": "a conferir: ler na planta e confirmar"
+   }
+  },
+  {
+   "unidade_designacao": {
+    "valor": "Unidade 2",
+    "fonte": "implantação",
+    "obs": "no alvará: casa 01 / casa 02"
+   },
+   "unidade_area_coberta_padrao": {
+    "valor": 77.94,
+    "fonte": "alvara + tabela da prancha"
+   },
+   "unidade_area_descoberta": {
+    "valor": 29.55,
+    "fonte": "tabela da prancha"
+   },
+   "unidade_composicao": {
+    "valor": "",
+    "fonte": "plantas baixas",
+    "obs": "a conferir: ler na planta e confirmar"
+   }
+  }
+ ]
+}

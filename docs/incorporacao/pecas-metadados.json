@@ -1,0 +1,34 @@
+{
+  "sintaxe": {
+    "motor": "mustache",
+    "secao": "{{#campo}}...{{/campo}} imprime quando o campo é sim ou está preenchido",
+    "secao_invertida": "{{^campo}}...{{/campo}} imprime quando é nao ou está vazio",
+    "lista_unidades": "{{#unidades}}...{{/unidades}}",
+    "lista_proprietarios": "{{#proprietarios}}...{{/proprietarios}}",
+    "parciais": "{{> qualificacao_pessoa}}, {{> assinaturas}}, {{> assinatura_rt}}",
+    "regra_critica": "campo de formato lista é impresso pelo rótulo legível, nunca pelo valor codificado"
+  },
+  "parciais": [
+    {"id": "qualificacao_pessoa", "arquivo": "parcial_qualificacao_pessoa", "uso": "dentro de {{#proprietarios}}"},
+    {"id": "assinaturas", "arquivo": "parcial_assinaturas", "uso": "fecho das peças; itera proprietarios internamente"},
+    {"id": "assinatura_rt", "arquivo": "parcial_assinatura_rt", "uso": "peças que o responsável técnico também assina"}
+  ],
+  "pecas": [
+    {"id": "requerimento_registro_incorporacao", "nome": "Requerimento de registro de incorporação imobiliária", "tipos": ["incorporacao"], "assina": "incorporador", "ordem": 1, "por_unidade": false},
+    {"id": "memorial_incorporacao", "nome": "Memorial de incorporação", "tipos": ["incorporacao"], "assina": "incorporador", "ordem": 2, "por_unidade": false},
+    {"id": "convencao_condominio", "nome": "Convenção de condomínio", "tipos": ["incorporacao", "instituicao"], "assina": "titulares", "ordem": 3, "por_unidade": false},
+    {"id": "memorial_descritivo_geral", "nome": "Memorial descritivo das especificações da obra", "tipos": ["incorporacao", "instituicao"], "assina": "titulares_e_rt", "ordem": 4, "por_unidade": false},
+    {"id": "memorial_descritivo_unidade", "nome": "Memorial descritivo da unidade autônoma", "tipos": ["incorporacao", "instituicao"], "assina": "titulares_e_rt", "ordem": 5, "por_unidade": true},
+    {"id": "declaracao_carencia", "nome": "Declaração expressa de prazo de carência", "tipos": ["incorporacao"], "assina": "incorporador", "ordem": 6, "por_unidade": false},
+    {"id": "declaracao_proprietario_unico", "nome": "Declaração de proprietário único", "tipos": ["incorporacao"], "assina": "incorporador", "ordem": 7, "por_unidade": false, "condicao": "proprietarios_quantidade == 1"},
+    {"id": "declaracao_parcela_preco_permuta", "nome": "Declaração a respeito da parcela do preço e da permuta", "tipos": ["incorporacao"], "assina": "incorporador", "ordem": 8, "por_unidade": false},
+    {"id": "declaracao_vagas_garagem", "nome": "Declaração a respeito das vagas de garagem", "tipos": ["incorporacao"], "assina": "incorporador", "ordem": 9, "por_unidade": false},
+    {"id": "requerimento_patrimonio_afetacao", "nome": "Requerimento de averbação do patrimônio de afetação", "tipos": ["incorporacao"], "assina": "incorporador", "ordem": 10, "por_unidade": false, "condicao": "tem_patrimonio_afetacao == sim"},
+    {"id": "historico_vintenario", "nome": "Histórico vintenário dos títulos de domínio", "tipos": ["incorporacao", "instituicao"], "assina": "titulares", "ordem": 11, "por_unidade": false},
+    {"id": "ata_comissao_representantes", "nome": "Ata de constituição da comissão de representantes", "tipos": ["incorporacao"], "assina": "incorporador", "ordem": 12, "por_unidade": false},
+    {"id": "requerimento_averbacao_construcao", "nome": "Requerimento de averbação da construção", "tipos": ["instituicao", "incorporacao"], "assina": "titulares", "ordem": 13, "por_unidade": false, "condicao": "construcao_averbada == nao"},
+    {"id": "requerimento_registro_instituicao", "nome": "Requerimento de registro da instituição e especificação", "tipos": ["instituicao"], "assina": "titulares", "ordem": 14, "por_unidade": false},
+    {"id": "instrumento_instituicao", "nome": "Instrumento de instituição e especificação de condomínio", "tipos": ["instituicao", "incorporacao"], "assina": "titulares_e_rt", "ordem": 15, "por_unidade": false},
+    {"id": "indice_memorial", "nome": "Índice das peças", "tipos": ["incorporacao", "instituicao"], "assina": "nao_assinada", "ordem": 0, "por_unidade": false}
+  ]
+}

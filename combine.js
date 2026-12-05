@@ -89,6 +89,9 @@ const ORDER = [
   "documentacao-servico.jsx",
   // ficha-condominio.jsx: a ficha de dados das peças (instituição/incorporação)
   "ficha-condominio.jsx",
+  // leitura-campos.jsx: lê projeto, alvará e matrícula campo a campo (com
+  // confiança) para a ficha — recorta a prancha no navegador antes da IA
+  "leitura-campos.jsx",
   // pecas-condominio.jsx: gera as peças (requerimentos, instrumento, convenção,
   // memoriais) a partir da ficha, em PDF e Word
   "pecas-condominio.jsx",

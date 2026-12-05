@@ -1,0 +1,254 @@
+{
+ "caso": "Condomínio Cristiane",
+ "servico": "incorporacao",
+ "matricula": "48.763",
+ "situacao": "nota 166.340 com 5 exigências, todas atendidas; o gabarito é o pacote CORRIGIDO (peças revisadas)",
+ "arquivos": {
+  "projeto": "CRISTIANE/documentos/projeto-autenticado.pdf",
+  "alvara": "CRISTIANE/documentos/alvara-autenticado.pdf",
+  "matricula": "CRISTIANE/documentos/matricula-atualizada.pdf",
+  "pecas": "CRISTIANE/02 - MEMORIAL DA INCORPORACAO (revisado).docx",
+  "nota": "CRISTIANE/PENDENCIAS.md (resumo)"
+ },
+ "_como_usar": "valor = o que o extrator tem de achar; fonte = em que documento está. CPF de pessoa física fica fora deste arquivo de propósito.",
+ "conjunto": {
+  "nome_empreendimento": {
+   "valor": "Cristiane",
+   "fonte": "escritorio"
+  },
+  "matricula_numero": {
+   "valor": "48.763",
+   "fonte": "matricula + alvara"
+  },
+  "cartorio_ri": {
+   "valor": "Oficial de Registro de Imóveis de Ourinhos/SP",
+   "fonte": "matricula"
+  },
+  "descricao_terreno": {
+   "valor": "Tem frente para a Rua 01, lado par e mede 10,00 metros, e, para quem do imóvel olha a via pública, à direita divisa com o lote 8 e mede 25,00 metros, à esquerda divisa com o lote 6 e mede 25,00 metros, e, nos fundos divisa com o lote 22 e mede 10,00 metros. Localiza-se distante 64,00 metros da intersecção da Rua 01, lado par com a Rua 08, lado ímpar.",
+   "fonte": "matricula",
+   "obs": "texto entre aspas no memorial revisado; o cabeçalho da matrícula começa com 'TERRENO constituído do lote nº 7 (sete), da quadra nº 6 (seis)… com 250,00m²'"
+  },
+  "endereco_imovel": {
+   "valor": "Rua João Carlos Bacchmi, nº 370 e 372, Residencial Ville de France II",
+   "fonte": "memorial revisado",
+   "obs": "no alvará: Rua (01) João Carlos Bacchmi, lote 07 da quadra 06"
+  },
+  "cep_imovel": {
+   "valor": "19.903-372",
+   "fonte": "matricula (Av.9/48.763)",
+   "obs": "o pacote original tinha 19903-376 — corrigido na revisão"
+  },
+  "cidade_uf": {
+   "valor": "Ourinhos/SP",
+   "fonte": "matricula"
+  },
+  "cadastro_municipal": {
+   "valor": "7.15.11.02.0013.0095-000",
+   "fonte": "matricula Av.3 + alvara",
+   "obs": "no alvará: 7-15-11-02-0013-0095-000"
+  },
+  "area_terreno": {
+   "valor": 250.0,
+   "fonte": "matricula"
+  },
+  "alvara_numero": {
+   "valor": "47278",
+   "fonte": "alvara",
+   "obs": "sem separador de milhar; o pacote original citava 47.195 (do Alice) na declaração de carência"
+  },
+  "alvara_data": {
+   "valor": "12/05/2026",
+   "fonte": "alvara",
+   "obs": "a planilha saiu 5/12/2026 (formato americano) — exigência 5"
+  },
+  "area_aprovada": {
+   "valor": 137.23,
+   "fonte": "alvara: casa 1 68,40 + casa 2 68,83"
+  },
+  "area_coberta_padrao": {
+   "valor": 137.23,
+   "fonte": "alvara + quadro de áreas"
+  },
+  "numero_pavimentos": {
+   "valor": 1,
+   "fonte": "cortes/carimbo"
+  },
+  "numero_unidades": {
+   "valor": 2,
+   "fonte": "alvara"
+  },
+  "destinacao_empreendimento": {
+   "valor": "residencial",
+   "fonte": "alvara"
+  },
+  "area_comum_real": {
+   "valor": 52.79,
+   "fonte": "implantação: espaço comum frontal"
+  },
+  "vagas_total": {
+   "valor": 2,
+   "fonte": "implantação"
+  },
+  "vagas_area_comum": {
+   "valor": 2,
+   "fonte": "implantação",
+   "obs": "vagas demarcadas na área comum → campo 3.8.3 (exigência 3)"
+  },
+  "vagas_acessorias_unidade": {
+   "valor": 0,
+   "fonte": "implantação"
+  },
+  "regime_construcao": {
+   "valor": "administracao",
+   "fonte": "escritorio"
+  },
+  "prazo_carencia_existe": {
+   "valor": "nao",
+   "fonte": "escritorio"
+  },
+  "tem_permuta": {
+   "valor": "nao",
+   "fonte": "escritorio",
+   "obs": "sem unidade sub-rogada: colunas 43–47 vazias (exigência 4)"
+  },
+  "confrontacoes_area_comum": {
+   "valor": "pela frente, com a calçada da Rua João Carlos Bacchmi; pela lateral direita, com o lote 06; pela lateral esquerda, com o lote 08; e pelos fundos, com as Casas 1 e 2, cujas frentes se abrem integralmente para ela",
+   "fonte": "memorial revisado"
+  }
+ },
+ "pessoa": {
+  "pessoa_tipo": {
+   "valor": "pessoa_fisica",
+   "fonte": "matricula/alvara"
+  },
+  "pessoa_papel": {
+   "valor": "incorporador",
+   "fonte": "escritorio"
+  },
+  "pessoa_nome": {
+   "valor": "Sirleine Cristiane de Souza Lopes",
+   "fonte": "alvara + memorial"
+  },
+  "pessoa_feminino": {
+   "valor": "sim",
+   "fonte": "memorial"
+  },
+  "pessoa_nacionalidade": {
+   "valor": "brasileira",
+   "fonte": "memorial"
+  },
+  "pessoa_estado_civil": {
+   "valor": "solteiro",
+   "fonte": "memorial"
+  },
+  "pessoa_profissao": {
+   "valor": "comerciante",
+   "fonte": "memorial"
+  }
+ },
+ "unidades": [
+  {
+   "unidade_designacao": {
+    "valor": "Casa 1",
+    "fonte": "implantação + alvará"
+   },
+   "unidade_area_coberta_padrao": {
+    "valor": 68.4,
+    "fonte": "alvará + quadro"
+   },
+   "unidade_area_descoberta": {
+    "valor": 29.99,
+    "fonte": "quadro"
+   },
+   "unidade_coeficiente": {
+    "valor": 0.49847,
+    "fonte": "quadro, coluna 31"
+   },
+   "unidade_area_comum_rateada": {
+    "valor": 26.31,
+    "fonte": "quadro, coluna 35"
+   },
+   "unidade_area_total": {
+    "valor": 124.7,
+    "fonte": "quadro, coluna 37"
+   },
+   "unidade_tem_vaga": {
+    "valor": "sim",
+    "fonte": "implantação"
+   },
+   "unidade_vaga_identificacao": {
+    "valor": "vaga carro 01",
+    "fonte": "implantação"
+   },
+   "unidade_vaga_largura": {
+    "valor": 2.5,
+    "fonte": "implantação"
+   },
+   "unidade_vaga_comprimento": {
+    "valor": 4.5,
+    "fonte": "implantação"
+   },
+   "unidade_composicao": {
+    "valor": "um pavimento com sala, cozinha, área de serviço, dormitório 01, dormitório 02, hall, varanda e banheiro",
+    "fonte": "planta baixa",
+    "obs": "varanda confirmada no projeto"
+   },
+   "unidade_confrontacoes": {
+    "valor": "pela frente, integralmente com a área comum do condomínio, que por sua vez confronta com a calçada da Rua João Carlos Bacchmi; pela lateral direita, com a área comum do condomínio, que a separa da Casa 2; pela lateral esquerda, com o lote 08; e pelos fundos, com o lote 22",
+    "fonte": "memorial revisado (exigência 2)"
+   }
+  },
+  {
+   "unidade_designacao": {
+    "valor": "Casa 2",
+    "fonte": "implantação + alvará"
+   },
+   "unidade_area_coberta_padrao": {
+    "valor": 68.83,
+    "fonte": "alvará + quadro"
+   },
+   "unidade_area_descoberta": {
+    "valor": 29.99,
+    "fonte": "quadro"
+   },
+   "unidade_coeficiente": {
+    "valor": 0.50153,
+    "fonte": "quadro, coluna 31"
+   },
+   "unidade_area_comum_rateada": {
+    "valor": 26.48,
+    "fonte": "quadro, coluna 35"
+   },
+   "unidade_area_total": {
+    "valor": 125.3,
+    "fonte": "quadro, coluna 37"
+   },
+   "unidade_tem_vaga": {
+    "valor": "sim",
+    "fonte": "implantação"
+   },
+   "unidade_vaga_identificacao": {
+    "valor": "vaga carro 02",
+    "fonte": "implantação"
+   },
+   "unidade_vaga_largura": {
+    "valor": 2.5,
+    "fonte": "implantação"
+   },
+   "unidade_vaga_comprimento": {
+    "valor": 4.5,
+    "fonte": "implantação"
+   },
+   "unidade_composicao": {
+    "valor": "um pavimento com sala, cozinha, área de serviço, dormitório 01, dormitório 02, hall, varanda e banheiro",
+    "fonte": "planta baixa",
+    "obs": "varanda de 4,13 m² no projeto"
+   },
+   "unidade_confrontacoes": {
+    "valor": "pela frente, integralmente com a área comum do condomínio, que por sua vez confronta com a calçada da Rua João Carlos Bacchmi; pela lateral esquerda, com a área comum do condomínio, que a separa da Casa 1; pela lateral direita, com o lote 06; e pelos fundos, com o lote 22",
+    "fonte": "memorial revisado (exigência 2)"
+   }
+  }
+ ]
+}

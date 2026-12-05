@@ -1,0 +1,444 @@
+{
+ "caso": "Residencial Salaro",
+ "servico": "incorporacao",
+ "matricula": "58.779",
+ "arquivos": {
+  "projeto": "Salaro/PROJETO-autenticado.pdf",
+  "alvara": "Salaro/ALVARA 47184-autenticado.pdf",
+  "matricula": "Salaro/9. MATRICULA RICARDO.PDF",
+  "nota": "Salaro/documentos/Nota de devolucao 166563 - 19-10-2026.pdf"
+ },
+ "_como_usar": "valor = o que o extrator tem de achar; fonte = em que documento/região está. CPF de pessoa física fica fora deste arquivo de propósito.",
+ "conjunto": {
+  "nome_empreendimento": {
+   "valor": "Residencial Salaro",
+   "fonte": "escritorio"
+  },
+  "matricula_numero": {
+   "valor": "58.779",
+   "fonte": "matricula"
+  },
+  "cartorio_ri": {
+   "valor": "Cartório de Registro de Imóveis, Títulos e Documentos e Civil de Pessoa Jurídica da Comarca de Ourinhos — Estado de São Paulo",
+   "fonte": "matricula"
+  },
+  "descricao_terreno": {
+   "valor": "Área com 579,20 m², anexa à \"VILA SOARES\", situada em Ourinhos-SP, com frente para a área desapropriada (matrícula nº 58.778), onde mede 14,62 metros; daí deflete à direita e segue confrontando com uma parte da Chácara 01, de Geraldo Lazanha, numa distância de 40,34 metros e rumo 25°21'55\"SE; daí deflete à direita e segue confrontando com a Avenida Amador Bueno (matrícula nº 41.676), numa distância de 31,87 metros; daí segue confrontando numa distância de 19,70 metros em linha curva com raio de 9,00 metros, confrontando com a área desapropriada (matrícula nº 58.778), até o ponto inicial de partida. Cadastro Municipal nº 7-07-12-01-0001-0122-000.",
+   "fonte": "matricula",
+   "obs": "copiar caractere a caractere"
+  },
+  "endereco_imovel": {
+   "valor": "Avenida Amador Bueno, nº 1.100, Vila Soares",
+   "fonte": "alvara/carimbo"
+  },
+  "cep_imovel": {
+   "valor": "19.906-520",
+   "fonte": "escritorio"
+  },
+  "cidade_uf": {
+   "valor": "Ourinhos/SP",
+   "fonte": "matricula"
+  },
+  "cadastro_municipal": {
+   "valor": "7-07-12-01-0001-0122-000",
+   "fonte": "carimbo + alvara"
+  },
+  "area_terreno": {
+   "valor": 579.2,
+   "fonte": "matricula + carimbo"
+  },
+  "alvara_numero": {
+   "valor": "47184",
+   "fonte": "alvara",
+   "obs": "sem separador de milhar"
+  },
+  "alvara_data": {
+   "valor": "28/01/2026",
+   "fonte": "alvara"
+  },
+  "area_aprovada": {
+   "valor": 508.52,
+   "fonte": "alvara + carimbo"
+  },
+  "area_coberta_padrao": {
+   "valor": 508.52,
+   "fonte": "carimbo: térreo 256,85 + superior 251,67"
+  },
+  "numero_pavimentos": {
+   "valor": 2,
+   "fonte": "cortes/carimbo"
+  },
+  "numero_unidades": {
+   "valor": 7,
+   "fonte": "implantação/alvara"
+  },
+  "destinacao_empreendimento": {
+   "valor": "residencial",
+   "fonte": "alvara"
+  },
+  "area_comum_real": {
+   "valor": 318.21,
+   "fonte": "tabela de áreas da prancha"
+  },
+  "vagas_total": {
+   "valor": 7,
+   "fonte": "implantação"
+  },
+  "vagas_area_comum": {
+   "valor": 7,
+   "fonte": "implantação",
+   "obs": "vagas demarcadas em área comum → campo 3.8.3"
+  },
+  "vagas_acessorias_unidade": {
+   "valor": 0,
+   "fonte": "implantação"
+  },
+  "padrao_acabamento": {
+   "valor": "Baixo",
+   "fonte": "escritorio"
+  },
+  "projeto_padrao_nbr": {
+   "valor": "R1-B",
+   "fonte": "escritorio"
+  },
+  "cub_sindicato": {
+   "valor": "Sinduscon-SP",
+   "fonte": "escritorio"
+  },
+  "cub_mes": {
+   "valor": "01/08/2026",
+   "fonte": "escritorio"
+  },
+  "cub_valor": {
+   "valor": 2123.23,
+   "fonte": "escritorio"
+  },
+  "regime_construcao": {
+   "valor": "administracao",
+   "fonte": "escritorio"
+  },
+  "tem_permuta": {
+   "valor": "nao",
+   "fonte": "escritorio"
+  },
+  "tem_patrimonio_afetacao": {
+   "valor": "sim",
+   "fonte": "escritorio"
+  },
+  "prazo_carencia_existe": {
+   "valor": "nao",
+   "fonte": "escritorio"
+  },
+  "tem_escada": {
+   "valor": "sim",
+   "fonte": "cortes"
+  },
+  "cidade_assinatura": {
+   "valor": "Ourinhos/SP",
+   "fonte": "escritorio"
+  },
+  "data_assinatura": {
+   "valor": "09/09/2026",
+   "fonte": "escritorio"
+  },
+  "confrontacoes_area_comum": {
+   "valor": "A área comum do condomínio confronta-se, internamente, com as 7 (sete) unidades autônomas que integram o condomínio, envolvendo-as por todos os lados; e, externamente, pelo perímetro do terreno: em 14,62 metros, com a Rua Inelcino José de Oliveira, correspondente à área desapropriada objeto da matrícula nº 58.778; daí, defletindo à direita, em 40,34 metros e rumo 25°21'55\"SE, com uma parte da Chácara 01, de Geraldo Lazanha; daí, defletindo à direita, em 31,87 metros, com a Avenida Amador Bueno, objeto da matrícula nº 41.676, via para a qual o imóvel recebeu o nº 1.100; e, finalmente, em 19,70 metros em linha curva com raio de 9,00 metros, na concordância entre a Avenida Amador Bueno e a Rua Inelcino José de Oliveira, também área desapropriada objeto da matrícula nº 58.778, até o ponto inicial de partida.",
+   "fonte": "implantação"
+  }
+ },
+ "pessoa": {
+  "pessoa_tipo": {
+   "valor": "pessoa_juridica",
+   "fonte": "matricula"
+  },
+  "pessoa_papel": {
+   "valor": "incorporador",
+   "fonte": "escritorio"
+  },
+  "pessoa_nome": {
+   "valor": "ALIARA ENERGYS LTDA",
+   "fonte": "matricula + contrato social"
+  },
+  "pessoa_cpf_cnpj": {
+   "valor": "24.582.471/0001-13",
+   "fonte": "matricula + carimbo"
+  },
+  "pessoa_natureza_juridica": {
+   "valor": "sociedade empresária limitada unipessoal",
+   "fonte": "contrato social"
+  },
+  "pessoa_endereco": {
+   "valor": "Rua Manuel da Costa, nº 777, Térreo 01, Vila Darli, São Paulo/SP, CEP 03262-000",
+   "fonte": "contrato social",
+   "obs": "sede, NÃO o endereço da obra"
+  },
+  "representante_nome": {
+   "valor": "Dayane Giacon Salaro",
+   "fonte": "contrato social"
+  },
+  "representante_residencia": {
+   "valor": "Ourinhos/SP",
+   "fonte": "contrato social"
+  },
+  "rt_nome": {
+   "valor": "Leonardo Diba Gonçalves Padovan",
+   "fonte": "carimbo + RRT"
+  },
+  "rt_registro": {
+   "valor": "000A302783",
+   "fonte": "carimbo + RRT",
+   "obs": "conferir CAU do carimbo contra o RRT"
+  },
+  "rt_rrt_art": {
+   "valor": "SI17297964I00CT001",
+   "fonte": "RRT do quadro de áreas"
+  }
+ },
+ "unidades": [
+  {
+   "unidade_designacao": {
+    "valor": "Residência 1",
+    "fonte": "implantação"
+   },
+   "unidade_area_coberta_padrao": {
+    "valor": 71.73,
+    "fonte": "tabela de áreas da prancha + alvará"
+   },
+   "unidade_area_descoberta": {
+    "valor": 0,
+    "fonte": "implantação"
+   },
+   "unidade_tem_vaga": {
+    "valor": "sim",
+    "fonte": "implantação"
+   },
+   "unidade_vaga_largura": {
+    "valor": 3.15,
+    "fonte": "implantação"
+   },
+   "unidade_vaga_comprimento": {
+    "valor": 4.5,
+    "fonte": "implantação"
+   },
+   "unidade_composicao": {
+    "valor": "pavimento térreo com sala, cozinha, lavabo, circulação com escada e lavanderia; pavimento superior com dois dormitórios em suíte (os dois banheiros com acesso pelos dormitórios, não pelo hall), um deles com sacada, e hall",
+    "fonte": "plantas baixas",
+    "obs": "GABARITO PELA NOTA 166.563 item 3: a ficha original estava errada (1 suíte)"
+   },
+   "unidade_confrontacoes": {
+    "valor": "A Residência 1 confronta-se, por todos os lados, exclusivamente com a área comum do condomínio, não possuindo divisa direta com o perímetro externo do terreno nem com as demais unidades autônomas, a saber: pela frente, com a área comum do condomínio, que, por sua vez, confronta com a Rua Inelcino José de Oliveira, objeto da área desapropriada constante da matrícula nº 58.778; pela lateral direita, com a área comum do condomínio, que, por sua vez, confronta com parte da Chácara 01, de Geraldo Lazanha; pela lateral esquerda, com a área comum do condomínio, que a separa da Residência 2; e pelos fundos, com a área comum do condomínio, que a separa da Residência 5, conforme planta de implantação aprovada.",
+    "fonte": "implantação"
+   }
+  },
+  {
+   "unidade_designacao": {
+    "valor": "Residência 2",
+    "fonte": "implantação"
+   },
+   "unidade_area_coberta_padrao": {
+    "valor": 71.73,
+    "fonte": "tabela de áreas da prancha + alvará"
+   },
+   "unidade_area_descoberta": {
+    "valor": 0,
+    "fonte": "implantação"
+   },
+   "unidade_tem_vaga": {
+    "valor": "sim",
+    "fonte": "implantação"
+   },
+   "unidade_vaga_largura": {
+    "valor": 3.16,
+    "fonte": "implantação"
+   },
+   "unidade_vaga_comprimento": {
+    "valor": 4.5,
+    "fonte": "implantação"
+   },
+   "unidade_composicao": {
+    "valor": "pavimento térreo com sala, cozinha, lavabo, circulação com escada e lavanderia; pavimento superior com dois dormitórios em suíte (os dois banheiros com acesso pelos dormitórios, não pelo hall), um deles com sacada, e hall",
+    "fonte": "plantas baixas",
+    "obs": "GABARITO PELA NOTA 166.563 item 3: a ficha original estava errada (1 suíte)"
+   },
+   "unidade_confrontacoes": {
+    "valor": "A Residência 2 confronta-se, por todos os lados, exclusivamente com a área comum do condomínio, não possuindo divisa direta com o perímetro externo do terreno nem com as demais unidades autônomas, a saber: pela frente, com a área comum do condomínio, que, por sua vez, confronta com a Rua Inelcino José de Oliveira, objeto da área desapropriada constante da matrícula nº 58.778; pela lateral direita, com a área comum do condomínio, que a separa da Residência 1; pela lateral esquerda, com a área comum do condomínio, que a separa da Residência 3; e pelos fundos, com a área comum do condomínio, que a separa da Residência 6, conforme planta de implantação aprovada.",
+    "fonte": "implantação"
+   }
+  },
+  {
+   "unidade_designacao": {
+    "valor": "Residência 3",
+    "fonte": "implantação"
+   },
+   "unidade_area_coberta_padrao": {
+    "valor": 71.73,
+    "fonte": "tabela de áreas da prancha + alvará"
+   },
+   "unidade_area_descoberta": {
+    "valor": 0,
+    "fonte": "implantação"
+   },
+   "unidade_tem_vaga": {
+    "valor": "sim",
+    "fonte": "implantação"
+   },
+   "unidade_vaga_largura": {
+    "valor": 3.14,
+    "fonte": "implantação"
+   },
+   "unidade_vaga_comprimento": {
+    "valor": 4.5,
+    "fonte": "implantação"
+   },
+   "unidade_composicao": {
+    "valor": "pavimento térreo com sala, cozinha, lavabo, circulação com escada e lavanderia; pavimento superior com dois dormitórios em suíte (os dois banheiros com acesso pelos dormitórios, não pelo hall), um deles com sacada, e hall",
+    "fonte": "plantas baixas",
+    "obs": "GABARITO PELA NOTA 166.563 item 3: a ficha original estava errada (1 suíte)"
+   },
+   "unidade_confrontacoes": {
+    "valor": "A Residência 3 confronta-se, por todos os lados, exclusivamente com a área comum do condomínio, não possuindo divisa direta com o perímetro externo do terreno nem com as demais unidades autônomas, a saber: pela frente, com a área comum do condomínio, que, por sua vez, confronta com a Rua Inelcino José de Oliveira, objeto da área desapropriada constante da matrícula nº 58.778; pela lateral direita, com a área comum do condomínio, que a separa da Residência 2; pela lateral esquerda, com a área comum do condomínio, que a separa da Residência 4; e pelos fundos, com a área comum do condomínio, que a separa da Residência 7, conforme planta de implantação aprovada.",
+    "fonte": "implantação"
+   }
+  },
+  {
+   "unidade_designacao": {
+    "valor": "Residência 4",
+    "fonte": "implantação"
+   },
+   "unidade_area_coberta_padrao": {
+    "valor": 76.49,
+    "fonte": "tabela de áreas da prancha + alvará"
+   },
+   "unidade_area_descoberta": {
+    "valor": 0,
+    "fonte": "implantação"
+   },
+   "unidade_tem_vaga": {
+    "valor": "sim",
+    "fonte": "implantação"
+   },
+   "unidade_vaga_largura": {
+    "valor": 3.0,
+    "fonte": "implantação"
+   },
+   "unidade_vaga_comprimento": {
+    "valor": 4.5,
+    "fonte": "implantação"
+   },
+   "unidade_composicao": {
+    "valor": "pavimento térreo com sala, cozinha, lavabo, circulação com escada e lavanderia; pavimento superior com dois dormitórios em suíte (os dois banheiros com acesso pelos dormitórios, não pelo hall), um deles com sacada, e hall",
+    "fonte": "plantas baixas",
+    "obs": "GABARITO PELA NOTA 166.563 item 3: a ficha original estava errada (1 suíte)"
+   },
+   "unidade_confrontacoes": {
+    "valor": "A Residência 4 confronta-se, por todos os lados, exclusivamente com a área comum do condomínio, não possuindo divisa direta com o perímetro externo do terreno nem com as demais unidades autônomas, a saber: pela frente, com a área comum do condomínio, que, por sua vez, confronta com a Rua Inelcino José de Oliveira, objeto da área desapropriada constante da matrícula nº 58.778; pela lateral direita, com a área comum do condomínio, que a separa da Residência 3; pela lateral esquerda, com a área comum do condomínio, que, por sua vez, confronta com a concordância em linha curva entre a Avenida Amador Bueno e a Rua Inelcino José de Oliveira, área desapropriada objeto da matrícula nº 58.778; e pelos fundos, com a área comum do condomínio, que a separa da Residência 7, conforme planta de implantação aprovada.",
+    "fonte": "implantação"
+   }
+  },
+  {
+   "unidade_designacao": {
+    "valor": "Residência 5",
+    "fonte": "implantação"
+   },
+   "unidade_area_coberta_padrao": {
+    "valor": 71.73,
+    "fonte": "tabela de áreas da prancha + alvará"
+   },
+   "unidade_area_descoberta": {
+    "valor": 0,
+    "fonte": "implantação"
+   },
+   "unidade_tem_vaga": {
+    "valor": "sim",
+    "fonte": "implantação"
+   },
+   "unidade_vaga_largura": {
+    "valor": 3.0,
+    "fonte": "implantação"
+   },
+   "unidade_vaga_comprimento": {
+    "valor": 4.5,
+    "fonte": "implantação"
+   },
+   "unidade_composicao": {
+    "valor": "pavimento térreo com sala, cozinha, lavabo, circulação com escada e lavanderia; pavimento superior com dois dormitórios em suíte (os dois banheiros com acesso pelos dormitórios, não pelo hall), um deles com sacada, e hall",
+    "fonte": "plantas baixas",
+    "obs": "GABARITO PELA NOTA 166.563 item 3: a ficha original estava errada (1 suíte)"
+   },
+   "unidade_confrontacoes": {
+    "valor": "A Residência 5 confronta-se, por todos os lados, exclusivamente com a área comum do condomínio, não possuindo divisa direta com o perímetro externo do terreno nem com as demais unidades autônomas, a saber: pela frente, com a área comum do condomínio, que a separa da Residência 1; pela lateral direita, com a área comum do condomínio, que, por sua vez, confronta com parte da Chácara 01, de Geraldo Lazanha; pela lateral esquerda, com a área comum do condomínio, que a separa da Residência 6; e pelos fundos, com a área comum do condomínio, que, por sua vez, confronta com a Avenida Amador Bueno, objeto da matrícula nº 41.676, via para a qual o imóvel recebeu o nº 1.100, conforme planta de implantação aprovada.",
+    "fonte": "implantação"
+   }
+  },
+  {
+   "unidade_designacao": {
+    "valor": "Residência 6",
+    "fonte": "implantação"
+   },
+   "unidade_area_coberta_padrao": {
+    "valor": 71.73,
+    "fonte": "tabela de áreas da prancha + alvará"
+   },
+   "unidade_area_descoberta": {
+    "valor": 0,
+    "fonte": "implantação"
+   },
+   "unidade_tem_vaga": {
+    "valor": "sim",
+    "fonte": "implantação"
+   },
+   "unidade_vaga_largura": {
+    "valor": 3.13,
+    "fonte": "implantação"
+   },
+   "unidade_vaga_comprimento": {
+    "valor": 4.5,
+    "fonte": "implantação"
+   },
+   "unidade_composicao": {
+    "valor": "pavimento térreo com sala, cozinha, lavabo, circulação com escada e lavanderia; pavimento superior com dois dormitórios em suíte (os dois banheiros com acesso pelos dormitórios, não pelo hall), um deles com sacada, e hall",
+    "fonte": "plantas baixas",
+    "obs": "GABARITO PELA NOTA 166.563 item 3: a ficha original estava errada (1 suíte)"
+   },
+   "unidade_confrontacoes": {
+    "valor": "A Residência 6 confronta-se, por todos os lados, exclusivamente com a área comum do condomínio, não possuindo divisa direta com o perímetro externo do terreno nem com as demais unidades autônomas, a saber: pela frente, com a área comum do condomínio, que a separa da Residência 2; pela lateral direita, com a área comum do condomínio, que a separa da Residência 5; pela lateral esquerda, com a área comum do condomínio, que a separa da Residência 7; e pelos fundos, com a área comum do condomínio, que, por sua vez, confronta com a Avenida Amador Bueno, objeto da matrícula nº 41.676, via para a qual o imóvel recebeu o nº 1.100, conforme planta de implantação aprovada.",
+    "fonte": "implantação"
+   }
+  },
+  {
+   "unidade_designacao": {
+    "valor": "Residência 7",
+    "fonte": "implantação"
+   },
+   "unidade_area_coberta_padrao": {
+    "valor": 73.38,
+    "fonte": "tabela de áreas da prancha + alvará"
+   },
+   "unidade_area_descoberta": {
+    "valor": 0,
+    "fonte": "implantação"
+   },
+   "unidade_tem_vaga": {
+    "valor": "sim",
+    "fonte": "implantação"
+   },
+   "unidade_vaga_largura": {
+    "valor": 2.5,
+    "fonte": "implantação"
+   },
+   "unidade_vaga_comprimento": {
+    "valor": 4.5,
+    "fonte": "implantação"
+   },
+   "unidade_composicao": {
+    "valor": "pavimento térreo com sala, cozinha, lavabo, circulação com escada e lavanderia; pavimento superior com dois dormitórios, sem suíte, um deles com sacada, banheiro social com acesso pelo hall, e hall",
+    "fonte": "plantas baixas",
+    "obs": "GABARITO PELA NOTA 166.563 item 3: a ficha original estava errada (1 suíte)"
+   },
+   "unidade_confrontacoes": {
+    "valor": "A Residência 7 confronta-se, por todos os lados, exclusivamente com a área comum do condomínio, não possuindo divisa direta com o perímetro externo do terreno nem com as demais unidades autônomas, a saber: pela frente, com a área comum do condomínio, que a separa da Residência 3; pela lateral direita, com a área comum do condomínio, que a separa da Residência 6; pela lateral esquerda, com a área comum do condomínio, que, por sua vez, confronta com a concordância em linha curva entre a Avenida Amador Bueno e a Rua Inelcino José de Oliveira, área desapropriada objeto da matrícula nº 58.778; e pelos fundos, com a área comum do condomínio, que, por sua vez, confronta com a Avenida Amador Bueno, objeto da matrícula nº 41.676, via para a qual o imóvel recebeu o nº 1.100, conforme planta de implantação aprovada.",
+    "fonte": "implantação"
+   }
+  }
+ ]
+}
