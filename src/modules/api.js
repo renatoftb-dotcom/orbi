@@ -365,10 +365,11 @@ const api = {
 
     // Condições do contrato escritas pelo escritório: volta { contrato: {
     // condicoes: [{ clausula, titulo, substitui, texto }], observacoes, mensagem } }.
-    comandoContrato: async ({ pedido, clausulas, contexto }, aoProgresso) => {
+    // Com rascunho + historico, é um ajuste da conversa: volta a lista inteira atualizada.
+    comandoContrato: async ({ pedido, clausulas, contexto, rascunho, historico }, aoProgresso) => {
       const fd = new FormData();
       fd.append("pedido", pedido || "");
-      fd.append("estado", JSON.stringify({ clausulas: clausulas || [], contexto: contexto || {} }));
+      fd.append("estado", JSON.stringify({ clausulas: clausulas || [], contexto: contexto || {}, rascunho: rascunho || [], historico: historico || [] }));
       return api.ia._ler("/api/ia/contrato-condicoes", fd, "das condições", aoProgresso);
     },
 
