@@ -75690,6 +75690,38 @@ const DC_MODELOS = [
   { id: "instituicao", nome: "Instituição de condomínio", chaves: ["instituicao", "especificacao de condominio", "instituir condominio"] },
   { id: "incorporacao", nome: "Incorporação imobiliária", chaves: ["incorporacao"] },
 ];
+// Serviço que se executa em cada imóvel (item da documentação). Os que têm
+// `modelo` já vêm com checklist, ficha e peças; os outros, por enquanto, o
+// escritório monta o checklist à mão.
+const DC_SERVICOS = [
+  { id: "instituicao", nome: "Instituição de condomínio", modelo: "instituicao", chaves: ["instituicao", "especificacao de condominio", "instituir condominio"] },
+  { id: "incorporacao", nome: "Incorporação imobiliária", modelo: "incorporacao", chaves: ["incorporacao"] },
+  { id: "regularizacao", nome: "Regularização de imóvel", chaves: ["regularizacao"] },
+  { id: "averbacao_construcao", nome: "Averbação de construção", chaves: ["averbacao"] },
+  { id: "desmembramento", nome: "Desmembramento", chaves: ["desmembramento", "desdobro"] },
+  { id: "unificacao", nome: "Unificação de lotes", chaves: ["unificacao", "remembramento"] },
+  { id: "retificacao_area", nome: "Retificação de área", chaves: ["retificacao"] },
+  { id: "usucapiao", nome: "Usucapião", chaves: ["usucapiao"] },
+  { id: "outro", nome: "Outro serviço" },
+];
+function dcServico(id) { return DC_SERVICOS.find((x) => x.id === id) || null; }
+// O serviço do imóvel pela proposta: o primeiro da lista que aparece no texto
+// (instituição e incorporação antes de regularização)
+function dcServicoSugerido(textos) {
+  const t = dcSemAcento((Array.isArray(textos) ? textos : [textos]).filter(Boolean).join(" \n "));
+  if (!t) return "";
+  if (t.includes("incorporacao")) return "incorporacao";
+  const s = DC_SERVICOS.find((x) => (x.chaves || []).some((k) => t.includes(k)));
+  return s ? s.id : "";
+}
+// O modelo (checklist, ficha, peças) de um imóvel: o do serviço escolhido,
+// senão o do checklist aplicado nele
+function dcModeloDoItem(item) {
+  const i = item || {};
+  const s = i.servico && dcServico(i.servico.id);
+  if (s) return s.modelo || "";
+  return (i.modelo && i.modelo.id) || "";
+}
 // quem: cliente (envia) · escritorio (produz) · cartorio_orgao (o escritório pede)
 const DC_CATALOGO = [
   { id: "matricula_atualizada", nome: "Certidão de matrícula atualizada com negativa de ônus", tipos: ["incorporacao","instituicao"], nivel: "geral", quem: "cartorio_orgao", obrigatorio: true, validadeDias: 30,
@@ -76136,7 +76168,14 @@ function DocumentacaoDoServico({ orc, modo, podeEditar, isMobile }) {
   const prog = dcProgresso(doc);
   // o cartão do modelo abre sozinho quando o serviço sugere um e ainda não foi aplicado
   const cartaoModelo = !ehCliente && pode && modelosOk
-    ? (escolhaModelo || (!doc.modelo && !doc.itens.some((i) => i.modelo) && !doc.modeloRemovidoEm && sugerido && !modeloDispensado ? { id: sugerido, lista: false } : null)) : null;
+    ? (escolhaModelo || (doc.itens.length <= 1 && !doc.modelo && !doc.modeloRemovidoEm && sugerido && !modeloDispensado ? { id: sugerido, lista: false } : null)) : null;
+  // serviço a executar em cada imóvel: o que a proposta sugere
+  const sugServ = typeof dcServicoSugerido === "function" ? dcServicoSugerido(typeof dcTextosDoServico === "function" ? dcTextosDoServico(orc) : []) : "";
+  const servicosOk = modelosOk && typeof DC_SERVICOS !== "undefined";
+  const abrirChecklist = (it, modelo) => {
+    setEscolhaModelo({ id: modelo || dcModeloDoItem(it) || (doc.modelo && doc.modelo.id) || sugerido || DC_MODELOS[0].id, lista: false, alvo: it.id });
+    setTimeout(() => { const el = document.querySelector("[data-vk-doc-modelo]"); if (el && el.scrollIntoView) el.scrollIntoView({ block: "center", behavior: "smooth" }); }, 50);
+  };
   const azul = typeof AZUL_VK !== "undefined" ? AZUL_VK : "#0474f4";
   const card = { background: "#fff", border: "1px solid rgba(38,36,33,0.12)", borderRadius: 14, padding: isMobile ? 12 : 16 };
   const btn = { background: "#fff", color: "#111827", border: "1px solid rgba(38,36,33,0.18)", borderRadius: 8, height: 32, padding: "0 12px",
@@ -76268,11 +76307,11 @@ function DocumentacaoDoServico({ orc, modo, podeEditar, isMobile }) {
             <span style={{ fontSize: 14, fontWeight: 700, color: "#111827", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{it.nome}</span>
             <span style={{ fontSize: 11.5, color: it.entradas.length && feitos === it.entradas.length ? "#047857" : "#6b7280", whiteSpace: "nowrap" }}>
               {it.entradas.length ? `${feitos}/${it.entradas.length}` : "vazio"}</span>
-            {it.modelo && !isMobile && <span data-vk-doc-item-modelo={it.id} style={{ fontSize: 11, color: "#1d4ed8", background: "#eff6ff", borderRadius: 999, padding: "1px 8px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{it.modelo.nome || "checklist do modelo"}</span>}
+            {it.modelo && !it.servico && !isMobile && <span data-vk-doc-item-modelo={it.id} style={{ fontSize: 11, color: "#1d4ed8", background: "#eff6ff", borderRadius: 999, padding: "1px 8px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{it.modelo.nome || "checklist do modelo"}</span>}
           </button>
           {!ehCliente && pode && modelosOk && (it.modelo || (it.id === DC_ID_GERAL && (doc.modelo || it.entradas.some((e) => e.modeloId)))) && (
             <button type="button" data-vk-doc-item-checklist={it.id} style={{ ...btnLink, color: "#4b5563", fontWeight: 500 }} disabled={!!ocupado}
-              onClick={() => { setEscolhaModelo({ id: (it.modelo && it.modelo.id) || (doc.modelo && doc.modelo.id) || sugerido || DC_MODELOS[0].id, lista: false, alvo: it.id }); setTimeout(() => { const el = document.querySelector("[data-vk-doc-modelo]"); if (el && el.scrollIntoView) el.scrollIntoView({ block: "center", behavior: "smooth" }); }, 50); }}>Checklist</button>
+              onClick={() => abrirChecklist(it)}>Checklist</button>
           )}
           {!ehCliente && pode && it.id !== DC_ID_GERAL && (
             <>
@@ -76284,6 +76323,31 @@ function DocumentacaoDoServico({ orc, modo, podeEditar, isMobile }) {
             </>
           )}
         </div>
+        {it.id !== DC_ID_GERAL && servicosOk && (pode || it.servico) && (() => {
+          const sv = it.servico ? dcServico(it.servico.id) : null;
+          const mod = sv && sv.modelo;
+          const temChecklist = !!it.modelo || it.entradas.some((e) => e.modeloId);
+          return (
+            <div data-vk-doc-item-servico={it.id} style={{ marginTop: 8, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 12.5, color: "#4b5563" }}>
+              <span style={{ whiteSpace: "nowrap", fontWeight: 600, color: "#111827" }}>Serviço a executar</span>
+              {pode && !ehCliente ? (
+                <span style={{ width: isMobile ? "100%" : 280, minWidth: 0 }}>
+                  <Selecao value={it.servico ? it.servico.id : ""} disabled={!!ocupado}
+                    onChange={(ev) => { const x = dcServico(ev.target.value); agir({ acao: "servicoDoItem", itemId: it.id, servico: x ? x.id : "", nome: x ? x.nome : "" }, "sv:" + it.id); }}
+                    style={{ ...inp, width: "100%" }}>
+                    <option value="">Escolha o serviço</option>
+                    {DC_SERVICOS.map((x) => <option key={x.id} value={x.id}>{x.id === sugServ && !it.servico ? `${x.nome} · pela proposta` : x.nome}</option>)}
+                  </Selecao>
+                </span>
+              ) : <span style={{ color: "#111827" }}>{(sv && sv.nome) || (it.servico && it.servico.nome)}</span>}
+              {ocupado === "sv:" + it.id && <span style={{ color: "#6b7280" }}>Gravando…</span>}
+              {pode && !ehCliente && mod && !temChecklist && (
+                <button type="button" data-vk-doc-item-aplicar-checklist={it.id} style={{ ...btn, height: 30 }} disabled={!!ocupado} onClick={() => abrirChecklist(it, mod)}>Montar checklist</button>
+              )}
+              {pode && !ehCliente && sv && !mod && <span style={{ color: "#6b7280" }}>Este serviço ainda não tem checklist pronto: monte com “+ Documento”.</span>}
+            </div>
+          );
+        })()}
         {it.dados && (it.dados.areaConstruida || it.dados.fracaoIdeal) ? (
           <div data-vk-doc-item-dados={it.id} style={{ fontSize: 12, color: "#4b5563", marginTop: 6, display: "flex", gap: 12, flexWrap: "wrap" }}>
             {it.dados.areaConstruida ? <span>Área construída <b style={{ color: "#111827", fontWeight: 600 }}>{dcNum(it.dados.areaConstruida)} m²</b></span> : null}
@@ -77002,10 +77066,14 @@ function FichaDoCondominio({ orc, cliente, escritorio, podeEditar, isMobile }) {
   }, [orc && orc.id]);
 
   const sugerido = typeof dcModeloSugerido === "function" && typeof dcTextosDoServico === "function" ? dcModeloSugerido(dcTextosDoServico(orc)) : "";
-  const modeloId = (doc.modelo && doc.modelo.id) || sugerido || "instituicao";
-  const modeloNome = ((typeof DC_MODELOS !== "undefined" ? DC_MODELOS : []).find((m) => m.id === modeloId) || {}).nome || "";
   const alvos = fcAlvos(doc);
   const alvoId = alvos.some((a) => a.id === alvo) ? alvo : alvos[0].id;
+  // o modelo vem do serviço escolhido no imóvel; sem ele, do checklist ou da proposta
+  const itemAlvo = alvoId !== "servico" ? ((doc.itens || []).find((i) => i && i.id === alvoId) || null) : null;
+  const doItem = itemAlvo && typeof dcModeloDoItem === "function" ? dcModeloDoItem(itemAlvo) : "";
+  const semModelo = !!(itemAlvo && itemAlvo.servico && !doItem);
+  const modeloId = doItem || (doc.modelo && doc.modelo.id) || sugerido || "instituicao";
+  const modeloNome = ((typeof DC_MODELOS !== "undefined" ? DC_MODELOS : []).find((m) => m.id === modeloId) || {}).nome || "";
   const ficha = ((doc.fichas || {})[alvoId]) || {};
   const campos = fcCamposDoModelo(modeloId);
   const porId = {}; campos.forEach((c) => { porId[c.id] = c; });
@@ -77091,6 +77159,22 @@ function FichaDoCondominio({ orc, cliente, escritorio, podeEditar, isMobile }) {
   const bloqueios = conf.regras.filter((r) => r.ok === false && r.gravidade === "bloqueia").length;
   const alertas = conf.regras.filter((r) => r.ok === false && r.gravidade !== "bloqueia").length;
 
+  if (semModelo) return (
+    <div data-vk-ficha="1" style={{ display: "grid", gap: 12 }}>
+      <div style={{ fontSize: 14, fontWeight: 700, color: "#111827" }}>Ficha do condomínio</div>
+      {alvos.length > 1 && (
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <span style={{ fontSize: 12.5, color: "#4b5563" }}>Imóvel</span>
+          <Selecao value={alvoId} onChange={(ev) => trocarAlvo(ev.target.value)} style={{ ...inp, width: isMobile ? "100%" : 260 }} data-vk-ficha-alvo="1">
+            {alvos.map((a) => <option key={a.id} value={a.id}>{a.nome}</option>)}
+          </Selecao>
+        </div>
+      )}
+      <div data-vk-ficha-sem-modelo="1" style={{ ...card, fontSize: 13, color: "#4b5563", lineHeight: 1.5 }}>
+        O serviço deste imóvel é <b style={{ color: "#111827" }}>{itemAlvo.servico.nome}</b>. A ficha e as peças prontas existem, por enquanto, para instituição de condomínio e incorporação imobiliária.
+      </div>
+    </div>
+  );
   return (
     <div data-vk-ficha="1" style={{ display: "grid", gap: 12 }}>
       {vendoPecas && typeof ModalPecasCondominio === "function" && (
@@ -78072,6 +78156,7 @@ function ServicoDoProjeto({ orc, cliente, data, save, isMobile, onVoltar, onAbri
   const r = spResumoDoFechamento(orc);
   // a Ficha (dados das peças) só aparece em serviço de instituição/incorporação
   const temFicha = typeof FichaDoCondominio === "function" && !!((orc.documentacao && orc.documentacao.modelo)
+    || ((orc.documentacao && orc.documentacao.itens) || []).some((i) => i && (i.servico || i.modelo))
     || (typeof dcModeloSugerido === "function" && typeof dcTextosDoServico === "function" && dcModeloSugerido(dcTextosDoServico(orc))));
   const ct = orc.contrato || null;
   const esc = (data && data.escritorio) || {};

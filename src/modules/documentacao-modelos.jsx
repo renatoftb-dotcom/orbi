@@ -13,6 +13,38 @@ const DC_MODELOS = [
   { id: "instituicao", nome: "Instituição de condomínio", chaves: ["instituicao", "especificacao de condominio", "instituir condominio"] },
   { id: "incorporacao", nome: "Incorporação imobiliária", chaves: ["incorporacao"] },
 ];
+// Serviço que se executa em cada imóvel (item da documentação). Os que têm
+// `modelo` já vêm com checklist, ficha e peças; os outros, por enquanto, o
+// escritório monta o checklist à mão.
+const DC_SERVICOS = [
+  { id: "instituicao", nome: "Instituição de condomínio", modelo: "instituicao", chaves: ["instituicao", "especificacao de condominio", "instituir condominio"] },
+  { id: "incorporacao", nome: "Incorporação imobiliária", modelo: "incorporacao", chaves: ["incorporacao"] },
+  { id: "regularizacao", nome: "Regularização de imóvel", chaves: ["regularizacao"] },
+  { id: "averbacao_construcao", nome: "Averbação de construção", chaves: ["averbacao"] },
+  { id: "desmembramento", nome: "Desmembramento", chaves: ["desmembramento", "desdobro"] },
+  { id: "unificacao", nome: "Unificação de lotes", chaves: ["unificacao", "remembramento"] },
+  { id: "retificacao_area", nome: "Retificação de área", chaves: ["retificacao"] },
+  { id: "usucapiao", nome: "Usucapião", chaves: ["usucapiao"] },
+  { id: "outro", nome: "Outro serviço" },
+];
+function dcServico(id) { return DC_SERVICOS.find((x) => x.id === id) || null; }
+// O serviço do imóvel pela proposta: o primeiro da lista que aparece no texto
+// (instituição e incorporação antes de regularização)
+function dcServicoSugerido(textos) {
+  const t = dcSemAcento((Array.isArray(textos) ? textos : [textos]).filter(Boolean).join(" \n "));
+  if (!t) return "";
+  if (t.includes("incorporacao")) return "incorporacao";
+  const s = DC_SERVICOS.find((x) => (x.chaves || []).some((k) => t.includes(k)));
+  return s ? s.id : "";
+}
+// O modelo (checklist, ficha, peças) de um imóvel: o do serviço escolhido,
+// senão o do checklist aplicado nele
+function dcModeloDoItem(item) {
+  const i = item || {};
+  const s = i.servico && dcServico(i.servico.id);
+  if (s) return s.modelo || "";
+  return (i.modelo && i.modelo.id) || "";
+}
 // quem: cliente (envia) · escritorio (produz) · cartorio_orgao (o escritório pede)
 const DC_CATALOGO = [
   { id: "matricula_atualizada", nome: "Certidão de matrícula atualizada com negativa de ônus", tipos: ["incorporacao","instituicao"], nivel: "geral", quem: "cartorio_orgao", obrigatorio: true, validadeDias: 30,

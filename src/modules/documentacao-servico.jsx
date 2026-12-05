@@ -188,7 +188,14 @@ function DocumentacaoDoServico({ orc, modo, podeEditar, isMobile }) {
   const prog = dcProgresso(doc);
   // o cartão do modelo abre sozinho quando o serviço sugere um e ainda não foi aplicado
   const cartaoModelo = !ehCliente && pode && modelosOk
-    ? (escolhaModelo || (!doc.modelo && !doc.itens.some((i) => i.modelo) && !doc.modeloRemovidoEm && sugerido && !modeloDispensado ? { id: sugerido, lista: false } : null)) : null;
+    ? (escolhaModelo || (doc.itens.length <= 1 && !doc.modelo && !doc.modeloRemovidoEm && sugerido && !modeloDispensado ? { id: sugerido, lista: false } : null)) : null;
+  // serviço a executar em cada imóvel: o que a proposta sugere
+  const sugServ = typeof dcServicoSugerido === "function" ? dcServicoSugerido(typeof dcTextosDoServico === "function" ? dcTextosDoServico(orc) : []) : "";
+  const servicosOk = modelosOk && typeof DC_SERVICOS !== "undefined";
+  const abrirChecklist = (it, modelo) => {
+    setEscolhaModelo({ id: modelo || dcModeloDoItem(it) || (doc.modelo && doc.modelo.id) || sugerido || DC_MODELOS[0].id, lista: false, alvo: it.id });
+    setTimeout(() => { const el = document.querySelector("[data-vk-doc-modelo]"); if (el && el.scrollIntoView) el.scrollIntoView({ block: "center", behavior: "smooth" }); }, 50);
+  };
   const azul = typeof AZUL_VK !== "undefined" ? AZUL_VK : "#0474f4";
   const card = { background: "#fff", border: "1px solid rgba(38,36,33,0.12)", borderRadius: 14, padding: isMobile ? 12 : 16 };
   const btn = { background: "#fff", color: "#111827", border: "1px solid rgba(38,36,33,0.18)", borderRadius: 8, height: 32, padding: "0 12px",
@@ -320,11 +327,11 @@ function DocumentacaoDoServico({ orc, modo, podeEditar, isMobile }) {
             <span style={{ fontSize: 14, fontWeight: 700, color: "#111827", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{it.nome}</span>
             <span style={{ fontSize: 11.5, color: it.entradas.length && feitos === it.entradas.length ? "#047857" : "#6b7280", whiteSpace: "nowrap" }}>
               {it.entradas.length ? `${feitos}/${it.entradas.length}` : "vazio"}</span>
-            {it.modelo && !isMobile && <span data-vk-doc-item-modelo={it.id} style={{ fontSize: 11, color: "#1d4ed8", background: "#eff6ff", borderRadius: 999, padding: "1px 8px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{it.modelo.nome || "checklist do modelo"}</span>}
+            {it.modelo && !it.servico && !isMobile && <span data-vk-doc-item-modelo={it.id} style={{ fontSize: 11, color: "#1d4ed8", background: "#eff6ff", borderRadius: 999, padding: "1px 8px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{it.modelo.nome || "checklist do modelo"}</span>}
           </button>
           {!ehCliente && pode && modelosOk && (it.modelo || (it.id === DC_ID_GERAL && (doc.modelo || it.entradas.some((e) => e.modeloId)))) && (
             <button type="button" data-vk-doc-item-checklist={it.id} style={{ ...btnLink, color: "#4b5563", fontWeight: 500 }} disabled={!!ocupado}
-              onClick={() => { setEscolhaModelo({ id: (it.modelo && it.modelo.id) || (doc.modelo && doc.modelo.id) || sugerido || DC_MODELOS[0].id, lista: false, alvo: it.id }); setTimeout(() => { const el = document.querySelector("[data-vk-doc-modelo]"); if (el && el.scrollIntoView) el.scrollIntoView({ block: "center", behavior: "smooth" }); }, 50); }}>Checklist</button>
+              onClick={() => abrirChecklist(it)}>Checklist</button>
           )}
           {!ehCliente && pode && it.id !== DC_ID_GERAL && (
             <>
@@ -336,6 +343,31 @@ function DocumentacaoDoServico({ orc, modo, podeEditar, isMobile }) {
             </>
           )}
         </div>
+        {it.id !== DC_ID_GERAL && servicosOk && (pode || it.servico) && (() => {
+          const sv = it.servico ? dcServico(it.servico.id) : null;
+          const mod = sv && sv.modelo;
+          const temChecklist = !!it.modelo || it.entradas.some((e) => e.modeloId);
+          return (
+            <div data-vk-doc-item-servico={it.id} style={{ marginTop: 8, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 12.5, color: "#4b5563" }}>
+              <span style={{ whiteSpace: "nowrap", fontWeight: 600, color: "#111827" }}>Serviço a executar</span>
+              {pode && !ehCliente ? (
+                <span style={{ width: isMobile ? "100%" : 280, minWidth: 0 }}>
+                  <Selecao value={it.servico ? it.servico.id : ""} disabled={!!ocupado}
+                    onChange={(ev) => { const x = dcServico(ev.target.value); agir({ acao: "servicoDoItem", itemId: it.id, servico: x ? x.id : "", nome: x ? x.nome : "" }, "sv:" + it.id); }}
+                    style={{ ...inp, width: "100%" }}>
+                    <option value="">Escolha o serviço</option>
+                    {DC_SERVICOS.map((x) => <option key={x.id} value={x.id}>{x.id === sugServ && !it.servico ? `${x.nome} · pela proposta` : x.nome}</option>)}
+                  </Selecao>
+                </span>
+              ) : <span style={{ color: "#111827" }}>{(sv && sv.nome) || (it.servico && it.servico.nome)}</span>}
+              {ocupado === "sv:" + it.id && <span style={{ color: "#6b7280" }}>Gravando…</span>}
+              {pode && !ehCliente && mod && !temChecklist && (
+                <button type="button" data-vk-doc-item-aplicar-checklist={it.id} style={{ ...btn, height: 30 }} disabled={!!ocupado} onClick={() => abrirChecklist(it, mod)}>Montar checklist</button>
+              )}
+              {pode && !ehCliente && sv && !mod && <span style={{ color: "#6b7280" }}>Este serviço ainda não tem checklist pronto: monte com “+ Documento”.</span>}
+            </div>
+          );
+        })()}
         {it.dados && (it.dados.areaConstruida || it.dados.fracaoIdeal) ? (
           <div data-vk-doc-item-dados={it.id} style={{ fontSize: 12, color: "#4b5563", marginTop: 6, display: "flex", gap: 12, flexWrap: "wrap" }}>
             {it.dados.areaConstruida ? <span>Área construída <b style={{ color: "#111827", fontWeight: 600 }}>{dcNum(it.dados.areaConstruida)} m²</b></span> : null}

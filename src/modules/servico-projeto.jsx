@@ -61,6 +61,7 @@ function ServicoDoProjeto({ orc, cliente, data, save, isMobile, onVoltar, onAbri
   const r = spResumoDoFechamento(orc);
   // a Ficha (dados das peças) só aparece em serviço de instituição/incorporação
   const temFicha = typeof FichaDoCondominio === "function" && !!((orc.documentacao && orc.documentacao.modelo)
+    || ((orc.documentacao && orc.documentacao.itens) || []).some((i) => i && (i.servico || i.modelo))
     || (typeof dcModeloSugerido === "function" && typeof dcTextosDoServico === "function" && dcModeloSugerido(dcTextosDoServico(orc))));
   const ct = orc.contrato || null;
   const esc = (data && data.escritorio) || {};

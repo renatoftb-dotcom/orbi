@@ -322,10 +322,14 @@ function FichaDoCondominio({ orc, cliente, escritorio, podeEditar, isMobile }) {
   }, [orc && orc.id]);
 
   const sugerido = typeof dcModeloSugerido === "function" && typeof dcTextosDoServico === "function" ? dcModeloSugerido(dcTextosDoServico(orc)) : "";
-  const modeloId = (doc.modelo && doc.modelo.id) || sugerido || "instituicao";
-  const modeloNome = ((typeof DC_MODELOS !== "undefined" ? DC_MODELOS : []).find((m) => m.id === modeloId) || {}).nome || "";
   const alvos = fcAlvos(doc);
   const alvoId = alvos.some((a) => a.id === alvo) ? alvo : alvos[0].id;
+  // o modelo vem do serviço escolhido no imóvel; sem ele, do checklist ou da proposta
+  const itemAlvo = alvoId !== "servico" ? ((doc.itens || []).find((i) => i && i.id === alvoId) || null) : null;
+  const doItem = itemAlvo && typeof dcModeloDoItem === "function" ? dcModeloDoItem(itemAlvo) : "";
+  const semModelo = !!(itemAlvo && itemAlvo.servico && !doItem);
+  const modeloId = doItem || (doc.modelo && doc.modelo.id) || sugerido || "instituicao";
+  const modeloNome = ((typeof DC_MODELOS !== "undefined" ? DC_MODELOS : []).find((m) => m.id === modeloId) || {}).nome || "";
   const ficha = ((doc.fichas || {})[alvoId]) || {};
   const campos = fcCamposDoModelo(modeloId);
   const porId = {}; campos.forEach((c) => { porId[c.id] = c; });
@@ -411,6 +415,22 @@ function FichaDoCondominio({ orc, cliente, escritorio, podeEditar, isMobile }) {
   const bloqueios = conf.regras.filter((r) => r.ok === false && r.gravidade === "bloqueia").length;
   const alertas = conf.regras.filter((r) => r.ok === false && r.gravidade !== "bloqueia").length;
 
+  if (semModelo) return (
+    <div data-vk-ficha="1" style={{ display: "grid", gap: 12 }}>
+      <div style={{ fontSize: 14, fontWeight: 700, color: "#111827" }}>Ficha do condomínio</div>
+      {alvos.length > 1 && (
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <span style={{ fontSize: 12.5, color: "#4b5563" }}>Imóvel</span>
+          <Selecao value={alvoId} onChange={(ev) => trocarAlvo(ev.target.value)} style={{ ...inp, width: isMobile ? "100%" : 260 }} data-vk-ficha-alvo="1">
+            {alvos.map((a) => <option key={a.id} value={a.id}>{a.nome}</option>)}
+          </Selecao>
+        </div>
+      )}
+      <div data-vk-ficha-sem-modelo="1" style={{ ...card, fontSize: 13, color: "#4b5563", lineHeight: 1.5 }}>
+        O serviço deste imóvel é <b style={{ color: "#111827" }}>{itemAlvo.servico.nome}</b>. A ficha e as peças prontas existem, por enquanto, para instituição de condomínio e incorporação imobiliária.
+      </div>
+    </div>
+  );
   return (
     <div data-vk-ficha="1" style={{ display: "grid", gap: 12 }}>
       {vendoPecas && typeof ModalPecasCondominio === "function" && (
