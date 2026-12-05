@@ -77649,7 +77649,8 @@ function rfAplicar(orc, estado, opcoes) {
   const parcelas = (estado.parcelas || []).map((p) => {
     let numero = p.travada ? p.numero : 0;
     if (!numero) { while (usados.has(prox)) prox++; numero = prox; usados.add(prox); }
-    const quando = !p.data && p.naConclusao ? `na ${String(p.nome || "etapa").trim().charAt(0).toLowerCase()}${String(p.nome || "etapa").trim().slice(1)}` : "";
+    const nm = String(p.nome || "").trim();
+    const quando = !p.data && p.naConclusao ? (!nm || /^(entrada|sinal)\b/i.test(nm) ? "na assinatura do contrato" : `na ${nm.charAt(0).toLowerCase()}${nm.slice(1)}`) : "";
     return { numero, nome: String(p.nome || "").trim(), pct: Number(p.pct) || 0, valor: rfCent(p.valor), data: p.naConclusao ? "" : String(p.data || "").slice(0, 10),
       ...(quando ? { quando } : {}), ...(p.travada ? { recebida: true } : {}) };
   });
@@ -79787,12 +79788,18 @@ function orcPctDoTotal(incluiArq, pctTotal, listaDiv) {
 function orcParcelasDasEtapas(etapasPgto, total, hoje) {
   const ps = (etapasPgto || []).filter((p) => p && String(p.nome || "").trim());
   if (!ps.length) return [];
-  const base = hoje || orcHojeLocal();
   const T = Math.round((Number(total) || 0) * 100);
-  const out = ps.map((p, i) => ({ nome: String(p.nome).trim(), valor: Math.round(T * (Number(p.pct) || 0) / 100) / 100, data: orcSomarMeses(base, i) }));
+  const out = ps.map((p) => ({ nome: String(p.nome).trim(), valor: Math.round(T * (Number(p.pct) || 0) / 100) / 100, data: "", naConclusao: true }));
   const antes = out.slice(0, -1).reduce((s, p) => s + Math.round(p.valor * 100), 0);
   out[out.length - 1].valor = (T - antes) / 100;
   return out;
+}
+// Vencimento de uma etapa sem data, como vai no contrato: a entrada na
+// assinatura; as outras na conclusão da etapa ("na conclusão do serviço").
+function orcQuandoDaEtapa(nome) {
+  const n = String(nome || "").trim();
+  if (!n || /^(entrada|sinal)\b/i.test(n)) return "na assinatura do contrato";
+  return "na " + n.charAt(0).toLowerCase() + n.slice(1);
 }
 function orcGerarParcelasIguais(n, total, nomeBase = "Parcela", hoje) {
   if (n <= 0) return [];
@@ -82793,8 +82800,12 @@ function ModalConfirmarGanho({ orc, onClose, onConfirmar, indiceVersao, aoTrocar
   // serviço avulso dividido em etapas de pagamento na proposta (só ele no orçamento)
   const divisaoPgto = (() => {
     if (baseArq > 0 || baseEng > 0 || baseMarcSo > 0 || typeof txtDiversosParaValores !== "function") return null;
-    const l = txtDiversosParaValores(fonteDiversos.diversos || []);
-    return l.length === 1 && Array.isArray(l[0].etapasPgto) && l[0].etapasPgto.length && !l[0].mostrarModalidades ? l[0].etapasPgto : null;
+    // as etapas da proposta enviada; se ela não as tem, as do orçamento.
+    // Com "oferecer também parcelamento" as etapas vêm preenchidas do mesmo
+    // jeito (é só desmarcar "Por etapas" se o cliente escolheu parcelar).
+    const etapasDe = (ds) => { const l = txtDiversosParaValores(ds || []);
+      return l.length === 1 && Array.isArray(l[0].etapasPgto) && l[0].etapasPgto.some(p => p && String(p.nome || "").trim()) ? l[0].etapasPgto : null; };
+    return etapasDe(fonteDiversos.diversos) || (fonteDiversos !== orc ? etapasDe(orc && orc.diversos) : null);
   })();
 
   // ── Estados principais ──
@@ -82944,7 +82955,8 @@ function ModalConfirmarGanho({ orc, onClose, onConfirmar, indiceVersao, aoTrocar
   const temParcelaSemValor = orcTemParcelaSemValor(parcelas, totalFechado);
   // Toda parcela com data: é por ela que a parcela aparece no A receber e
   // casa com o PIX no extrato.
-  const temParcelaSemData = parcelas.some((p) => !/^\d{4}-\d{2}-\d{2}$/.test(String((p && p.data) || "")));
+  const temParcelaSemData = parcelas.some((p, i) => !/^\d{4}-\d{2}-\d{2}$/.test(String((p && p.data) || ""))
+    && !(modoEtapas && p && p.naConclusao && !(i === 0 && jaRecebida)));
   // A 1ª já recebida vira lançamento agora, no mês da data dela: mês fechado
   // não aceita lançamento novo — melhor dizer aqui do que falhar depois.
   const travaMesRecebida = jaRecebida && parcelas[0] && typeof bloqueioPorMesFechado === "function"
@@ -83018,7 +83030,11 @@ function ModalConfirmarGanho({ orc, onClose, onConfirmar, indiceVersao, aoTrocar
   // Quando totalFechado muda, redistribui o valor das parcelas (mantém quantidade e datas)
   // • Modo normal: divide igualmente em centavos (soma exata)
   // • Modo etapas: mantém os PERCENTUAIS de cada etapa e recalcula os valores proporcionais
+  // Na abertura não redistribui: o efeito inicial acabou de montar as
+  // parcelas e este rodaria com o total ainda zerado (zerava as etapas).
+  const recalcMontadoRef = useRef(false);
   useEffect(() => {
+    if (!recalcMontadoRef.current) { recalcMontadoRef.current = true; return; }
     setParcelas(atuais => {
       if (atuais.length === 0) return atuais;
       const n = atuais.length;
@@ -83027,6 +83043,11 @@ function ModalConfirmarGanho({ orc, onClose, onConfirmar, indiceVersao, aoTrocar
       if (modoEtapas) {
         // Preserva percentual de cada etapa (calculado sobre a soma ATUAL das parcelas)
         const somaAtualCentavos = atuais.reduce((s, p) => s + Math.round((parseFloat(p.valor) || 0) * 100), 0);
+        // etapas zeradas vindas da proposta: refaz pelos % dela
+        if (somaAtualCentavos === 0 && divisaoPgto) {
+          const ref = orcParcelasDasEtapas(divisaoPgto, totalFechado);
+          if (ref.length === n) return atuais.map((p, i) => ({ ...p, valor: ref[i].valor }));
+        }
         if (somaAtualCentavos === 0 || somaAtualCentavos === totalCentavos) return atuais;
         // Distribui em centavos baseado no percentual de cada
         let novosCentavos = atuais.map(p => {
@@ -83145,7 +83166,7 @@ function ModalConfirmarGanho({ orc, onClose, onConfirmar, indiceVersao, aoTrocar
     // Antes: new Date("AAAA-MM-DD") (UTC) + setMonth local + toISOString dava
     // o dia errado, e data vazia lançava RangeError.
     const nome = modoEtapas ? "Nova etapa" : `${parcelas.length + 1}ª Parcela`;
-    const novaParcela = { nome, valor: 0, data: orcSomarMeses(ult && ult.data, 1) };
+    const novaParcela = modoEtapas ? { nome, valor: 0, data: "", naConclusao: true } : { nome, valor: 0, data: orcSomarMeses(ult && ult.data, 1) };
     if (modoEtapas) {
       // Modo etapas: só adiciona, usuário preenche o valor
       setParcelas([...parcelas, novaParcela]);
@@ -83255,7 +83276,9 @@ function ModalConfirmarGanho({ orc, onClose, onConfirmar, indiceVersao, aoTrocar
           numero: i + 1,
           nome: p.nome,
           valor: Math.round((parseFloat(p.valor) || 0) * 100) / 100,
-          data: p.data,
+          ...(modoEtapas && p.naConclusao && !(i === 0 && jaRecebida)
+            ? { data: "", quando: orcQuandoDaEtapa(p.nome) }
+            : { data: p.data }),
           ...(i === 0 && jaRecebida ? { recebida: true } : {}),
         })),
       },
@@ -83528,7 +83551,7 @@ function ModalConfirmarGanho({ orc, onClose, onConfirmar, indiceVersao, aoTrocar
                   return (
                   <div key={i} className={modoEtapas ? "mg-etp" : "mg-parc"} style={{
                     display:"grid",
-                    gridTemplateColumns: modoEtapas ? "minmax(0,1fr) 68px 96px 118px 18px" : "100px 100px 105px 18px",
+                    gridTemplateColumns: modoEtapas ? "minmax(0,1fr) 64px 92px 128px 18px" : "100px 100px 105px 18px",
                     gap:5, alignItems:"center", marginBottom:6,
                   }}>
                     {modoEtapas ? (
@@ -83550,10 +83573,27 @@ function ModalConfirmarGanho({ orc, onClose, onConfirmar, indiceVersao, aoTrocar
                     )}
                     <NumBR valor={p.valor} onChange={n => mudarParcelaCampo(i, "valor", n)} min={0} decimais={2}
                       style={{ ...INPUT_STYLE, fontSize:12, padding:"5px 8px", textAlign:"right" }} />
-                    <input type="date" value={p.data}
-                      className="modal-ganho-date"
-                      onChange={e => mudarParcelaCampo(i, "data", e.target.value)}
-                      style={{ ...INPUT_STYLE, fontSize:11.5, padding:"5px 2px 5px 4px", boxSizing:"border-box", width:"100%", minWidth:0 }} />
+                    {modoEtapas && p.naConclusao && !(i === 0 && jaRecebida) ? (
+                      <div data-vk-ganho-quando={i} style={{ display:"flex", alignItems:"center", justifyContent:"space-between", gap:6, minWidth:0 }}>
+                        <span style={{ fontSize:11.5, color:"#374151", whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }} title={orcQuandoDaEtapa(p.nome)}>
+                          {/^(entrada|sinal)\b/i.test(String(p.nome || "").trim()) || !String(p.nome || "").trim() ? "na assinatura" : "na conclusão"}
+                        </span>
+                        <button type="button" title="Pôr uma data de vencimento" onClick={() => setParcelas(a => a.map((x, j) => (j === i ? { ...x, naConclusao: false, data: orcHojeLocal() } : x)))}
+                          style={{ background:"none", border:"none", padding:0, color:"#0474f4", fontSize:11, fontWeight:600, cursor:"pointer", fontFamily:"inherit", whiteSpace:"nowrap" }}>pôr data</button>
+                      </div>
+                    ) : (
+                      <div style={{ display:"flex", alignItems:"center", gap:4, minWidth:0 }}>
+                        <input type="date" value={p.data}
+                          className="modal-ganho-date"
+                          onChange={e => mudarParcelaCampo(i, "data", e.target.value)}
+                          style={{ ...INPUT_STYLE, fontSize:11.5, padding:"5px 2px 5px 4px", boxSizing:"border-box", width:"100%", minWidth:0 }} />
+                        {modoEtapas && !(i === 0 && jaRecebida) && (
+                          <button type="button" title="Sem data: vence na conclusão da etapa" data-vk-ganho-semdata={i}
+                            onClick={() => setParcelas(a => a.map((x, j) => (j === i ? { ...x, naConclusao: true, data: "" } : x)))}
+                            style={{ background:"none", border:"none", padding:0, color:"#6b7280", fontSize:11, cursor:"pointer", fontFamily:"inherit", whiteSpace:"nowrap" }}>sem data</button>
+                        )}
+                      </div>
+                    )}
                     {parcelas.length > 1 ? (
                       <button onClick={() => removerParcela(i)}
                         style={{ background:"transparent", border:"none", color:"#9ca3af", cursor:"pointer", fontSize:14, padding:0, lineHeight:1, fontFamily:"inherit" }}>×</button>
@@ -83578,7 +83618,8 @@ function ModalConfirmarGanho({ orc, onClose, onConfirmar, indiceVersao, aoTrocar
                   <div data-vk-ja-recebida style={{ marginTop:10, padding:"9px 10px", border:"1px solid " + (jaRecebida ? "#86efac" : "#e5e7eb"),
                     background: jaRecebida ? "#f0fdf4" : "#fff", borderRadius:7 }}>
                     <label style={{ display:"flex", alignItems:"flex-start", gap:8, cursor:"pointer", fontSize:12.5, color:"#262421", fontWeight:600 }}>
-                      <input type="checkbox" checked={jaRecebida} onChange={e => setJaRecebida(e.target.checked)}
+                      <input type="checkbox" checked={jaRecebida} onChange={e => { const v = e.target.checked; setJaRecebida(v);
+                        if (v) setParcelas(a => a.map((x, j) => (j === 0 && !/^\d{4}-\d{2}-\d{2}$/.test(String(x.data || "")) ? { ...x, data: orcHojeLocal() } : x))); }}
                         style={{ marginTop:2, accentColor:"#0474f4", flexShrink:0 }} />
                       <span>{parcelas.length === 1 ? "O cliente já pagou — o dinheiro está na conta" : `A ${p0.nome || "1ª parcela"} já foi paga — o dinheiro está na conta`}</span>
                     </label>
@@ -86217,7 +86258,8 @@ function EtapaFormaPagamento({
                 <span></span>
               </div>
             );
-            const calc = typeof txtEtapasDoDiverso === 'function' ? txtEtapasDoDiverso(d) : partes;
+            // valor de cada linha pela posição (nome vazio enquanto digita não desalinha)
+            const calc = typeof txtEtapasDoDiverso === 'function' ? txtEtapasDoDiverso({ ...d, etapasPgto: partes.map(p => ({ ...p, nome: String(p.nome || '').trim() || '—' })) }) : partes;
             const soma = Math.round(partes.reduce((s, p) => s + (Number(p.pct) || 0), 0) * 100) / 100;
             return (
               <div key={d.id} data-vk-fp-etapa-diverso={d.id} data-vk-fp-dividido="1">
@@ -87072,7 +87114,8 @@ function FormOrcamentoProjetoTeste({ onSalvar, orcBase, clienteNome, clienteWA, 
   // Divide um serviço diverso (ou o conjunto de "um valor só") em etapas de
   // pagamento: [{ nome, pct }]. Lista vazia tira a divisão.
   const dividirDiversoPgto = (id, partes) => setDiversos(ds => {
-    const lim = (partes || []).filter(p => p && String(p.nome || "").trim()).map(p => ({ nome: String(p.nome).trim(), pct: Math.round((Number(p.pct) || 0) * 100) / 100 }));
+    // o nome fica como digitado (espaços inclusive); quem usa a etapa é que limpa
+    const lim = (partes || []).filter(p => p && typeof p === "object").map(p => ({ nome: String(p.nome == null ? "" : p.nome), pct: Math.round((Number(p.pct) || 0) * 100) / 100 }));
     const poe = (x) => { const { etapasPgto, mostrarModalidades, ...r } = x; return lim.length ? { ...r, etapasPgto: lim, ...(mostrarModalidades ? { mostrarModalidades } : {}) } : r; };
     const tira = (x) => { const { etapasPgto, mostrarModalidades, ...r } = x; return r; };
     if (id === "conjunto") { let feito = false; return (ds || []).map(x => { if (!x || !x.valorUnico) return x; if (!feito) { feito = true; return poe(x); } return tira(x); }); }

@@ -135,7 +135,8 @@ function rfAplicar(orc, estado, opcoes) {
   const parcelas = (estado.parcelas || []).map((p) => {
     let numero = p.travada ? p.numero : 0;
     if (!numero) { while (usados.has(prox)) prox++; numero = prox; usados.add(prox); }
-    const quando = !p.data && p.naConclusao ? `na ${String(p.nome || "etapa").trim().charAt(0).toLowerCase()}${String(p.nome || "etapa").trim().slice(1)}` : "";
+    const nm = String(p.nome || "").trim();
+    const quando = !p.data && p.naConclusao ? (!nm || /^(entrada|sinal)\b/i.test(nm) ? "na assinatura do contrato" : `na ${nm.charAt(0).toLowerCase()}${nm.slice(1)}`) : "";
     return { numero, nome: String(p.nome || "").trim(), pct: Number(p.pct) || 0, valor: rfCent(p.valor), data: p.naConclusao ? "" : String(p.data || "").slice(0, 10),
       ...(quando ? { quando } : {}), ...(p.travada ? { recebida: true } : {}) };
   });

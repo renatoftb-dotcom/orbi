@@ -17,8 +17,8 @@ function funcao(src, nome) {
 }
 const st = ler("shared-textos.jsx"), ot = ler("orcamento-teste.jsx");
 const codigo = ["txtDiversosDe", "txtLista", "txtDiversosParaValores", "txtEtapasDoDiverso"].map((n) => funcao(st, n))
-  .concat(["orcHojeLocal", "orcSomarMeses", "orcParcelasDasEtapas"].map((n) => funcao(ot, n))).join("\n");
-const F = new Function(codigo + "\nreturn { txtDiversosParaValores, txtEtapasDoDiverso, orcParcelasDasEtapas };")();
+  .concat(["orcHojeLocal", "orcSomarMeses", "orcParcelasDasEtapas", "orcQuandoDaEtapa"].map((n) => funcao(ot, n))).join("\n");
+const F = new Function(codigo + "\nreturn { txtDiversosParaValores, txtEtapasDoDiverso, orcParcelasDasEtapas, orcQuandoDaEtapa };")();
 
 const testes = []; let falhas = 0;
 const teste = (n, fn) => testes.push([n, fn]);
@@ -42,7 +42,9 @@ teste("etapas do diverso: valores pelo percentual, centavos na última", () => {
 
 teste("ganho: parcelas por etapa somam o total fechado", () => {
   const ps = F.orcParcelasDasEtapas(etapas, 7500, "2026-12-05");
-  assert.deepStrictEqual(ps.map((p) => [p.nome, p.valor, p.data]), [["Entrada", 1500, "2026-12-05"], ["Conclusão da documentação", 3000, "2027-01-05"], ["Conclusão do serviço", 3000, "2027-02-05"]]);
+  // etapas sem data de vencimento: vencem na assinatura / na conclusão
+  assert.deepStrictEqual(ps.map((p) => [p.nome, p.valor, p.data, p.naConclusao]), [["Entrada", 1500, "", true], ["Conclusão da documentação", 3000, "", true], ["Conclusão do serviço", 3000, "", true]]);
+  assert.deepStrictEqual(ps.map((p) => F.orcQuandoDaEtapa(p.nome)), ["na assinatura do contrato", "na conclusão da documentação", "na conclusão do serviço"]);
   const q = F.orcParcelasDasEtapas(etapas, 7333.33, "2026-12-05");
   assert.strictEqual(Math.round(q.reduce((s, p) => s + p.valor, 0) * 100) / 100, 7333.33);
 });
