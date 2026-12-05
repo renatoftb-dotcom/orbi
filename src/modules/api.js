@@ -252,7 +252,9 @@ const api = {
 
     // Abre a leitura e acompanha até o fim. aoProgresso recebe
     // { etapa, itens, decorridoMs } a cada pergunta.
-    _ler: async (rota, fd, oque, aoProgresso) => {
+    // opts.tempoMaxMs: leituras grandes (a leitura por campos espera até 13 min)
+    _ler: async (rota, fd, oque, aoProgresso, opts) => {
+      const tempoMax = (opts && opts.tempoMaxMs) || api.ia._TEMPO_MAX_MS;
       fd.append("modo", "fila");
       let res, json = null;
       // Sem resposta nenhuma quase sempre é o servidor reiniciando (cada
@@ -283,8 +285,8 @@ const api = {
       let semSinalDesde = null;
       for (;;) {
         await new Promise((z) => setTimeout(z, api.ia._INTERVALO_MS));
-        if (Date.now() - comecou > api.ia._TEMPO_MAX_MS) {
-          const erro = new Error(`A leitura ${oque} passou de ${Math.round(api.ia._TEMPO_MAX_MS / 60000)} minutos.`);
+        if (Date.now() - comecou > tempoMax) {
+          const erro = new Error(`A leitura ${oque} passou de ${Math.round(tempoMax / 60000)} minutos.`);
           erro.motivo = "tempo"; throw erro;
         }
         let r = null, j = null;
@@ -354,7 +356,7 @@ const api = {
       if (matricula) fd.append("matricula", matricula);
       fd.append("estado", JSON.stringify({ legendas: (imagens || []).map((im) => im.legenda || ""), campos: campos || [], camposDaUnidade: camposDaUnidade || [],
         ...(Number(unidadesEsperadas) > 0 ? { unidadesEsperadas: Number(unidadesEsperadas) } : {}) }));
-      return api.ia._ler("/api/ia/ler-campos", fd, "dos documentos", aoProgresso);
+      return api.ia._ler("/api/ia/ler-campos", fd, "dos documentos", aoProgresso, { tempoMaxMs: 13 * 60 * 1000 });
     },
     lerProjeto: async (arquivo, aoProgresso) => {
       const fd = new FormData();
