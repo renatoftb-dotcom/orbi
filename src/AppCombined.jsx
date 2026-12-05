@@ -75438,9 +75438,10 @@ const DC_CATALOGO = [
     obs: "Art. 32 'l'. Quando quem assina é procurador; juntar certidão do instrumento." },
 ];
 // Os dados que as peças usam (ficha do condomínio). formato: texto, lista,
-// data, cpf_cnpj, area_m2, numero_br, fracao, fracao_m2, percentual, moeda
+// data, cpf_cnpj, sim_nao, area_m2, numero_br, fracao, fracao_m2, percentual,
+// moeda; "valores" = o que a lista aceita (o mesmo que as peças usam)
 const DC_CAMPOS = [
-  { id: "tipo_servico", rotulo: "Tipo de serviço", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "lista", origem: "escritorio", obrigatorio: true },
+  { id: "tipo_servico", rotulo: "Tipo de serviço", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "lista", origem: "escritorio", obrigatorio: true, valores: ["incorporacao", "instituicao"] },
   { id: "nome_empreendimento", rotulo: "Nome do empreendimento", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "texto", origem: "documento_cliente", obrigatorio: true },
   { id: "cartorio_ri", rotulo: "Cartório de Registro de Imóveis", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "texto", origem: "matricula", obrigatorio: true },
   { id: "matricula_numero", rotulo: "Número da matrícula", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "texto", origem: "matricula", obrigatorio: true },
@@ -75456,9 +75457,9 @@ const DC_CAMPOS = [
   { id: "area_aprovada", rotulo: "Área de aprovação do projeto arquitetônico", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "area_m2", origem: "projeto", obrigatorio: true },
   { id: "numero_pavimentos", rotulo: "Número de pavimentos", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "numero_br", origem: "projeto", obrigatorio: true },
   { id: "numero_unidades", rotulo: "Número de unidades autônomas", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "numero_br", origem: "projeto", obrigatorio: true },
-  { id: "destinacao_empreendimento", rotulo: "Destinação do empreendimento", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "lista", origem: "projeto", obrigatorio: true },
-  { id: "padrao_acabamento", rotulo: "Padrão de acabamento", tipos: ["incorporacao"], nivel: "conjunto", formato: "lista", origem: "escritorio", obrigatorio: true },
-  { id: "projeto_padrao_nbr", rotulo: "Projeto-padrão da NBR 12721 adotado", tipos: ["incorporacao"], nivel: "conjunto", formato: "lista", origem: "escritorio", obrigatorio: true },
+  { id: "destinacao_empreendimento", rotulo: "Destinação do empreendimento", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "lista", origem: "projeto", obrigatorio: true, valores: ["residencial", "comercial", "misto", "industrial"] },
+  { id: "padrao_acabamento", rotulo: "Padrão de acabamento", tipos: ["incorporacao"], nivel: "conjunto", formato: "lista", origem: "escritorio", obrigatorio: true, valores: ["Baixo", "Normal", "Alto"] },
+  { id: "projeto_padrao_nbr", rotulo: "Projeto-padrão da NBR 12721 adotado", tipos: ["incorporacao"], nivel: "conjunto", formato: "lista", origem: "escritorio", obrigatorio: true, valores: ["R1-B", "R1-N", "R1-A", "RP1Q", "PP-4-B", "PP-4-N", "R8-B", "R8-N", "R8-A", "PIS", "R16-N", "R16-A", "CAL-8", "CSL-8", "CSL-16", "GI"] },
   { id: "cub_sindicato", rotulo: "Sindicato que publicou o CUB", tipos: ["incorporacao"], nivel: "conjunto", formato: "texto", origem: "escritorio", obrigatorio: true },
   { id: "cub_mes", rotulo: "Mês de referência do CUB", tipos: ["incorporacao"], nivel: "conjunto", formato: "data", origem: "escritorio", obrigatorio: true },
   { id: "cub_valor", rotulo: "Valor do CUB por m²", tipos: ["incorporacao"], nivel: "conjunto", formato: "moeda", origem: "escritorio", obrigatorio: true },
@@ -75473,25 +75474,25 @@ const DC_CAMPOS = [
   { id: "custo_projeto_estrutural", rotulo: "Custo do projeto estrutural", tipos: ["incorporacao"], nivel: "conjunto", formato: "moeda", origem: "escritorio", obrigatorio: false },
   { id: "custo_global", rotulo: "Custo global da construção", tipos: ["incorporacao"], nivel: "conjunto", formato: "moeda", origem: "calculado", obrigatorio: true },
   { id: "custo_unitario", rotulo: "Custo unitário da obra por m²", tipos: ["incorporacao"], nivel: "conjunto", formato: "moeda", origem: "calculado", obrigatorio: true },
-  { id: "regime_construcao", rotulo: "Regime de construção", tipos: ["incorporacao"], nivel: "conjunto", formato: "lista", origem: "escritorio", obrigatorio: true },
-  { id: "prazo_carencia", rotulo: "Prazo de carência", tipos: ["incorporacao"], nivel: "conjunto", formato: "texto", origem: "escritorio", obrigatorio: true },
-  { id: "tem_permuta", rotulo: "Há unidades dadas em pagamento do terreno", tipos: ["incorporacao"], nivel: "conjunto", formato: "lista", origem: "escritorio", obrigatorio: true },
-  { id: "tem_patrimonio_afetacao", rotulo: "Submete ao patrimônio de afetação", tipos: ["incorporacao"], nivel: "conjunto", formato: "lista", origem: "escritorio", obrigatorio: true },
+  { id: "regime_construcao", rotulo: "Regime de construção", tipos: ["incorporacao"], nivel: "conjunto", formato: "lista", origem: "escritorio", obrigatorio: true, valores: ["administracao", "empreitada"] },
+  { id: "prazo_carencia", rotulo: "Prazo de carência", tipos: ["incorporacao"], nivel: "conjunto", formato: "data", origem: "escritorio", obrigatorio: false },
+  { id: "tem_permuta", rotulo: "Há unidades dadas em pagamento do terreno", tipos: ["incorporacao"], nivel: "conjunto", formato: "sim_nao", origem: "escritorio", obrigatorio: true, valores: ["sim", "nao"] },
+  { id: "tem_patrimonio_afetacao", rotulo: "Submete ao patrimônio de afetação", tipos: ["incorporacao"], nivel: "conjunto", formato: "sim_nao", origem: "escritorio", obrigatorio: true, valores: ["sim", "nao"] },
   { id: "vagas_total", rotulo: "Quantidade total de vagas de estacionamento", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "numero_br", origem: "projeto", obrigatorio: true },
   { id: "vagas_area_comum", rotulo: "Vagas demarcadas em área de uso comum (campo 3.8.3)", tipos: ["incorporacao"], nivel: "conjunto", formato: "numero_br", origem: "projeto", obrigatorio: true },
   { id: "vagas_acessorias_unidade", rotulo: "Vagas acessórias da unidade autônoma (campo 3.8.2)", tipos: ["incorporacao"], nivel: "conjunto", formato: "numero_br", origem: "projeto", obrigatorio: true },
   { id: "total_folhas_nbr", rotulo: "Total de folhas dos quadros da NBR", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "numero_br", origem: "calculado", obrigatorio: true },
-  { id: "construcao_averbada", rotulo: "Construção já averbada na matrícula", tipos: ["instituicao"], nivel: "conjunto", formato: "lista", origem: "matricula", obrigatorio: true },
+  { id: "construcao_averbada", rotulo: "Construção já averbada na matrícula", tipos: ["instituicao"], nivel: "conjunto", formato: "sim_nao", origem: "matricula", obrigatorio: true, valores: ["sim", "nao"] },
   { id: "habite_se_numero", rotulo: "Número e data do habite-se", tipos: ["instituicao"], nivel: "conjunto", formato: "texto", origem: "documento_cliente", obrigatorio: true },
   { id: "cno_numero", rotulo: "Número do CNO da obra", tipos: ["instituicao"], nivel: "conjunto", formato: "texto", origem: "documento_cliente", obrigatorio: true },
-  { id: "forma_instrumento", rotulo: "Forma do instrumento de instituição", tipos: ["instituicao"], nivel: "conjunto", formato: "lista", origem: "escritorio", obrigatorio: true },
+  { id: "forma_instrumento", rotulo: "Forma do instrumento de instituição", tipos: ["instituicao"], nivel: "conjunto", formato: "lista", origem: "escritorio", obrigatorio: true, valores: ["escritura_publica", "instrumento_particular"] },
   { id: "cidade_assinatura", rotulo: "Cidade da assinatura", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "texto", origem: "escritorio", obrigatorio: true },
   { id: "data_assinatura", rotulo: "Data da assinatura das peças", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "data", origem: "escritorio", obrigatorio: true },
   { id: "prenotacao_data", rotulo: "Data da prenotação", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "data", origem: "cartorio_orgao", obrigatorio: false },
   { id: "prenotacao_prazo", rotulo: "Prazo final para cumprir exigências", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "data", origem: "cartorio_orgao", obrigatorio: false },
   { id: "unidade_indice", rotulo: "Número de ordem da unidade nas peças", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "numero_br", origem: "calculado", obrigatorio: true },
   { id: "unidade_designacao", rotulo: "Designação da unidade", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "texto", origem: "projeto", obrigatorio: true },
-  { id: "unidade_destinacao", rotulo: "Destinação da unidade", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "lista", origem: "projeto", obrigatorio: true },
+  { id: "unidade_destinacao", rotulo: "Destinação da unidade", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "lista", origem: "projeto", obrigatorio: true, valores: ["residencial", "comercial", "misto", "industrial"] },
   { id: "unidade_area_coberta_padrao", rotulo: "Área coberta de padrão (coluna 20)", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "area_m2", origem: "projeto", obrigatorio: true },
   { id: "unidade_area_descoberta", rotulo: "Área coberta de padrão diferente ou descoberta (coluna 21)", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "area_m2", origem: "projeto", obrigatorio: false },
   { id: "unidade_area_privativa_total", rotulo: "Área privativa total (coluna 23)", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "area_m2", origem: "calculado", obrigatorio: true },
@@ -75508,10 +75509,10 @@ const DC_CAMPOS = [
   { id: "unidade_vaga_comprimento", rotulo: "Comprimento da vaga", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "numero_br", origem: "projeto", obrigatorio: false },
   { id: "unidade_vaga_area", rotulo: "Área da vaga", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "area_m2", origem: "calculado", obrigatorio: false },
   { id: "unidade_quantidade_identicas", rotulo: "Quantidade de unidades idênticas", tipos: ["incorporacao"], nivel: "unidade", formato: "numero_br", origem: "escritorio", obrigatorio: true },
-  { id: "unidade_sub_rogada", rotulo: "Unidade dada em pagamento do terreno", tipos: ["incorporacao"], nivel: "unidade", formato: "lista", origem: "escritorio", obrigatorio: true },
+  { id: "unidade_sub_rogada", rotulo: "Unidade dada em pagamento do terreno", tipos: ["incorporacao"], nivel: "unidade", formato: "sim_nao", origem: "escritorio", obrigatorio: true, valores: ["sim", "nao"] },
   { id: "confrontacoes_area_comum", rotulo: "Confrontações da área comum do condomínio", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "texto", origem: "projeto", obrigatorio: true },
-  { id: "pessoa_papel", rotulo: "Papel da pessoa no processo", tipos: ["incorporacao","instituicao"], nivel: "pessoa", formato: "lista", origem: "documento_cliente", obrigatorio: true },
-  { id: "pessoa_tipo", rotulo: "Pessoa física ou jurídica", tipos: ["incorporacao","instituicao"], nivel: "pessoa", formato: "lista", origem: "documento_cliente", obrigatorio: true },
+  { id: "pessoa_papel", rotulo: "Papel da pessoa no processo", tipos: ["incorporacao","instituicao"], nivel: "pessoa", formato: "lista", origem: "documento_cliente", obrigatorio: true, valores: ["proprietario", "incorporador", "procurador"] },
+  { id: "pessoa_tipo", rotulo: "Pessoa física ou jurídica", tipos: ["incorporacao","instituicao"], nivel: "pessoa", formato: "lista", origem: "documento_cliente", obrigatorio: true, valores: ["pessoa_juridica", "pessoa_fisica"] },
   { id: "pessoa_nome", rotulo: "Nome ou razão social", tipos: ["incorporacao","instituicao"], nivel: "pessoa", formato: "texto", origem: "documento_cliente", obrigatorio: true },
   { id: "pessoa_cpf_cnpj", rotulo: "CPF ou CNPJ", tipos: ["incorporacao","instituicao"], nivel: "pessoa", formato: "cpf_cnpj", origem: "documento_cliente", obrigatorio: true },
   { id: "pessoa_qualificacao", rotulo: "Qualificação completa para as peças", tipos: ["incorporacao","instituicao"], nivel: "pessoa", formato: "texto", origem: "documento_cliente", obrigatorio: true },
@@ -75523,25 +75524,45 @@ const DC_CAMPOS = [
   { id: "rt_registro", rotulo: "Registro profissional (CAU ou CREA)", tipos: ["incorporacao","instituicao"], nivel: "pessoa", formato: "texto", origem: "documento_cliente", obrigatorio: true },
   { id: "rt_rrt_art", rotulo: "Número do RRT ou da ART", tipos: ["incorporacao","instituicao"], nivel: "pessoa", formato: "texto", origem: "documento_cliente", obrigatorio: true },
   { id: "rt_endereco", rotulo: "Endereço do responsável técnico", tipos: ["incorporacao","instituicao"], nivel: "pessoa", formato: "texto", origem: "documento_cliente", obrigatorio: false },
-  { id: "eh_incorporacao", rotulo: "Fluxo é incorporação", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "lista", origem: "calculado", obrigatorio: true },
-  { id: "eh_instituicao", rotulo: "Fluxo é instituição", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "lista", origem: "calculado", obrigatorio: true },
-  { id: "tem_vagas", rotulo: "O empreendimento tem vagas de garagem", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "lista", origem: "calculado", obrigatorio: true },
+  { id: "eh_incorporacao", rotulo: "Fluxo é incorporação", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "sim_nao", origem: "calculado", obrigatorio: true, valores: ["sim", "nao"] },
+  { id: "eh_instituicao", rotulo: "Fluxo é instituição", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "sim_nao", origem: "calculado", obrigatorio: true, valores: ["sim", "nao"] },
+  { id: "tem_vagas", rotulo: "O empreendimento tem vagas de garagem", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "sim_nao", origem: "calculado", obrigatorio: true, valores: ["sim", "nao"] },
   { id: "proprietarios_quantidade", rotulo: "Quantidade de titulares do domínio", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "numero_br", origem: "documento_cliente", obrigatorio: true },
-  { id: "unidade_tem_vaga", rotulo: "A unidade tem vaga vinculada", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "lista", origem: "projeto", obrigatorio: true },
+  { id: "unidade_tem_vaga", rotulo: "A unidade tem vaga vinculada", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "sim_nao", origem: "projeto", obrigatorio: true, valores: ["sim", "nao"] },
   { id: "unidade_area_comum_coberta_padrao", rotulo: "Área de divisão proporcional coberta padrão (coluna 32)", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "area_m2", origem: "calculado", obrigatorio: true },
   { id: "unidade_fracao_m2", rotulo: "Fração ideal do terreno em m²", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "fracao_m2", origem: "calculado", obrigatorio: true },
-  { id: "pessoa_pj", rotulo: "Titular é pessoa jurídica", tipos: ["incorporacao","instituicao"], nivel: "pessoa", formato: "lista", origem: "calculado", obrigatorio: true },
-  { id: "pessoa_pf", rotulo: "Titular é pessoa física", tipos: ["incorporacao","instituicao"], nivel: "pessoa", formato: "lista", origem: "calculado", obrigatorio: true },
+  { id: "pessoa_pj", rotulo: "Titular é pessoa jurídica", tipos: ["incorporacao","instituicao"], nivel: "pessoa", formato: "sim_nao", origem: "calculado", obrigatorio: true, valores: ["sim", "nao"] },
+  { id: "pessoa_pf", rotulo: "Titular é pessoa física", tipos: ["incorporacao","instituicao"], nivel: "pessoa", formato: "sim_nao", origem: "calculado", obrigatorio: true, valores: ["sim", "nao"] },
   { id: "pessoa_natureza_juridica", rotulo: "Natureza jurídica da sociedade", tipos: ["incorporacao","instituicao"], nivel: "pessoa", formato: "texto", origem: "documento_cliente", obrigatorio: false },
   { id: "pessoa_nacionalidade", rotulo: "Nacionalidade", tipos: ["incorporacao","instituicao"], nivel: "pessoa", formato: "texto", origem: "documento_cliente", obrigatorio: false },
-  { id: "pessoa_estado_civil", rotulo: "Estado civil", tipos: ["incorporacao","instituicao"], nivel: "pessoa", formato: "texto", origem: "documento_cliente", obrigatorio: false },
-  { id: "pessoa_regime_bens", rotulo: "Regime de bens", tipos: ["incorporacao","instituicao"], nivel: "pessoa", formato: "texto", origem: "documento_cliente", obrigatorio: false },
+  { id: "pessoa_estado_civil", rotulo: "Estado civil", tipos: ["incorporacao","instituicao"], nivel: "pessoa", formato: "lista", origem: "documento_cliente", obrigatorio: false, valores: ["solteiro", "casado", "uniao_estavel", "divorciado", "separado", "viuvo"] },
+  { id: "pessoa_regime_bens", rotulo: "Regime de bens", tipos: ["incorporacao","instituicao"], nivel: "pessoa", formato: "lista", origem: "documento_cliente", obrigatorio: false, valores: ["comunhao_parcial", "comunhao_universal", "separacao_convencional", "separacao_obrigatoria", "participacao_aquestos"] },
   { id: "pessoa_profissao", rotulo: "Profissão", tipos: ["incorporacao","instituicao"], nivel: "pessoa", formato: "texto", origem: "documento_cliente", obrigatorio: false },
   { id: "pessoa_rg", rotulo: "RG e órgão expedidor", tipos: ["incorporacao","instituicao"], nivel: "pessoa", formato: "texto", origem: "documento_cliente", obrigatorio: false },
   { id: "pessoa_fracao_titularidade", rotulo: "Fração de titularidade do imóvel", tipos: ["incorporacao","instituicao"], nivel: "pessoa", formato: "fracao", origem: "matricula", obrigatorio: false },
   { id: "conjuge_nome", rotulo: "Nome do cônjuge", tipos: ["incorporacao","instituicao"], nivel: "pessoa", formato: "texto", origem: "documento_cliente", obrigatorio: false },
   { id: "conjuge_cpf", rotulo: "CPF do cônjuge", tipos: ["incorporacao","instituicao"], nivel: "pessoa", formato: "cpf_cnpj", origem: "documento_cliente", obrigatorio: false },
   { id: "conjuge_rg", rotulo: "RG do cônjuge", tipos: ["incorporacao","instituicao"], nivel: "pessoa", formato: "texto", origem: "documento_cliente", obrigatorio: false },
+  { id: "prazo_carencia_existe", rotulo: "Há prazo de carência", tipos: ["incorporacao"], nivel: "conjunto", formato: "sim_nao", origem: "calculado", obrigatorio: true, valores: ["sim", "nao"] },
+  { id: "tem_forro", rotulo: "A edificação tem forro", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "sim_nao", origem: "projeto", obrigatorio: true, valores: ["sim", "nao"] },
+  { id: "tem_escada", rotulo: "A edificação tem escada", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "sim_nao", origem: "projeto", obrigatorio: true, valores: ["sim", "nao"] },
+  { id: "pe_direito_livre", rotulo: "Pé-direito livre", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "numero_br", origem: "projeto", obrigatorio: false },
+  { id: "vao_livre_estrutura", rotulo: "Vão livre entre pilares", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "numero_br", origem: "projeto", obrigatorio: false },
+  { id: "piso_capacidade_carga", rotulo: "Capacidade de carga do piso em t/m²", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "numero_br", origem: "projeto", obrigatorio: false },
+  { id: "md_fundacoes", rotulo: "Memorial — fundações", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "texto", origem: "projeto", obrigatorio: true },
+  { id: "md_impermeabilizacao", rotulo: "Memorial — impermeabilização", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "texto", origem: "projeto", obrigatorio: true },
+  { id: "md_estrutura", rotulo: "Memorial — estrutura", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "texto", origem: "projeto", obrigatorio: true },
+  { id: "md_fechamento", rotulo: "Memorial — fechamento e paredes", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "texto", origem: "projeto", obrigatorio: true },
+  { id: "md_piso", rotulo: "Memorial — piso", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "texto", origem: "projeto", obrigatorio: true },
+  { id: "md_cobertura", rotulo: "Memorial — cobertura", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "texto", origem: "projeto", obrigatorio: true },
+  { id: "md_esquadrias", rotulo: "Memorial — esquadrias e portões", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "texto", origem: "projeto", obrigatorio: true },
+  { id: "md_acabamentos_internos", rotulo: "Memorial — revestimentos e acabamentos internos", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "texto", origem: "projeto", obrigatorio: true },
+  { id: "md_forro", rotulo: "Memorial — forro", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "texto", origem: "projeto", obrigatorio: false },
+  { id: "md_eletrica", rotulo: "Memorial — instalações elétricas", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "texto", origem: "projeto", obrigatorio: true },
+  { id: "md_hidraulica", rotulo: "Memorial — instalações hidráulicas e sanitárias", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "texto", origem: "projeto", obrigatorio: true },
+  { id: "md_incendio", rotulo: "Memorial — prevenção e combate a incêndio", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "texto", origem: "projeto", obrigatorio: true },
+  { id: "md_pintura", rotulo: "Memorial — pintura", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "texto", origem: "projeto", obrigatorio: true },
+  { id: "md_areas_externas", rotulo: "Memorial — áreas de uso comum externas", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "texto", origem: "projeto", obrigatorio: true },
 ];
 const dcSemAcento = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 // O modelo que o serviço fechado sugere, pelo que está escrito no orçamento
@@ -76268,7 +76289,15 @@ const FC_OPCOES = {
     ["separacao_obrigatoria", "Separação obrigatória de bens"], ["participacao_aquestos", "Participação final nos aquestos"]],
 };
 // marcadores das peças, calculados (não aparecem na ficha)
-const FC_DERIVADOS = ["eh_incorporacao", "eh_instituicao", "tem_vagas", "pessoa_pj", "pessoa_pf"];
+const FC_DERIVADOS = ["eh_incorporacao", "eh_instituicao", "tem_vagas", "pessoa_pj", "pessoa_pf", "prazo_carencia_existe"];
+// rótulo de um valor de lista que não tem rótulo próprio em FC_OPCOES
+const FC_ROTULOS = { incorporacao: "Incorporação", instituicao: "Instituição", proprietario: "Proprietário", administracao: "Administração", empreitada: "Empreitada" };
+function fcOpcoesDoCampo(c) {
+  if (FC_OPCOES[c.id]) return FC_OPCOES[c.id];
+  if (c.formato === "sim_nao") return FC_SIM_NAO;
+  if (Array.isArray(c.valores) && c.valores.length) return c.valores.map((v) => [v, FC_ROTULOS[v] || String(v).charAt(0).toUpperCase() + String(v).slice(1).replace(/_/g, " ")]);
+  return null;
+}
 // campos que só valem em certos casos
 function fcCampoAparece(id, valor) {
   const pj = valor("pessoa_tipo") === "pessoa_juridica", pf = valor("pessoa_tipo") === "pessoa_fisica";
@@ -76278,6 +76307,7 @@ function fcCampoAparece(id, valor) {
   if (/^conjuge_/.test(id)) return !pj && ["casado", "uniao_estavel"].includes(valor("pessoa_estado_civil"));
   if (/^representante_/.test(id)) return !pf;
   if (id === "pessoa_fracao_titularidade") return Number(valor("proprietarios_quantidade")) > 1;
+  if (id === "md_forro") return valor("tem_forro") === "sim";
   return true;
 }
 function fcCampoDaUnidadeAparece(id, valor) {
@@ -76292,18 +76322,22 @@ const FC_SECOES = [
   { k: "incorporacao", titulo: "Incorporação e custos", ids: ["regime_construcao", "prazo_carencia", "tem_permuta", "tem_patrimonio_afetacao", "padrao_acabamento", "projeto_padrao_nbr",
     "cub_sindicato", "cub_mes", "cub_valor", "area_equivalente_global", "custo_basico_global", "emolumentos_cartoriais", "custo_projeto_arquitetonico", "custo_projeto_estrutural",
     "custo_global", "custo_unitario", "vagas_area_comum", "vagas_acessorias_unidade"] },
+  { k: "memorial", titulo: "Memorial descritivo da obra", ids: ["tem_escada", "tem_forro", "pe_direito_livre", "vao_livre_estrutura", "piso_capacidade_carga", "md_fundacoes",
+    "md_impermeabilizacao", "md_estrutura", "md_fechamento", "md_piso", "md_cobertura", "md_esquadrias", "md_acabamentos_internos", "md_forro", "md_eletrica",
+    "md_hidraulica", "md_incendio", "md_pintura", "md_areas_externas"] },
   { k: "titular", titulo: "Titular do imóvel", ids: ["proprietarios_quantidade", "pessoa_tipo", "pessoa_papel", "pessoa_nome", "pessoa_cpf_cnpj", "pessoa_natureza_juridica",
     "pessoa_nacionalidade", "pessoa_estado_civil", "pessoa_regime_bens", "pessoa_profissao", "pessoa_rg", "pessoa_fracao_titularidade", "pessoa_qualificacao", "pessoa_endereco",
     "representante_nome", "representante_cpf", "representante_residencia", "conjuge_nome", "conjuge_cpf", "conjuge_rg"] },
   { k: "rt", titulo: "Responsável técnico", ids: ["rt_nome", "rt_registro", "rt_rrt_art", "rt_endereco"] },
   { k: "pecas", titulo: "Peças e protocolo", ids: ["forma_instrumento", "cidade_assinatura", "data_assinatura", "total_folhas_nbr", "prenotacao_data", "prenotacao_prazo"] },
 ];
-const FC_TEXTO_LONGO = ["descricao_terreno", "confrontacoes_terreno", "confrontacoes_area_comum", "pessoa_qualificacao", "unidade_composicao", "unidade_confrontacoes"];
+const FC_TEXTO_LONGO = ["md_fundacoes", "md_impermeabilizacao", "md_estrutura", "md_fechamento", "md_piso", "md_cobertura", "md_esquadrias", "md_acabamentos_internos",
+  "md_forro", "md_eletrica", "md_hidraulica", "md_incendio", "md_pintura", "md_areas_externas", "descricao_terreno", "confrontacoes_terreno", "confrontacoes_area_comum", "pessoa_qualificacao", "unidade_composicao", "unidade_confrontacoes"];
 const FC_NUMERICOS = ["area_m2", "numero_br", "fracao", "fracao_m2", "percentual", "moeda"];
 const FC_FONTES = { voce: "", projeto: "do projeto", cadastro: "do cadastro", escritorio: "do escritório", calculado: "calculado", modelo: "do serviço" };
 
 // "Digite o nome…": mantém siglas (CEP, RRT) como estão
-const fcDica = (rotulo) => "Digite " + (/^[A-ZÀ-Ý]{2}/.test(rotulo) ? rotulo : rotulo.charAt(0).toLowerCase() + rotulo.slice(1));
+const fcDica = (rotulo) => /^Memorial — /.test(rotulo) ? "Descreva " + rotulo.replace(/^Memorial — /, "") : "Digite " + (/^[A-ZÀ-Ý]{2}/.test(rotulo) ? rotulo : rotulo.charAt(0).toLowerCase() + rotulo.slice(1));
 const fcSemAcento = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 const fcChave = (n) => fcSemAcento(n).replace(/\d+/g, (d) => String(parseInt(d, 10))).replace(/\s+/g, " ").trim();
 const fcDigitos = (s) => String(s || "").replace(/\D/g, "");
@@ -76461,6 +76495,7 @@ function fcMontar({ ficha, sugestoes, modeloId }) {
   const tv = (x) => ({ valor: x ? "sim" : "nao", fonte: "calculado" });
   conj.eh_incorporacao = tv(modeloId === "incorporacao"); conj.eh_instituicao = tv(modeloId === "instituicao");
   conj.pessoa_pj = tv(val(conj, "pessoa_tipo") === "pessoa_juridica"); conj.pessoa_pf = tv(val(conj, "pessoa_tipo") === "pessoa_fisica");
+  conj.prazo_carencia_existe = tv(!!val(conj, "prazo_carencia"));
   conj.tem_vagas = tv(unidades.some((u) => val(u.campos, "unidade_tem_vaga") === "sim") || (num(conj, "vagas_total") || 0) > 0);
   if (num(conj, "proprietarios_quantidade") === 1) calc(conj, "pessoa_fracao_titularidade", 1);
   const eq = num(conj, "area_equivalente_global"), cub = num(conj, "cub_valor");
@@ -76597,7 +76632,7 @@ function FichaDoCondominio({ orc, cliente, escritorio, podeEditar, isMobile }) {
     const texto = digitado !== undefined ? digitado : fcFormatar(atual && atual.valor, c.formato);
     const fonte = digitado !== undefined ? "" : (atual && FC_FONTES[atual.fonte]) || "";
     const longo = FC_TEXTO_LONGO.includes(c.id);
-    const ops = FC_OPCOES[c.id];
+    const ops = fcOpcoesDoCampo(c);
     const vazio = !String(texto || "").trim();
     const borda = c.obrigatorio && vazio ? "1px solid #f59e0b" : inp.border;
     return (

@@ -26,7 +26,15 @@ const FC_OPCOES = {
     ["separacao_obrigatoria", "Separação obrigatória de bens"], ["participacao_aquestos", "Participação final nos aquestos"]],
 };
 // marcadores das peças, calculados (não aparecem na ficha)
-const FC_DERIVADOS = ["eh_incorporacao", "eh_instituicao", "tem_vagas", "pessoa_pj", "pessoa_pf"];
+const FC_DERIVADOS = ["eh_incorporacao", "eh_instituicao", "tem_vagas", "pessoa_pj", "pessoa_pf", "prazo_carencia_existe"];
+// rótulo de um valor de lista que não tem rótulo próprio em FC_OPCOES
+const FC_ROTULOS = { incorporacao: "Incorporação", instituicao: "Instituição", proprietario: "Proprietário", administracao: "Administração", empreitada: "Empreitada" };
+function fcOpcoesDoCampo(c) {
+  if (FC_OPCOES[c.id]) return FC_OPCOES[c.id];
+  if (c.formato === "sim_nao") return FC_SIM_NAO;
+  if (Array.isArray(c.valores) && c.valores.length) return c.valores.map((v) => [v, FC_ROTULOS[v] || String(v).charAt(0).toUpperCase() + String(v).slice(1).replace(/_/g, " ")]);
+  return null;
+}
 // campos que só valem em certos casos
 function fcCampoAparece(id, valor) {
   const pj = valor("pessoa_tipo") === "pessoa_juridica", pf = valor("pessoa_tipo") === "pessoa_fisica";
@@ -36,6 +44,7 @@ function fcCampoAparece(id, valor) {
   if (/^conjuge_/.test(id)) return !pj && ["casado", "uniao_estavel"].includes(valor("pessoa_estado_civil"));
   if (/^representante_/.test(id)) return !pf;
   if (id === "pessoa_fracao_titularidade") return Number(valor("proprietarios_quantidade")) > 1;
+  if (id === "md_forro") return valor("tem_forro") === "sim";
   return true;
 }
 function fcCampoDaUnidadeAparece(id, valor) {
@@ -50,18 +59,22 @@ const FC_SECOES = [
   { k: "incorporacao", titulo: "Incorporação e custos", ids: ["regime_construcao", "prazo_carencia", "tem_permuta", "tem_patrimonio_afetacao", "padrao_acabamento", "projeto_padrao_nbr",
     "cub_sindicato", "cub_mes", "cub_valor", "area_equivalente_global", "custo_basico_global", "emolumentos_cartoriais", "custo_projeto_arquitetonico", "custo_projeto_estrutural",
     "custo_global", "custo_unitario", "vagas_area_comum", "vagas_acessorias_unidade"] },
+  { k: "memorial", titulo: "Memorial descritivo da obra", ids: ["tem_escada", "tem_forro", "pe_direito_livre", "vao_livre_estrutura", "piso_capacidade_carga", "md_fundacoes",
+    "md_impermeabilizacao", "md_estrutura", "md_fechamento", "md_piso", "md_cobertura", "md_esquadrias", "md_acabamentos_internos", "md_forro", "md_eletrica",
+    "md_hidraulica", "md_incendio", "md_pintura", "md_areas_externas"] },
   { k: "titular", titulo: "Titular do imóvel", ids: ["proprietarios_quantidade", "pessoa_tipo", "pessoa_papel", "pessoa_nome", "pessoa_cpf_cnpj", "pessoa_natureza_juridica",
     "pessoa_nacionalidade", "pessoa_estado_civil", "pessoa_regime_bens", "pessoa_profissao", "pessoa_rg", "pessoa_fracao_titularidade", "pessoa_qualificacao", "pessoa_endereco",
     "representante_nome", "representante_cpf", "representante_residencia", "conjuge_nome", "conjuge_cpf", "conjuge_rg"] },
   { k: "rt", titulo: "Responsável técnico", ids: ["rt_nome", "rt_registro", "rt_rrt_art", "rt_endereco"] },
   { k: "pecas", titulo: "Peças e protocolo", ids: ["forma_instrumento", "cidade_assinatura", "data_assinatura", "total_folhas_nbr", "prenotacao_data", "prenotacao_prazo"] },
 ];
-const FC_TEXTO_LONGO = ["descricao_terreno", "confrontacoes_terreno", "confrontacoes_area_comum", "pessoa_qualificacao", "unidade_composicao", "unidade_confrontacoes"];
+const FC_TEXTO_LONGO = ["md_fundacoes", "md_impermeabilizacao", "md_estrutura", "md_fechamento", "md_piso", "md_cobertura", "md_esquadrias", "md_acabamentos_internos",
+  "md_forro", "md_eletrica", "md_hidraulica", "md_incendio", "md_pintura", "md_areas_externas", "descricao_terreno", "confrontacoes_terreno", "confrontacoes_area_comum", "pessoa_qualificacao", "unidade_composicao", "unidade_confrontacoes"];
 const FC_NUMERICOS = ["area_m2", "numero_br", "fracao", "fracao_m2", "percentual", "moeda"];
 const FC_FONTES = { voce: "", projeto: "do projeto", cadastro: "do cadastro", escritorio: "do escritório", calculado: "calculado", modelo: "do serviço" };
 
 // "Digite o nome…": mantém siglas (CEP, RRT) como estão
-const fcDica = (rotulo) => "Digite " + (/^[A-ZÀ-Ý]{2}/.test(rotulo) ? rotulo : rotulo.charAt(0).toLowerCase() + rotulo.slice(1));
+const fcDica = (rotulo) => /^Memorial — /.test(rotulo) ? "Descreva " + rotulo.replace(/^Memorial — /, "") : "Digite " + (/^[A-ZÀ-Ý]{2}/.test(rotulo) ? rotulo : rotulo.charAt(0).toLowerCase() + rotulo.slice(1));
 const fcSemAcento = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 const fcChave = (n) => fcSemAcento(n).replace(/\d+/g, (d) => String(parseInt(d, 10))).replace(/\s+/g, " ").trim();
 const fcDigitos = (s) => String(s || "").replace(/\D/g, "");
@@ -219,6 +232,7 @@ function fcMontar({ ficha, sugestoes, modeloId }) {
   const tv = (x) => ({ valor: x ? "sim" : "nao", fonte: "calculado" });
   conj.eh_incorporacao = tv(modeloId === "incorporacao"); conj.eh_instituicao = tv(modeloId === "instituicao");
   conj.pessoa_pj = tv(val(conj, "pessoa_tipo") === "pessoa_juridica"); conj.pessoa_pf = tv(val(conj, "pessoa_tipo") === "pessoa_fisica");
+  conj.prazo_carencia_existe = tv(!!val(conj, "prazo_carencia"));
   conj.tem_vagas = tv(unidades.some((u) => val(u.campos, "unidade_tem_vaga") === "sim") || (num(conj, "vagas_total") || 0) > 0);
   if (num(conj, "proprietarios_quantidade") === 1) calc(conj, "pessoa_fracao_titularidade", 1);
   const eq = num(conj, "area_equivalente_global"), cub = num(conj, "cub_valor");
@@ -355,7 +369,7 @@ function FichaDoCondominio({ orc, cliente, escritorio, podeEditar, isMobile }) {
     const texto = digitado !== undefined ? digitado : fcFormatar(atual && atual.valor, c.formato);
     const fonte = digitado !== undefined ? "" : (atual && FC_FONTES[atual.fonte]) || "";
     const longo = FC_TEXTO_LONGO.includes(c.id);
-    const ops = FC_OPCOES[c.id];
+    const ops = fcOpcoesDoCampo(c);
     const vazio = !String(texto || "").trim();
     const borda = c.obrigatorio && vazio ? "1px solid #f59e0b" : inp.border;
     return (

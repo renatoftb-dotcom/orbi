@@ -108,6 +108,12 @@ teste("campos novos: marcadores, vaga por unidade, cônjuge, frações em m² e 
   assert.strictEqual(m.conj.proprietarios_quantidade.valor, 1);
   assert.strictEqual(m.conj.pessoa_fracao_titularidade.valor, 1);
   assert.ok(!F.fcCamposDoModelo("instituicao").some((c) => c.id === "pessoa_pj"));
+  assert.ok(F.fcCamposDoModelo("instituicao").some((c) => c.id === "md_fundacoes"));
+  assert.ok(!F.fcCamposDoModelo("incorporacao").some((c) => c.id === "prazo_carencia_existe"));
+  assert.strictEqual(F.fcMontar({ ficha: { campos: { prazo_carencia: "01/06/2027" } }, sugestoes: sug, modeloId: "incorporacao" }).conj.prazo_carencia_existe.valor, "sim");
+  assert.strictEqual(m.conj.prazo_carencia_existe.valor, "nao");
+  // a lista de valores vem do JSON do agente
+  assert.deepStrictEqual(F.DC_CAMPOS.find((c) => c.id === "forma_instrumento").valores, ["escritura_publica", "instrumento_particular"]);
   let c = F.fcConferir(m, "instituicao");
   const r = (id) => c.regras.find((x) => x.id === id);
   assert.strictEqual(r("fracoes_m2_somam_terreno").ok, true);
