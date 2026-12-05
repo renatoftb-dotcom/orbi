@@ -110,6 +110,12 @@ function orcDividirIgual(n, total) {
 }
 
 // N parcelas iguais, uma por mês a partir de hoje (ou de `hoje`, AAAA-MM-DD).
+// Só um serviço avulso, dividido em etapas de pagamento (entrada, conclusão…):
+// o pagamento é nessas etapas, sem as modalidades de parcelamento/desconto.
+function orcSoEtapasDoServico(incluiArq, incluiEng, incluiMarc, listaDiv) {
+  const l = listaDiv || [];
+  return !incluiArq && !incluiEng && !incluiMarc && l.length === 1 && Array.isArray(l[0].etapasPgto) && l[0].etapasPgto.length > 0;
+}
 // O % da linha Total da tabela por etapa: o da arquitetura; sem arquitetura,
 // o da divisão do serviço avulso (100%), ou "—".
 function orcPctDoTotal(incluiArq, pctTotal, listaDiv) {
@@ -3315,7 +3321,7 @@ function ModalConfirmarGanho({ orc, onClose, onConfirmar, indiceVersao, aoTrocar
     } else {
       propAtual = (inclArq ? orcArq : 0) + (inclEng ? orcEng : 0) + (inclMarc ? orcMarc : 0);
     }
-    const descBase = opcoesOrcamento.descAntecipado;
+    const descBase = divisaoPgto ? 0 : opcoesOrcamento.descAntecipado;
     const qtdBase  = Math.max(1, parseInt(opcoesOrcamento.qtdParcelado) || 1);
     const totalCalc = Math.round(propAtual * (1 - descBase/100) * 100) / 100;
     descAplicadoRef.current = descBase;
@@ -3335,7 +3341,7 @@ function ModalConfirmarGanho({ orc, onClose, onConfirmar, indiceVersao, aoTrocar
     // As edições manuais posteriores (marcar/desmarcar, editar valor) preservam o desconto atual.
     if (!etapasInicializadasRef.current && etapas.length > 0) {
       etapasInicializadasRef.current = true;
-      const descBase = opcoesOrcamento.descAntecipado;
+      const descBase = divisaoPgto ? 0 : opcoesOrcamento.descAntecipado;
       const qtdBase  = Math.max(1, parseInt(opcoesOrcamento.qtdParcelado) || 1);
       const novoTotal = Math.round(propAtual * (1 - descBase/100) * 100) / 100;
       descAplicadoRef.current = descBase;
@@ -5696,8 +5702,10 @@ function BlocoFormaPagamentoView({ formaPagamento, valorArq, valorEng, incluiArq
     if (!temIso) valorTotal = (incluiArq ? valorArq : 0) + (incluiEng ? valorEng : 0) + (incluiMarc ? valorMarc : 0) + valorDiv;
 
     // Decide quais cards aparecer
-    const mostraEtapaUnica   = qtdEtapasMostradas >= 1; // etapa a etapa sempre aparece (≥1)
-    const mostraEtapasCompletas = qtdEtapasMostradas >= 2;
+    // serviço dividido em etapas de pagamento: paga-se nelas, sem modalidades
+    const soEtapasServico = orcSoEtapasDoServico(incluiArq, incluiEng, incluiMarc, listaDiv);
+    const mostraEtapaUnica   = qtdEtapasMostradas >= 1 && !soEtapasServico; // etapa a etapa sempre aparece (≥1)
+    const mostraEtapasCompletas = qtdEtapasMostradas >= 2 && !soEtapasServico;
 
     // Detecta se Antecipado está marcado (na lista geral de formas)
     const temAntecipadoMarcado = formas.includes('antecipado');
@@ -5786,6 +5794,11 @@ function BlocoFormaPagamentoView({ formaPagamento, valorArq, valorEng, incluiArq
           </div>
         </div>
 
+        {soEtapasServico && (
+          <div data-vk-bfp-so-etapas="1" style={{ fontSize: 12.5, color: '#4b5563', marginBottom: 8 }}>
+            Pagamento em {qtdEtapasMostradas} {qtdEtapasMostradas === 1 ? 'etapa' : 'etapas'}, conforme a tabela acima.
+          </div>
+        )}
         {/* Cards de oferta — Patch 1
             Renderiza um helper pra cada card. */}
         {(mostraEtapaUnica || mostraEtapasCompletas) && (
@@ -6408,8 +6421,9 @@ function EtapaFormaPagamento({
 
     // Patch: decide quais blocos de configuração mostrar baseado na quantidade
     // de etapas que vão aparecer pro cliente. Espelha a lógica do Preview.
-    const mostraEtapaUnica       = qtdEtapasMostradas >= 1;
-    const mostraEtapasCompletas  = qtdEtapasMostradas >= 2;
+    const soEtapasServico        = orcSoEtapasDoServico(incluiArq, incluiEng, incluiMarc, listaDiv);
+    const mostraEtapaUnica       = qtdEtapasMostradas >= 1 && !soEtapasServico;
+    const mostraEtapasCompletas  = qtdEtapasMostradas >= 2 && !soEtapasServico;
     // Quando só 1 etapa marcada, o "Contratação etapa a etapa" mostra o valor
     // concreto dela. Quando 2+, esconde o resumo (varia por etapa).
     const mostraResumoEtapaUnica = qtdEtapasMostradas === 1;
@@ -6595,9 +6609,15 @@ function EtapaFormaPagamento({
           </div>
         </div>
 
+        {soEtapasServico ? (
+          <div data-vk-fp-so-etapas="1" style={{ marginTop: 16, marginBottom: 8, fontSize: 13, color: '#4b5563', lineHeight: 1.5 }}>
+            O cliente paga nas etapas acima, sem parcelamento nem desconto. Para oferecer parcelamento, clique em "Não dividir".
+          </div>
+        ) : (
         <div style={{ marginTop: 16, marginBottom: 8, fontSize: 13, color: '#6b7280', lineHeight: 1.5 }}>
           Como o cliente pode contratar? <span style={{ color: '#9ca3af' }}>Configure as modalidades. Mostradas conforme a quantidade de etapas selecionadas.</span>
         </div>
+        )}
 
         {/* BLOCO 1: Contratação etapa a etapa (5%/2x default).
             Aparece sempre que há ≥1 etapa marcada. Quando há SÓ 1, mostra
