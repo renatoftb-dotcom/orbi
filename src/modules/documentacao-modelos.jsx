@@ -196,6 +196,8 @@ const DC_CAMPOS = [
   { id: "unidade_fracao_m2", rotulo: "Fração ideal do terreno em m²", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "fracao_m2", origem: "calculado", obrigatorio: true },
   { id: "pessoa_pj", rotulo: "Titular é pessoa jurídica", tipos: ["incorporacao","instituicao"], nivel: "pessoa", formato: "sim_nao", origem: "calculado", obrigatorio: true, valores: ["sim", "nao"] },
   { id: "pessoa_pf", rotulo: "Titular é pessoa física", tipos: ["incorporacao","instituicao"], nivel: "pessoa", formato: "sim_nao", origem: "calculado", obrigatorio: true, valores: ["sim", "nao"] },
+  { id: "pessoa_feminino", rotulo: "Titular do sexo feminino", tipos: ["incorporacao","instituicao"], nivel: "pessoa", formato: "sim_nao", origem: "documento_cliente", obrigatorio: false, valores: ["sim", "nao"] },
+  { id: "conjuge_feminino", rotulo: "Cônjuge do sexo feminino", tipos: ["incorporacao","instituicao"], nivel: "pessoa", formato: "sim_nao", origem: "documento_cliente", obrigatorio: false, valores: ["sim", "nao"] },
   { id: "pessoa_natureza_juridica", rotulo: "Natureza jurídica da sociedade", tipos: ["incorporacao","instituicao"], nivel: "pessoa", formato: "texto", origem: "documento_cliente", obrigatorio: false },
   { id: "pessoa_nacionalidade", rotulo: "Nacionalidade", tipos: ["incorporacao","instituicao"], nivel: "pessoa", formato: "texto", origem: "documento_cliente", obrigatorio: false },
   { id: "pessoa_estado_civil", rotulo: "Estado civil", tipos: ["incorporacao","instituicao"], nivel: "pessoa", formato: "lista", origem: "documento_cliente", obrigatorio: false, valores: ["solteiro", "casado", "uniao_estavel", "divorciado", "separado", "viuvo"] },

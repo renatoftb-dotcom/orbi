@@ -39,7 +39,7 @@ function fcOpcoesDoCampo(c) {
 function fcCampoAparece(id, valor) {
   const pj = valor("pessoa_tipo") === "pessoa_juridica", pf = valor("pessoa_tipo") === "pessoa_fisica";
   if (id === "pessoa_natureza_juridica") return !pf;
-  if (["pessoa_nacionalidade", "pessoa_estado_civil", "pessoa_profissao", "pessoa_rg"].includes(id)) return !pj;
+  if (["pessoa_nacionalidade", "pessoa_estado_civil", "pessoa_profissao", "pessoa_rg", "pessoa_feminino"].includes(id)) return !pj;
   if (id === "pessoa_regime_bens") return !pj && ["casado", "uniao_estavel"].includes(valor("pessoa_estado_civil"));
   if (/^conjuge_/.test(id)) return !pj && ["casado", "uniao_estavel"].includes(valor("pessoa_estado_civil"));
   if (/^representante_/.test(id)) return !pf;
@@ -62,9 +62,9 @@ const FC_SECOES = [
   { k: "memorial", titulo: "Memorial descritivo da obra", ids: ["tem_escada", "tem_forro", "pe_direito_livre", "vao_livre_estrutura", "piso_capacidade_carga", "md_fundacoes",
     "md_impermeabilizacao", "md_estrutura", "md_fechamento", "md_piso", "md_cobertura", "md_esquadrias", "md_acabamentos_internos", "md_forro", "md_eletrica",
     "md_hidraulica", "md_incendio", "md_pintura", "md_areas_externas"] },
-  { k: "titular", titulo: "Titular do imóvel", ids: ["proprietarios_quantidade", "pessoa_tipo", "pessoa_papel", "pessoa_nome", "pessoa_cpf_cnpj", "pessoa_natureza_juridica",
+  { k: "titular", titulo: "Titular do imóvel", ids: ["proprietarios_quantidade", "pessoa_tipo", "pessoa_papel", "pessoa_nome", "pessoa_cpf_cnpj", "pessoa_natureza_juridica", "pessoa_feminino",
     "pessoa_nacionalidade", "pessoa_estado_civil", "pessoa_regime_bens", "pessoa_profissao", "pessoa_rg", "pessoa_fracao_titularidade", "pessoa_qualificacao", "pessoa_endereco",
-    "representante_nome", "representante_cpf", "representante_residencia", "conjuge_nome", "conjuge_cpf", "conjuge_rg"] },
+    "representante_nome", "representante_cpf", "representante_residencia", "conjuge_nome", "conjuge_feminino", "conjuge_cpf", "conjuge_rg"] },
   { k: "rt", titulo: "Responsável técnico", ids: ["rt_nome", "rt_registro", "rt_rrt_art", "rt_endereco"] },
   { k: "pecas", titulo: "Peças e protocolo", ids: ["forma_instrumento", "cidade_assinatura", "data_assinatura", "total_folhas_nbr", "prenotacao_data", "prenotacao_prazo"] },
 ];
