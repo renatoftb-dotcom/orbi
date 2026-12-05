@@ -29,7 +29,7 @@ const completo = { nome_empreendimento: "Condomínio Exemplo", cartorio_ri: "Ofi
 teste("instituição: pacote na ordem, sem averbação quando a construção já está averbada", () => {
   const ctx = F.pcContexto(montar(completo), "instituicao");
   const p = F.pcPacote("instituicao", ctx);
-  assert.deepStrictEqual(p.map((x) => x.id.split(":")[0]), ["requerimento_registro_instituicao", "instrumento_instituicao", "convencao_condominio", "memorial_descritivo_geral_galpao",
+  assert.deepStrictEqual(p.map((x) => x.id.split(":")[0]), ["requerimento_registro_instituicao", "instrumento_instituicao", "convencao_condominio", "memorial_descritivo_geral",
     "memorial_descritivo_unidade", "memorial_descritivo_unidade", "memorial_descritivo_unidade", "memorial_descritivo_unidade"]);
   assert.deepStrictEqual(p.map((x) => x.numero).slice(0, 3), ["01", "02", "03"]);
   const p2 = F.pcPacote("instituicao", F.pcContexto(montar({ ...completo, construcao_averbada: "nao" }), "instituicao"));
@@ -74,6 +74,23 @@ teste("o que falta sai marcado; fecho separado com as assinaturas", () => {
   assert.ok(b.assinaturas && b.assinaturas.blocos.length >= 1);
   assert.ok(b.assinaturas.blocos[0].some((l) => /Empresa Exemplo Ltda/.test(l)));
   assert.ok(F.pcIndice(p, F.pcContexto(montar(completo), "instituicao")).includes("01 Requerimento"));
+});
+
+teste("incorporação: peças novas com qualificação, vagas sempre declaradas e memorial único", () => {
+  const ctx = F.pcContexto(montar({ ...completo, tem_patrimonio_afetacao: "sim", tem_permuta: "nao" }), "incorporacao");
+  const p = F.pcPacote("incorporacao", ctx);
+  const ids = p.map((x) => x.id.split(":")[0]);
+  assert.deepStrictEqual(ids.filter((x) => x !== "memorial_descritivo_unidade"), ["requerimento_registro_incorporacao", "memorial_incorporacao", "convencao_condominio", "memorial_descritivo_geral",
+    "declaracao_carencia", "declaracao_proprietario_unico", "declaracao_parcela_preco_permuta", "declaracao_vagas_garagem", "requerimento_patrimonio_afetacao", "ata_comissao_representantes"]);
+  const vagas = p.find((x) => x.id === "declaracao_vagas_garagem").texto;
+  assert.ok(vagas.includes("não prevê vagas de garagem"));
+  assert.ok(vagas.includes("Empresa Exemplo Ltda, sociedade empresária limitada, inscrita no CNPJ"));
+  assert.ok(p.find((x) => x.id === "memorial_incorporacao").texto.includes("É incorporadora do empreendimento Empresa Exemplo Ltda"));
+  assert.ok(p.find((x) => x.id === "memorial_incorporacao").texto.includes("NÃO HÁ PERMUTA") || p.find((x) => x.id === "memorial_incorporacao").texto.includes("Não há permuta"));
+  const md = F.pcBlocos(p.find((x) => x.id === "memorial_descritivo_geral").texto);
+  assert.ok(md.blocos.some((b) => b.tipo === "secao" && b.texto === "1. FUNDAÇÕES"));
+  assert.deepStrictEqual(F.pcPendencias(p).codigos, []);
+  assert.ok(!("memorial_descritivo_geral_galpao" in F.PC_MODELOS));
 });
 
 teste("todas as peças compilam sem sobrar chave", () => {
