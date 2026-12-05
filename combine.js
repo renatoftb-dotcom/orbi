@@ -97,6 +97,9 @@ const ORDER = [
   "pecas-condominio.jsx",
   // imovel-ia.jsx: o assistente (conversa com a IA) dentro de cada imóvel
   "imovel-ia.jsx",
+  // espaco-imovel.jsx: a aba Imóveis — pastas, arrastar documentos, conversa,
+  // diagnóstico, checklist e peças num lugar só (usa os quatro acima)
+  "espaco-imovel.jsx",
   // revisar-fechamento.jsx: revisar serviços e parcelas de um orçamento ganho
   "revisar-fechamento.jsx",
   "servico-projeto.jsx",

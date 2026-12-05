@@ -9,8 +9,7 @@
 
 const SP_ABAS = [
   { k: "orcamento", rotulo: "Orçamento" },
-  { k: "documentacao", rotulo: "Documentação" },
-  { k: "ficha", rotulo: "Ficha" },
+  { k: "imoveis", rotulo: "Imóveis" },
   { k: "contrato", rotulo: "Contrato" },
 ];
 
@@ -60,6 +59,9 @@ function ServicoDoProjeto({ orc, cliente, data, save, isMobile, onVoltar, onAbri
   // a documentação como está agora (a aba Documentação avisa quando muda):
   // escolher o serviço do imóvel já mostra a aba Ficha, sem recarregar
   const [docVivo, setDocVivo] = useState(null);
+  // a aba Imóveis é o espaço simplificado; o checklist e a ficha completos ficam a um clique
+  const [detalhado, setDetalhado] = useState(false);
+  const [versaoEspaco, setVersaoEspaco] = useState(0);
   if (!orc) return null;
   const r = spResumoDoFechamento(orc);
   // a Ficha (dados das peças) só aparece em serviço de instituição/incorporação
@@ -67,6 +69,7 @@ function ServicoDoProjeto({ orc, cliente, data, save, isMobile, onVoltar, onAbri
   const temFicha = typeof FichaDoCondominio === "function" && !!((docAtual && docAtual.modelo)
     || ((docAtual && docAtual.itens) || []).some((i) => i && (i.servico || i.modelo))
     || (typeof dcModeloSugerido === "function" && typeof dcTextosDoServico === "function" && dcModeloSugerido(dcTextosDoServico(orc))));
+  const temEspaco = typeof EspacoDosImoveis === "function" || typeof DocumentacaoDoServico === "function";
   const ct = orc.contrato || null;
   const esc = (data && data.escritorio) || {};
   const quemAssina = ct && typeof assinanteDoEscritorio === "function" ? assinanteDoEscritorio(esc, ct.assinante) : null;
@@ -120,7 +123,7 @@ function ServicoDoProjeto({ orc, cliente, data, save, isMobile, onVoltar, onAbri
 
         {/* abas do serviço (novas partes entram em SP_ABAS) */}
         <div role="tablist" style={{ display: "flex", gap: 6, borderBottom: "1px solid #e5e7eb", overflowX: "auto" }}>
-          {SP_ABAS.filter((a) => a.k !== "ficha" || temFicha).map((a) => (
+          {SP_ABAS.filter((a) => a.k !== "imoveis" || temEspaco).map((a) => (
             <button key={a.k} role="tab" aria-selected={aba === a.k} data-vk-servico-aba={a.k} onClick={() => setAba(a.k)}
               style={{ background: "none", border: "none", borderBottom: `2px solid ${aba === a.k ? azul : "transparent"}`, color: aba === a.k ? azul : "#4b5563",
                 fontWeight: aba === a.k ? 700 : 500, fontSize: isMobile ? 13 : 13.5, padding: isMobile ? "8px 8px" : "8px 12px", cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap", marginBottom: -1 }}>
@@ -182,12 +185,19 @@ function ServicoDoProjeto({ orc, cliente, data, save, isMobile, onVoltar, onAbri
           </div>
         )}
 
-        {aba === "documentacao" && typeof DocumentacaoDoServico === "function" && (
-          <DocumentacaoDoServico orc={orc} modo="escritorio" podeEditar={!!perm.podeEditar} isMobile={isMobile} aoMudar={setDocVivo} />
+        {aba === "imoveis" && !detalhado && typeof EspacoDosImoveis === "function" && (
+          <EspacoDosImoveis key={"esp" + versaoEspaco} orc={orc} cliente={cliente} escritorio={esc} podeEditar={!!perm.podeEditar} isMobile={isMobile} />
         )}
-
-        {aba === "ficha" && temFicha && (
-          <FichaDoCondominio orc={orc} cliente={cliente} escritorio={esc} podeEditar={!!perm.podeEditar} isMobile={isMobile} />
+        {aba === "imoveis" && (detalhado || typeof EspacoDosImoveis !== "function") && (
+          <div style={{ display: "grid", gap: 16 }}>
+            {typeof DocumentacaoDoServico === "function" && <DocumentacaoDoServico orc={orc} modo="escritorio" podeEditar={!!perm.podeEditar} isMobile={isMobile} aoMudar={setDocVivo} />}
+            {temFicha && <FichaDoCondominio orc={orc} cliente={cliente} escritorio={esc} podeEditar={!!perm.podeEditar} isMobile={isMobile} />}
+          </div>
+        )}
+        {aba === "imoveis" && typeof EspacoDosImoveis === "function" && (
+          <button type="button" data-vk-servico-detalhado="1" onClick={() => { if (detalhado) setVersaoEspaco((v) => v + 1); setDetalhado((v) => !v); }}
+            style={{ background: "none", border: "none", padding: 0, color: "#6b7280", fontSize: 12, cursor: "pointer", fontFamily: "inherit", textDecoration: "underline", justifySelf: "start" }}>
+            {detalhado ? "Voltar ao espaço simplificado" : "Abrir checklist e ficha completos"}</button>
         )}
 
         {aba === "contrato" && (

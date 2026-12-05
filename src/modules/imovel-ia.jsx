@@ -11,6 +11,17 @@
 // ── Assistente do imóvel: parte pura ───────────────────────────
 // o que a IA recebe do imóvel; CPF e RG não vão (só se estão preenchidos)
 const IA_SENSIVEL = /(^|_)(cpf|rg)(_|$)/;
+// o diagnóstico e, junto, o que foi lido com dúvida (para a pessoa confirmar na conversa)
+function iaDiagnosticoComDuvidas(leitura) {
+  const L = leitura || {};
+  const rot = {}; (typeof DC_CAMPOS !== "undefined" ? DC_CAMPOS : []).forEach((c) => { rot[c.id] = c.rotulo; });
+  const linhas = [];
+  const poe = (id, x, unid) => { if (x && x.confianca === "baixa" && String(x.valor || "").trim() && !IA_SENSIVEL.test(id)) linhas.push(`${unid ? `${unid} — ` : ""}${rot[id] || id} [${id}]: ${x.valor}${x.observacao ? ` (${x.observacao})` : ""}`); };
+  Object.entries(L.campos || {}).forEach(([id, x]) => poe(id, x));
+  (L.unidades || []).forEach((u) => Object.entries((u && u.campos) || {}).forEach(([id, x]) => poe(id, x, u.designacao)));
+  const base = String(L.diagnostico || "");
+  return (linhas.length ? `${base}\n\nLIDO COM DÚVIDA (ainda não está na ficha; quando a pessoa confirmar ou corrigir, grave com fichaCampo/fichaUnidade):\n${linhas.slice(0, 60).join("\n")}` : base).slice(0, 8000);
+}
 function iaContextoDoImovel({ doc, item, servicoDaProposta }) {
   const d = doc || {};
   const it = item || {};
@@ -23,7 +34,7 @@ function iaContextoDoImovel({ doc, item, servicoDaProposta }) {
       arquivos: (e.arquivos || []).length, emitidoEm: e.emitidoEm || "", validadeDias: Number(e.validadeDias) || 0, seHouver: e.obrigatorio === false, obs: e.obs || "" })),
     campos: [], camposDaUnidade: [], unidades: [],
     // o diagnóstico da leitura dos documentos, para a conversa continuar dele
-    diagnostico: String((((d.leituras || {})[it.id]) || {}).diagnostico || ""),
+    diagnostico: iaDiagnosticoComDuvidas(((d.leituras || {})[it.id]) || {}),
   };
   if (modelo && typeof fcCamposDoModelo === "function" && typeof fcMontar === "function" && typeof fcSugestoes === "function") {
     const campos = fcCamposDoModelo(modelo);
@@ -70,7 +81,8 @@ function iaAcoesParaDocumentacao(acoes, itemId, formatos) {
   return lista;
 }
 const IA_ROTULO_ACAO = { addDocumento: "Documento novo", removerDocumento: "Tirar documento", renomearDocumento: "Renomear documento", marcarDocumento: "Marcar concluído",
-  desmarcarDocumento: "Desmarcar", emissaoDocumento: "Data de emissão", servico: "Serviço", fichaCampo: "Ficha", fichaUnidade: "Ficha da unidade", renomearImovel: "Renomear imóvel" };
+  desmarcarDocumento: "Desmarcar", emissaoDocumento: "Data de emissão", servico: "Serviço", fichaCampo: "Ficha", fichaUnidade: "Ficha da unidade", renomearImovel: "Renomear imóvel",
+  diagnostico: "Diagnóstico", checklist: "Checklist", pecas: "Peças" };
 // ── Assistente do imóvel: fim da parte pura ────────────────────
 
 function AssistenteDoImovel({ orc, doc, item, agir, servicoDaProposta, isMobile, onFechar }) {

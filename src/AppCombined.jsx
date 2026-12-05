@@ -77611,6 +77611,56 @@ async function lcVisaoComGrade(fonte, W, H, rot, grade, lim) {
   return await new Promise((ok, falha) => cv.toBlob((b) => (b ? ok(b) : falha(new Error("Não consegui montar a visão geral."))), "image/jpeg", 0.86));
 }
 
+// Lê projeto, alvará e matrícula como no chat (visão geral com grade, a IA
+// amplia o que precisa em rodadas) e grava a leitura no imóvel.
+// arquivos: { projeto: File, alvara?: File, matricula?: File }
+// aoEtapa(etapa, rodada): preparando · regioes · recortando · lendo · fila · gravando
+async function lcLerDocumentos({ orc, alvo, arquivos, modeloId, unidadesEsperadas, aoEtapa }) {
+  const arq = arquivos || {};
+  const etapa = (e, n) => { try { if (typeof aoEtapa === "function") aoEtapa(e, n); } catch (x) { /* só a tela */ } };
+  if (!arq.projeto) throw new Error("Falta o projeto.");
+  etapa("preparando");
+  const p = arq.projeto;
+  let imagem = null;
+  if (p.type === "application/pdf" || /\.pdf$/i.test(p.name || "")) {
+    const bytes = new Uint8Array(await p.arrayBuffer());
+    const jpg = lcJpegDoPdf(bytes);
+    if (jpg) imagem = new Blob([jpg], { type: "image/jpeg" });
+  } else if (/^image\//.test(p.type)) imagem = p;
+  const imagens = [];
+  let visao = null;
+  let regioes = [], rotacao = 0, observacao = "";
+  if (imagem) {
+    let bmp;
+    try { bmp = await createImageBitmap(imagem); }
+    catch (e) { throw new Error("A prancha é grande demais para abrir neste aparelho. Tente pelo computador."); }
+    const W = bmp.width, H = bmp.height;
+    const mini = await lcRecorteEmJpeg(bmp, { sx: 0, sy: 0, sw: W, sh: H }, 0, 1568);
+    etapa("regioes");
+    const rg = await api.ia.regioesDoProjeto(mini, (pr) => { if (pr && pr.etapa === "fila") etapa("fila"); });
+    const R = (rg && rg.regioes) || {};
+    regioes = R.regioes || []; rotacao = R.rotacao || 0; observacao = R.observacao || "";
+    etapa("recortando");
+    // como no chat: a visão geral com a grade, e o que a IA pode ampliar —
+    // cada quadro da grade na resolução cheia e as regiões que ela achou
+    const grade = lcGradeGirada(W, H, rotacao, 1800);
+    visao = await lcVisaoComGrade(bmp, W, H, rotacao, grade, 1568);
+    for (const q of grade.quadros) imagens.push({ nome: q.nome, blob: await lcRecorteEmJpeg(bmp, q.caixa, rotacao, 1600), legenda: `quadro ${q.nome} da grade` });
+    for (const r of lcRegioesNomeadas(regioes, W, H, 12)) imagens.push({ nome: r.nome, blob: await lcRecorteEmJpeg(bmp, r.caixa, rotacao, 1600), legenda: r.legenda });
+    if (bmp.close) bmp.close();
+  }
+  etapa("lendo");
+  const r = await api.ia.lerCampos({
+    visao, imagens, projeto: imagem ? null : p, alvara: arq.alvara || null, matricula: arq.matricula || null,
+    campos: lcCamposParaLer(modeloId), camposDaUnidade: lcCamposDaUnidade(modeloId), unidadesEsperadas,
+  }, (pr) => { if (pr && pr.etapa === "fila") etapa("fila"); else etapa("lendo", pr && pr.etapa === "rodada" ? pr.itens : 0); });
+  const leitura = (r && r.leitura) || { campos: [], unidades: [], observacoes: "" };
+  const arquivosLidos = ["projeto", "alvara", "matricula"].filter((k) => arq[k]).map((k) => ({ tipo: k, nome: arq[k].name }));
+  etapa("gravando");
+  const g = await api.orcamentos.documentacao(orc.id, { acao: "gravarLeitura", alvo, leitura: { ...leitura, arquivos: arquivosLidos, regioes } });
+  return { leitura, regioes, rotacao, observacao, arquivos: arquivosLidos, recortes: imagens.length, documentacao: g && g.documentacao };
+}
+
 function LeituraDosDocumentos({ orc, alvo, nomeDoAlvo, modeloId, unidadesEsperadas, isMobile, onClose, aoGravado }) {
   const [arq, setArq] = useState({ projeto: null, alvara: null, matricula: null });
   const [etapa, setEtapa] = useState("");
@@ -77632,47 +77682,10 @@ function LeituraDosDocumentos({ orc, alvo, nomeDoAlvo, modeloId, unidadesEsperad
     if (!arq.projeto || ocupado) return;
     setErro(""); setResult(null);
     try {
-      setEtapa("preparando");
-      const p = arq.projeto;
-      let imagem = null;
-      if (p.type === "application/pdf") {
-        const bytes = new Uint8Array(await p.arrayBuffer());
-        const jpg = lcJpegDoPdf(bytes);
-        if (jpg) imagem = new Blob([jpg], { type: "image/jpeg" });
-      } else if (/^image\//.test(p.type)) imagem = p;
-      const imagens = [];
-      let visao = null;
-      let regioes = [], rotacao = 0, observacao = "";
-      if (imagem) {
-        let bmp;
-        try { bmp = await createImageBitmap(imagem); }
-        catch (e) { throw new Error("A prancha é grande demais para abrir neste aparelho. Tente pelo computador."); }
-        const W = bmp.width, H = bmp.height;
-        const mini = await lcRecorteEmJpeg(bmp, { sx: 0, sy: 0, sw: W, sh: H }, 0, 1568);
-        setEtapa("regioes");
-        const rg = await api.ia.regioesDoProjeto(mini, (pr) => { if (pr && pr.etapa === "fila") setEtapa("fila"); });
-        const R = (rg && rg.regioes) || {};
-        regioes = R.regioes || []; rotacao = R.rotacao || 0; observacao = R.observacao || "";
-        setEtapa("recortando");
-        // como no chat: a visão geral com a grade, e o que a IA pode ampliar —
-        // cada quadro da grade na resolução cheia e as regiões que ela achou
-        const grade = lcGradeGirada(W, H, rotacao, 1800);
-        visao = await lcVisaoComGrade(bmp, W, H, rotacao, grade, 1568);
-        for (const q of grade.quadros) imagens.push({ nome: q.nome, blob: await lcRecorteEmJpeg(bmp, q.caixa, rotacao, 1600), legenda: `quadro ${q.nome} da grade` });
-        for (const r of lcRegioesNomeadas(regioes, W, H, 12)) imagens.push({ nome: r.nome, blob: await lcRecorteEmJpeg(bmp, r.caixa, rotacao, 1600), legenda: r.legenda });
-        if (bmp.close) bmp.close();
-      }
-      setEtapa("lendo");
-      const r = await api.ia.lerCampos({
-        visao, imagens, projeto: imagem ? null : p, alvara: arq.alvara, matricula: arq.matricula,
-        campos: lcCamposParaLer(modeloId), camposDaUnidade: lcCamposDaUnidade(modeloId), unidadesEsperadas,
-      }, (pr) => { if (pr && pr.etapa === "fila") setEtapa("fila"); else { setEtapa("lendo"); if (pr && pr.etapa === "rodada" && pr.itens) setRodada(pr.itens); } });
-      const leitura = (r && r.leitura) || { campos: [], unidades: [], observacoes: "" };
-      const arquivos = ["projeto", "alvara", "matricula"].filter((k) => arq[k]).map((k) => ({ tipo: k, nome: arq[k].name }));
-      setEtapa("gravando");
-      const g = await api.orcamentos.documentacao(orc.id, { acao: "gravarLeitura", alvo, leitura: { ...leitura, arquivos, regioes } });
-      if (typeof aoGravado === "function") aoGravado(g && g.documentacao);
-      setResult({ leitura, regioes, rotacao, observacao, arquivos, recortes: imagens.length });
+      const r = await lcLerDocumentos({ orc, alvo, arquivos: arq, modeloId, unidadesEsperadas,
+        aoEtapa: (e, n) => { setEtapa(e); if (n) setRodada(n); } });
+      if (typeof aoGravado === "function") aoGravado(r.documentacao);
+      setResult(r);
       setEtapa("pronto");
     } catch (e) {
       setErro((e && e.message) || "Não consegui ler os documentos.");
@@ -78320,6 +78333,17 @@ function ModalPecasCondominio({ orc, montado, conf, modeloId, isMobile, onClose 
 // ── Assistente do imóvel: parte pura ───────────────────────────
 // o que a IA recebe do imóvel; CPF e RG não vão (só se estão preenchidos)
 const IA_SENSIVEL = /(^|_)(cpf|rg)(_|$)/;
+// o diagnóstico e, junto, o que foi lido com dúvida (para a pessoa confirmar na conversa)
+function iaDiagnosticoComDuvidas(leitura) {
+  const L = leitura || {};
+  const rot = {}; (typeof DC_CAMPOS !== "undefined" ? DC_CAMPOS : []).forEach((c) => { rot[c.id] = c.rotulo; });
+  const linhas = [];
+  const poe = (id, x, unid) => { if (x && x.confianca === "baixa" && String(x.valor || "").trim() && !IA_SENSIVEL.test(id)) linhas.push(`${unid ? `${unid} — ` : ""}${rot[id] || id} [${id}]: ${x.valor}${x.observacao ? ` (${x.observacao})` : ""}`); };
+  Object.entries(L.campos || {}).forEach(([id, x]) => poe(id, x));
+  (L.unidades || []).forEach((u) => Object.entries((u && u.campos) || {}).forEach(([id, x]) => poe(id, x, u.designacao)));
+  const base = String(L.diagnostico || "");
+  return (linhas.length ? `${base}\n\nLIDO COM DÚVIDA (ainda não está na ficha; quando a pessoa confirmar ou corrigir, grave com fichaCampo/fichaUnidade):\n${linhas.slice(0, 60).join("\n")}` : base).slice(0, 8000);
+}
 function iaContextoDoImovel({ doc, item, servicoDaProposta }) {
   const d = doc || {};
   const it = item || {};
@@ -78332,7 +78356,7 @@ function iaContextoDoImovel({ doc, item, servicoDaProposta }) {
       arquivos: (e.arquivos || []).length, emitidoEm: e.emitidoEm || "", validadeDias: Number(e.validadeDias) || 0, seHouver: e.obrigatorio === false, obs: e.obs || "" })),
     campos: [], camposDaUnidade: [], unidades: [],
     // o diagnóstico da leitura dos documentos, para a conversa continuar dele
-    diagnostico: String((((d.leituras || {})[it.id]) || {}).diagnostico || ""),
+    diagnostico: iaDiagnosticoComDuvidas(((d.leituras || {})[it.id]) || {}),
   };
   if (modelo && typeof fcCamposDoModelo === "function" && typeof fcMontar === "function" && typeof fcSugestoes === "function") {
     const campos = fcCamposDoModelo(modelo);
@@ -78379,7 +78403,8 @@ function iaAcoesParaDocumentacao(acoes, itemId, formatos) {
   return lista;
 }
 const IA_ROTULO_ACAO = { addDocumento: "Documento novo", removerDocumento: "Tirar documento", renomearDocumento: "Renomear documento", marcarDocumento: "Marcar concluído",
-  desmarcarDocumento: "Desmarcar", emissaoDocumento: "Data de emissão", servico: "Serviço", fichaCampo: "Ficha", fichaUnidade: "Ficha da unidade", renomearImovel: "Renomear imóvel" };
+  desmarcarDocumento: "Desmarcar", emissaoDocumento: "Data de emissão", servico: "Serviço", fichaCampo: "Ficha", fichaUnidade: "Ficha da unidade", renomearImovel: "Renomear imóvel",
+  diagnostico: "Diagnóstico", checklist: "Checklist", pecas: "Peças" };
 // ── Assistente do imóvel: fim da parte pura ────────────────────
 
 function AssistenteDoImovel({ orc, doc, item, agir, servicoDaProposta, isMobile, onFechar }) {
@@ -78482,6 +78507,652 @@ function AssistenteDoImovel({ orc, doc, item, agir, servicoDaProposta, isMobile,
           style={{ background: "none", border: "none", padding: 0, color: "#6b7280", fontSize: 12, cursor: "pointer", fontFamily: "inherit", textDecoration: "underline" }}>Nova conversa</button> : <span />}
         <span style={{ fontSize: 11, color: "#9ca3af" }}>Confira antes de executar: a IA pode errar.</span>
       </div>
+    </div>
+  );
+}
+
+
+// ════════════════════════════════════════════════════════════
+// espaco-imovel.jsx
+// ════════════════════════════════════════════════════════════
+
+// ═══════════════════════════════════════════════════════════════
+// ESPAÇO DOS IMÓVEIS (serviço de registro: instituição, incorporação…)
+// Um lugar só para trabalhar: arrasta, cola ou escolhe os documentos e
+// escreve o que precisa. A primeira mensagem já cria a pasta do imóvel
+// (ou empreendimento) e tudo fica dentro dela: os arquivos vão para o
+// documento certo do checklist, o diagnóstico lê projeto, alvará e
+// matrícula, a IA preenche a ficha sozinha e as dúvidas se resolvem na
+// conversa. Sem ficha e sem checklist para preencher à mão.
+// Toda mudança vai pela rota da documentação (as mesmas regras de sempre).
+// ═══════════════════════════════════════════════════════════════
+
+// ── Espaço: parte pura ─────────────────────────────────────────
+// o tipo do arquivo pelo nome → o documento do catálogo (a ordem importa:
+// "RRT do projeto" é RRT, não projeto)
+const EP_TIPOS = [
+  { re: /\b(rrt|art)\b/, id: "art_rrt", curto: "RRT/ART" },
+  { re: /habite|conclusao de obra/, id: "habite_se", curto: "Habite-se" },
+  { re: /alvar/, id: "alvara_construcao", curto: "Alvará" },
+  { re: /matric/, id: "matricula_atualizada", curto: "Matrícula" },
+  { re: /vintenari|filiacao/, id: "certidao_filiacao_vintenaria", curto: "Certidão vintenária" },
+  { re: /escritura|traslado/, id: "titulo_aquisitivo", curto: "Escritura" },
+  { re: /iptu/, id: "certidao_iptu", curto: "Certidão de IPTU" },
+  { re: /venal/, id: "certidao_valor_venal", curto: "Valor venal" },
+  { re: /numeracao|numero predial/, id: "certidao_numeracao_predial", curto: "Numeração predial" },
+  { re: /\bcno\b|cnd.*obra|obra.*cnd/, id: "cnd_obra_rfb", curto: "CND de obra" },
+  { re: /avcb|bombeiro/, id: "avcb", curto: "AVCB" },
+  { re: /procura/, id: "procuracao", curto: "Procuração" },
+  { re: /cnpj|contrato social|ctto social|estatuto|jucesp|junta comercial/, id: "docs_titular_pj", curto: "Documentos da empresa" },
+  { re: /\b(cnh|rg|cpf)\b|casamento|nascimento|identidade/, id: "docs_titular_pf", curto: "Documentos pessoais" },
+  { re: /nbr|quadro de area|quadros de area/, id: "quadros_nbr_12721", curto: "Quadros NBR" },
+  { re: /convenc/, id: "minuta_convencao", curto: "Convenção" },
+  { re: /memorial/, id: "memorial_descritivo_geral", curto: "Memorial" },
+  { re: /projeto|prancha|planta|implantacao|arquitet/, id: "projeto_aprovado", curto: "Projeto" },
+];
+const EP_LEITURA = { projeto: "projeto_aprovado", alvara: "alvara_construcao", matricula: "matricula_atualizada" };
+const EP_OUTROS = "Outros documentos";
+const epSemAcento = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const epNomeLimpo = (s) => epSemAcento(s).replace(/\.[a-z0-9]{2,4}$/, "").replace(/[^a-z0-9]+/g, " ").trim();
+// { modeloId, nome, quem, fonte, obrigatorio, validadeDias, curto } — o documento do catálogo
+function epClassificar(nomeArquivo) {
+  const n = epNomeLimpo(nomeArquivo);
+  const t = EP_TIPOS.find((x) => x.re.test(n));
+  const cat = t && typeof DC_CATALOGO !== "undefined" ? DC_CATALOGO.find((d) => d.id === t.id) : null;
+  if (!t || !cat) return { modeloId: "", nome: EP_OUTROS, quem: "cliente", fonte: "", obrigatorio: false, validadeDias: 0, curto: EP_OUTROS };
+  return { modeloId: cat.id, nome: cat.nome, quem: cat.quem === "cliente" ? "cliente" : "escritorio", fonte: cat.quem === "cartorio_orgao" ? "cartorio" : "",
+    obrigatorio: cat.obrigatorio !== false, validadeDias: cat.validadeDias || 0, curto: t.curto };
+}
+// o que a mensagem pede: diagnóstico, checklist, peças — ou conversa com a IA
+function epIntencao(texto) {
+  const t = epSemAcento(texto);
+  if (!t.trim()) return "";
+  if (/diagnost|analis|analise|\bleia\b|\bler\b.*(doc|projeto|prancha)|confer.*(projeto|document)/.test(t)) return "diagnostico";
+  if (/check ?-?list|lista de doc|quais (os )?doc|montar (a )?lista/.test(t)) return "checklist";
+  if (/\bpecas\b|\bminutas?\b|gerar (os )?(documentos|requerimentos)/.test(t)) return "pecas";
+  return "";
+}
+// os arquivos para a leitura: o último de cada tipo (pelo documento ou pelo nome do arquivo)
+function epArquivosParaLeitura(item) {
+  const r = {};
+  const quando = (a) => String((a && a.enviadoEm) || "");
+  ((item && item.entradas) || []).forEach((e) => {
+    (e.arquivos || []).forEach((a) => {
+      const id = Object.values(EP_LEITURA).includes(e.modeloId) ? e.modeloId : epClassificar(a.nome).modeloId;
+      const k = Object.keys(EP_LEITURA).find((x) => EP_LEITURA[x] === id);
+      if (k && (!r[k] || quando(a) >= quando(r[k]))) r[k] = { url: a.url, nome: a.nome, enviadoEm: a.enviadoEm || "" };
+    });
+  });
+  return r;
+}
+// o que já chegou e o que falta na pasta
+function epResumo(item, leitura) {
+  const es = (item && item.entradas) || [];
+  const recebido = (e) => !!e.feito || (e.arquivos || []).length > 0;
+  const arquivos = es.reduce((s, e) => s + (e.arquivos || []).length, 0);
+  const doChecklist = es.filter((e) => e.modeloId && e.nome !== EP_OUTROS);
+  return { arquivos, documentos: es.length, checklist: !!(item && item.modelo), total: es.length, recebidos: es.filter(recebido).length,
+    diagnosticoEm: leitura && leitura.diagnostico ? String(leitura.em || "").slice(0, 10) : "", doChecklist: doChecklist.length };
+}
+function epFaltam(item) {
+  const f = { cliente: [], cartorio: [], escritorio: [] };
+  ((item && item.entradas) || []).forEach((e) => {
+    if (e.feito || (e.arquivos || []).length) return;
+    const nome = e.obrigatorio === false ? `${e.nome} (se houver)` : e.nome;
+    if (e.fonte === "cartorio") f.cartorio.push(nome); else if (e.quem === "cliente") f.cliente.push(nome); else f.escritorio.push(nome);
+  });
+  return f;
+}
+// os dados lidos com dúvida, para confirmar na conversa
+function epDuvidas(leitura, rotulos) {
+  const L = leitura || {}, R = rotulos || {};
+  const lista = [];
+  const poe = (x, unid) => { if (x && x.confianca === "baixa" && String(x.valor || "").trim()) lista.push(`${unid ? `${unid} — ` : ""}${R[x.id] || x.id}: ${x.valor}${x.observacao ? ` (${x.observacao})` : ""}`); };
+  const campos = Array.isArray(L.campos) ? L.campos : Object.entries(L.campos || {}).map(([id, v]) => ({ id, ...v }));
+  campos.forEach((x) => poe(x));
+  (L.unidades || []).forEach((u) => { const cs = Array.isArray(u.campos) ? u.campos : Object.entries(u.campos || {}).map(([id, v]) => ({ id, ...v })); cs.forEach((x) => poe(x, u.designacao)); });
+  return lista;
+}
+const epNomeProvisorio = (nome) => /^(imovel|pasta|empreendimento) \d+$|^nova pasta$/.test(epSemAcento(nome).trim());
+function epNomeNovaPasta(existentes) {
+  const usados = (existentes || []).map((n) => { const m = /^im[oó]vel (\d+)$/i.exec(String(n || "").trim()); return m ? Number(m[1]) : 0; });
+  return `Imóvel ${Math.max(0, ...usados) + 1}`;
+}
+const epNovoId = () => "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const epTipoPeloNome = (nome) => (/\.pdf$/i.test(nome) ? "application/pdf" : /\.png$/i.test(nome) ? "image/png" : /\.webp$/i.test(nome) ? "image/webp" : "image/jpeg");
+const epArquivoAceito = (f) => /^(application\/pdf|image\/(jpeg|png|webp))$/.test((f && f.type) || "") || /\.(pdf|jpe?g|png|webp)$/i.test((f && f.name) || "");
+const EP_DIAG = "Diagnóstico\n";
+// ── Espaço: fim da parte pura ──────────────────────────────────
+
+const EP_ETAPAS = { baixando: "Pegando os arquivos da pasta…", preparando: "Preparando a prancha…", regioes: "Achando o carimbo, os quadros e as plantas…",
+  recortando: "Recortando as regiões…", lendo: "Analisando os documentos", fila: "Na fila da IA…", gravando: "Gravando a leitura…",
+  guardando: "Guardando os arquivos…", checklist: "Montando o checklist…", pensando: "A IA está analisando…", executando: "Executando…" };
+
+function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
+  const [doc, setDoc] = useState(() => (typeof dcNormalizar === "function" ? dcNormalizar(orc && orc.documentacao) : { itens: [] }));
+  const docRef = useRef(doc);
+  const [sel, setSel] = useState(null);           // id da pasta aberta; "nova" = começar outra
+  const [texto, setTexto] = useState("");
+  const [anexos, setAnexos] = useState([]);       // File[] esperando o envio
+  const [arrastando, setArrastando] = useState(false);
+  const [trabalhos, setTrabalhos] = useState({}); // itemId → { etapa, rodada }
+  const [, setVersao] = useState(0);              // a conversa mudou
+  const [erro, setErro] = useState("");
+  const [verDocs, setVerDocs] = useState(false);
+  const [renomeando, setRenomeando] = useState(null);
+  const [pecas, setPecas] = useState(null);       // { montado, conf, modeloId }
+  const convRef = useRef({});                     // itemId → mensagens
+  const cacheRef = useRef(new Map());             // url → File (o que foi mandado agora)
+  const soLocalRef = useRef({});                  // itemId → [{ tipo, file }] (não subiu)
+  const filaRef = useRef(Promise.resolve());
+  const fileRef = useRef(null);
+  const textoRef = useRef(null);
+  const fimRef = useRef(null);
+  const iaOk = typeof useIaDisponivel === "function" ? useIaDisponivel() : false;
+  const pode = !!podeEditar;
+
+  const usar = (d) => { const n = dcNormalizar(d); docRef.current = n; setDoc(n); return n; };
+  useEffect(() => {
+    let vivo = true;
+    if (!orc || !orc.id || typeof api === "undefined" || !api.orcamentos || !api.orcamentos.get) return;
+    Promise.resolve(api.orcamentos.get(orc.id)).then((o) => { if (vivo && o) usar(o.documentacao); }).catch(() => {});
+    return () => { vivo = false; };
+  }, [orc && orc.id]);
+  const pastas = doc.itens.filter((i) => i.id !== DC_ID_GERAL);
+  const itemDe = (id) => docRef.current.itens.find((i) => i.id === id) || null;
+  // a conversa guardada no imóvel entra uma vez; depois vale a da tela
+  pastas.forEach((p) => { if (!convRef.current[p.id]) convRef.current[p.id] = (Array.isArray(p.conversa) ? p.conversa : []).map((m) => ({ autor: m.autor, texto: m.texto })); });
+  const abertaId = sel === "nova" ? null : (sel && pastas.some((p) => p.id === sel) ? sel : (pastas[pastas.length - 1] || {}).id || null);
+  const aberta = abertaId ? pastas.find((p) => p.id === abertaId) : null;
+  const msgs = abertaId ? (convRef.current[abertaId] || []) : [];
+  const trab = abertaId ? trabalhos[abertaId] : null;
+  useEffect(() => { if (fimRef.current && fimRef.current.scrollIntoView) fimRef.current.scrollIntoView({ block: "nearest" }); }, [abertaId, msgs.length, trab && trab.etapa]);
+
+  // uma ação por vez no servidor (para uma não apagar a outra)
+  const agir = (acao) => {
+    const p = filaRef.current.then(async () => {
+      const r = await api.orcamentos.documentacao(orc.id, acao);
+      return usar(r && r.documentacao);
+    });
+    filaRef.current = p.catch(() => {});
+    return p;
+  };
+  const trabalho = (id, t) => setTrabalhos((x) => { const n = { ...x }; if (t) n[id] = t; else delete n[id]; return n; });
+  const guardarConversa = (id) => agir({ acao: "conversaItem", itemId: id, mensagens: (convRef.current[id] || []).filter((m) => !m.local).map((m) => ({ autor: m.autor === "voce" ? "voce" : "ia", texto: m.texto })) }).catch(() => {});
+  const postar = (id, m, guardar) => {
+    convRef.current[id] = [...(convRef.current[id] || []), m];
+    setVersao((v) => v + 1);
+    if (guardar !== false) guardarConversa(id);
+  };
+  const trocarUltima = (id, f) => {
+    const l = convRef.current[id] || [];
+    convRef.current[id] = l.map((m, i) => (i === l.length - 1 ? f(m) : m));
+    setVersao((v) => v + 1);
+  };
+  const rotulos = {}; (typeof DC_CAMPOS !== "undefined" ? DC_CAMPOS : []).forEach((c) => { rotulos[c.id] = c.rotulo; });
+  const servicoDaProposta = typeof dcTextosDoServico === "function" ? dcTextosDoServico(orc).filter(Boolean).join(" · ").slice(0, 600) : "";
+  const sugServ = typeof dcServicoSugerido === "function" && typeof dcTextosDoServico === "function" ? dcServicoSugerido(dcTextosDoServico(orc)) : "";
+
+  // ── os arquivos vão para o documento do mesmo tipo, na pasta
+  const guardarArquivos = async (id, files) => {
+    const linhas = [];
+    for (const f of files) {
+      if (!epArquivoAceito(f)) { linhas.push(`${f.name}: não guardei — use PDF ou imagem (JPG, PNG, WEBP).`); continue; }
+      const d = epClassificar(f.name);
+      const { curto, ...documento } = d;
+      try {
+        const arq = typeof enviarAnexo === "function" ? await enviarAnexo(f, "comprovante_pagamento") : null;
+        if (!arq) throw new Error("O envio de arquivos não está disponível.");
+        cacheRef.current.set(arq.url, f);
+        await agir({ acao: "anexarNaPasta", itemId: id, documento, arquivo: arq });
+        linhas.push(`${curto}: ${f.name}`);
+      } catch (e) {
+        const tipo = Object.keys(EP_LEITURA).find((k) => EP_LEITURA[k] === d.modeloId);
+        if (tipo) (soLocalRef.current[id] = soLocalRef.current[id] || []).push({ tipo, file: f });
+        linhas.push(`${f.name}: ${(e && e.message) || "não subiu"}${tipo ? " (uso na leitura enquanto esta página estiver aberta)" : ""}`);
+      }
+    }
+    return linhas;
+  };
+
+  // ── diagnóstico: lê projeto, alvará e matrícula da pasta (como no chat)
+  const diagnosticar = async (id) => {
+    const it = itemDe(id);
+    if (!it) return;
+    if (!iaOk) { postar(id, { autor: "ia", texto: "A IA não está disponível agora para o diagnóstico." }); return; }
+    const fontes = epArquivosParaLeitura(it);
+    const locais = soLocalRef.current[id] || [];
+    const local = (k) => { const x = [...locais].reverse().find((l) => l.tipo === k); return x ? x.file : null; };
+    if (!fontes.projeto && !local("projeto")) {
+      postar(id, { autor: "ia", texto: "Para o diagnóstico preciso do projeto aprovado (a prancha em PDF ou imagem). Arraste aqui, com o alvará e a matrícula se tiver." });
+      return;
+    }
+    trabalho(id, { etapa: "baixando" });
+    try {
+      const pegar = async (k) => {
+        const l = local(k); if (l) return l;
+        const f = fontes[k]; if (!f) return null;
+        const c = cacheRef.current.get(f.url); if (c) return c;
+        const r = await buscarPapel(f.url, f.nome);
+        if (!r.ok) throw new Error(`Não consegui abrir ${f.nome}. Arraste o arquivo aqui de novo.`);
+        const b = await r.blob();
+        return new File([b], f.nome, { type: /^(application\/pdf|image\/)/.test(b.type) ? b.type : epTipoPeloNome(f.nome) });
+      };
+      const arquivos = { projeto: await pegar("projeto"), alvara: await pegar("alvara"), matricula: await pegar("matricula") };
+      const modeloId = (typeof dcModeloDoItem === "function" && dcModeloDoItem(it)) || "instituicao";
+      const r = await lcLerDocumentos({ orc, alvo: id, arquivos, modeloId, unidadesEsperadas: 0,
+        aoEtapa: (e, n) => setTrabalhos((x) => ({ ...x, [id]: { etapa: e, rodada: n || (x[id] && x[id].rodada) || 0 } })) });
+      if (r.documentacao) usar(r.documentacao);
+      const L = r.leitura || {};
+      const atual = itemDe(id);
+      if (L.pasta && atual && epNomeProvisorio(atual.nome)) await agir({ acao: "renomearItem", itemId: id, nome: L.pasta }).catch(() => {});
+      const res = typeof lcResumo === "function" ? lcResumo(L) : { total: 0, alta: 0, media: 0, baixa: 0, unidades: 0 };
+      const duv = epDuvidas(L, rotulos);
+      // a conferência do VICKE (regras) sobre o que foi lido
+      let regras = [];
+      try {
+        const m = fcMontar({ ficha: ((docRef.current.fichas || {})[id]) || {}, sugestoes: fcSugestoes({ doc: docRef.current, alvo: id, modeloId, cliente: cliente || {}, escritorio: escritorio || {} }), modeloId });
+        regras = (fcConferir(m, modeloId).regras || []).filter((x) => x.ok === false);
+      } catch (e) { /* sem conferência */ }
+      const partes = [EP_DIAG + (L.diagnostico || "Sem diagnóstico.").trim(),
+        `Li ${res.total} dados (${res.alta} com confiança alta, ${res.media} média, ${res.baixa} baixa)${res.unidades ? ` e ${res.unidades} ${res.unidades === 1 ? "unidade" : "unidades"}` : ""}. Os de confiança alta e média já entram nos dados das peças.`,
+        duv.length ? `Li com dúvida — confirme ou corrija aqui na conversa:\n• ${duv.slice(0, 12).join("\n• ")}${duv.length > 12 ? `\n• e mais ${duv.length - 12}` : ""}` : "",
+        regras.length ? `Conferência do VICKE:\n• ${regras.map((x) => `${x.gravidade === "bloqueia" ? "Corrigir" : "Atenção"}: ${x.texto}`).join("\n• ")}` : "",
+        L.observacoes ? `Observações da leitura: ${L.observacoes}` : "",
+        "O diagnóstico aponta o que corrigir ou conferir; não garante o registro."].filter(Boolean);
+      postar(id, { autor: "ia", texto: partes.join("\n\n") });
+    } catch (e) {
+      postar(id, { autor: "ia", texto: (e && e.message) || "Não consegui fazer o diagnóstico.", erro: true });
+    } finally { trabalho(id, null); }
+  };
+
+  // ── checklist do serviço, dentro da pasta
+  const montarChecklist = async (id) => {
+    const it = itemDe(id);
+    if (!it) return;
+    const modelo = typeof dcModeloDoItem === "function" ? dcModeloDoItem(it) : "";
+    if (!modelo) {
+      postar(id, { autor: "ia", texto: it.servico ? `Para ${it.servico.nome.toLowerCase()} ainda não tenho checklist pronto. Diga aqui os documentos que eu incluo na pasta.`
+        : "Qual é o serviço deste imóvel? Escolha acima (instituição, incorporação…) e peça o checklist de novo." });
+      return;
+    }
+    trabalho(id, { etapa: "checklist" });
+    try {
+      const m = DC_MODELOS.find((x) => x.id === modelo) || { id: modelo, nome: modelo };
+      const { gerais, porUnidade } = dcDocsDoModelo(modelo);
+      await agir({ acao: "aplicarModelo", modelo, nomeModelo: m.nome, documentos: [...gerais, ...porUnidade], itemId: id });
+      const it2 = itemDe(id);
+      const r = epResumo(it2), f = epFaltam(it2);
+      const bloco = (t, l) => (l.length ? `${t}:\n• ${l.join("\n• ")}` : "");
+      postar(id, { autor: "ia", texto: [`Montei o checklist de ${m.nome.toLowerCase()}: ${r.total} documentos, ${r.recebidos} já na pasta.`,
+        bloco("O cliente envia", f.cliente), bloco("Pedir ao cartório ou órgão", f.cartorio), bloco("O escritório produz", f.escritorio),
+        "Arraste os documentos aqui que eu coloco cada um no lugar."].filter(Boolean).join("\n\n") });
+    } catch (e) {
+      postar(id, { autor: "ia", texto: (e && e.message) || "Não consegui montar o checklist.", erro: true });
+    } finally { trabalho(id, null); }
+  };
+
+  // ── peças: monta com o que a IA leu e o que foi confirmado na conversa
+  const abrirPecas = (id) => {
+    const it = itemDe(id);
+    const modelo = it && typeof dcModeloDoItem === "function" ? dcModeloDoItem(it) : "";
+    if (!modelo || typeof ModalPecasCondominio !== "function") {
+      postar(id, { autor: "ia", texto: "As peças estão prontas para instituição de condomínio e incorporação. Escolha o serviço da pasta acima." });
+      return;
+    }
+    try {
+      const montado = fcMontar({ ficha: ((docRef.current.fichas || {})[id]) || {}, sugestoes: fcSugestoes({ doc: docRef.current, alvo: id, modeloId: modelo, cliente: cliente || {}, escritorio: escritorio || {} }), modeloId: modelo });
+      const conf = fcConferir(montado, modelo);
+      const falta = conf.faltam || [];
+      const bloq = (conf.regras || []).filter((x) => x.ok === false && x.gravidade === "bloqueia");
+      postar(id, { autor: "ia", texto: [falta.length ? `Abri as peças. Faltam ${falta.length} ${falta.length === 1 ? "dado" : "dados"} (aparecem marcados nas peças):\n• ${falta.slice(0, 15).map((x) => `${x.unidade ? `${x.unidade} — ` : ""}${x.rotulo}`).join("\n• ")}${falta.length > 15 ? `\n• e mais ${falta.length - 15}` : ""}\n\nMe diga os valores aqui que eu preencho.` : "Abri as peças com todos os dados obrigatórios preenchidos.",
+        bloq.length ? `Antes de protocolar, corrija:\n• ${bloq.map((x) => x.texto).join("\n• ")}` : ""].filter(Boolean).join("\n\n") });
+      setPecas({ montado, conf, modeloId: modelo });
+    } catch (e) { postar(id, { autor: "ia", texto: (e && e.message) || "Não consegui montar as peças.", erro: true }); }
+  };
+
+  // ── conversa com a IA; o que ela decide fazer já é feito (tirar documento pede confirmação)
+  const ESPECIAIS = ["diagnostico", "checklist", "pecas"];
+  const executarAcoes = async (id, acoes) => {
+    const formatos = {}; (typeof DC_CAMPOS !== "undefined" ? DC_CAMPOS : []).forEach((c) => { formatos[c.id] = c.formato; });
+    const lista = iaAcoesParaDocumentacao(acoes, id, formatos);
+    let falhas = 0;
+    for (const a of lista) { try { await agir(a); } catch (e) { falhas++; } }
+    return falhas;
+  };
+  const conversar = async (id, pedido, historico) => {
+    if (!iaOk) { postar(id, { autor: "ia", texto: "A IA não está disponível agora. Os arquivos ficam guardados na pasta." }); return; }
+    trabalho(id, { etapa: "pensando" });
+    try {
+      const it = itemDe(id);
+      const r = await api.ia.comandoImovel({ pedido, contexto: iaContextoDoImovel({ doc: docRef.current, item: it, servicoDaProposta }), historico });
+      const x = (r && r.imovel) || {};
+      const acoes = Array.isArray(x.acoes) ? x.acoes : [];
+      const especiais = acoes.filter((a) => ESPECIAIS.includes(a.tipo));
+      const confirmar = acoes.filter((a) => a.tipo === "removerDocumento");
+      const auto = acoes.filter((a) => !ESPECIAIS.includes(a.tipo) && a.tipo !== "removerDocumento");
+      let feito = "";
+      if (auto.length) {
+        trabalho(id, { etapa: "executando" });
+        const falhas = await executarAcoes(id, auto);
+        feito = falhas ? `Fiz ${auto.length - falhas} de ${auto.length}; ${falhas} não ${falhas === 1 ? "passou" : "passaram"}.` : `Feito: ${auto.map((a) => a.descricao).join("; ")}.`;
+      }
+      postar(id, { autor: "ia", texto: [x.mensagem, x.duvida, feito].filter(Boolean).join("\n\n") || "Sem resposta.",
+        ...(confirmar.length ? { acoes: confirmar.map((a, i) => ({ ...a, chave: `c${Date.now()}_${i}`, marcada: true })) } : {}) });
+      trabalho(id, null);
+      for (const a of especiais) {
+        if (a.tipo === "checklist") await montarChecklist(id);
+        else if (a.tipo === "pecas") abrirPecas(id);
+        else if (a.tipo === "diagnostico") await diagnosticar(id);
+      }
+    } catch (e) {
+      postar(id, { autor: "ia", texto: (e && e.message) || "A IA não conseguiu responder.", erro: true }, false);
+    } finally { trabalho(id, null); }
+  };
+  const confirmarAcoes = async (id, iMsg) => {
+    const m = (convRef.current[id] || [])[iMsg];
+    if (!m || !m.acoes) return;
+    const escolhidas = m.acoes.filter((a) => a.marcada);
+    convRef.current[id] = convRef.current[id].map((x, i) => (i === iMsg ? { ...x, acoes: undefined, resolvidas: true } : x));
+    if (!escolhidas.length) { setVersao((v) => v + 1); return; }
+    trabalho(id, { etapa: "executando" });
+    const falhas = await executarAcoes(id, escolhidas);
+    trabalho(id, null);
+    postar(id, { autor: "ia", texto: falhas ? `Não consegui tirar ${falhas} ${falhas === 1 ? "documento" : "documentos"}.` : `Tirei: ${escolhidas.map((a) => a.descricao).join("; ")}.` });
+  };
+
+  // ── enviar: cria a pasta se preciso, guarda os arquivos e faz o que foi pedido
+  const enviar = async (forcado) => {
+    const t = String(forcado != null ? forcado : texto).trim();
+    const files = forcado != null ? [] : anexos;
+    if ((!t && !files.length) || !pode) return;
+    if (abertaId && trabalhos[abertaId]) return;
+    setErro("");
+    let id = abertaId;
+    try {
+      if (!id) {
+        id = epNovoId();
+        const nome = epNomeNovaPasta(pastas.map((p) => p.nome));
+        await agir({ acao: "addItens", nomes: [nome], id });
+        if (!itemDe(id)) throw new Error("Não consegui criar a pasta. Tente de novo.");
+        const serv = (typeof dcServicoSugerido === "function" && dcServicoSugerido([t])) || sugServ;
+        const s = serv && typeof dcServico === "function" ? dcServico(serv) : null;
+        if (s) await agir({ acao: "servicoDoItem", itemId: id, servico: s.id, nome: s.nome });
+        convRef.current[id] = [];
+        setSel(id);
+      }
+    } catch (e) { setErro((e && e.message) || "Não consegui criar a pasta."); return; }
+    const historico = (convRef.current[id] || []).filter((m) => !m.local).map((m) => ({ autor: m.autor === "voce" ? "voce" : "ia", texto: m.texto }));
+    postar(id, { autor: "voce", texto: [t, files.length ? `Arquivos: ${files.map((f) => f.name).join(", ")}` : ""].filter(Boolean).join("\n\n") }, false);
+    if (forcado == null) { setTexto(""); setAnexos([]); }
+    if (files.length) {
+      trabalho(id, { etapa: "guardando" });
+      const linhas = await guardarArquivos(id, files);
+      trabalho(id, null);
+      const it = itemDe(id);
+      const temProjeto = !!epArquivosParaLeitura(it).projeto;
+      const leitura = ((docRef.current.leituras || {})[id]) || null;
+      postar(id, { autor: "ia", texto: [`Guardei na pasta:\n• ${linhas.join("\n• ")}`,
+        !t && temProjeto && !(leitura && leitura.diagnostico) ? "Quer que eu faça o diagnóstico agora? Leio o projeto, o alvará e a matrícula e aponto o que o cartório deve exigir." : ""].filter(Boolean).join("\n\n") }, !t);
+    }
+    if (!t) return;
+    const intencao = epIntencao(t);
+    if (intencao) guardarConversa(id);
+    if (intencao === "diagnostico") await diagnosticar(id);
+    else if (intencao === "checklist") await montarChecklist(id);
+    else if (intencao === "pecas") abrirPecas(id);
+    else await conversar(id, t, historico);
+  };
+
+  // ── arquivos: arrastar, colar, escolher
+  const juntar = (lista) => {
+    const fs = Array.from(lista || []).filter(Boolean);
+    if (!fs.length) return;
+    setAnexos((a) => [...a, ...fs].slice(0, 20));
+    setTimeout(() => { if (textoRef.current) textoRef.current.focus(); }, 0);
+  };
+  useEffect(() => {
+    if (!pode) return undefined;
+    const colar = (ev) => {
+      const fs = Array.from((ev.clipboardData && ev.clipboardData.files) || []);
+      if (!fs.length) return;
+      ev.preventDefault();
+      juntar(fs.map((f, i) => (f.name && f.name !== "image.png" ? f : new File([f], `colado-${Date.now()}-${i + 1}.${(f.type.split("/")[1] || "png").replace("jpeg", "jpg")}`, { type: f.type }))));
+    };
+    document.addEventListener("paste", colar);
+    return () => document.removeEventListener("paste", colar);
+  }, [pode]);
+  const abrirArquivo = async (a) => {
+    const janela = window.open("", "_blank");
+    try {
+      const l = typeof linkDoPapel === "function" ? await linkDoPapel(a.url, a.nome) : a.url;
+      if (janela) janela.location.href = l; else window.location.href = l;
+    } catch (e) { if (janela) janela.close(); setErro((e && e.message) || "Não abriu o arquivo."); }
+  };
+  const confirmar = async (titulo, mensagem, botao) => (typeof dialogo !== "undefined" && dialogo.confirmar
+    ? dialogo.confirmar({ titulo, mensagem, confirmar: botao || "Tirar", destrutivo: true }) : window.confirm(titulo));
+  const tirarArquivo = async (it, e, a) => {
+    if (!(await confirmar("Tirar este arquivo?", a.nome))) return;
+    try { await agir({ acao: "removerArquivo", itemId: it.id, entradaId: e.id, arquivoId: a.id }); } catch (x) { setErro((x && x.message) || "Não consegui tirar."); }
+  };
+  const excluirPasta = async (it) => {
+    if (!(await confirmar(`Excluir a pasta ${it.nome}?`, "Saem os documentos, os arquivos, a leitura e a conversa desta pasta.", "Excluir"))) return;
+    try { await agir({ acao: "removerItem", itemId: it.id }); delete convRef.current[it.id]; setSel(null); setVerDocs(false); } catch (x) { setErro((x && x.message) || "Não consegui excluir."); }
+  };
+  const trocarServico = async (it, sid) => {
+    const s = sid && typeof dcServico === "function" ? dcServico(sid) : null;
+    try { await agir({ acao: "servicoDoItem", itemId: it.id, servico: s ? s.id : "", nome: s ? s.nome : "" }); } catch (x) { setErro((x && x.message) || "Não consegui gravar."); }
+  };
+  const renomear = async () => {
+    const r = renomeando; if (!r || !String(r.nome).trim()) { setRenomeando(null); return; }
+    try { await agir({ acao: "renomearItem", itemId: r.id, nome: String(r.nome).trim() }); setRenomeando(null); } catch (x) { setErro((x && x.message) || "Não consegui renomear."); }
+  };
+
+  // ── tela
+  const azul = typeof AZUL_VK !== "undefined" ? AZUL_VK : "#0474f4";
+  const card = { background: "#fff", border: "1px solid rgba(38,36,33,0.12)", borderRadius: 14, padding: isMobile ? 12 : 16 };
+  const btn = { background: "#fff", color: "#111827", border: "1px solid rgba(38,36,33,0.18)", borderRadius: 8, height: 32, padding: "0 12px",
+    fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" };
+  const btnP = { ...btn, background: "#111827", color: "#fff", border: "none" };
+  const btnLink = { background: "none", border: "none", padding: "2px 4px", color: azul, fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" };
+  const leituraAberta = aberta ? ((doc.leituras || {})[aberta.id]) || null : null;
+  const res = aberta ? epResumo(aberta, leituraAberta) : null;
+  const ocupadaAberta = !!trab;
+  const podeEnviar = pode && !ocupadaAberta && (String(texto).trim() || anexos.length);
+
+  const etapaTexto = (t) => {
+    if (!t) return "";
+    const base = EP_ETAPAS[t.etapa] || "Trabalhando…";
+    if (t.etapa === "lendo") return `${base}${t.rodada ? ` — rodada ${t.rodada}${t.rodada > 1 ? ", ampliando o que pediu" : ", visão geral e documentos"}` : ""}. Pode levar de 5 a 15 minutos; deixe esta página aberta.`;
+    return base;
+  };
+  const bolha = (m, i) => {
+    if (m.autor === "voce") return (
+      <div key={i} data-vk-espaco-msg="voce" style={{ justifySelf: "end", maxWidth: "88%", background: "#111827", color: "#fff", borderRadius: "12px 12px 4px 12px", padding: "8px 11px", fontSize: 13, lineHeight: 1.45, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{m.texto}</div>
+    );
+    const diag = String(m.texto || "").startsWith(EP_DIAG);
+    return (
+      <div key={i} data-vk-espaco-msg={diag ? "diagnostico" : "ia"} style={{ justifySelf: "start", width: "100%", boxSizing: "border-box", background: diag ? "#f8fbff" : "#fff",
+        border: `1px solid ${diag ? "#bfdbfe" : "#e5e7eb"}`, borderRadius: "12px 12px 12px 4px", padding: "9px 12px", display: "grid", gap: 6 }}>
+        {diag && <div style={{ fontSize: 13, fontWeight: 700, color: "#111827" }}>Diagnóstico</div>}
+        <div style={{ fontSize: 13, color: m.erro ? "#b91c1c" : "#111827", lineHeight: 1.55, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{diag ? m.texto.slice(EP_DIAG.length) : m.texto}</div>
+        {m.acoes && (
+          <div data-vk-espaco-confirmar="1" style={{ display: "grid", gap: 6 }}>
+            {m.acoes.map((a) => (
+              <label key={a.chave} style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 12.5, color: "#111827", background: "#fafafb", border: "1px solid #e5e7eb", borderRadius: 8, padding: "6px 8px", cursor: "pointer" }}>
+                <input type="checkbox" checked={a.marcada} onChange={(ev) => { convRef.current[abertaId] = convRef.current[abertaId].map((x, k) => (k === i ? { ...x, acoes: x.acoes.map((y) => (y.chave === a.chave ? { ...y, marcada: ev.target.checked } : y)) } : x)); setVersao((v) => v + 1); }}
+                  style={{ width: 15, height: 15, margin: "2px 0 0", accentColor: "#111827", flexShrink: 0 }} />
+                <span style={{ minWidth: 0 }}>{a.descricao}</span>
+              </label>
+            ))}
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button type="button" data-vk-espaco-confirmar-ok="1" style={btnP} disabled={ocupadaAberta} onClick={() => confirmarAcoes(abertaId, i)}>Tirar os marcados</button>
+              <button type="button" style={btn} onClick={() => { convRef.current[abertaId] = convRef.current[abertaId].map((x, k) => (k === i ? { ...x, acoes: undefined } : x)); setVersao((v) => v + 1); }}>Deixar como está</button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const listaDocs = (it) => (
+    <div data-vk-espaco-docs={it.id} style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: "4px 10px", background: "#fff" }}>
+      {it.entradas.length === 0 && <div style={{ fontSize: 12.5, color: "#6b7280", padding: "8px 0" }}>Nenhum documento ainda. Arraste os arquivos ou peça o checklist.</div>}
+      {it.entradas.map((e) => {
+        const ok = !!e.feito || e.arquivos.length > 0;
+        return (
+          <div key={e.id} data-vk-espaco-doc={e.modeloId || e.id} style={{ padding: "7px 0", borderTop: "1px solid #f1f2f4", fontSize: 12.5 }}>
+            <div style={{ display: "flex", gap: 8, alignItems: "baseline" }}>
+              <span style={{ color: ok ? "#047857" : "#9ca3af", fontWeight: 700, width: 14, flexShrink: 0 }}>{ok ? "✓" : "○"}</span>
+              <span style={{ color: "#111827", minWidth: 0, flex: 1, overflowWrap: "anywhere" }}>{e.nome}{e.obrigatorio === false ? <span style={{ color: "#9ca3af" }}> (se houver)</span> : null}</span>
+              {!ok && <span style={{ fontSize: 11, color: "#6b7280", whiteSpace: "nowrap" }}>{e.fonte === "cartorio" ? "cartório" : e.quem === "cliente" ? "cliente" : "escritório"}</span>}
+            </div>
+            {e.arquivos.map((a) => (
+              <div key={a.id} style={{ display: "flex", gap: 6, alignItems: "center", paddingLeft: 22, marginTop: 3 }}>
+                <button type="button" style={{ ...btnLink, padding: 0, fontWeight: 500, fontSize: 12, textAlign: "left", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0, flex: 1 }} onClick={() => abrirArquivo(a)}>{a.nome}</button>
+                {pode && <button type="button" aria-label="Tirar arquivo" title="Tirar arquivo" style={{ background: "none", border: "none", color: "#9ca3af", cursor: "pointer", fontSize: 15, lineHeight: 1 }} onClick={() => tirarArquivo(it, e, a)}>×</button>}
+              </div>
+            ))}
+          </div>
+        );
+      })}
+      {pode && <div style={{ padding: "8px 0", borderTop: "1px solid #f1f2f4" }}><button type="button" data-vk-espaco-excluir="1" style={{ ...btnLink, color: "#b91c1c", padding: 0 }} onClick={() => excluirPasta(it)}>Excluir esta pasta</button></div>}
+    </div>
+  );
+
+  const ATALHOS = [["diagnostico", "Fazer diagnóstico"], ["checklist", "Montar checklist"], ["falta", "O que falta?"], ["pecas", "Gerar peças"]];
+  const TEXTO_ATALHO = { diagnostico: "Faça o diagnóstico", checklist: "Monte o checklist", falta: "O que falta para protocolar?", pecas: "Gere as peças" };
+  const compositor = (
+    <div data-vk-espaco-compositor="1" style={{ display: "grid", gap: 8 }}>
+      {anexos.length > 0 && (
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+          {anexos.map((f, i) => (
+            <span key={i} data-vk-espaco-anexo="1" style={{ display: "inline-flex", alignItems: "center", gap: 4, maxWidth: "100%", background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 999, padding: "2px 4px 2px 10px", fontSize: 12, color: "#1e3a8a" }}>
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: isMobile ? 190 : 260 }}>{f.name}</span>
+              <span style={{ color: "#6b7280", fontSize: 11 }}>{epClassificar(f.name).curto}</span>
+              <button type="button" aria-label="Tirar" style={{ background: "none", border: "none", color: "#6b7280", cursor: "pointer", fontSize: 14, lineHeight: 1, padding: "0 4px" }} onClick={() => setAnexos((a) => a.filter((_, k) => k !== i))}>×</button>
+            </span>
+          ))}
+        </div>
+      )}
+      <div style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
+        <input ref={fileRef} type="file" multiple accept="application/pdf,image/jpeg,image/png,image/webp" style={{ display: "none" }} data-vk-espaco-input="1"
+          onChange={(ev) => { const fs = Array.from(ev.target.files || []); ev.target.value = ""; juntar(fs); }} />
+        <button type="button" data-vk-espaco-anexar="1" aria-label="Escolher arquivos" title="Escolher arquivos" disabled={!pode} onClick={() => fileRef.current && fileRef.current.click()}
+          style={{ ...btn, height: 40, width: 40, padding: 0, fontSize: 18, flexShrink: 0 }}>+</button>
+        <textarea ref={textoRef} data-vk-espaco-texto="1" rows={2} value={texto} disabled={!pode} onChange={(ev) => setTexto(ev.target.value)}
+          onKeyDown={(ev) => { if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); enviar(); } }}
+          placeholder={aberta || isMobile ? "Digite sua mensagem" : "Digite o que precisa ou arraste os documentos do imóvel"}
+          style={{ flex: 1, minWidth: 0, boxSizing: "border-box", border: "1px solid #d1d5db", borderRadius: 10, padding: "9px 11px", fontSize: 13.5, fontFamily: "inherit", resize: "vertical", lineHeight: 1.45, background: "#fff", minHeight: 40 }} />
+        <button type="button" data-vk-espaco-enviar="1" disabled={!podeEnviar} onClick={() => enviar()}
+          style={{ ...btnP, height: 40, background: podeEnviar ? azul : "#93c5fd", flexShrink: 0 }}>Enviar</button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div data-vk-espaco="1" style={{ display: "grid", gap: 12, position: "relative" }}
+      onDragOver={(ev) => { if (!pode) return; ev.preventDefault(); if (!arrastando) setArrastando(true); }}
+      onDragLeave={(ev) => { if (ev.currentTarget.contains(ev.relatedTarget)) return; setArrastando(false); }}
+      onDrop={(ev) => { if (!pode) return; ev.preventDefault(); setArrastando(false); juntar(ev.dataTransfer && ev.dataTransfer.files); }}>
+      {arrastando && (
+        <div style={{ position: "absolute", inset: 0, zIndex: 5, border: `2px dashed ${azul}`, borderRadius: 14, background: "rgba(4,116,244,0.06)", display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none" }}>
+          <span style={{ background: "#fff", color: azul, fontWeight: 700, fontSize: 14, padding: "8px 14px", borderRadius: 10, boxShadow: "0 4px 14px rgba(0,0,0,0.08)" }}>Solte os documentos aqui</span>
+        </div>
+      )}
+      {/* as pastas */}
+      <div data-vk-espaco-pastas="1" style={{ display: "flex", gap: 6, overflowX: "auto", flexWrap: isMobile ? "nowrap" : "wrap", paddingBottom: 2 }}>
+        {pastas.map((p) => {
+          const ativa = p.id === abertaId;
+          return (
+            <button key={p.id} type="button" data-vk-espaco-pasta={p.id} onClick={() => { setSel(p.id); setVerDocs(false); setRenomeando(null); }}
+              style={{ ...btn, height: 34, borderRadius: 999, background: ativa ? "#111827" : "#fff", color: ativa ? "#fff" : "#111827", border: ativa ? "none" : btn.border, maxWidth: 240, overflow: "hidden", textOverflow: "ellipsis", flexShrink: 0 }}>
+              {trabalhos[p.id] ? "● " : ""}{p.nome}
+            </button>
+          );
+        })}
+        {pode && (
+          <button type="button" data-vk-espaco-nova="1" onClick={() => { setSel("nova"); setVerDocs(false); setTimeout(() => textoRef.current && textoRef.current.focus(), 0); }}
+            style={{ ...btn, height: 34, borderRadius: 999, borderStyle: "dashed", color: sel === "nova" || !pastas.length ? azul : "#4b5563", flexShrink: 0 }}>+ Nova pasta</button>
+        )}
+      </div>
+      {erro && <div data-vk-espaco-erro="1" style={{ fontSize: 12.5, color: "#b91c1c" }}>{erro}</div>}
+
+      {!aberta && (
+        <div style={{ ...card, display: "grid", gap: 12, padding: isMobile ? 14 : 22 }}>
+          <div>
+            <div style={{ fontSize: 15, fontWeight: 700, color: "#111827" }}>{pastas.length ? "Nova pasta" : "Comece por aqui"}</div>
+            <div style={{ fontSize: 12.5, color: "#4b5563", marginTop: 4, lineHeight: 1.5 }}>
+              Arraste, cole ou escolha os documentos do imóvel (projeto, alvará, matrícula…) e escreva o que precisa. A pasta é criada sozinha e tudo fica dentro dela: o diagnóstico, o checklist, os dados das peças e a conversa.</div>
+          </div>
+          <div onClick={() => pode && fileRef.current && fileRef.current.click()} data-vk-espaco-soltar="1"
+            style={{ border: "1.5px dashed rgba(38,36,33,0.22)", borderRadius: 12, padding: isMobile ? "18px 12px" : "26px 16px", textAlign: "center", cursor: pode ? "pointer" : "default", background: "#fafafb" }}>
+            <div style={{ fontSize: 13.5, fontWeight: 600, color: "#111827" }}>Solte os arquivos aqui</div>
+            <div style={{ fontSize: 12, color: "#6b7280", marginTop: 3 }}>ou clique para escolher · também dá para colar (Ctrl+V)</div>
+          </div>
+          {compositor}
+        </div>
+      )}
+
+      {aberta && (
+        <div style={{ ...card, display: "grid", gap: 10 }}>
+          {/* cabeçalho da pasta */}
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", alignItems: "flex-start" }}>
+            <div style={{ minWidth: 0, flex: "1 1 240px" }}>
+              {renomeando && renomeando.id === aberta.id ? (
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  <input autoFocus value={renomeando.nome} onChange={(ev) => setRenomeando({ ...renomeando, nome: ev.target.value })} placeholder="Digite o nome da pasta"
+                    onKeyDown={(ev) => { if (ev.key === "Enter") renomear(); if (ev.key === "Escape") setRenomeando(null); }}
+                    style={{ height: 32, border: "1px solid #d1d5db", borderRadius: 8, padding: "0 10px", fontSize: 13.5, fontFamily: "inherit", minWidth: 0, flex: "1 1 180px" }} />
+                  <button type="button" style={btnP} onClick={renomear}>Gravar</button>
+                  <button type="button" style={btn} onClick={() => setRenomeando(null)}>Cancelar</button>
+                </div>
+              ) : (
+                <div style={{ display: "flex", gap: 6, alignItems: "baseline", flexWrap: "wrap" }}>
+                  <span data-vk-espaco-titulo="1" style={{ fontSize: 15.5, fontWeight: 700, color: "#111827", overflowWrap: "anywhere" }}>{aberta.nome}</span>
+                  {pode && <button type="button" style={{ ...btnLink, fontSize: 12, fontWeight: 500, color: "#6b7280" }} onClick={() => setRenomeando({ id: aberta.id, nome: aberta.nome })}>renomear</button>}
+                </div>
+              )}
+              <div data-vk-espaco-resumo="1" style={{ fontSize: 12, color: "#4b5563", marginTop: 3, display: "flex", gap: 6, flexWrap: "wrap" }}>
+                <span>{res.arquivos} {res.arquivos === 1 ? "arquivo" : "arquivos"}</span>
+                {res.checklist && <span>· checklist {res.recebidos} de {res.total}</span>}
+                <span>· {res.diagnosticoEm ? `diagnóstico em ${dcDataBR(res.diagnosticoEm)}` : "sem diagnóstico"}</span>
+                <button type="button" data-vk-espaco-ver-docs="1" style={{ ...btnLink, fontSize: 12, padding: 0 }} onClick={() => setVerDocs((v) => !v)}>{verDocs ? "esconder documentos" : "ver documentos"}</button>
+              </div>
+            </div>
+            {typeof DC_SERVICOS !== "undefined" && (
+              <select data-vk-espaco-servico="1" value={(aberta.servico && aberta.servico.id) || ""} disabled={!pode || ocupadaAberta} onChange={(ev) => trocarServico(aberta, ev.target.value)}
+                style={{ height: 32, border: "1px solid rgba(38,36,33,0.18)", borderRadius: 8, padding: "0 8px", fontSize: 12.5, fontFamily: "inherit", background: "#fff", color: "#111827", maxWidth: isMobile ? "100%" : 240 }}>
+                <option value="">Serviço a executar…</option>
+                {DC_SERVICOS.map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}
+              </select>
+            )}
+          </div>
+          {verDocs && listaDocs(aberta)}
+
+          {/* a conversa */}
+          <div data-vk-espaco-conversa="1" style={{ display: "grid", gap: 8, maxHeight: isMobile ? "none" : 560, overflowY: isMobile ? "visible" : "auto", paddingRight: 2 }}>
+            {msgs.length === 0 && <div style={{ fontSize: 12.5, color: "#6b7280", lineHeight: 1.5 }}>Arraste os documentos desta pasta ou peça o que precisa: diagnóstico, checklist, o que falta, as peças.</div>}
+            {msgs.map(bolha)}
+            {trab && <div data-vk-espaco-trabalhando={trab.etapa} style={{ fontSize: 12.5, color: "#1e3a8a", background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 10, padding: "8px 11px", lineHeight: 1.5 }}>{etapaTexto(trab)}</div>}
+            <div ref={fimRef} />
+          </div>
+
+          {pode && (
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              {ATALHOS.map(([k, r]) => (
+                <button key={k} type="button" data-vk-espaco-atalho={k} disabled={ocupadaAberta} onClick={() => enviar(TEXTO_ATALHO[k])}
+                  style={{ ...btn, height: 30, borderRadius: 999, fontWeight: 500, color: ocupadaAberta ? "#9ca3af" : "#111827" }}>{r}</button>
+              ))}
+            </div>
+          )}
+          {pode && compositor}
+          <div style={{ fontSize: 11, color: "#9ca3af" }}>A IA pode errar: confira o diagnóstico e as peças antes de protocolar.</div>
+        </div>
+      )}
+      {pecas && typeof ModalPecasCondominio === "function" && (
+        <ModalPecasCondominio orc={orc} montado={pecas.montado} conf={pecas.conf} modeloId={pecas.modeloId} isMobile={isMobile} onClose={() => setPecas(null)} />
+      )}
     </div>
   );
 }
@@ -78795,8 +79466,7 @@ function ModalRevisarFechamento({ orc, data, isMobile, onClose, onSalvar }) {
 
 const SP_ABAS = [
   { k: "orcamento", rotulo: "Orçamento" },
-  { k: "documentacao", rotulo: "Documentação" },
-  { k: "ficha", rotulo: "Ficha" },
+  { k: "imoveis", rotulo: "Imóveis" },
   { k: "contrato", rotulo: "Contrato" },
 ];
 
@@ -78846,6 +79516,9 @@ function ServicoDoProjeto({ orc, cliente, data, save, isMobile, onVoltar, onAbri
   // a documentação como está agora (a aba Documentação avisa quando muda):
   // escolher o serviço do imóvel já mostra a aba Ficha, sem recarregar
   const [docVivo, setDocVivo] = useState(null);
+  // a aba Imóveis é o espaço simplificado; o checklist e a ficha completos ficam a um clique
+  const [detalhado, setDetalhado] = useState(false);
+  const [versaoEspaco, setVersaoEspaco] = useState(0);
   if (!orc) return null;
   const r = spResumoDoFechamento(orc);
   // a Ficha (dados das peças) só aparece em serviço de instituição/incorporação
@@ -78853,6 +79526,7 @@ function ServicoDoProjeto({ orc, cliente, data, save, isMobile, onVoltar, onAbri
   const temFicha = typeof FichaDoCondominio === "function" && !!((docAtual && docAtual.modelo)
     || ((docAtual && docAtual.itens) || []).some((i) => i && (i.servico || i.modelo))
     || (typeof dcModeloSugerido === "function" && typeof dcTextosDoServico === "function" && dcModeloSugerido(dcTextosDoServico(orc))));
+  const temEspaco = typeof EspacoDosImoveis === "function" || typeof DocumentacaoDoServico === "function";
   const ct = orc.contrato || null;
   const esc = (data && data.escritorio) || {};
   const quemAssina = ct && typeof assinanteDoEscritorio === "function" ? assinanteDoEscritorio(esc, ct.assinante) : null;
@@ -78906,7 +79580,7 @@ function ServicoDoProjeto({ orc, cliente, data, save, isMobile, onVoltar, onAbri
 
         {/* abas do serviço (novas partes entram em SP_ABAS) */}
         <div role="tablist" style={{ display: "flex", gap: 6, borderBottom: "1px solid #e5e7eb", overflowX: "auto" }}>
-          {SP_ABAS.filter((a) => a.k !== "ficha" || temFicha).map((a) => (
+          {SP_ABAS.filter((a) => a.k !== "imoveis" || temEspaco).map((a) => (
             <button key={a.k} role="tab" aria-selected={aba === a.k} data-vk-servico-aba={a.k} onClick={() => setAba(a.k)}
               style={{ background: "none", border: "none", borderBottom: `2px solid ${aba === a.k ? azul : "transparent"}`, color: aba === a.k ? azul : "#4b5563",
                 fontWeight: aba === a.k ? 700 : 500, fontSize: isMobile ? 13 : 13.5, padding: isMobile ? "8px 8px" : "8px 12px", cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap", marginBottom: -1 }}>
@@ -78968,12 +79642,19 @@ function ServicoDoProjeto({ orc, cliente, data, save, isMobile, onVoltar, onAbri
           </div>
         )}
 
-        {aba === "documentacao" && typeof DocumentacaoDoServico === "function" && (
-          <DocumentacaoDoServico orc={orc} modo="escritorio" podeEditar={!!perm.podeEditar} isMobile={isMobile} aoMudar={setDocVivo} />
+        {aba === "imoveis" && !detalhado && typeof EspacoDosImoveis === "function" && (
+          <EspacoDosImoveis key={"esp" + versaoEspaco} orc={orc} cliente={cliente} escritorio={esc} podeEditar={!!perm.podeEditar} isMobile={isMobile} />
         )}
-
-        {aba === "ficha" && temFicha && (
-          <FichaDoCondominio orc={orc} cliente={cliente} escritorio={esc} podeEditar={!!perm.podeEditar} isMobile={isMobile} />
+        {aba === "imoveis" && (detalhado || typeof EspacoDosImoveis !== "function") && (
+          <div style={{ display: "grid", gap: 16 }}>
+            {typeof DocumentacaoDoServico === "function" && <DocumentacaoDoServico orc={orc} modo="escritorio" podeEditar={!!perm.podeEditar} isMobile={isMobile} aoMudar={setDocVivo} />}
+            {temFicha && <FichaDoCondominio orc={orc} cliente={cliente} escritorio={esc} podeEditar={!!perm.podeEditar} isMobile={isMobile} />}
+          </div>
+        )}
+        {aba === "imoveis" && typeof EspacoDosImoveis === "function" && (
+          <button type="button" data-vk-servico-detalhado="1" onClick={() => { if (detalhado) setVersaoEspaco((v) => v + 1); setDetalhado((v) => !v); }}
+            style={{ background: "none", border: "none", padding: 0, color: "#6b7280", fontSize: 12, cursor: "pointer", fontFamily: "inherit", textDecoration: "underline", justifySelf: "start" }}>
+            {detalhado ? "Voltar ao espaço simplificado" : "Abrir checklist e ficha completos"}</button>
         )}
 
         {aba === "contrato" && (

@@ -223,6 +223,56 @@ async function lcVisaoComGrade(fonte, W, H, rot, grade, lim) {
   return await new Promise((ok, falha) => cv.toBlob((b) => (b ? ok(b) : falha(new Error("Não consegui montar a visão geral."))), "image/jpeg", 0.86));
 }
 
+// Lê projeto, alvará e matrícula como no chat (visão geral com grade, a IA
+// amplia o que precisa em rodadas) e grava a leitura no imóvel.
+// arquivos: { projeto: File, alvara?: File, matricula?: File }
+// aoEtapa(etapa, rodada): preparando · regioes · recortando · lendo · fila · gravando
+async function lcLerDocumentos({ orc, alvo, arquivos, modeloId, unidadesEsperadas, aoEtapa }) {
+  const arq = arquivos || {};
+  const etapa = (e, n) => { try { if (typeof aoEtapa === "function") aoEtapa(e, n); } catch (x) { /* só a tela */ } };
+  if (!arq.projeto) throw new Error("Falta o projeto.");
+  etapa("preparando");
+  const p = arq.projeto;
+  let imagem = null;
+  if (p.type === "application/pdf" || /\.pdf$/i.test(p.name || "")) {
+    const bytes = new Uint8Array(await p.arrayBuffer());
+    const jpg = lcJpegDoPdf(bytes);
+    if (jpg) imagem = new Blob([jpg], { type: "image/jpeg" });
+  } else if (/^image\//.test(p.type)) imagem = p;
+  const imagens = [];
+  let visao = null;
+  let regioes = [], rotacao = 0, observacao = "";
+  if (imagem) {
+    let bmp;
+    try { bmp = await createImageBitmap(imagem); }
+    catch (e) { throw new Error("A prancha é grande demais para abrir neste aparelho. Tente pelo computador."); }
+    const W = bmp.width, H = bmp.height;
+    const mini = await lcRecorteEmJpeg(bmp, { sx: 0, sy: 0, sw: W, sh: H }, 0, 1568);
+    etapa("regioes");
+    const rg = await api.ia.regioesDoProjeto(mini, (pr) => { if (pr && pr.etapa === "fila") etapa("fila"); });
+    const R = (rg && rg.regioes) || {};
+    regioes = R.regioes || []; rotacao = R.rotacao || 0; observacao = R.observacao || "";
+    etapa("recortando");
+    // como no chat: a visão geral com a grade, e o que a IA pode ampliar —
+    // cada quadro da grade na resolução cheia e as regiões que ela achou
+    const grade = lcGradeGirada(W, H, rotacao, 1800);
+    visao = await lcVisaoComGrade(bmp, W, H, rotacao, grade, 1568);
+    for (const q of grade.quadros) imagens.push({ nome: q.nome, blob: await lcRecorteEmJpeg(bmp, q.caixa, rotacao, 1600), legenda: `quadro ${q.nome} da grade` });
+    for (const r of lcRegioesNomeadas(regioes, W, H, 12)) imagens.push({ nome: r.nome, blob: await lcRecorteEmJpeg(bmp, r.caixa, rotacao, 1600), legenda: r.legenda });
+    if (bmp.close) bmp.close();
+  }
+  etapa("lendo");
+  const r = await api.ia.lerCampos({
+    visao, imagens, projeto: imagem ? null : p, alvara: arq.alvara || null, matricula: arq.matricula || null,
+    campos: lcCamposParaLer(modeloId), camposDaUnidade: lcCamposDaUnidade(modeloId), unidadesEsperadas,
+  }, (pr) => { if (pr && pr.etapa === "fila") etapa("fila"); else etapa("lendo", pr && pr.etapa === "rodada" ? pr.itens : 0); });
+  const leitura = (r && r.leitura) || { campos: [], unidades: [], observacoes: "" };
+  const arquivosLidos = ["projeto", "alvara", "matricula"].filter((k) => arq[k]).map((k) => ({ tipo: k, nome: arq[k].name }));
+  etapa("gravando");
+  const g = await api.orcamentos.documentacao(orc.id, { acao: "gravarLeitura", alvo, leitura: { ...leitura, arquivos: arquivosLidos, regioes } });
+  return { leitura, regioes, rotacao, observacao, arquivos: arquivosLidos, recortes: imagens.length, documentacao: g && g.documentacao };
+}
+
 function LeituraDosDocumentos({ orc, alvo, nomeDoAlvo, modeloId, unidadesEsperadas, isMobile, onClose, aoGravado }) {
   const [arq, setArq] = useState({ projeto: null, alvara: null, matricula: null });
   const [etapa, setEtapa] = useState("");
@@ -244,47 +294,10 @@ function LeituraDosDocumentos({ orc, alvo, nomeDoAlvo, modeloId, unidadesEsperad
     if (!arq.projeto || ocupado) return;
     setErro(""); setResult(null);
     try {
-      setEtapa("preparando");
-      const p = arq.projeto;
-      let imagem = null;
-      if (p.type === "application/pdf") {
-        const bytes = new Uint8Array(await p.arrayBuffer());
-        const jpg = lcJpegDoPdf(bytes);
-        if (jpg) imagem = new Blob([jpg], { type: "image/jpeg" });
-      } else if (/^image\//.test(p.type)) imagem = p;
-      const imagens = [];
-      let visao = null;
-      let regioes = [], rotacao = 0, observacao = "";
-      if (imagem) {
-        let bmp;
-        try { bmp = await createImageBitmap(imagem); }
-        catch (e) { throw new Error("A prancha é grande demais para abrir neste aparelho. Tente pelo computador."); }
-        const W = bmp.width, H = bmp.height;
-        const mini = await lcRecorteEmJpeg(bmp, { sx: 0, sy: 0, sw: W, sh: H }, 0, 1568);
-        setEtapa("regioes");
-        const rg = await api.ia.regioesDoProjeto(mini, (pr) => { if (pr && pr.etapa === "fila") setEtapa("fila"); });
-        const R = (rg && rg.regioes) || {};
-        regioes = R.regioes || []; rotacao = R.rotacao || 0; observacao = R.observacao || "";
-        setEtapa("recortando");
-        // como no chat: a visão geral com a grade, e o que a IA pode ampliar —
-        // cada quadro da grade na resolução cheia e as regiões que ela achou
-        const grade = lcGradeGirada(W, H, rotacao, 1800);
-        visao = await lcVisaoComGrade(bmp, W, H, rotacao, grade, 1568);
-        for (const q of grade.quadros) imagens.push({ nome: q.nome, blob: await lcRecorteEmJpeg(bmp, q.caixa, rotacao, 1600), legenda: `quadro ${q.nome} da grade` });
-        for (const r of lcRegioesNomeadas(regioes, W, H, 12)) imagens.push({ nome: r.nome, blob: await lcRecorteEmJpeg(bmp, r.caixa, rotacao, 1600), legenda: r.legenda });
-        if (bmp.close) bmp.close();
-      }
-      setEtapa("lendo");
-      const r = await api.ia.lerCampos({
-        visao, imagens, projeto: imagem ? null : p, alvara: arq.alvara, matricula: arq.matricula,
-        campos: lcCamposParaLer(modeloId), camposDaUnidade: lcCamposDaUnidade(modeloId), unidadesEsperadas,
-      }, (pr) => { if (pr && pr.etapa === "fila") setEtapa("fila"); else { setEtapa("lendo"); if (pr && pr.etapa === "rodada" && pr.itens) setRodada(pr.itens); } });
-      const leitura = (r && r.leitura) || { campos: [], unidades: [], observacoes: "" };
-      const arquivos = ["projeto", "alvara", "matricula"].filter((k) => arq[k]).map((k) => ({ tipo: k, nome: arq[k].name }));
-      setEtapa("gravando");
-      const g = await api.orcamentos.documentacao(orc.id, { acao: "gravarLeitura", alvo, leitura: { ...leitura, arquivos, regioes } });
-      if (typeof aoGravado === "function") aoGravado(g && g.documentacao);
-      setResult({ leitura, regioes, rotacao, observacao, arquivos, recortes: imagens.length });
+      const r = await lcLerDocumentos({ orc, alvo, arquivos: arq, modeloId, unidadesEsperadas,
+        aoEtapa: (e, n) => { setEtapa(e); if (n) setRodada(n); } });
+      if (typeof aoGravado === "function") aoGravado(r.documentacao);
+      setResult(r);
       setEtapa("pronto");
     } catch (e) {
       setErro((e && e.message) || "Não consegui ler os documentos.");

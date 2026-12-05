@@ -1,0 +1,139 @@
+// Testes do espaço dos imóveis (src/modules/espaco-imovel.jsx): o arquivo
+// vai para o documento certo pelo nome, o pedido vira diagnóstico, checklist
+// ou peças, e o servidor (../vicke-backend/documentacao.js) cria a pasta com
+// o id da tela e guarda o arquivo no documento do mesmo tipo.
+//   node espaco-imovel.test.mjs
+import { readFileSync, existsSync } from "fs";
+import { fileURLToPath } from "url";
+import { dirname, join } from "path";
+import { createRequire } from "module";
+import assert from "assert";
+
+const raiz = dirname(fileURLToPath(import.meta.url));
+const pedaco = (arq, ini, fim) => { const s = readFileSync(join(raiz, "src", "modules", arq), "utf8"); return s.slice(s.indexOf(ini), s.indexOf(fim)); };
+const F = new Function(
+  pedaco("documentacao-modelos.jsx", "// ── Modelos da documentação: parte pura", "// ── Modelos da documentação: fim da parte pura")
+  + pedaco("espaco-imovel.jsx", "// ── Espaço: parte pura", "// ── Espaço: fim da parte pura")
+  + "\nreturn { epClassificar, epIntencao, epArquivosParaLeitura, epResumo, epFaltam, epDuvidas, epNomeProvisorio, epNomeNovaPasta };")();
+const caminho = join(raiz, "..", "vicke-backend", "documentacao.js");
+const S = existsSync(caminho) ? createRequire(import.meta.url)(caminho) : null;
+
+const testes = []; let falhas = 0;
+const teste = (n, fn) => testes.push([n, fn]);
+
+teste("o nome do arquivo diz o documento (casos reais do Salaro)", () => {
+  const id = (n) => F.epClassificar(n).modeloId;
+  assert.strictEqual(id("PROJETO-autenticado.pdf"), "projeto_aprovado");
+  assert.strictEqual(id("ALVARA 47184-autenticado.pdf"), "alvara_construcao");
+  assert.strictEqual(id("9. MATRICULA RICARDO.PDF"), "matricula_atualizada");
+  assert.strictEqual(id("4. RRT PROJETO.pdf"), "art_rrt");
+  assert.strictEqual(id("RRT Quadro de areas.pdf"), "art_rrt");
+  assert.strictEqual(id("DECLARACAO NUMERACAO 58779 - autenticado.pdf"), "certidao_numeracao_predial");
+  assert.strictEqual(id("CNH-e.pdf (1).pdf"), "docs_titular_pf");
+  assert.strictEqual(id("CNPJ AE.pdf"), "docs_titular_pj");
+  assert.strictEqual(id("ctto social Aliara Energys.pdf"), "docs_titular_pj");
+  assert.strictEqual(id("habite-se.pdf"), "habite_se");
+  const p = F.epClassificar("projeto.pdf");
+  assert.strictEqual(p.nome, "Projeto aprovado pela Prefeitura, com carimbo de aprovação");
+  assert.strictEqual(p.curto, "Projeto");
+  const m = F.epClassificar("matricula.pdf");
+  assert.deepStrictEqual([m.fonte, m.validadeDias], ["cartorio", 30]);
+  const o = F.epClassificar("foto 123.jpg");
+  assert.deepStrictEqual([o.modeloId, o.nome], ["", "Outros documentos"]);
+});
+
+teste("o pedido: diagnóstico, checklist, peças ou conversa", () => {
+  assert.strictEqual(F.epIntencao("Faça o diagnóstico"), "diagnostico");
+  assert.strictEqual(F.epIntencao("analise os documentos"), "diagnostico");
+  assert.strictEqual(F.epIntencao("leia o projeto e me diga"), "diagnostico");
+  assert.strictEqual(F.epIntencao("Monte o checklist"), "checklist");
+  assert.strictEqual(F.epIntencao("quais documentos preciso pedir?"), "checklist");
+  assert.strictEqual(F.epIntencao("Gere as peças"), "pecas");
+  assert.strictEqual(F.epIntencao("O que falta para protocolar?"), "");
+  assert.strictEqual(F.epIntencao("a unidade 7 não tem suíte"), "");
+  assert.strictEqual(F.epIntencao(""), "");
+});
+
+teste("arquivos para a leitura: o último de cada tipo, pelo documento ou pelo nome", () => {
+  const item = { entradas: [
+    { id: "e1", modeloId: "projeto_aprovado", arquivos: [{ url: "u1", nome: "velho.pdf", enviadoEm: "2026-12-01" }, { url: "u2", nome: "novo.pdf", enviadoEm: "2026-12-03" }] },
+    { id: "e2", nome: "Outros documentos", arquivos: [{ url: "u3", nome: "MATRICULA 123.pdf", enviadoEm: "2026-12-02" }] },
+    { id: "e3", modeloId: "art_rrt", arquivos: [{ url: "u4", nome: "RRT PROJETO.pdf" }] },
+  ] };
+  const r = F.epArquivosParaLeitura(item);
+  assert.strictEqual(r.projeto.url, "u2");
+  assert.strictEqual(r.matricula.url, "u3");
+  assert.strictEqual(r.alvara, undefined);
+});
+
+teste("resumo e o que falta, por quem providencia", () => {
+  const item = { modelo: { id: "instituicao" }, entradas: [
+    { id: "a", nome: "Projeto", quem: "cliente", feito: true, arquivos: [{}], modeloId: "projeto_aprovado" },
+    { id: "b", nome: "Matrícula", quem: "escritorio", fonte: "cartorio", arquivos: [] },
+    { id: "c", nome: "Habite-se", quem: "cliente", arquivos: [] },
+    { id: "d", nome: "AVCB", quem: "cliente", obrigatorio: false, arquivos: [] },
+    { id: "e", nome: "Convenção", quem: "escritorio", arquivos: [] },
+  ] };
+  const r = F.epResumo(item, { diagnostico: "x", em: "2026-12-05T10:00:00Z" });
+  assert.deepStrictEqual([r.arquivos, r.total, r.recebidos, r.checklist, r.diagnosticoEm], [1, 5, 1, true, "2026-12-05"]);
+  assert.deepStrictEqual(F.epFaltam(item), { cliente: ["Habite-se", "AVCB (se houver)"], cartorio: ["Matrícula"], escritorio: ["Convenção"] });
+});
+
+teste("dúvidas da leitura (lista da IA e mapa gravado)", () => {
+  const rot = { area_terreno: "Área do terreno", unidade_composicao: "Composição" };
+  const daIA = { campos: [{ id: "area_terreno", valor: "238,39", confianca: "baixa", observacao: "carimbo borrado" }, { id: "x", valor: "1", confianca: "alta" }],
+    unidades: [{ designacao: "Unidade 7", campos: [{ id: "unidade_composicao", valor: "2 dormitórios", confianca: "baixa" }] }] };
+  assert.deepStrictEqual(F.epDuvidas(daIA, rot), ["Área do terreno: 238,39 (carimbo borrado)", "Unidade 7 — Composição: 2 dormitórios"]);
+  const gravada = { campos: { area_terreno: { valor: "238,39", confianca: "baixa" } }, unidades: [] };
+  assert.deepStrictEqual(F.epDuvidas(gravada, rot), ["Área do terreno: 238,39"]);
+});
+
+teste("nome da pasta: provisório até a leitura dar o nome", () => {
+  assert.strictEqual(F.epNomeNovaPasta([]), "Imóvel 1");
+  assert.strictEqual(F.epNomeNovaPasta(["Imóvel 1", "Residencial Salaro", "Imóvel 3"]), "Imóvel 4");
+  assert.ok(F.epNomeProvisorio("Imóvel 2"));
+  assert.ok(F.epNomeProvisorio("Nova pasta"));
+  assert.ok(!F.epNomeProvisorio("Residencial Salaro"));
+});
+
+const ctxE = { perfil: "escritorio", usuarioId: "u1", nome: "Escritório", arquivoDaEmpresa: (u) => u.includes("/vicke/emp1/"), agora: "2026-12-05T10:00:00Z" };
+const ctxC = { ...ctxE, perfil: "cliente", usuarioId: "c9", nome: "Cliente" };
+const arq = (nome) => ({ url: `https://res.cloudinary.com/x/raw/authenticated/v1/vicke/emp1/comprovantes/${nome}`, public_id: `vicke/emp1/comprovantes/${nome}`, nome });
+
+teste("servidor: a pasta nasce com o id da tela; id repetido ou ruim ganha outro", () => {
+  if (!S) return;
+  let r = S.aplicarNaDocumentacao(null, { acao: "addItens", nomes: ["Imóvel 1"], id: "pabc123xyz" }, ctxE);
+  assert.ok(r.doc.itens.some((i) => i.id === "pabc123xyz" && i.nome === "Imóvel 1"));
+  r = S.aplicarNaDocumentacao(r.doc, { acao: "addItens", nomes: ["Imóvel 2"], id: "pabc123xyz" }, ctxE);
+  assert.strictEqual(r.doc.itens.filter((i) => i.id === "pabc123xyz").length, 1);
+  r = S.aplicarNaDocumentacao(r.doc, { acao: "addItens", nomes: ["Imóvel 3"], id: "../x" }, ctxE);
+  assert.ok(!r.doc.itens.some((i) => i.id === "../x"));
+});
+
+teste("servidor: arquivo na pasta vai para o documento do mesmo tipo (cria se não tem)", () => {
+  if (!S) return;
+  let r = S.aplicarNaDocumentacao(null, { acao: "addItens", nomes: ["Imóvel 1"], id: "pasta0001" }, ctxE);
+  const proj = { modeloId: "projeto_aprovado", nome: "Projeto aprovado pela Prefeitura, com carimbo de aprovação", quem: "cliente" };
+  r = S.aplicarNaDocumentacao(r.doc, { acao: "anexarNaPasta", itemId: "pasta0001", documento: proj, arquivo: arq("projeto.pdf") }, ctxE);
+  r = S.aplicarNaDocumentacao(r.doc, { acao: "anexarNaPasta", itemId: "pasta0001", documento: proj, arquivo: arq("projeto-v2.pdf") }, ctxE);
+  const it = r.doc.itens.find((i) => i.id === "pasta0001");
+  assert.strictEqual(it.entradas.length, 1);
+  assert.strictEqual(it.entradas[0].modeloId, "projeto_aprovado");
+  assert.deepStrictEqual(it.entradas[0].arquivos.map((a) => a.nome), ["projeto.pdf", "projeto-v2.pdf"]);
+  assert.strictEqual(it.entradas[0].feito, true);
+  // o checklist depois não repete o projeto
+  r = S.aplicarNaDocumentacao(r.doc, { acao: "aplicarModelo", itemId: "pasta0001", modelo: "instituicao", nomeModelo: "Instituição de condomínio",
+    documentos: [{ ...proj, nivel: "geral" }, { modeloId: "alvara_construcao", nome: "Alvará de construção", quem: "cliente", nivel: "geral" }] }, ctxE);
+  assert.deepStrictEqual(r.doc.itens.find((i) => i.id === "pasta0001").entradas.map((e) => e.modeloId), ["projeto_aprovado", "alvara_construcao"]);
+  // arquivo de fora da empresa, pasta errada, cliente: não
+  assert.strictEqual(S.aplicarNaDocumentacao(r.doc, { acao: "anexarNaPasta", itemId: "pasta0001", documento: proj, arquivo: { url: "https://x.com/a.pdf" } }, ctxE).status, 400);
+  assert.strictEqual(S.aplicarNaDocumentacao(r.doc, { acao: "anexarNaPasta", itemId: "geral", documento: proj, arquivo: arq("a.pdf") }, ctxE).status, 400);
+  assert.strictEqual(S.aplicarNaDocumentacao(r.doc, { acao: "anexarNaPasta", itemId: "pasta0001", documento: proj, arquivo: arq("a.pdf") }, ctxC).status, 403);
+});
+
+for (const [nome, fn] of testes) {
+  try { await fn(); console.log("  ok   " + nome); }
+  catch (e) { falhas++; console.log("  FALHOU " + nome + "\n         " + e.message); }
+}
+console.log(`\n${testes.length - falhas}/${testes.length} passaram${S ? "" : " (sem o documentacao.js ao lado)"}`);
+process.exit(falhas ? 1 : 0);
