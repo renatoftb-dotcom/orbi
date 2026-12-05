@@ -15,7 +15,7 @@ const F = new Function(
   pedaco("documentacao-modelos.jsx", "// ── Modelos da documentação: parte pura", "// ── Modelos da documentação: fim da parte pura")
   + pedaco("ficha-condominio.jsx", "// ── Ficha: parte pura", "// ── Ficha: fim da parte pura")
   + pedaco("leitura-campos.jsx", "// ── Leitura por campos: parte pura", "// ── Leitura por campos: fim da parte pura")
-  + "\nreturn { lcCamposParaLer, lcCamposDaUnidade, lcJpegDoPdf, lcCaixa, lcPedacos, lcRecortes, lcGrade, lcResumo, fcSugestoes, fcMontar, fcAlvos };")();
+  + "\nreturn { lcCamposParaLer, lcCamposDaUnidade, lcJpegDoPdf, lcCaixa, lcPedacos, lcRecortes, lcGrade, lcResumo, lcParaOriginal, lcGradeGirada, lcRegioesNomeadas, fcSugestoes, fcMontar, fcAlvos };")();
 
 const testes = []; let falhas = 0;
 const teste = (n, fn) => testes.push([n, fn]);
@@ -96,6 +96,30 @@ teste("ficha: leitura alta/média vira sugestão, baixa vira dúvida; unidades c
   assert.ok(alvos.some((a) => a.id === "x"));
 });
 
+teste("grade como no chat: quadros A1… cobrem a prancha de pé e voltam para a imagem original", () => {
+  // um ponto marcado na imagem original cai no quadro certo depois de girar
+  for (const rot of [0, 90, 180, 270]) {
+    const W = 6616, H = 9357;
+    const g = F.lcGradeGirada(W, H, rot, 1800);
+    const area = g.quadros.reduce((s, q) => s + q.girada.sw * q.girada.sh, 0);
+    assert.ok(area >= g.Wr * g.Hr, `rot ${rot}: a grade cobre a prancha`);
+    for (const q of g.quadros) {
+      const c = q.caixa;
+      assert.ok(c.sx >= 0 && c.sy >= 0 && c.sx + c.sw <= W && c.sy + c.sh <= H, `rot ${rot} ${q.nome} dentro da imagem`);
+      assert.strictEqual(c.sw * c.sh, q.girada.sw * q.girada.sh);
+    }
+    if (rot === 90) {
+      assert.deepStrictEqual([g.cols, g.linhas, g.quadros[0].nome, g.quadros[g.quadros.length - 1].nome], [6, 4, "A1", "F4"]);
+      // o canto de cima à esquerda da prancha de pé é o canto de baixo à esquerda da original (giro horário)
+      const a1 = g.quadros[0].caixa; assert.strictEqual(a1.sx, 0); assert.strictEqual(a1.sy + a1.sh, H);
+    }
+  }
+  assert.deepStrictEqual(F.lcParaOriginal({ sx: 10, sy: 20, sw: 30, sh: 40 }, 100, 200, 90), { sx: 20, sy: 160, sw: 40, sh: 30 });
+  assert.deepStrictEqual(F.lcParaOriginal({ sx: 10, sy: 20, sw: 30, sh: 40 }, 100, 200, 270), { sx: 40, sy: 10, sw: 40, sh: 30 });
+  const rn = F.lcRegioesNomeadas([{ tipo: "corte", rotulo: "CORTE AA", unidade: "", x: 0.1, y: 0.1, w: 0.2, h: 0.2 }, { tipo: "carimbo", rotulo: "", unidade: "", x: 0.7, y: 0.8, w: 0.2, h: 0.1 }], 1000, 1000);
+  assert.deepStrictEqual(rn.map((r) => [r.nome, r.legenda]), [["R1", "carimbo"], ["R2", "corte — CORTE AA"]]);
+});
+
 teste("resumo da leitura por confiança", () => {
   assert.deepStrictEqual(F.lcResumo({ campos: [{ confianca: "alta" }, { confianca: "baixa" }], unidades: [{ campos: [{ confianca: "media" }] }] }),
     { alta: 1, media: 1, baixa: 1, total: 3, unidades: 1 });
@@ -111,30 +135,46 @@ if (existsSync(join(back, "ia.js"))) {
     assert.ok(Math.abs(rg.regioes[0].w - 0.1) < 1e-9); // não passa da borda
     assert.strictEqual(I.sanearRegioes({ rotacao: 45, regioes: [] }).rotacao, 0);
     const campos = F.lcCamposParaLer("instituicao"), camposDaUnidade = F.lcCamposDaUnidade("instituicao");
-    let conteudo = null;
-    const sdk = { query: (a) => { (async () => { try { for await (const m of a.prompt) conteudo = m.message.content; } catch (_) { /* */ } })();
-      return (async function* () { yield { type: "result", subtype: "success", structured_output: {
+    // como o agente do chat: rodada 1 vê a visão geral e os documentos e pede para ampliar; rodada 2 recebe o que pediu
+    const conteudos = [];
+    let rodada = 0;
+    const sdk = { query: (a) => { rodada++; const n = rodada; (async () => { try { for await (const m of a.prompt) conteudos[n - 1] = { conteudo: m.message.content, modelo: a.options.model }; } catch (_) { /* */ } })();
+      return (async function* () { yield { type: "result", subtype: "success", structured_output: n === 1 ? {
+        diagnostico: "Projeto com 2 casas; carimbo ilegível na visão geral.", ver: ["B2", "R1", "XX9", "MATRICULA"],
+        campos: [{ id: "area_terreno", valor: "250,00", confianca: "media", fonte: "matricula", imagem: 0, observacao: "matrícula" }], unidades: [], observacoes: "" } : {
+        diagnostico: "Projeto com 2 casas de 68,40 e 68,83 m²; confere com o alvará.", ver: [],
         campos: [{ id: "area_terreno", valor: "250,00", confianca: "alta", fonte: "matricula", imagem: 0, observacao: "matrícula" }, { id: "inventado", valor: "x", confianca: "alta", fonte: "projeto", imagem: 1, observacao: "" },
           { id: "area_terreno", valor: "999", confianca: "baixa", fonte: "projeto", imagem: 2, observacao: "" }, { id: "cadastro_municipal", valor: "7-15", confianca: "nada", fonte: "zz", imagem: 99, observacao: "" }],
         unidades: [{ designacao: "Casa 1", campos: [{ id: "unidade_composicao", valor: "sala", confianca: "media", fonte: "projeto", imagem: 2, observacao: "planta" }, { id: "area_terreno", valor: "1", confianca: "alta", fonte: "projeto", imagem: 2, observacao: "" }] }, { designacao: "", campos: [] }],
         observacoes: "alvará e carimbo batem" } }; })(); } };
     const jpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 0xff, 0xd9]);
-    const r = await I.lerCamposComIA({ imagens: [{ buffer: jpg, mimetype: "image/jpeg", legenda: "carimbo" }, { buffer: jpg, mimetype: "image/jpeg", legenda: "planta baixa (Casa 1)" }],
-      documentos: [{ buffer: Buffer.from("%PDF-1.4"), mimetype: "application/pdf", tipo: "alvara" }], campos, camposDaUnidade, unidadesEsperadas: 2 }, { sdk });
+    const r = await I.lerCamposComIA({ visao: { buffer: jpg, mimetype: "image/jpeg" },
+      acervo: [{ nome: "A1", buffer: jpg, mimetype: "image/jpeg", legenda: "quadro A1 da grade" }, { nome: "B2", buffer: jpg, mimetype: "image/jpeg", legenda: "quadro B2 da grade" }, { nome: "R1", buffer: jpg, mimetype: "image/jpeg", legenda: "carimbo" }],
+      documentos: [{ buffer: Buffer.from("%PDF-1.4"), mimetype: "application/pdf", tipo: "alvara" }, { buffer: Buffer.from("%PDF-1.4"), mimetype: "application/pdf", tipo: "matricula" }],
+      campos, camposDaUnidade, unidadesEsperadas: 2 }, { sdk });
+    assert.strictEqual(rodada, 2);
     assert.deepStrictEqual(r.leitura.campos.map((x) => [x.id, x.valor, x.confianca]), [["area_terreno", "250,00", "alta"], ["cadastro_municipal", "7-15", "baixa"]]);
-    assert.strictEqual(r.leitura.campos[1].fonte, "outro"); assert.strictEqual(r.leitura.campos[1].imagem, 0);
+    assert.strictEqual(r.leitura.campos[1].fonte, "outro");
     assert.deepStrictEqual(r.leitura.unidades.map((u) => [u.designacao, u.campos.map((x) => x.id)]), [["Casa 1", ["unidade_composicao"]]]);
+    assert.ok(/68,40/.test(r.leitura.diagnostico));
+    assert.deepStrictEqual(r.leitura.vistos, ["B2", "R1"]);
+    assert.ok(!("ver" in r.leitura));
     await new Promise((z) => setTimeout(z, 20));
-    if (conteudo) {
-      const textos = conteudo.filter((b) => b.type === "text").map((b) => b.text);
-      assert.ok(textos.includes("Imagem 1 — carimbo") && textos.includes("Imagem 2 — planta baixa (Casa 1)") && textos.includes("ALVARÁ DE CONSTRUÇÃO"));
-      assert.ok(/O projeto deve ter 2 unidades/.test(textos[0]));
-      assert.strictEqual(conteudo.filter((b) => b.type === "image").length, 2);
+    if (conteudos[0]) {
+      const t1 = conteudos[0].conteudo.filter((b) => b.type === "text").map((b) => b.text);
+      assert.ok(/RODADA 1/.test(t1[0]) && /A1 — quadro A1 da grade/.test(t1[0]) && /O projeto deve ter 2 unidades/.test(t1[0]));
+      assert.ok(t1.includes("ALVARA") && t1.includes("MATRICULA") && t1.some((t) => /VISÃO GERAL/.test(t)));
+      assert.strictEqual(conteudos[0].conteudo.filter((b) => b.type === "image").length, 1); // só a visão geral
+      assert.strictEqual(conteudos[0].modelo, "opus");
+      const t2 = conteudos[1].conteudo.filter((b) => b.type === "text").map((b) => b.text);
+      assert.ok(/Sua leitura até a rodada anterior/.test(t2[0]) && t2.includes("Imagem B2 — quadro B2 da grade") && t2.includes("Imagem R1 — carimbo") && t2.includes("MATRICULA") && !t2.includes("ALVARA"));
+      assert.strictEqual(conteudos[1].conteudo.filter((b) => b.type === "image").length, 3); // visão + B2 + R1
     }
     const D = req(join(back, "documentacao.js"));
     const base = { itens: [{ id: "geral", entradas: [] }, { id: "i1", nome: "Lote", entradas: [] }] };
     const g = D.aplicarNaDocumentacao(base, { acao: "gravarLeitura", alvo: "i1", leitura: { ...r.leitura, arquivos: [{ tipo: "projeto", nome: "p.pdf" }], regioes: rg.regioes } }, { perfil: "escritorio", nome: "Renato", agora: "2026-12-06T10:00:00Z" });
     const L = g.doc.leituras.i1;
+    assert.ok(/68,40/.test(L.diagnostico)); assert.deepStrictEqual(L.vistos, ["B2", "R1"]);
     assert.deepStrictEqual(Object.keys(L.campos), ["area_terreno", "cadastro_municipal"]);
     assert.strictEqual(L.unidades[0].campos.unidade_composicao.valor, "sala");
     assert.strictEqual(L.regioes[0].tipo, "carimbo"); assert.strictEqual(L.em, "2026-12-06T10:00:00Z");

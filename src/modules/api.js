@@ -348,15 +348,17 @@ const api = {
       fd.append("imagem", imagem, "prancha.jpg");
       return api.ia._ler("/api/ia/projeto-regioes", fd, "da prancha", aoProgresso);
     },
-    lerCampos: async ({ imagens, projeto, alvara, matricula, campos, camposDaUnidade, unidadesEsperadas }, aoProgresso) => {
+    lerCampos: async ({ visao, imagens, projeto, alvara, matricula, campos, camposDaUnidade, unidadesEsperadas }, aoProgresso) => {
       const fd = new FormData();
+      if (visao) fd.append("visao", visao, "visao.jpg");
       (imagens || []).forEach((im, i) => fd.append("imagens", im.blob, `recorte-${i + 1}.jpg`));
       if (projeto) fd.append("projeto", projeto);
       if (alvara) fd.append("alvara", alvara);
       if (matricula) fd.append("matricula", matricula);
-      fd.append("estado", JSON.stringify({ legendas: (imagens || []).map((im) => im.legenda || ""), campos: campos || [], camposDaUnidade: camposDaUnidade || [],
+      fd.append("estado", JSON.stringify({ legendas: (imagens || []).map((im) => im.legenda || ""), nomes: (imagens || []).map((im, i) => im.nome || `R${i + 1}`), campos: campos || [], camposDaUnidade: camposDaUnidade || [],
         ...(Number(unidadesEsperadas) > 0 ? { unidadesEsperadas: Number(unidadesEsperadas) } : {}) }));
-      return api.ia._ler("/api/ia/ler-campos", fd, "dos documentos", aoProgresso, { tempoMaxMs: 13 * 60 * 1000 });
+      // em rodadas, como o agente do chat: até 6 rodadas de até 8 min cada
+      return api.ia._ler("/api/ia/ler-campos", fd, "dos documentos", aoProgresso, { tempoMaxMs: 40 * 60 * 1000 });
     },
     lerProjeto: async (arquivo, aoProgresso) => {
       const fd = new FormData();

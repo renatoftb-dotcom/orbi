@@ -131,6 +131,41 @@ function lcRecortes(regioes, W, H, max) {
 function lcGrade(W, H) {
   return lcPedacos({ sx: 0, sy: 0, sw: W, sh: H }, Math.max(W, H) / 3).map((caixa, k, l) => ({ caixa, legenda: `prancha · parte ${k + 1} de ${l.length}` }));
 }
+// ── Grade da prancha (como o agente do chat ampliava) ──
+// Um retângulo na prancha DE PÉ (girada `rot` graus no sentido horário) →
+// o mesmo retângulo na imagem como veio (W × H), para recortar.
+function lcParaOriginal(r, W, H, rot) {
+  if (rot === 90) return { sx: r.sy, sy: H - r.sx - r.sw, sw: r.sh, sh: r.sw };
+  if (rot === 180) return { sx: W - r.sx - r.sw, sy: H - r.sy - r.sh, sw: r.sw, sh: r.sh };
+  if (rot === 270) return { sx: W - r.sy - r.sh, sy: r.sx, sw: r.sh, sh: r.sw };
+  return { sx: r.sx, sy: r.sy, sw: r.sw, sh: r.sh };
+}
+const lcColuna = (i) => (i < 26 ? String.fromCharCode(65 + i) : `${String.fromCharCode(64 + Math.floor(i / 26))}${String.fromCharCode(65 + (i % 26))}`);
+// Quadros A1, B1… (colunas da esquerda para a direita, linhas de cima para
+// baixo, com a prancha de pé), cada um com até `lim` px na resolução cheia
+function lcGradeGirada(W, H, rot, lim) {
+  const L = lim || 1800;
+  const deitado = rot === 90 || rot === 270;
+  const Wr = deitado ? H : W, Hr = deitado ? W : H;
+  const cols = Math.max(1, Math.ceil(Wr / L)), linhas = Math.max(1, Math.ceil(Hr / L));
+  const pw = Wr / cols, ph = Hr / linhas, ox = pw * 0.04, oy = ph * 0.04;
+  const quadros = [];
+  for (let l = 0; l < linhas; l++) for (let c = 0; c < cols; c++) {
+    const x0 = Math.max(0, Math.round(c * pw - ox)), y0 = Math.max(0, Math.round(l * ph - oy));
+    const x1 = Math.min(Wr, Math.round((c + 1) * pw + ox)), y1 = Math.min(Hr, Math.round((l + 1) * ph + oy));
+    const girada = { sx: x0, sy: y0, sw: x1 - x0, sh: y1 - y0 };
+    quadros.push({ nome: `${lcColuna(c)}${l + 1}`, girada, caixa: lcParaOriginal(girada, W, H, rot) });
+  }
+  return { cols, linhas, Wr, Hr, pw, ph, quadros };
+}
+// As regiões que a IA achou na miniatura, nomeadas R1, R2… (sem pedaços:
+// o detalhe fino vem dos quadros da grade)
+function lcRegioesNomeadas(regioes, W, H, max) {
+  const nomeT = { carimbo: "carimbo", quadro_areas: "quadro de áreas", tabela: "tabela", implantacao: "implantação", planta_baixa: "planta baixa",
+    corte: "corte", situacao: "situação", fachada: "fachada", outro: "detalhe" };
+  return (regioes || []).slice().sort((a, b) => (LC_PRIORIDADE[a.tipo] ?? 9) - (LC_PRIORIDADE[b.tipo] ?? 9)).slice(0, max || 12)
+    .map((r, i) => ({ nome: `R${i + 1}`, caixa: lcCaixa(r, W, H), legenda: `${nomeT[r.tipo] || "detalhe"}${r.rotulo ? ` — ${r.rotulo}` : ""}${r.unidade ? ` (${r.unidade})` : ""}` }));
+}
 // Quantas leituras de cada confiança (para o resumo)
 function lcResumo(leitura) {
   const L = leitura || {};
@@ -158,11 +193,42 @@ async function lcRecorteEmJpeg(fonte, caixa, rotacao, lim) {
   return await new Promise((ok, falha) => cv.toBlob((b) => (b ? ok(b) : falha(new Error("Não consegui recortar a prancha."))), "image/jpeg", 0.86));
 }
 
+// A visão geral de pé, reduzida, com a grade e os nomes dos quadros por cima
+async function lcVisaoComGrade(fonte, W, H, rot, grade, lim) {
+  const L = lim || 1568;
+  const esc = Math.min(1, L / Math.max(W, H));
+  const deitado = rot === 90 || rot === 270;
+  const dw = Math.max(1, Math.round(W * esc)), dh = Math.max(1, Math.round(H * esc));
+  const cv = document.createElement("canvas");
+  cv.width = deitado ? dh : dw; cv.height = deitado ? dw : dh;
+  const ctx = cv.getContext("2d");
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.save();
+  if (rot === 90) { ctx.translate(cv.width, 0); ctx.rotate(Math.PI / 2); }
+  else if (rot === 180) { ctx.translate(cv.width, cv.height); ctx.rotate(Math.PI); }
+  else if (rot === 270) { ctx.translate(0, cv.height); ctx.rotate(-Math.PI / 2); }
+  ctx.drawImage(fonte, 0, 0, W, H, 0, 0, dw, dh);
+  ctx.restore();
+  const ex = cv.width / grade.Wr, ey = cv.height / grade.Hr;
+  ctx.strokeStyle = "rgba(220,38,38,0.85)"; ctx.lineWidth = 2;
+  for (let c = 1; c < grade.cols; c++) { const x = Math.round(c * grade.pw * ex); ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, cv.height); ctx.stroke(); }
+  for (let l = 1; l < grade.linhas; l++) { const y = Math.round(l * grade.ph * ey); ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(cv.width, y); ctx.stroke(); }
+  ctx.font = "bold 22px sans-serif"; ctx.textBaseline = "top";
+  for (const q of grade.quadros) {
+    const x = Math.round(q.girada.sx * ex) + 4, y = Math.round(q.girada.sy * ey) + 4;
+    const w = ctx.measureText(q.nome).width + 10;
+    ctx.fillStyle = "rgba(255,255,255,0.9)"; ctx.fillRect(x, y, w, 28);
+    ctx.fillStyle = "#b91c1c"; ctx.fillText(q.nome, x + 5, y + 3);
+  }
+  return await new Promise((ok, falha) => cv.toBlob((b) => (b ? ok(b) : falha(new Error("Não consegui montar a visão geral."))), "image/jpeg", 0.86));
+}
+
 function LeituraDosDocumentos({ orc, alvo, nomeDoAlvo, modeloId, unidadesEsperadas, isMobile, onClose, aoGravado }) {
   const [arq, setArq] = useState({ projeto: null, alvara: null, matricula: null });
   const [etapa, setEtapa] = useState("");
   const [erro, setErro] = useState("");
   const [result, setResult] = useState(null);   // { leitura, regioes, rotacao, observacao, arquivos }
+  const [rodada, setRodada] = useState(0);
   const refs = { projeto: useRef(null), alvara: useRef(null), matricula: useRef(null) };
   useEffect(() => {
     const prev = document.body.style.overflow;
@@ -172,7 +238,7 @@ function LeituraDosDocumentos({ orc, alvo, nomeDoAlvo, modeloId, unidadesEsperad
   const ocupado = !!etapa && etapa !== "pronto";
   const ACEITA = "application/pdf,image/jpeg,image/png,image/webp";
   const ETAPAS = { preparando: "Preparando a prancha…", regioes: "Achando o carimbo, os quadros e as plantas…", recortando: "Recortando as regiões…",
-    lendo: "Lendo os campos (pode levar alguns minutos)…", gravando: "Gravando a leitura…", fila: "Na fila da IA…" };
+    lendo: "Analisando os documentos (como no chat: vê a prancha, amplia o que precisa e confere)…", gravando: "Gravando a leitura…", fila: "Na fila da IA…" };
 
   const ler = async () => {
     if (!arq.projeto || ocupado) return;
@@ -187,6 +253,7 @@ function LeituraDosDocumentos({ orc, alvo, nomeDoAlvo, modeloId, unidadesEsperad
         if (jpg) imagem = new Blob([jpg], { type: "image/jpeg" });
       } else if (/^image\//.test(p.type)) imagem = p;
       const imagens = [];
+      let visao = null;
       let regioes = [], rotacao = 0, observacao = "";
       if (imagem) {
         let bmp;
@@ -199,16 +266,19 @@ function LeituraDosDocumentos({ orc, alvo, nomeDoAlvo, modeloId, unidadesEsperad
         const R = (rg && rg.regioes) || {};
         regioes = R.regioes || []; rotacao = R.rotacao || 0; observacao = R.observacao || "";
         setEtapa("recortando");
-        imagens.push({ blob: await lcRecorteEmJpeg(bmp, { sx: 0, sy: 0, sw: W, sh: H }, rotacao, 1568), legenda: "visão geral da prancha (miniatura)" });
-        const lista = regioes.length ? lcRecortes(regioes, W, H, 22) : lcGrade(W, H);
-        for (const r of lista) imagens.push({ blob: await lcRecorteEmJpeg(bmp, r.caixa, rotacao, 1568), legenda: r.legenda });
+        // como no chat: a visão geral com a grade, e o que a IA pode ampliar —
+        // cada quadro da grade na resolução cheia e as regiões que ela achou
+        const grade = lcGradeGirada(W, H, rotacao, 1800);
+        visao = await lcVisaoComGrade(bmp, W, H, rotacao, grade, 1568);
+        for (const q of grade.quadros) imagens.push({ nome: q.nome, blob: await lcRecorteEmJpeg(bmp, q.caixa, rotacao, 1600), legenda: `quadro ${q.nome} da grade` });
+        for (const r of lcRegioesNomeadas(regioes, W, H, 12)) imagens.push({ nome: r.nome, blob: await lcRecorteEmJpeg(bmp, r.caixa, rotacao, 1600), legenda: r.legenda });
         if (bmp.close) bmp.close();
       }
       setEtapa("lendo");
       const r = await api.ia.lerCampos({
-        imagens, projeto: imagem ? null : p, alvara: arq.alvara, matricula: arq.matricula,
+        visao, imagens, projeto: imagem ? null : p, alvara: arq.alvara, matricula: arq.matricula,
         campos: lcCamposParaLer(modeloId), camposDaUnidade: lcCamposDaUnidade(modeloId), unidadesEsperadas,
-      }, (pr) => { if (pr && pr.etapa === "fila") setEtapa("fila"); else setEtapa("lendo"); });
+      }, (pr) => { if (pr && pr.etapa === "fila") setEtapa("fila"); else { setEtapa("lendo"); if (pr && pr.etapa === "rodada" && pr.itens) setRodada(pr.itens); } });
       const leitura = (r && r.leitura) || { campos: [], unidades: [], observacoes: "" };
       const arquivos = ["projeto", "alvara", "matricula"].filter((k) => arq[k]).map((k) => ({ tipo: k, nome: arq[k].name }));
       setEtapa("gravando");
@@ -281,7 +351,8 @@ function LeituraDosDocumentos({ orc, alvo, nomeDoAlvo, modeloId, unidadesEsperad
             <div style={{ fontSize: 11.5, color: "#6b7280", lineHeight: 1.5 }}>O projeto pode ser o PDF da prancha escaneada ou uma imagem. Alvará e matrícula ajudam a conferir números e a descrição do terreno.</div>
           </div>
         )}
-        {ocupado && <div data-vk-leitura-etapa={etapa} style={{ fontSize: 13, color: "#111827", background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 10, padding: "10px 12px" }}>{ETAPAS[etapa] || "Lendo…"}</div>}
+        {ocupado && <div data-vk-leitura-etapa={etapa} style={{ fontSize: 13, color: "#111827", background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 10, padding: "10px 12px", lineHeight: 1.5 }}>
+          {ETAPAS[etapa] || "Lendo…"}{etapa === "lendo" && rodada ? <span style={{ display: "block", fontSize: 12, color: "#4b5563" }}>{`Rodada ${rodada}${rodada > 1 ? " — ampliando o que pediu" : " — visão geral e documentos"}. Pode levar de 5 a 15 minutos.`}</span> : null}</div>}
         {erro && <div data-vk-leitura-erro="1" style={{ fontSize: 12.5, color: "#b91c1c" }}>{erro}</div>}
         {!result && (
           <div><button type="button" data-vk-leitura-ler="1" style={{ ...btnP, background: arq.projeto && !ocupado ? azul : "#93c5fd" }} disabled={!arq.projeto || ocupado} onClick={ler}>Ler documentos</button></div>
@@ -292,6 +363,13 @@ function LeituraDosDocumentos({ orc, alvo, nomeDoAlvo, modeloId, unidadesEsperad
               Leitura gravada: <b>{res.total}</b> dados ({res.alta} com confiança alta, {res.media} média, {res.baixa} baixa){res.unidades ? `, ${res.unidades} ${res.unidades === 1 ? "unidade" : "unidades"}` : ""}.
               {" "}Os de confiança baixa aparecem na ficha como dúvida, para você conferir.
             </div>
+            {result.leitura.diagnostico && (
+              <div data-vk-leitura-diagnostico="1" style={{ border: "1px solid #bfdbfe", background: "#f8fbff", borderRadius: 10, padding: "10px 12px" }}>
+                <div style={{ fontSize: 13, fontWeight: 700, color: "#111827", marginBottom: 6 }}>Diagnóstico</div>
+                <div style={{ fontSize: 13, color: "#111827", lineHeight: 1.55, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{result.leitura.diagnostico}</div>
+                <div style={{ fontSize: 11, color: "#6b7280", marginTop: 6 }}>Aponta o que corrigir ou conferir; não garante o registro.</div>
+              </div>
+            )}
             {(result.leitura.observacoes || result.observacao) && <div style={{ fontSize: 12.5, color: "#b45309", lineHeight: 1.5 }}>{[result.observacao, result.leitura.observacoes].filter(Boolean).join(" · ")}</div>}
             <div style={{ maxHeight: isMobile ? "none" : 420, overflowY: isMobile ? "visible" : "auto", border: "1px solid #e5e7eb", borderRadius: 10, padding: "4px 10px" }}>
               {(result.leitura.campos || []).map(linha)}

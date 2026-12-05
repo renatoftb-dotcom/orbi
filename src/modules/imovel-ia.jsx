@@ -22,6 +22,8 @@ function iaContextoDoImovel({ doc, item, servicoDaProposta }) {
     documentos: (it.entradas || []).map((e) => ({ id: e.id, nome: e.nome, quem: e.fonte === "cartorio" ? "cartorio" : (e.quem || "escritorio"), feito: !!e.feito,
       arquivos: (e.arquivos || []).length, emitidoEm: e.emitidoEm || "", validadeDias: Number(e.validadeDias) || 0, seHouver: e.obrigatorio === false, obs: e.obs || "" })),
     campos: [], camposDaUnidade: [], unidades: [],
+    // o diagnóstico da leitura dos documentos, para a conversa continuar dele
+    diagnostico: String((((d.leituras || {})[it.id]) || {}).diagnostico || ""),
   };
   if (modelo && typeof fcCamposDoModelo === "function" && typeof fcMontar === "function" && typeof fcSugestoes === "function") {
     const campos = fcCamposDoModelo(modelo);

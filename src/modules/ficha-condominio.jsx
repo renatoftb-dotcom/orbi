@@ -346,6 +346,7 @@ function FichaDoCondominio({ orc, cliente, escritorio, podeEditar, isMobile }) {
   const [verConf, setVerConf] = useState(false);
   const [vendoPecas, setVendoPecas] = useState(false);
   const [lendoDocs, setLendoDocs] = useState(false);
+  const [verDiag, setVerDiag] = useState(false);
   const iaOk = typeof useIaDisponivel === "function" ? useIaDisponivel() : false;
   useEffect(() => {
     let vivo = true;
@@ -506,6 +507,14 @@ function FichaDoCondominio({ orc, cliente, escritorio, podeEditar, isMobile }) {
           <div data-vk-ficha-leitura="1" style={{ fontSize: 12, color: "#4b5563" }}>
             Documentos lidos em {String(L.em || "").slice(0, 10).split("-").reverse().join("/")}{(L.arquivos || []).length ? ` (${L.arquivos.map((a) => ({ projeto: "projeto", alvara: "alvará", matricula: "matrícula" }[a.tipo] || a.tipo)).join(", ")})` : ""}.
             {nDuv ? <span style={{ color: "#b45309" }}>{` ${nDuv} ${nDuv === 1 ? "dado lido com dúvida espera" : "dados lidos com dúvida esperam"} conferência.`}</span> : null}
+            {L.diagnostico ? <>{" "}<button type="button" data-vk-ficha-ver-diagnostico="1" onClick={() => setVerDiag((v) => !v)}
+              style={{ background: "none", border: "none", padding: 0, color: "#0474f4", fontWeight: 600, fontSize: 12, cursor: "pointer", fontFamily: "inherit" }}>{verDiag ? "Esconder o diagnóstico" : "Ver o diagnóstico"}</button></> : null}
+            {verDiag && L.diagnostico && (
+              <div data-vk-ficha-diagnostico="1" style={{ marginTop: 8, border: "1px solid #bfdbfe", background: "#f8fbff", borderRadius: 10, padding: "10px 12px", fontSize: 13, color: "#111827", lineHeight: 1.55, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+                {L.diagnostico}
+                <div style={{ fontSize: 11, color: "#6b7280", marginTop: 6, whiteSpace: "normal" }}>Aponta o que corrigir ou conferir; não garante o registro.</div>
+              </div>
+            )}
           </div>
         );
       })()}
