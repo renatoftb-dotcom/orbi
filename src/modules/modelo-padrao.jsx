@@ -456,7 +456,10 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
   const temDiv = divCalc.length > 0;
   const divSI = Math.round(divCalc.reduce((t, d) => t + d.si, 0) * 100) / 100;
   const divCIEdit = Math.round(divCalc.reduce((t, d) => t + d.ci, 0) * 100) / 100;
-  const divParaPagamento = divCalc.map(d => ({ id: d.id, nome: d.nome, valor: d.ci }));
+  // nos valores, os serviços com "um valor só" saem numa linha (o escopo segue um por serviço)
+  const divValCalc = (typeof txtDiversosParaValores === "function" ? txtDiversosParaValores(diversosLista) : divCalc)
+    .map(d => ({ ...d, si: Number(d.valor) || 0, ci: comImposto(Number(d.valor) || 0) }));
+  const divParaPagamento = divValCalc.map(d => ({ id: d.id, nome: d.nome, valor: d.ci }));
 
   // Recalcula totais com valores editados
   const totSIEdit   = Math.round((arqCI + engCI + marcCI + divSI) * 100) / 100;
@@ -1719,7 +1722,7 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
                 <div style={D.destaqueNum}>{fmtV(marcCI)}</div>
               </div>
             )}
-            {divCalc.map((d, i) => (
+            {divValCalc.map((d, i) => (
               <div key={d.id} data-vk-prev-destaque-diverso={d.id} style={(incluiArq || incluiEng || marcAtiva || i > 0) ? D.destaqueVlrLight : D.destaqueVlr}>
                 <div style={D.destaqueLbl}>{d.nome}</div>
                 <div style={D.destaqueNum}>{fmtV(d.si)}</div>
@@ -1733,7 +1736,7 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
                 Total com impostos — <span style={D.totalSubtleB}>{fmtV(totCIEdit)}</span>
               </div>
             ) : (
-              ([incluiArq, incluiEng, marcAtiva].filter(Boolean).length + divCalc.length >= 2) && (
+              ([incluiArq, incluiEng, marcAtiva].filter(Boolean).length + divValCalc.length >= 2) && (
                 <div style={D.totalSubtle}>
                   Total sem impostos — <span style={D.totalSubtleB}>{fmtV(totSIEdit)}</span>
                 </div>
@@ -2381,7 +2384,7 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
         </div>
         <div>
 
-          <div className={"vk-prev-valores-grid" + ([incluiArq, engAtiva, marcAtiva].filter(Boolean).length + divCalc.length >= 3 ? " vk-prev-valores-3" : "")} style={{ display:"grid", gridTemplateColumns: Array([incluiArq, engAtiva, marcAtiva].filter(Boolean).length + divCalc.length || 1).fill("1fr").join(" 0.5px "), gap:0, marginBottom:12 }}>
+          <div className={"vk-prev-valores-grid" + ([incluiArq, engAtiva, marcAtiva].filter(Boolean).length + divValCalc.length >= 3 ? " vk-prev-valores-3" : "")} style={{ display:"grid", gridTemplateColumns: Array([incluiArq, engAtiva, marcAtiva].filter(Boolean).length + divValCalc.length || 1).fill("1fr").join(" 0.5px "), gap:0, marginBottom:12 }}>
             {incluiArq && <div style={{ paddingRight:20 }}>
               <div style={tag}>Arquitetura</div>
               <div style={{ fontSize:20, fontWeight:600, color:C }}>
@@ -2438,7 +2441,7 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
                 <span title={valoresVemTpl ? "Editado pelo Template" : "60% da arquitetura calculada — edite no Template"}>{fmtV(marcCI)}</span>
               </div>
             </div>}
-            {divCalc.map((d, i) => {
+            {divValCalc.map((d, i) => {
               const antes = incluiArq || engAtiva || marcAtiva || i > 0;
               return [
                 antes ? <div key={d.id + ":ln"} style={{ background:LN }} /> : null,

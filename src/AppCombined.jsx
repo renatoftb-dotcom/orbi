@@ -71094,6 +71094,18 @@ function txtDiversosDe(d) {
   const l = (d && Array.isArray(d.diversos)) ? d.diversos : [];
   return l.filter(x => x && String(x.nome || "").trim());
 }
+// Os diversos como aparecem nos VALORES (cartões de honorários, forma de
+// pagamento, pacote): com "um valor só para os serviços marcados", viram uma
+// linha só — "Incorporação de Condomínio e Regularização de Imóvel", com o
+// total. O escopo continua um bloco por serviço (txtDiversosDe).
+function txtDiversosParaValores(lista) {
+  const l = txtDiversosDe({ diversos: lista });
+  const juntos = l.filter((x) => x.valorUnico);
+  if (!juntos.length) return l;
+  const soma = Math.round(juntos.reduce((s, x) => s + (Number(x.valor) || 0), 0) * 100) / 100;
+  const nomes = juntos.map((x) => String(x.nome).trim());
+  return [{ id: "conjunto", nome: txtLista(nomes), valor: soma, valorUnico: true, partes: nomes }, ...l.filter((x) => !x.valorUnico)];
+}
 // Bloco de escopo de um serviço diverso, no formato dos blocos das etapas.
 function txtEscopoDoDiverso(x, numero) {
   const nome = String(x.nome || "").trim();
@@ -71961,7 +71973,10 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
   const temDiv = divCalc.length > 0;
   const divSI = Math.round(divCalc.reduce((t, d) => t + d.si, 0) * 100) / 100;
   const divCIEdit = Math.round(divCalc.reduce((t, d) => t + d.ci, 0) * 100) / 100;
-  const divParaPagamento = divCalc.map(d => ({ id: d.id, nome: d.nome, valor: d.ci }));
+  // nos valores, os serviços com "um valor só" saem numa linha (o escopo segue um por serviço)
+  const divValCalc = (typeof txtDiversosParaValores === "function" ? txtDiversosParaValores(diversosLista) : divCalc)
+    .map(d => ({ ...d, si: Number(d.valor) || 0, ci: comImposto(Number(d.valor) || 0) }));
+  const divParaPagamento = divValCalc.map(d => ({ id: d.id, nome: d.nome, valor: d.ci }));
 
   // Recalcula totais com valores editados
   const totSIEdit   = Math.round((arqCI + engCI + marcCI + divSI) * 100) / 100;
@@ -73224,7 +73239,7 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
                 <div style={D.destaqueNum}>{fmtV(marcCI)}</div>
               </div>
             )}
-            {divCalc.map((d, i) => (
+            {divValCalc.map((d, i) => (
               <div key={d.id} data-vk-prev-destaque-diverso={d.id} style={(incluiArq || incluiEng || marcAtiva || i > 0) ? D.destaqueVlrLight : D.destaqueVlr}>
                 <div style={D.destaqueLbl}>{d.nome}</div>
                 <div style={D.destaqueNum}>{fmtV(d.si)}</div>
@@ -73238,7 +73253,7 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
                 Total com impostos — <span style={D.totalSubtleB}>{fmtV(totCIEdit)}</span>
               </div>
             ) : (
-              ([incluiArq, incluiEng, marcAtiva].filter(Boolean).length + divCalc.length >= 2) && (
+              ([incluiArq, incluiEng, marcAtiva].filter(Boolean).length + divValCalc.length >= 2) && (
                 <div style={D.totalSubtle}>
                   Total sem impostos — <span style={D.totalSubtleB}>{fmtV(totSIEdit)}</span>
                 </div>
@@ -73886,7 +73901,7 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
         </div>
         <div>
 
-          <div className={"vk-prev-valores-grid" + ([incluiArq, engAtiva, marcAtiva].filter(Boolean).length + divCalc.length >= 3 ? " vk-prev-valores-3" : "")} style={{ display:"grid", gridTemplateColumns: Array([incluiArq, engAtiva, marcAtiva].filter(Boolean).length + divCalc.length || 1).fill("1fr").join(" 0.5px "), gap:0, marginBottom:12 }}>
+          <div className={"vk-prev-valores-grid" + ([incluiArq, engAtiva, marcAtiva].filter(Boolean).length + divValCalc.length >= 3 ? " vk-prev-valores-3" : "")} style={{ display:"grid", gridTemplateColumns: Array([incluiArq, engAtiva, marcAtiva].filter(Boolean).length + divValCalc.length || 1).fill("1fr").join(" 0.5px "), gap:0, marginBottom:12 }}>
             {incluiArq && <div style={{ paddingRight:20 }}>
               <div style={tag}>Arquitetura</div>
               <div style={{ fontSize:20, fontWeight:600, color:C }}>
@@ -73943,7 +73958,7 @@ function PropostaPreviewEditorial({ data, onVoltar, onSair, onSalvarProposta, pr
                 <span title={valoresVemTpl ? "Editado pelo Template" : "60% da arquitetura calculada — edite no Template"}>{fmtV(marcCI)}</span>
               </div>
             </div>}
-            {divCalc.map((d, i) => {
+            {divValCalc.map((d, i) => {
               const antes = incluiArq || engAtiva || marcAtiva || i > 0;
               return [
                 antes ? <div key={d.id + ":ln"} style={{ background:LN }} /> : null,
@@ -81556,6 +81571,9 @@ function ModalServicosDiversos({ inicial, aoSalvar, aoCancelar }) {
     };
   }));
   const [erro, setErro] = useState("");
+  // "Um valor só": os serviços marcados saem juntos, com um total (sem valor por serviço)
+  const [unico, setUnico] = useState(() => (inicial || []).some(x => x && x.valorUnico));
+  const [total, setTotal] = useState(() => fmtCampo((inicial || []).filter(x => x && x.valorUnico).reduce((s, x) => s + (Number(x.valor) || 0), 0)));
   const muda = (id, campo, valor) => setLista(l => l.map(x => x.id === id ? { ...x, [campo]: valor } : x));
   const restaurar = (id) => {
     const cat = txtServicoDiverso(id);
@@ -81565,12 +81583,17 @@ function ModalServicosDiversos({ inicial, aoSalvar, aoCancelar }) {
   const linhas = (t) => String(t || "").split("\n").map(l => l.trim().replace(/^[•\-*]\s*/, "").trim()).filter(Boolean);
   function salvar() {
     const marcados = lista.filter(x => x.marcado);
-    const semValor = marcados.filter(x => !(orcParseValorDiverso(x.valor) > 0));
+    const vTotal = orcParseValorDiverso(total);
+    if (unico && marcados.length && !(vTotal > 0)) { setErro("Informe o valor total dos serviços marcados."); return; }
+    const semValor = unico ? [] : marcados.filter(x => !(orcParseValorDiverso(x.valor) > 0));
     if (semValor.length) { setErro(`Informe o valor de ${txtLista(semValor.map(x => x.nome || "serviço"))}.`); return; }
     const semNome = marcados.filter(x => !String(x.nome || "").trim());
     if (semNome.length) { setErro("Todo serviço marcado precisa de nome."); return; }
-    aoSalvar(marcados.map(x => ({
-      id: x.id, nome: String(x.nome).trim(), valor: orcParseValorDiverso(x.valor),
+    // com um valor só, o total fica no primeiro serviço (as somas seguem certas)
+    // e todos levam valorUnico: nos valores da proposta saem numa linha só
+    aoSalvar(marcados.map((x, i) => ({
+      id: x.id, nome: String(x.nome).trim(), valor: unico ? (i === 0 ? vTotal : 0) : orcParseValorDiverso(x.valor),
+      ...(unico ? { valorUnico: true } : {}),
       objetivo: String(x.objetivo || "").trim(), itens: linhas(x.itensTxt), entregaveis: linhas(x.entregaveisTxt),
       obs: String(x.obs || "").trim(), prazo: String(x.prazo || "").trim(),
     })));
@@ -81583,7 +81606,7 @@ function ModalServicosDiversos({ inicial, aoSalvar, aoCancelar }) {
         <div style={{ padding: "18px 20px 12px", borderBottom: "1px solid #f3f4f6", display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
           <div>
             <div style={{ fontSize: 17, fontWeight: 700, color: "#262421" }}>Diversos</div>
-            <div style={{ fontSize: 12.5, color: "#6b7280", marginTop: 2 }}>Marque os serviços que entram no orçamento e digite o valor de cada um (sem imposto).</div>
+            <div style={{ fontSize: 12.5, color: "#6b7280", marginTop: 2 }}>{unico ? "Marque os serviços que entram no orçamento e digite o valor total deles (sem imposto)." : "Marque os serviços que entram no orçamento e digite o valor de cada um (sem imposto)."}</div>
           </div>
           <button type="button" onClick={aoCancelar} aria-label="Fechar" style={{ background: "none", border: "none", color: "#9ca3af", fontSize: 18, cursor: "pointer", fontFamily: "inherit", padding: "2px 6px", lineHeight: 1 }}>✕</button>
         </div>
@@ -81595,7 +81618,7 @@ function ModalServicosDiversos({ inicial, aoSalvar, aoCancelar }) {
                   <input type="checkbox" checked={x.marcado} onChange={e => { muda(x.id, "marcado", e.target.checked); setErro(""); }} style={{ width: 17, height: 17, accentColor: "#262421", flexShrink: 0 }} />
                   <span style={{ fontSize: 14, fontWeight: x.marcado ? 600 : 500, color: "#262421" }}>{txtServicoDiverso(x.id).nome}</span>
                 </label>
-                {x.marcado && (
+                {x.marcado && !unico && (
                   <div style={{ display: "flex", alignItems: "center", gap: 6, flex: "0 1 180px" }}>
                     <span style={{ fontSize: 13, color: "#6b7280" }}>R$</span>
                     <input inputMode="decimal" value={x.valor} placeholder="Digite o valor"
@@ -81627,7 +81650,24 @@ function ModalServicosDiversos({ inicial, aoSalvar, aoCancelar }) {
             </div>
           ))}
         </div>
-        <div style={{ padding: "12px 20px 16px", borderTop: "1px solid #f3f4f6", display: "grid", gap: 8 }}>
+        <div style={{ padding: "12px 20px 16px", borderTop: "1px solid #f3f4f6", display: "grid", gap: 10 }}>
+          <div data-vk-diversos-unico-bloco style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", justifyContent: "space-between" }}>
+            <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", fontSize: 13, color: "#262421" }}>
+              <input type="checkbox" data-vk-diversos-unico checked={unico} onChange={e => { setUnico(e.target.checked); setErro("");
+                if (e.target.checked && !orcParseValorDiverso(total)) { const s = lista.filter(x => x.marcado).reduce((t, x) => t + orcParseValorDiverso(x.valor), 0); if (s > 0) setTotal(fmtCampo(s)); } }}
+                style={{ width: 17, height: 17, accentColor: "#262421", flexShrink: 0 }} />
+              Um valor só para os serviços marcados
+            </label>
+            {unico && (
+              <div style={{ display: "flex", alignItems: "center", gap: 6, flex: "0 1 200px" }}>
+                <span style={{ fontSize: 13, color: "#6b7280", whiteSpace: "nowrap" }}>Total R$</span>
+                <input inputMode="decimal" data-vk-diversos-total value={total} placeholder="Digite o valor"
+                  onChange={e => { setTotal(e.target.value); setErro(""); }}
+                  onBlur={e => { const v = orcParseValorDiverso(e.target.value); setTotal(v > 0 ? fmtCampo(v) : e.target.value); }}
+                  style={{ ...inp, textAlign: "right" }} />
+              </div>
+            )}
+          </div>
           {erro && <div style={{ fontSize: 12.5, color: "#b91c1c" }}>{erro}</div>}
           <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
             <button type="button" onClick={aoCancelar} style={{ padding: "9px 16px", borderRadius: 10, border: "1px solid #d1d5db", background: "#fff", color: "#374151", fontSize: 13.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>Cancelar</button>
@@ -83192,7 +83232,7 @@ function ResumoDetalhes({ calculo, fmtNum, C, temImposto, aliqImp, diversos = []
   const fmt2   = (v) => v.toLocaleString("pt-BR", { style:"currency", currency:"BRL" });
   const hasRep = calculo.nRep > 1;
   const precoMarc = Number(calculo.precoMarc) || 0;
-  const listaDiv = txtDiversosDe({ diversos });
+  const listaDiv = typeof txtDiversosParaValores === "function" ? txtDiversosParaValores(diversos) : txtDiversosDe({ diversos });
   const totalDiv = orcSomaDiversos(listaDiv);
   const totalGeral = calculo.precoArq + calculo.precoEng + precoMarc + totalDiv;
   const m2Total = calculo.areaTot > 0 ? Math.round(totalGeral / calculo.areaTot * 100) / 100 : 0;
@@ -84178,7 +84218,7 @@ function NumStepper({ valor, onChange, min = 0, max = 100, step = 1, width = 56,
 function BlocoFormaPagamentoView({ formaPagamento, valorArq, valorEng, incluiArq = true, incluiEng, valorMarc = 0, incluiMarc = false, diversos = [], accent, pixTexto }) {
   if (!formaPagamento) return null;
   // Serviços diversos: [{ id, nome, valor }] com o valor já como o cliente vê
-  const listaDiv = (diversos || []).filter(d => d && String(d.nome || "").trim());
+  const listaDiv = typeof txtDiversosParaValores === "function" ? txtDiversosParaValores(diversos) : (diversos || []).filter(d => d && String(d.nome || "").trim());
   const valorDiv = listaDiv.reduce((s, d) => s + (Number(d.valor) || 0), 0);
   const fp = formaPagamento;
   const formas        = fp.formas        || [];
@@ -84787,7 +84827,7 @@ function EtapaFormaPagamento({
   const [erroSelecao, setErroSelecao] = useState(false);
   const [erroValidacao, setErroValidacao] = useState('');
 
-  const listaDiv = (diversos || []).filter(d => d && String(d.nome || "").trim());
+  const listaDiv = typeof txtDiversosParaValores === "function" ? txtDiversosParaValores(diversos) : (diversos || []).filter(d => d && String(d.nome || "").trim());
   const valorDiv = listaDiv.reduce((s, d) => s + (Number(d.valor) || 0), 0);
   const valorPac = (incluiArq ? valorArq : 0) + (incluiEng ? valorEng : 0) + (incluiMarc ? valorMarc : 0) + valorDiv;
   // Coluna "Apenas ...": a primeira parte incluída (Arq, senão Eng, senão Marcenaria, senão o 1º diverso)
@@ -88234,7 +88274,7 @@ function FormOrcamentoProjetoTeste({ onSalvar, orcBase, clienteNome, clienteWA, 
           incluiEng={incluiEng}
           valorMarc={propostaData.calculo?.precoMarc != null ? propostaData.calculo.precoMarc : orcPrecoMarcenaria(propostaData.calculo?.precoArq)}
           incluiMarc={!!incluiMarcenaria}
-          diversos={diversosValidos.map(d => ({ id: d.id, nome: d.nome, valor: Number(d.valor) || 0 }))}
+          diversos={(typeof txtDiversosParaValores === "function" ? txtDiversosParaValores(diversosValidos) : diversosValidos).map(d => ({ id: d.id, nome: d.nome, valor: Number(d.valor) || 0 }))}
           formasSelecionadas={formasSelecionadas}
           setFormasSelecionadas={setFormasSelecionadas}
           contratacoesSelecionadas={contratacoesSelecionadas}

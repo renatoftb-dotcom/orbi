@@ -423,7 +423,7 @@ teste("tela: botão Diversos ao lado da Marcenaria abre a janela; pagamento e pr
   const modal = orcSrc.slice(orcSrc.indexOf("function ModalServicosDiversos"), orcSrc.indexOf("function ModalNovoOrcamento"));
   assert.ok(modal.includes(">Cancelar<") && modal.includes(">Salvar<") && !/onClick=\{aoCancelar\}[^>]*position:\s*"fixed"/.test(modal));
   assert.ok(!/data-vk-modal-diversos[^>]*onClick/.test(modal), "clique fora não fecha");
-  assert.ok(orcSrc.includes("diversos={diversosValidos.map("));
+  assert.ok(orcSrc.includes("txtDiversosParaValores(diversosValidos) : diversosValidos).map("));
   assert.ok(mpSrc.includes("diversos={divParaPagamento}") && mpSrc.includes("diversos: diversosLista,"));
 });
 

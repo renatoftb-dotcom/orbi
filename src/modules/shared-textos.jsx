@@ -260,6 +260,18 @@ function txtDiversosDe(d) {
   const l = (d && Array.isArray(d.diversos)) ? d.diversos : [];
   return l.filter(x => x && String(x.nome || "").trim());
 }
+// Os diversos como aparecem nos VALORES (cartões de honorários, forma de
+// pagamento, pacote): com "um valor só para os serviços marcados", viram uma
+// linha só — "Incorporação de Condomínio e Regularização de Imóvel", com o
+// total. O escopo continua um bloco por serviço (txtDiversosDe).
+function txtDiversosParaValores(lista) {
+  const l = txtDiversosDe({ diversos: lista });
+  const juntos = l.filter((x) => x.valorUnico);
+  if (!juntos.length) return l;
+  const soma = Math.round(juntos.reduce((s, x) => s + (Number(x.valor) || 0), 0) * 100) / 100;
+  const nomes = juntos.map((x) => String(x.nome).trim());
+  return [{ id: "conjunto", nome: txtLista(nomes), valor: soma, valorUnico: true, partes: nomes }, ...l.filter((x) => !x.valorUnico)];
+}
 // Bloco de escopo de um serviço diverso, no formato dos blocos das etapas.
 function txtEscopoDoDiverso(x, numero) {
   const nome = String(x.nome || "").trim();
