@@ -8,9 +8,27 @@
 
 // ── Dados para as peças: parte pura ────────────────────────────
 const DP_SIM_NAO = [["sim", "Sim"], ["nao", "Não"]];
+// tipo de edificação (NBR, CUB e memorial) e usos (convenção): os filtros que mudam as peças
+const DP_TIPO_EDIF = [["casas", "Casas"], ["apartamentos", "Apartamentos"], ["salas_lojas", "Salas e lojas"], ["galpoes", "Galpões"]];
+const DP_USOS = [["residencial", "Residencial"], ["comercial", "Comercial e serviços"], ["armazenagem", "Armazenagem e logística"], ["industrial", "Industrial"]];
+const DP_USOS_DO_TIPO = { casas: "residencial", apartamentos: "residencial", salas_lojas: "comercial", galpoes: "comercial,armazenagem" };
+const DP_FILTROS_CONVENCAO = (sim) => [
+  { id: "tipo_edificacao", rotulo: "Tipo de edificação", tipo: "tipo_edificacao",
+    ajuda: "Define o projeto-padrão da NBR 12721 e o CUB (casas: R1; prédios: R8 ou R16; salas e lojas: CSL; galpões: GI, seja qual for o uso) e as opções do memorial descritivo." },
+  { id: "destinacao_usos", rotulo: "Usos permitidos nas unidades", tipo: "usos",
+    ajuda: "A destinação vai para a convenção e só pode mudar depois com aprovação unânime dos condôminos: prefira o uso mais amplo.\n\nNos usos não residenciais, a convenção já diz que a atividade de cada unidade deve estar de acordo com a lei de zoneamento e a categoria de uso do projeto aprovado, e que o proprietário, comprador ou locatário tira o seu alvará de funcionamento e as demais licenças (Bombeiros, sanitária, ambiental)." },
+  { id: "conv_publico", rotulo: "Atendimento ao público nas unidades", opcoes: sim, padrao: "sim", soNaoResidencial: true,
+    ajuda: "Lojas, mercados e serviços recebem clientes: a convenção diz que eles usam as vagas e acessos indicados e que cada unidade responde por eles." },
+  { id: "conv_carga", rotulo: "Carga e descarga com caminhões", opcoes: sim, padrao: "sim", soNaoResidencial: true,
+    ajuda: "Com Sim, a convenção regula a carga e descarga nas áreas do projeto, a manobra e o tempo de permanência dos caminhões. Com Não, proíbe a permanência de veículos de carga, salvo entregas eventuais." },
+  { id: "conv_perigosos", rotulo: "Produtos inflamáveis ou perigosos", opcoes: [["com_licenca", "Só com licença"], ["proibidos", "Proibidos"]], padrao: "com_licenca", soNaoResidencial: true,
+    ajuda: "\"Só com licença\" é o mais amplo: permite estoque de produtos perigosos com o AVCB/CLCB e as licenças que os autorizem. \"Proibidos\" limita à quantidade de limpeza e manutenção." },
+  { id: "conv_comunicacao", rotulo: "Placas e letreiros nas fachadas", opcoes: [["padrao", "Padrão da assembleia"], ["livre", "Livres (lei municipal)"]], padrao: "padrao", soNaoResidencial: true },
+];
 const DP_DECISOES = {
   incorporacao: [
     { id: "nome_empreendimento", rotulo: "Nome do condomínio", tipo: "texto" },
+    ...DP_FILTROS_CONVENCAO(DP_SIM_NAO),
     { id: "regime_construcao", rotulo: "Regime de construção", opcoes: [["administracao", "Administração"], ["empreitada", "Empreitada"]],
       ajuda: "Administração (preço de custo): os compradores pagam o custo real da obra, dividido entre as unidades, e o construtor recebe uma taxa de administração; o risco do aumento é dos compradores, e a comissão de representantes fiscaliza as contas e aprova as revisões do orçamento (arts. 58 a 62 da Lei 4.591/64).\n\nEmpreitada: a obra é contratada por um preço, fixo ou reajustável por um índice; se custar mais, o risco é do construtor (arts. 55 a 57)." },
     { id: "tem_patrimonio_afetacao", rotulo: "Patrimônio de afetação", opcoes: DP_SIM_NAO,
@@ -31,6 +49,7 @@ const DP_DECISOES = {
   ],
   instituicao: [
     { id: "nome_empreendimento", rotulo: "Nome do condomínio", tipo: "texto" },
+    ...DP_FILTROS_CONVENCAO(DP_SIM_NAO),
     { id: "forma_instrumento", rotulo: "Forma do instrumento", opcoes: [["instrumento_particular", "Instrumento particular"], ["escritura_publica", "Escritura pública"]] },
     { id: "cidade_assinatura", rotulo: "Cidade da assinatura", tipo: "texto" },
     { id: "data_assinatura", rotulo: "Data da assinatura", tipo: "data" },
@@ -135,8 +154,34 @@ function dpCategoriaDoCub(pp) {
   const cat = { R1: "R-1", "PP-4": "PP-4", R8: "R-8", R16: "R-16" }[m[1]] || m[1];
   return [cat, { B: "Baixo", N: "Normal", A: "Alto" }[m[2] || "B"]];
 }
-// o projeto-padrão que mais se parece: casas (ou poucos pavimentos) → R1; prédios → PP-4, R8, R16
-function dpSugerirProjetoPadrao(C, unidades, padrao) {
+// o tipo de edificação pelo que a leitura trouxe (nomes das unidades e destinação)
+function dpSugerirTipo(C, unidades) {
+  const nomes = dpNorm((unidades || []).map((u) => String((u.campos && u.campos.unidade_designacao && u.campos.unidade_designacao.valor) || u.chave || "")).join(" "));
+  if (/galp/.test(nomes)) return "galpoes";
+  if (/apart|apto/.test(nomes)) return "apartamentos";
+  if (/\b(sala|loja)/.test(nomes)) return "salas_lojas";
+  const dest = String(dpValor(C, "destinacao_empreendimento") || "");
+  if (/casa|resid/.test(nomes) || dest === "residencial") return Number(String(dpValor(C, "numero_pavimentos") || "1").replace(",", ".")) > 2 ? "apartamentos" : "casas";
+  if (dest === "industrial" || dest === "comercial") return "galpoes";
+  return "";
+}
+// os usos permitidos: o escolhido; sem escolha, os do tipo; sem tipo, a destinação lida
+function dpUsos(get, C, unidades) {
+  const u = get("destinacao_usos");
+  if (dpTem(u)) return String(u).split(/[,;\s]+/).filter(Boolean);
+  const tipo = get("tipo_edificacao") || dpSugerirTipo(C, unidades);
+  if (DP_USOS_DO_TIPO[tipo]) return DP_USOS_DO_TIPO[tipo].split(",");
+  const d = get("destinacao_empreendimento");
+  return d === "misto" ? ["residencial", "comercial"] : d ? [String(d)] : ["residencial"];
+}
+const dpSoResidencial = (usos) => (usos || []).every((u) => u === "residencial");
+// a destinação da ficha (uma só) a partir dos usos
+const dpDestinacaoDosUsos = (usos) => { const n = (usos || []).filter((u) => u !== "residencial"); return !n.length ? "residencial" : n.length < usos.length ? "misto" : n.every((u) => u === "industrial") ? "industrial" : "comercial"; };
+// o projeto-padrão que mais se parece: casas (ou poucos pavimentos) → R1; prédios → PP-4, R8, R16; salas e lojas → CSL; galpões → GI
+function dpSugerirProjetoPadrao(C, unidades, padrao, tipo) {
+  const pavT = Number(String(dpValor(C, "numero_pavimentos") || "").replace(",", ".")) || 1;
+  if (tipo === "galpoes") return "GI";
+  if (tipo === "salas_lojas") return pavT <= 8 ? "CSL-8" : "CSL-16";
   const dest = String(dpValor(C, "destinacao_empreendimento") || "residencial");
   if (dest !== "residencial") return "";
   const pav = Number(String(dpValor(C, "numero_pavimentos") || "").replace(",", ".")) || 1;
@@ -251,7 +296,9 @@ function dpPerguntas({ montado, conf, modeloId, leitura }) {
   const confirmado = (id) => !!(C[id] && C[id].fonte === "voce");
   const custoObra = modeloId === "incorporacao" ? dpCustoDaObra(montado, modeloId) : 0;
   const algumaNaPermuta = ((montado && montado.unidades) || []).some((u) => u.campos && u.campos.unidade_sub_rogada && String(u.campos.unidade_sub_rogada.valor) === "sim");
-  const decisoes = (DP_DECISOES[modeloId] || []).map((d) => ({ ...d, ok: d.tipo === "carencia" || d.tipo === "data" || dpTem(d.padrao) || (d.pct && custoObra > 0)
+  const usosSalvos = dpUsos((id) => dpValor(C, id), C, montado && montado.unidades), tipoSug = dpSugerirTipo(C, montado && montado.unidades);
+  const decisoes = (DP_DECISOES[modeloId] || []).filter((d) => !d.soNaoResidencial || !dpSoResidencial(usosSalvos)).map((d) => ({ ...d, ok: d.tipo === "carencia" || d.tipo === "data" || dpTem(d.padrao) || (d.pct && custoObra > 0)
+    || (d.id === "tipo_edificacao" && dpTem(tipoSug)) || (d.id === "destinacao_usos" && (dpTem(dpValor(C, "tipo_edificacao")) || dpTem(tipoSug)))
     || (d.id === "nome_empreendimento" ? confirmado(d.id) : d.id === "tem_permuta" ? dpTem(dpValor(C, d.id)) && (dpValor(C, d.id) !== "sim" || algumaNaPermuta) : dpTem(dpValor(C, d.id))) }));
   const deDecisao = new Set((DP_DECISOES[modeloId] || []).flatMap((d) => [d.id, ...(DP_JUNTO[d.id] || [])]));
   const memIds = modeloId === "incorporacao" || modeloId === "instituicao" ? dpMemorialIds(C) : [];
@@ -506,7 +553,14 @@ function DadosParaPecas({ orc, item, doc, modeloId, cliente, escritorio, pode, i
   const muda = (k, v) => { setVals((x) => ({ ...x, [k]: v })); setAviso(""); };
   const fechado = aberto != null ? !aberto : P.completo;
   const padraoAtual = valorDe("padrao_acabamento", "padrao_acabamento");
-  const ppSugerido = dpSugerirProjetoPadrao(C, montado.unidades, padraoAtual);
+  // tipo de edificação e usos na tela (o que está marcado agora, ou a sugestão)
+  const vivo = (id) => (Object.prototype.hasOwnProperty.call(vals, id) ? vals[id] : dpValor(C, id));
+  const tipoSugerido = dpSugerirTipo(C, montado.unidades);
+  const tipoAtual = vivo("tipo_edificacao") || tipoSugerido;
+  const usosVivos = dpUsos(vivo, C, montado.unidades);
+  const decisoesVivas = (DP_DECISOES[modeloId] || []).filter((d) => !d.soNaoResidencial || !dpSoResidencial(usosVivos))
+    .map((d) => P.decisoes.find((x) => x.id === d.id) || { ...d, ok: dpTem(d.padrao) });
+  const ppSugerido = dpSugerirProjetoPadrao(C, montado.unidades, padraoAtual, tipoAtual);
 
   // escolher o padrão ou o projeto-padrão já busca o CUB (o botão fica para buscar de novo)
   const buscarCub = async (ppEscolhido) => {
@@ -576,7 +630,9 @@ function DadosParaPecas({ orc, item, doc, modeloId, cliente, escritorio, pode, i
   const gravar = async () => {
     // tudo o que o formulário mostra vai junto (os padrões e as sugestões também)
     const tudo = {};
-    P.decisoes.forEach((d) => {
+    decisoesVivas.forEach((d) => {
+      if (d.id === "tipo_edificacao") { tudo[d.id] = tipoAtual; return; }
+      if (d.id === "destinacao_usos") { tudo[d.id] = usosVivos.join(","); tudo.destinacao_empreendimento = dpDestinacaoDosUsos(usosVivos); return; }
       if (d.tipo === "carencia") { if (Object.prototype.hasOwnProperty.call(vals, d.id)) tudo[d.id] = vals[d.id]; return; }
       if (d.id === "nome_empreendimento" && !d.ok && !Object.prototype.hasOwnProperty.call(vals, d.id)) return;
       const calc = d.pct ? calcDe(d.id) : null;
@@ -656,11 +712,32 @@ function DadosParaPecas({ orc, item, doc, modeloId, cliente, escritorio, pode, i
       </div>
     );
     if (d.id === "padrao_acabamento") return opcoes(k, d.opcoes, valorDe(k, k), (v) => {
-      const pp = dpProjetoPadraoComPadrao(valorDe("projeto_padrao_nbr", "projeto_padrao_nbr", null, ppSugerido), v, dpSugerirProjetoPadrao(C, montado.unidades, v));
+      const pp = dpProjetoPadraoComPadrao(valorDe("projeto_padrao_nbr", "projeto_padrao_nbr", null, ppSugerido), v, dpSugerirProjetoPadrao(C, montado.unidades, v, tipoAtual));
       setVals((x) => ({ ...x, padrao_acabamento: v, ...(pp ? { projeto_padrao_nbr: pp } : {}) })); setAviso("");
       if (pp) buscarCub(pp);
     });
-    if (d.opcoes) return opcoes(k, d.opcoes, valorDe(k, k));
+    if (d.id === "tipo_edificacao") return (
+      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+        {opcoes(k, DP_TIPO_EDIF, tipoAtual)}
+        {!dpTem(vivo(k)) && tipoSugerido && <span style={{ fontSize: 11.5, color: cinza }}>sugerido pelo projeto</span>}
+      </div>
+    );
+    if (d.tipo === "usos") {
+      const texto = (() => { const TX = { residencial: ["residencial"], comercial: ["comercial", "de prestação de serviços"], armazenagem: ["de armazenagem", "de logística"], industrial: ["industrial"] };
+        const l = usosVivos.flatMap((u) => TX[u] || [u]); return l.length > 1 ? `${l.slice(0, -1).join(", ")} e ${l[l.length - 1]}` : l.join(""); })();
+      return (
+        <div style={{ display: "grid", gap: 4 }}>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {DP_USOS.map(([v, r]) => { const on = usosVivos.includes(v);
+              return <button key={v} type="button" data-vk-dp-uso={v} aria-pressed={on} disabled={!pode || (on && usosVivos.length === 1)}
+                onClick={() => muda(k, DP_USOS.map(([x]) => x).filter((x) => (x === v ? !on : usosVivos.includes(x))).join(","))}
+                style={{ ...btn, height: 30, fontWeight: on ? 700 : 500, background: on ? "#0474f4" : "#fff", borderColor: on ? "#0474f4" : "rgba(38,36,33,0.18)", color: on ? "#fff" : "#111827" }}>{r}</button>; })}
+          </div>
+          <span data-vk-dp-uso-texto="1" style={{ fontSize: 11.5, color: cinza }}>Na convenção: finalidade {dpSoResidencial(usosVivos) ? "exclusivamente residencial" : texto}{dpSoResidencial(usosVivos) ? "" : "; cada unidade tira as suas licenças, conforme o zoneamento"}</span>
+        </div>
+      );
+    }
+    if (d.opcoes) return opcoes(k, d.opcoes, valorDe(k, k, null, d.padrao));
     if (d.tipo === "carencia") {
       const v = valorDe(k, k), tem = dpTem(v) && v !== "nao";
       return (
@@ -755,7 +832,7 @@ function DadosParaPecas({ orc, item, doc, modeloId, cliente, escritorio, pode, i
         <div style={{ marginTop: 4 }}>
           {!leitura && <div style={{ fontSize: 12, color: cinza, margin: "4px 0" }}>Depois da leitura dos documentos aparecem aqui também os dados que eles não trazem.</div>}
           {secao("Decisões do escritório")}
-          {P.decisoes.map((d) => (
+          {decisoesVivas.map((d) => (
             <div key={d.id} data-vk-dp-decisao={d.id} style={linha}>
               {rotulo(d.rotulo, okNaTela(d), ajudaDe(d.id, d.ajuda))}
               {ajudaNoCelular(d.id, d.ajuda)}

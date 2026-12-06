@@ -12,7 +12,7 @@ const F = new Function(
   + pedaco("ficha-condominio.jsx", "// ── Ficha: parte pura", "// ── Ficha: fim da parte pura")
   + pedaco("quadros-nbr.jsx", "// ── Quadros NBR: parte pura", "// ── Quadros NBR: fim da parte pura")
   + pedaco("dados-pecas.jsx", "// ── Dados para as peças: parte pura", "// ── Dados para as peças: fim da parte pura")
-  + "\nreturn { fcMontar, fcConferir, dpPerguntas, dpParaGravar, dpCategoriaDoCub, dpSugerirProjetoPadrao, dpMesParaData, dpMemorialIds, dpDuvidas, dpUf, DP_MEMORIAL_PADRAO, dpProjetoPadraoComPadrao, dpMontarMemorial, DP_MEM, DP_MEM_PADRAO, dpLerEscolhas, dpTrocarMaterialEsquadria, dpEnderecoPartes, dpEnderecoTexto, dpCodigoEstadoCivil, dpOrigemQual, dpTextosLidos };")();
+  + "\nreturn { fcMontar, fcConferir, dpPerguntas, dpParaGravar, dpCategoriaDoCub, dpSugerirProjetoPadrao, dpMesParaData, dpMemorialIds, dpDuvidas, dpUf, DP_MEMORIAL_PADRAO, dpProjetoPadraoComPadrao, dpMontarMemorial, DP_MEM, DP_MEM_PADRAO, dpLerEscolhas, dpTrocarMaterialEsquadria, dpEnderecoPartes, dpEnderecoTexto, dpCodigoEstadoCivil, dpOrigemQual, dpTextosLidos, dpSugerirTipo, dpUsos, dpDestinacaoDosUsos };")();
 
 const testes = []; let falhas = 0;
 const teste = (n, fn) => testes.push([n, fn]);
@@ -29,7 +29,7 @@ const cristiane = (extra) => {
 teste("pergunta só as decisões, o que falta dos documentos e o memorial; conta o que já está pronto", () => {
   const m = cristiane();
   const P = F.dpPerguntas({ montado: m, conf: F.fcConferir(m, "incorporacao"), modeloId: "incorporacao", leitura: null });
-  assert.deepStrictEqual(P.decisoes.map((d) => d.id), ["nome_empreendimento", "regime_construcao", "tem_patrimonio_afetacao", "tem_permuta", "prazo_carencia", "padrao_acabamento",
+  assert.deepStrictEqual(P.decisoes.map((d) => d.id), ["nome_empreendimento", "tipo_edificacao", "destinacao_usos", "regime_construcao", "tem_patrimonio_afetacao", "tem_permuta", "prazo_carencia", "padrao_acabamento",
     "projeto_padrao_nbr", "cub_valor", "custo_projeto_arquitetonico", "custo_projeto_estrutural", "emolumentos_cartoriais", "cidade_assinatura", "data_assinatura", "ata_hora"]);
   // sem resposta: nome, regime, afetação, permuta, padrão, projeto-padrão, CUB, projetos e impostos (sem CUB não dá para calcular), cidade
   assert.deepStrictEqual(P.decisoes.filter((d) => !d.ok).map((d) => d.id), ["nome_empreendimento", "regime_construcao", "tem_patrimonio_afetacao", "tem_permuta", "padrao_acabamento",
@@ -196,6 +196,19 @@ teste("textos lidos do projeto: aparecem para conferir; o gravado conta como con
   assert.deepStrictEqual(t, { "|descricao_condominio": true, "|partes_comuns": false, "Casa 01|unidade_composicao": false });
   assert.strictEqual(P.textosFaltam, 2);
   assert.ok(!P.faltam.some((f) => f.id === "partes_comuns"));
+});
+
+teste("tipo de edificação e usos: galpões sugerem comércio e armazenagem, projeto-padrão GI e os filtros da convenção", () => {
+  const galp = F.fcMontar({ ficha: {}, sugestoes: { conj: { destinacao_empreendimento: v("comercial"), numero_pavimentos: v(1) }, unidades: [1, 2].map((i) => ({ chave: `galpao ${i}`, campos: { unidade_designacao: v(`Galpão 0${i}`) } })) }, modeloId: "incorporacao" });
+  assert.strictEqual(F.dpSugerirTipo(galp.conj, galp.unidades), "galpoes");
+  assert.strictEqual(F.dpSugerirTipo(cristiane().conj, cristiane().unidades), "casas");
+  assert.deepStrictEqual(F.dpUsos((id) => (galp.conj[id] || {}).valor, galp.conj, galp.unidades), ["comercial", "armazenagem"]);
+  assert.strictEqual(F.dpSugerirProjetoPadrao(galp.conj, galp.unidades, "Normal", "galpoes"), "GI");
+  const P = F.dpPerguntas({ montado: galp, conf: F.fcConferir(galp, "incorporacao"), modeloId: "incorporacao", leitura: null });
+  assert.ok(["conv_publico", "conv_carga", "conv_perigosos", "conv_comunicacao"].every((id) => P.decisoes.some((d) => d.id === id && d.ok)));
+  const Pc = F.dpPerguntas({ montado: cristiane(), conf: F.fcConferir(cristiane(), "incorporacao"), modeloId: "incorporacao", leitura: null });
+  assert.ok(!Pc.decisoes.some((d) => /^conv_/.test(d.id)));                       // casas: sem os filtros da convenção
+  assert.deepStrictEqual([["residencial"], ["comercial", "armazenagem"], ["residencial", "comercial"], ["industrial"]].map(F.dpDestinacaoDosUsos), ["residencial", "comercial", "misto", "industrial"]);
 });
 
 teste("endereço em partes: lê da matrícula ou do documento e monta sempre igual", () => {

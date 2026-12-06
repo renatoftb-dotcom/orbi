@@ -133,6 +133,18 @@ teste("incorporação: Residencial Salaro igual ao pacote registrado (unidade 4,
   assert.ok(ata.includes("pelo regime de administração previsto no artigo 48 da mesma lei"));
   assert.ok(F.pcBlocos(ata).assinaturas.data.includes("09 de setembro de 2026"));
   assert.ok(F.pcBlocos(p[0].texto).assinaturas.blocos[0].includes("por Fulano de Tal — brasileira, sócia única e administradora"));
+  // convenção residencial: como a registrada
+  const conv = p.find((x) => x.id === "convencao_condominio").texto;
+  assert.ok(conv.includes("com finalidade exclusivamente residencial") && conv.includes("Crianças menores devem estar acompanhadas") && !conv.includes("alvará de funcionamento"));
+  // galpões para comércio e armazenagem: destinação ampla, zoneamento e licenças de cada unidade, regras de carga
+  const cg = F.pcContexto(F.fcMontar({ ficha: { campos: { ...campos, destinacao_usos: "comercial,armazenagem", conv_carga: "nao" }, unidades }, sugestoes: { conj: {}, unidades: [] }, modeloId: "incorporacao" }), "incorporacao");
+  const convG = F.pcPacote("incorporacao", cg).find((x) => x.id === "convencao_condominio").texto;
+  ["com finalidade comercial, de prestação de serviços, de armazenagem e de logística", "As unidades autônomas destinam-se ao uso comercial, de prestação de serviços, de armazenagem e de logística",
+    "de acordo com a lei de zoneamento e de uso e ocupação do solo do Município", "o alvará de funcionamento e as demais licenças", "Os contratos de venda, locação ou cessão das unidades deverão mencionar",
+    "Não é permitida a permanência de veículos de carga", "bem como de seus clientes e visitantes", "somente poderão ser mantidos nas unidades com as licenças"].forEach((f) => assert.ok(convG.includes(f), f));
+  assert.ok(!convG.includes("Crianças menores") && !convG.includes("{{"));
+  const convI = F.pcPacote("instituicao", F.pcContexto(montar({ ...completo, destinacao_usos: "comercial,armazenagem" }), "instituicao")).find((x) => x.id === "convencao_instituicao").texto;
+  assert.ok(convI.includes("destinação comercial, de prestação de serviços, de armazenagem e de logística") && convI.includes("lei de zoneamento"));
 });
 
 teste("por extenso: quantidades no feminino e valores em reais", () => {
