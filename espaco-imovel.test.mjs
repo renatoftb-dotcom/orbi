@@ -14,7 +14,7 @@ const pedaco = (arq, ini, fim) => { const s = readFileSync(join(raiz, "src", "mo
 const F = new Function(
   pedaco("documentacao-modelos.jsx", "// ── Modelos da documentação: parte pura", "// ── Modelos da documentação: fim da parte pura")
   + pedaco("espaco-imovel.jsx", "// ── Espaço: parte pura", "// ── Espaço: fim da parte pura")
-  + "\nreturn { epClassificar, epIntencao, epArquivosParaLeitura, epResumo, epFaltam, epDuvidas, epNomeProvisorio, epNomeNovaPasta, epPedidoParaPecas, epTextoDoPedido, epTextoDoQueFalta, epOutrosParaLeitura, epPrecisaLer, epSepararFaltas, epDocsParaLeitura, DC_CAMPOS };")();
+  + "\nreturn { epClassificar, epIntencao, epArquivosParaLeitura, epResumo, epFaltam, epDuvidas, epNomeProvisorio, epNomeNovaPasta, epPedidoParaPecas, epTextoDoPedido, epTextoDoQueFalta, epOutrosParaLeitura, epPrecisaLer, epSepararFaltas, epDocsParaLeitura, epPrecisaReduzir, epPassosDeReducao, epTamanho, DC_CAMPOS };")();
 const caminho = join(raiz, "..", "vicke-backend", "documentacao.js");
 const S = existsSync(caminho) ? createRequire(import.meta.url)(caminho) : null;
 
@@ -185,6 +185,17 @@ teste("servidor: arquivo na pasta vai para o documento do mesmo tipo (cria se n�
   assert.strictEqual(S.aplicarNaDocumentacao(r.doc, { acao: "anexarNaPasta", itemId: "pasta0001", documento: proj, arquivo: { url: "https://x.com/a.pdf" } }, ctxE).status, 400);
   assert.strictEqual(S.aplicarNaDocumentacao(r.doc, { acao: "anexarNaPasta", itemId: "geral", documento: proj, arquivo: arq("a.pdf") }, ctxE).status, 400);
   assert.strictEqual(S.aplicarNaDocumentacao(r.doc, { acao: "anexarNaPasta", itemId: "pasta0001", documento: proj, arquivo: arq("a.pdf") }, ctxC).status, 403);
+});
+
+teste("arquivo acima de 10 MB é reduzido antes de ir (PDF e imagem; projeto colorido e mais nítido)", () => {
+  const MB = 1024 * 1024;
+  assert.strictEqual(F.epPrecisaReduzir({ name: "CERTIDAO VINTENARIA.pdf", type: "application/pdf", size: 21 * MB }), true);
+  assert.strictEqual(F.epPrecisaReduzir({ name: "foto.jpg", type: "image/jpeg", size: 12 * MB }), true);
+  assert.strictEqual(F.epPrecisaReduzir({ name: "matricula.pdf", type: "application/pdf", size: 9 * MB }), false);
+  assert.strictEqual(F.epPrecisaReduzir({ name: "planilha.xlsx", type: "application/vnd.ms-excel", size: 30 * MB }), false);
+  assert.ok(F.epPassosDeReducao(true).every((p) => p[2] === true) && F.epPassosDeReducao(true)[0][0] > F.epPassosDeReducao(false)[0][0]);
+  assert.ok(F.epPassosDeReducao(false).every((p, i, a) => i === 0 || p[0] < a[i - 1][0]));
+  assert.strictEqual(F.epTamanho(21262960), "20,3 MB");
 });
 
 for (const [nome, fn] of testes) {

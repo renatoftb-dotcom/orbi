@@ -80108,7 +80108,87 @@ function epDocsParaLeitura(item, limiteBytes) {
   }
   return out;
 }
+// Arquivo acima de 10 MB (a certidão escaneada de 20 páginas, o projeto em alta)
+// não passa no envio nem na leitura: o VICKE reduz antes — refaz as páginas em
+// JPEG, do mais nítido ao mais leve, até caber. O projeto fica colorido e mais
+// nítido (as cotas e as portas precisam ser lidas).
+const EP_LIMITE_ARQUIVO = 10 * 1024 * 1024;
+const EP_ALVO_ARQUIVO = 9.3 * 1024 * 1024;
+function epPrecisaReduzir(f) {
+  if (!f || !(f.size > EP_LIMITE_ARQUIVO)) return false;
+  return /pdf$/i.test(f.type || "") || /\.pdf$/i.test(f.name || "") || /^image\/(jpeg|png|webp)$/i.test(f.type || "");
+}
+// [lado maior da página em px, qualidade do JPEG, colorido]
+function epPassosDeReducao(ehProjeto) {
+  return ehProjeto ? [[7000, 0.8, true], [5600, 0.72, true], [4600, 0.66, true], [3800, 0.6, true]]
+    : [[2200, 0.75, false], [1800, 0.68, false], [1500, 0.6, false], [1200, 0.55, false]];
+}
+function epTamanho(bytes) { return `${(Number(bytes) / (1024 * 1024)).toFixed(1).replace(".", ",")} MB`; }
 // ── Espaço: fim da parte pura ──────────────────────────────────
+
+async function epCanvasEmJpeg(cv, qualidade, colorido) {
+  let fonte = cv;
+  if (!colorido) {
+    const cinza = document.createElement("canvas");
+    cinza.width = cv.width; cinza.height = cv.height;
+    const g = cinza.getContext("2d");
+    g.filter = "grayscale(1)";
+    g.drawImage(cv, 0, 0);
+    fonte = cinza;
+  }
+  return await new Promise((ok) => fonte.toBlob((b) => ok(b), "image/jpeg", qualidade));
+}
+async function epPdfReduzido(file, lado, qualidade, colorido) {
+  if (typeof window === "undefined" || !window.pdfjsLib) throw new Error("O leitor de PDF ainda está carregando.");
+  const JsPDF = typeof carregarJsPDF === "function" ? await carregarJsPDF() : (window.jspdf && window.jspdf.jsPDF);
+  if (!JsPDF) throw new Error("A biblioteca de PDF não carregou.");
+  const pdf = await window.pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+  let doc = null;
+  for (let n = 1; n <= pdf.numPages; n++) {
+    const pagina = await pdf.getPage(n);
+    const v1 = pagina.getViewport({ scale: 1 });
+    const esc = Math.min(4, lado / Math.max(v1.width, v1.height));
+    const v = pagina.getViewport({ scale: esc });
+    const cv = document.createElement("canvas");
+    cv.width = Math.round(v.width); cv.height = Math.round(v.height);
+    const ctx = cv.getContext("2d");
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, cv.width, cv.height);
+    await pagina.render({ canvasContext: ctx, viewport: v }).promise;
+    const jpg = await epCanvasEmJpeg(cv, qualidade, colorido);
+    const bytes = new Uint8Array(await jpg.arrayBuffer());
+    const formato = [v1.width, v1.height], deitada = v1.width > v1.height ? "l" : "p";
+    if (!doc) doc = new JsPDF({ unit: "pt", format: formato, orientation: deitada, compress: true });
+    else doc.addPage(formato, deitada);
+    doc.addImage(bytes, "JPEG", 0, 0, v1.width, v1.height);
+    cv.width = 0; cv.height = 0;
+  }
+  return doc ? doc.output("blob") : null;
+}
+async function epImagemReduzida(file, lado, qualidade, colorido) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((ok, falha) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => falha(new Error("imagem")); i.src = url; });
+    const esc = Math.min(1, lado / Math.max(img.naturalWidth, img.naturalHeight));
+    const cv = document.createElement("canvas");
+    cv.width = Math.round(img.naturalWidth * esc); cv.height = Math.round(img.naturalHeight * esc);
+    const ctx = cv.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, cv.width, cv.height); ctx.drawImage(img, 0, 0, cv.width, cv.height);
+    return await epCanvasEmJpeg(cv, qualidade, colorido);
+  } finally { URL.revokeObjectURL(url); }
+}
+// Devolve o arquivo que cabe (o mesmo, se já cabia ou se não deu para reduzir)
+async function epReduzirArquivo(file) {
+  if (!epPrecisaReduzir(file)) return file;
+  const ehPdf = /pdf$/i.test(file.type || "") || /\.pdf$/i.test(file.name || "");
+  const ehProjeto = epClassificar(file.name).modeloId === "projeto_aprovado";
+  for (const [lado, q, cor] of epPassosDeReducao(ehProjeto)) {
+    const blob = ehPdf ? await epPdfReduzido(file, lado, q, cor) : await epImagemReduzida(file, lado, q, cor);
+    if (blob && blob.size <= EP_ALVO_ARQUIVO) {
+      const nome = ehPdf ? file.name : String(file.name || "imagem").replace(/\.(png|webp|jpe?g)$/i, "") + ".jpg";
+      return new File([blob], nome, { type: ehPdf ? "application/pdf" : "image/jpeg" });
+    }
+  }
+  return file;
+}
 
 const EP_ETAPAS = { baixando: "Pegando os arquivos da pasta…", preparando: "Preparando a prancha…", regioes: "Achando o carimbo, os quadros e as plantas…",
   recortando: "Recortando as regiões…", lendo: "Lendo os documentos", diagnostico: "Fazendo o diagnóstico com o que foi lido…", fila: "Na fila da IA…", gravando: "Gravando a leitura…",
@@ -80124,6 +80204,7 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
   const [trabalhos, setTrabalhos] = useState({}); // itemId → { etapa, rodada }
   const [, setVersao] = useState(0);              // a conversa mudou
   const [erro, setErro] = useState("");
+  const [reduzindo, setReduzindo] = useState("");  // arquivos grandes sendo reduzidos
   const [verDocs, setVerDocs] = useState(false);
   const [renomeando, setRenomeando] = useState(null);
   const [pecas, setPecas] = useState(null);       // { montado, conf, modeloId }
@@ -80479,9 +80560,26 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
   };
 
   // ── arquivos: arrastar, colar, escolher
-  const juntar = (lista) => {
-    const fs = Array.from(lista || []).filter(Boolean);
-    if (!fs.length) return;
+  // acima de 10 MB o arquivo é reduzido antes de ir (envio e leitura)
+  const reduzirGrandes = async (fs) => {
+    const grandes = fs.filter(epPrecisaReduzir);
+    if (!grandes.length) return fs;
+    setReduzindo(grandes.map((f) => `${f.name} (${epTamanho(f.size)})`).join(", "));
+    const saida = [];
+    for (const f of fs) {
+      if (!epPrecisaReduzir(f)) { saida.push(f); continue; }
+      let r = f;
+      try { r = await epReduzirArquivo(f); } catch (e) { r = f; }
+      if (r.size > EP_LIMITE_ARQUIVO) setErro(`Não consegui reduzir ${f.name} para menos de 10 MB. Separe as páginas ou digitalize com menos resolução.`);
+      saida.push(r);
+    }
+    setReduzindo("");
+    return saida;
+  };
+  const juntar = async (lista) => {
+    const fs0 = Array.from(lista || []).filter(Boolean);
+    if (!fs0.length) return;
+    const fs = await reduzirGrandes(fs0);
     setAnexos((a) => [...a, ...fs].slice(0, 20));
     setTimeout(() => { if (textoRef.current) textoRef.current.focus(); }, 0);
   };
@@ -80521,8 +80619,8 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
   // arquivo escolhido para um documento do pedido (ex.: "inserir" no RRT)
   const receberNoSlot = async (slot, files) => {
     const id = abertaId;
-    const fs = Array.from(files || []);
-    if (!id || !fs.length || trabalhos[id]) return;
+    if (!id || !(files && files.length) || trabalhos[id]) return;
+    const fs = await reduzirGrandes(Array.from(files || []));
     postar(id, { autor: "voce", texto: `${slot.rotulo}: ${fs.map((f) => f.name).join(", ")}` }, false);
     trabalho(id, { etapa: "guardando" });
     const linhas = await guardarArquivos(id, fs, slot.ids);
@@ -80545,7 +80643,7 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
   const res = aberta ? epResumo(aberta, leituraAberta) : null;
   const pedAberta = aberta && jaPediu(aberta.id) ? pedidoDa(aberta.id) : null;
   const ocupadaAberta = !!trab;
-  const podeEnviar = pode && !ocupadaAberta && (String(texto).trim() || anexos.length);
+  const podeEnviar = !reduzindo && (pode && !ocupadaAberta && (String(texto).trim() || anexos.length));
 
   const etapaTexto = (t) => {
     if (!t) return "";
@@ -80611,6 +80709,9 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
   const TEXTO_ATALHO = { diagnostico: "Faça o diagnóstico", checklist: "Monte o checklist", quadros: "Monte o quadro de áreas da NBR", falta: "O que falta para protocolar?", pecas: "Gere as peças" };
   const compositor = (
     <div data-vk-espaco-compositor="1" style={{ display: "grid", gap: 8 }}>
+      {reduzindo && (
+        <div data-vk-espaco-reduzindo="1" style={{ fontSize: 12, color: "#4b5563" }}>Reduzindo {reduzindo} para caber em 10 MB…</div>
+      )}
       {anexos.length > 0 && (
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
           {anexos.map((f, i) => (
