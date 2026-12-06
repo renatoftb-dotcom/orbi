@@ -15,11 +15,38 @@ const F = new Function(
   pedaco("documentacao-modelos.jsx", "// ── Modelos da documentação: parte pura", "// ── Modelos da documentação: fim da parte pura")
   + pedaco("ficha-condominio.jsx", "// ── Ficha: parte pura", "// ── Ficha: fim da parte pura")
   + pedaco("leitura-campos.jsx", "// ── Leitura por campos: parte pura", "// ── Leitura por campos: fim da parte pura")
-  + "\nreturn { lcCamposParaLer, lcCamposDaUnidade, lcJpegDoPdf, lcCaixa, lcPedacos, lcRecortes, lcGrade, lcResumo, lcParaOriginal, lcGradeGirada, lcRegioesNomeadas, fcSugestoes, fcMontar, fcAlvos };")();
+  + "\nreturn { lcCamposParaLer, lcCamposDaUnidade, lcJpegDoPdf, lcCaixa, lcPedacos, lcRecortes, lcGrade, lcResumo, lcParaOriginal, lcGradeGirada, lcRegioesNomeadas, fcSugestoes, fcMontar, fcAlvos, lcJuntarLeituras, lcCamposDoTipo, lcNormal };")();
 
 const testes = []; let falhas = 0;
 const teste = (n, fn) => testes.push([n, fn]);
 const bytes = (s) => Uint8Array.from(Buffer.from(s, "latin1"));
+
+teste("leitura por documento: cada tipo lê os seus campos; juntar escolhe a fonte certa e cruza (casos reais do Salaro)", () => {
+  const rrt = F.lcCamposDoTipo("rrt", "incorporacao").campos.map((c) => c.id);
+  assert.deepStrictEqual(rrt.sort(), ["rt_endereco", "rt_nome", "rt_registro", "rt_rrt_art"]);
+  const proj = F.lcCamposDoTipo("projeto", "incorporacao");
+  assert.ok(proj.campos.some((c) => c.id === "area_coberta_padrao") && proj.camposDaUnidade.length > 3 && !proj.campos.some((c) => c.id === "descricao_terreno"));
+  assert.ok(F.lcCamposDoTipo("matricula", "incorporacao").campos.some((c) => c.id === "descricao_terreno"));
+  const c = (id, valor, confianca) => ({ id, valor, confianca: confianca || "alta", observacao: "" });
+  const J = F.lcJuntarLeituras([
+    { tipo: "projeto", arquivos: ["PROJETO.pdf"], leitura: { campos: [c("rt_registro", "5060257268"), c("pessoa_cpf_cnpj", "24.582.472/0001-13"), c("area_terreno", "579,20"), c("alvara_numero", "47.184")],
+      unidades: [{ designacao: "Residência 1", campos: [c("unidade_area_coberta_padrao", "71,73")] }], diagnostico: "7 residências", pasta: "Residencial Salaro" } },
+    { tipo: "rrt", arquivos: ["RRT.pdf"], leitura: { campos: [c("rt_registro", "000A302783")] } },
+    { tipo: "titular", arquivos: ["CNPJ AE.pdf"], leitura: { campos: [c("pessoa_cpf_cnpj", "24.582.471/0001-13"), c("pessoa_nome", "ALIARA ENERGYS EIRELI")] } },
+    { tipo: "matricula", arquivos: ["MATRICULA.pdf"], leitura: { campos: [c("area_terreno", "579.20"), c("pessoa_nome", "Aliara Energys Ltda", "media")] } },
+    { tipo: "alvara", arquivos: ["ALVARA.pdf"], leitura: { campos: [c("alvara_numero", "47184")] } },
+  ]);
+  const v = (id) => J.campos.find((x) => x.id === id);
+  assert.deepStrictEqual([v("rt_registro").valor, v("rt_registro").fonte], ["000A302783", "rrt"]);        // o RRT manda no CAU
+  assert.deepStrictEqual([v("pessoa_cpf_cnpj").valor, v("pessoa_cpf_cnpj").fonte], ["24.582.471/0001-13", "titular"]);
+  assert.strictEqual(v("area_terreno").fonte, "matricula");
+  assert.ok(/também em projeto: 5060257268/.test(v("rt_registro").observacao));
+  const div = Object.fromEntries(J.divergencias.map((d) => [d.campo, d.valores.map((x) => x.valor)]));
+  assert.deepStrictEqual(Object.keys(div).sort(), ["pessoa_cpf_cnpj", "pessoa_nome", "rt_registro"]);   // área 579,20 = 579.20 e alvará 47.184 = 47184 não divergem
+  assert.deepStrictEqual(div.pessoa_nome, ["ALIARA ENERGYS EIRELI", "Aliara Energys Ltda"]);             // razão social antiga (exigência 6)
+  assert.strictEqual(J.unidades.length, 1); assert.strictEqual(J.pasta, "Residencial Salaro");
+  assert.strictEqual(F.lcNormal("alvara_data", "28/01/2026"), F.lcNormal("alvara_data", "28-1-26"));
+});
 
 teste("lista fechada de campos: o que se lê nos papéis, sem calculados nem derivados", () => {
   const ids = F.lcCamposParaLer("instituicao").map((c) => c.id);

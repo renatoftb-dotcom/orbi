@@ -348,7 +348,7 @@ const api = {
       fd.append("imagem", imagem, "prancha.jpg");
       return api.ia._ler("/api/ia/projeto-regioes", fd, "da prancha", aoProgresso);
     },
-    lerCampos: async ({ visao, imagens, projeto, alvara, matricula, outros, campos, camposDaUnidade, unidadesEsperadas }, aoProgresso) => {
+    lerCampos: async ({ visao, imagens, projeto, alvara, matricula, outros, campos, camposDaUnidade, unidadesEsperadas, foco, rapido }, aoProgresso) => {
       const fd = new FormData();
       if (visao) fd.append("visao", visao, "visao.jpg");
       (imagens || []).forEach((im, i) => fd.append("imagens", im.blob, `recorte-${i + 1}.jpg`));
@@ -358,10 +358,16 @@ const api = {
       // os demais documentos das peças: { file, nome, legenda }
       const os = (outros || []).filter((o) => o && o.file).slice(0, 8);
       os.forEach((o) => fd.append("outros", o.file));
-      fd.append("estado", JSON.stringify({ outros: os.map((o) => ({ nome: o.nome || "", legenda: o.legenda || "" })), legendas: (imagens || []).map((im) => im.legenda || ""), nomes: (imagens || []).map((im, i) => im.nome || `R${i + 1}`), campos: campos || [], camposDaUnidade: camposDaUnidade || [],
+      fd.append("estado", JSON.stringify({ ...(foco ? { foco } : {}), ...(rapido ? { rapido: true } : {}), outros: os.map((o) => ({ nome: o.nome || "", legenda: o.legenda || "" })), legendas: (imagens || []).map((im) => im.legenda || ""), nomes: (imagens || []).map((im, i) => im.nome || `R${i + 1}`), campos: campos || [], camposDaUnidade: camposDaUnidade || [],
         ...(Number(unidadesEsperadas) > 0 ? { unidadesEsperadas: Number(unidadesEsperadas) } : {}) }));
       // em rodadas, como o agente do chat: até 6 rodadas de até 8 min cada
       return api.ia._ler("/api/ia/ler-campos", fd, "dos documentos", aoProgresso, { tempoMaxMs: 40 * 60 * 1000 });
+    },
+    // O parecer do pacote a partir do que cada documento trouxe (sem arquivo)
+    diagnostico: async ({ fatos, divergencias, modeloId, servico }, aoProgresso) => {
+      const fd = new FormData();
+      fd.append("estado", JSON.stringify({ fatos: fatos || {}, divergencias: divergencias || [], modeloId: modeloId || "", servico: servico || "" }));
+      return api.ia._ler("/api/ia/diagnostico", fd, "do diagnóstico", aoProgresso, { tempoMaxMs: 10 * 60 * 1000 });
     },
     lerProjeto: async (arquivo, aoProgresso) => {
       const fd = new FormData();

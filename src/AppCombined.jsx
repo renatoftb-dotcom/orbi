@@ -3484,7 +3484,7 @@ const api = {
       fd.append("imagem", imagem, "prancha.jpg");
       return api.ia._ler("/api/ia/projeto-regioes", fd, "da prancha", aoProgresso);
     },
-    lerCampos: async ({ visao, imagens, projeto, alvara, matricula, outros, campos, camposDaUnidade, unidadesEsperadas }, aoProgresso) => {
+    lerCampos: async ({ visao, imagens, projeto, alvara, matricula, outros, campos, camposDaUnidade, unidadesEsperadas, foco, rapido }, aoProgresso) => {
       const fd = new FormData();
       if (visao) fd.append("visao", visao, "visao.jpg");
       (imagens || []).forEach((im, i) => fd.append("imagens", im.blob, `recorte-${i + 1}.jpg`));
@@ -3494,10 +3494,16 @@ const api = {
       // os demais documentos das peças: { file, nome, legenda }
       const os = (outros || []).filter((o) => o && o.file).slice(0, 8);
       os.forEach((o) => fd.append("outros", o.file));
-      fd.append("estado", JSON.stringify({ outros: os.map((o) => ({ nome: o.nome || "", legenda: o.legenda || "" })), legendas: (imagens || []).map((im) => im.legenda || ""), nomes: (imagens || []).map((im, i) => im.nome || `R${i + 1}`), campos: campos || [], camposDaUnidade: camposDaUnidade || [],
+      fd.append("estado", JSON.stringify({ ...(foco ? { foco } : {}), ...(rapido ? { rapido: true } : {}), outros: os.map((o) => ({ nome: o.nome || "", legenda: o.legenda || "" })), legendas: (imagens || []).map((im) => im.legenda || ""), nomes: (imagens || []).map((im, i) => im.nome || `R${i + 1}`), campos: campos || [], camposDaUnidade: camposDaUnidade || [],
         ...(Number(unidadesEsperadas) > 0 ? { unidadesEsperadas: Number(unidadesEsperadas) } : {}) }));
       // em rodadas, como o agente do chat: até 6 rodadas de até 8 min cada
       return api.ia._ler("/api/ia/ler-campos", fd, "dos documentos", aoProgresso, { tempoMaxMs: 40 * 60 * 1000 });
+    },
+    // O parecer do pacote a partir do que cada documento trouxe (sem arquivo)
+    diagnostico: async ({ fatos, divergencias, modeloId, servico }, aoProgresso) => {
+      const fd = new FormData();
+      fd.append("estado", JSON.stringify({ fatos: fatos || {}, divergencias: divergencias || [], modeloId: modeloId || "", servico: servico || "" }));
+      return api.ia._ler("/api/ia/diagnostico", fd, "do diagnóstico", aoProgresso, { tempoMaxMs: 10 * 60 * 1000 });
     },
     lerProjeto: async (arquivo, aoProgresso) => {
       const fd = new FormData();
@@ -77617,6 +77623,91 @@ function lcResumo(leitura) {
   todos.forEach((x) => { if (r[x.confianca] != null) r[x.confianca]++; });
   return r;
 }
+// ── Leitura documento por documento (como o agente) ───────────
+// Cada tipo de documento tem a sua leitura focada, todas ao mesmo tempo; o
+// VICKE junta (cada dado da fonte que manda nele) e cruza os documentos —
+// sem IA — achando as divergências que o cartório pega.
+const LC_TIPOS_DOC = {
+  projeto: { rotulo: "projeto aprovado (prancha com carimbo, quadro de áreas, plantas, implantação, cortes)", ids: ["pessoa_nome", "pessoa_cpf_cnpj", "pessoa_tipo", "rt_nome", "rt_registro", "rt_rrt_art",
+    "nome_empreendimento", "alvara_numero", "endereco_imovel", "cadastro_municipal", "area_terreno"], projeto: true, unidades: true },
+  matricula: { rotulo: "certidão de matrícula do Registro de Imóveis", ids: ["pessoa_nome", "pessoa_cpf_cnpj", "pessoa_tipo", "proprietarios_quantidade", "pessoa_fracao_titularidade"], matricula: true },
+  alvara: { rotulo: "alvará de construção (aprovação do projeto)", ids: ["alvara_numero", "alvara_data", "area_aprovada", "numero_unidades", "destinacao_empreendimento", "endereco_imovel", "cadastro_municipal",
+    "pessoa_nome", "rt_nome", "rt_registro", "numero_pavimentos", "nome_empreendimento"], rapido: true },
+  rrt: { rotulo: "RRT/ART do responsável técnico", ids: ["rt_nome", "rt_registro", "rt_rrt_art", "rt_endereco"], rapido: true },
+  titular: { rotulo: "documentos do titular e de quem assina (contrato social, cartão CNPJ, RG/CPF/CNH, certidão de casamento, procuração)", ids: ["pessoa_nome", "pessoa_cpf_cnpj", "pessoa_tipo",
+    "pessoa_qualificacao", "pessoa_endereco", "pessoa_natureza_juridica", "pessoa_nacionalidade", "pessoa_estado_civil", "pessoa_regime_bens", "pessoa_profissao", "pessoa_rg", "pessoa_feminino",
+    "conjuge_nome", "conjuge_cpf", "conjuge_rg", "conjuge_feminino", "representante_nome", "representante_cpf", "representante_residencia"], rapido: true },
+  habite: { rotulo: "habite-se", ids: ["habite_se_numero", "area_aprovada", "endereco_imovel"], rapido: true },
+  cno: { rotulo: "CNO / CND da obra", ids: ["cno_numero"], rapido: true },
+  escritura: { rotulo: "escritura de aquisição do terreno", ids: ["pessoa_nome", "pessoa_cpf_cnpj", "matricula_numero", "area_terreno"], rapido: true },
+  vintenaria: { rotulo: "certidão vintenária / matrículas anteriores", ids: ["matricula_numero", "pessoa_nome"], rapido: true },
+};
+// o documento do catálogo → o tipo da leitura
+const LC_TIPO_DO_CATALOGO = { projeto_aprovado: "projeto", matricula_atualizada: "matricula", alvara_construcao: "alvara", art_rrt: "rrt", docs_titular_pj: "titular",
+  docs_titular_pf: "titular", procuracao: "titular", habite_se: "habite", cnd_obra_rfb: "cno", titulo_aquisitivo: "escritura", certidao_filiacao_vintenaria: "vintenaria" };
+// de onde vale cada dado (o primeiro que tiver); o resto vai pela ordem padrão
+const LC_ORDEM_PADRAO = ["titular", "rrt", "alvara", "matricula", "habite", "cno", "projeto", "escritura", "vintenaria"];
+const LC_PREFERE = {
+  matricula: ["area_terreno", "descricao_terreno", "confrontacoes_terreno", "cartorio_ri", "matricula_numero", "cep_imovel", "cidade_uf", "construcao_averbada", "proprietarios_quantidade", "pessoa_fracao_titularidade", "endereco_imovel"],
+  alvara: ["alvara_numero", "alvara_data", "area_aprovada", "cadastro_municipal"],
+  projeto: ["nome_empreendimento", "numero_unidades", "numero_pavimentos", "destinacao_empreendimento"],
+  rrt: ["rt_nome", "rt_registro", "rt_rrt_art", "rt_endereco"],
+};
+// o que se compara entre documentos (identificadores e números; texto longo não)
+const LC_CRUZAR = ["area_terreno", "area_aprovada", "alvara_numero", "alvara_data", "rt_registro", "rt_rrt_art", "rt_nome", "pessoa_cpf_cnpj", "pessoa_nome", "cadastro_municipal", "matricula_numero",
+  "cep_imovel", "numero_unidades", "numero_pavimentos", "habite_se_numero"];
+function lcOrdemDe(id) {
+  const pri = Object.keys(LC_PREFERE).filter((t) => LC_PREFERE[t].includes(id));
+  return [...pri, ...LC_ORDEM_PADRAO.filter((t) => !pri.includes(t))];
+}
+// os campos que cada tipo de documento lê (dentro do modelo do serviço)
+function lcCamposDoTipo(tipo, modeloId) {
+  const T = LC_TIPOS_DOC[tipo];
+  if (!T) return { campos: [], camposDaUnidade: [] };
+  const todos = lcCamposParaLer(modeloId);
+  const origem = {}; (typeof DC_CAMPOS !== "undefined" ? DC_CAMPOS : []).forEach((c) => { origem[c.id] = c.origem; });
+  const campos = todos.filter((c) => T.ids.includes(c.id) || (T.projeto && origem[c.id] === "projeto") || (T.matricula && origem[c.id] === "matricula"));
+  return { campos, camposDaUnidade: T.unidades ? lcCamposDaUnidade(modeloId) : [] };
+}
+const lcSemAc = (v) => String(v == null ? "" : v).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+function lcNormal(id, v) {
+  const t = lcSemAc(v).trim();
+  if (/cpf|cnpj|registro|rrt|numero|cep|cadastro|matricula_numero|habite/.test(id) && !/^pessoa_nome|rt_nome/.test(id)) { const d = t.replace(/[^0-9a-z]/g, ""); return d.replace(/^0+/, ""); }
+  if (/area|unidades|pavimentos/.test(id)) { const n = Number(t.replace(/[^0-9,.-]/g, "").replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", ".")); return Number.isFinite(n) ? n.toFixed(2) : t; }
+  if (/data/.test(id)) { const m = /(\d{1,2})\D(\d{1,2})\D(\d{2,4})/.exec(t); return m ? `${+m[1]}/${+m[2]}/${m[3].length === 2 ? "20" + m[3] : m[3]}` : t; }
+  return t.replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+}
+// leituras: [{ tipo, arquivos: [nomes], leitura: { campos, unidades, observacoes, diagnostico, pasta } }]
+// → { campos, unidades, divergencias, notas, pasta }
+function lcJuntarLeituras(leituras) {
+  const L = (leituras || []).filter((x) => x && x.leitura);
+  const porCampo = {};
+  L.forEach((x) => (x.leitura.campos || []).forEach((c) => {
+    if (!c || !c.id || !String(c.valor || "").trim()) return;
+    (porCampo[c.id] = porCampo[c.id] || []).push({ ...c, tipo: x.tipo });
+  }));
+  const campos = Object.entries(porCampo).map(([id, lista]) => {
+    const ordem = lcOrdemDe(id);
+    const pos = (c) => { const i = ordem.indexOf(c.tipo); return i < 0 ? 99 : i; };
+    const bons = lista.filter((c) => c.confianca !== "baixa");
+    const escolhido = (bons.length ? bons : lista).slice().sort((a, b) => pos(a) - pos(b))[0];
+    const outras = lista.filter((c) => c !== escolhido).map((c) => `${c.tipo}: ${c.valor}`);
+    return { id, valor: escolhido.valor, confianca: escolhido.confianca, fonte: escolhido.tipo, imagem: 0,
+      observacao: [escolhido.observacao, outras.length ? `também em ${outras.join("; ")}` : ""].filter(Boolean).join(" · ").slice(0, 300) };
+  });
+  const divergencias = [];
+  Object.entries(porCampo).forEach(([id, lista]) => {
+    if (!LC_CRUZAR.includes(id) || lista.length < 2) return;
+    const vals = new Map();
+    lista.forEach((c) => { const k = lcNormal(id, c.valor); if (!vals.has(k)) vals.set(k, []); vals.get(k).push(c); });
+    if (vals.size > 1) divergencias.push({ campo: id, valores: [...vals.values()].map((cs) => ({ valor: cs[0].valor, fontes: cs.map((c) => c.tipo) })) });
+  });
+  const proj = L.find((x) => x.tipo === "projeto");
+  const unidades = proj ? (proj.leitura.unidades || []) : [];
+  const notas = L.map((x) => ({ tipo: x.tipo, arquivos: x.arquivos || [], nota: String(x.leitura.diagnostico || "").trim(), observacoes: String(x.leitura.observacoes || "").trim() }));
+  const pasta = (proj && proj.leitura.pasta) || ((L.find((x) => x.leitura.pasta) || {}).leitura || {}).pasta || "";
+  return { campos, unidades, divergencias, notas, pasta };
+}
 // ── Leitura por campos: fim da parte pura ──────────────────────
 
 // Desenha um pedaço da imagem, de pé (rotação em graus, horário), no máximo `lim` px
@@ -77670,23 +77761,15 @@ async function lcVisaoComGrade(fonte, W, H, rot, grade, lim) {
 // amplia o que precisa em rodadas) e grava a leitura no imóvel.
 // arquivos: { projeto: File, alvara?: File, matricula?: File }
 // aoEtapa(etapa, rodada): preparando · regioes · recortando · lendo · fila · gravando
-// Como o agente do chat: os documentos inteiros (PDF) numa chamada só. A grade
-// com ampliações em rodadas fica para projeto grande demais para ir inteiro.
-const LC_MODO = "documentos";
-const LC_MAX_DOC = 9.5 * 1024 * 1024;
-async function lcLerDocumentos({ orc, alvo, arquivos, modeloId, unidadesEsperadas, aoEtapa, modo }) {
-  const arq = arquivos || {};
-  const etapa = (e, n) => { try { if (typeof aoEtapa === "function") aoEtapa(e, n); } catch (x) { /* só a tela */ } };
-  if (!arq.projeto) throw new Error("Falta o projeto.");
-  etapa("preparando");
-  const p = arq.projeto;
-  const inteiro = (modo || LC_MODO) === "documentos" && p.size <= LC_MAX_DOC;
+// A prancha em grade (visão geral + quadros ampliados + regiões), para projeto
+// grande demais para ir inteiro → { imagem, visao, imagens, regioes, rotacao, observacao }
+async function lcGradeDoProjeto(p, etapa) {
   let imagem = null;
-  if (!inteiro && (p.type === "application/pdf" || /\.pdf$/i.test(p.name || ""))) {
+  if ((p.type === "application/pdf" || /\.pdf$/i.test(p.name || ""))) {
     const bytes = new Uint8Array(await p.arrayBuffer());
     const jpg = lcJpegDoPdf(bytes);
     if (jpg) imagem = new Blob([jpg], { type: "image/jpeg" });
-  } else if (!inteiro && /^image\//.test(p.type)) imagem = p;
+  } else if (/^image\//.test(p.type)) imagem = p;
   const imagens = [];
   let visao = null;
   let regioes = [], rotacao = 0, observacao = "";
@@ -77709,6 +77792,21 @@ async function lcLerDocumentos({ orc, alvo, arquivos, modeloId, unidadesEsperada
     for (const r of lcRegioesNomeadas(regioes, W, H, 12)) imagens.push({ nome: r.nome, blob: await lcRecorteEmJpeg(bmp, r.caixa, rotacao, 1600), legenda: r.legenda });
     if (bmp.close) bmp.close();
   }
+  return { imagem, visao, imagens, regioes, rotacao, observacao };
+}
+
+// Como o agente do chat: os documentos inteiros (PDF) numa chamada só. A grade
+// com ampliações em rodadas fica para projeto grande demais para ir inteiro.
+const LC_MODO = "documentos";
+const LC_MAX_DOC = 9.5 * 1024 * 1024;
+async function lcLerDocumentos({ orc, alvo, arquivos, modeloId, unidadesEsperadas, aoEtapa, modo }) {
+  const arq = arquivos || {};
+  const etapa = (e, n) => { try { if (typeof aoEtapa === "function") aoEtapa(e, n); } catch (x) { /* só a tela */ } };
+  if (!arq.projeto) throw new Error("Falta o projeto.");
+  etapa("preparando");
+  const p = arq.projeto;
+  const inteiro = (modo || LC_MODO) === "documentos" && p.size <= LC_MAX_DOC;
+  const { imagem, visao, imagens, regioes, rotacao, observacao } = inteiro ? { imagem: null, visao: null, imagens: [], regioes: [], rotacao: 0, observacao: "" } : await lcGradeDoProjeto(p, etapa);
   etapa("lendo");
   const r = await api.ia.lerCampos({
     visao, imagens, projeto: imagem ? null : p, alvara: arq.alvara || null, matricula: arq.matricula || null, outros: arq.outros || [],
@@ -77720,6 +77818,68 @@ async function lcLerDocumentos({ orc, alvo, arquivos, modeloId, unidadesEsperada
   etapa("gravando");
   const g = await api.orcamentos.documentacao(orc.id, { acao: "gravarLeitura", alvo, leitura: { ...leitura, arquivos: arquivosLidos, regioes } });
   return { leitura, regioes, rotacao, observacao, arquivos: arquivosLidos, recortes: imagens.length, documentacao: g && g.documentacao };
+}
+
+// Lê os documentos da pasta, um tipo por chamada e todas ao mesmo tempo, junta,
+// cruza e faz o diagnóstico sobre os fatos. docs: [{ tipo, file, legenda }]
+// aoEtapa("lendo", { prontos, total }) · ("diagnostico") · ("gravando")
+async function lcLerPasta({ orc, alvo, docs, modeloId, servico, aoEtapa }) {
+  const etapa = (e, n) => { try { if (typeof aoEtapa === "function") aoEtapa(e, n); } catch (x) { /* só a tela */ } };
+  const grupos = {};
+  (docs || []).forEach((d) => { if (d && d.file && LC_TIPOS_DOC[d.tipo]) (grupos[d.tipo] = grupos[d.tipo] || []).push(d); });
+  if (!grupos.projeto) throw new Error("Falta o projeto.");
+  // o projeto (o mais demorado) sai primeiro
+  const tipos = Object.keys(grupos).sort((a, b) => (a === "projeto" ? -1 : b === "projeto" ? 1 : a === "matricula" ? -1 : b === "matricula" ? 1 : 0));
+  let prontos = 0;
+  const total = tipos.length;
+  etapa("lendo", { prontos, total });
+  let regioes = [];
+  const lerTipo = async (tipo) => {
+    const T = LC_TIPOS_DOC[tipo];
+    const ds = grupos[tipo].slice(0, 6);
+    const { campos, camposDaUnidade } = lcCamposDoTipo(tipo, modeloId);
+    const foco = `${T.rotulo} — ${ds.map((d) => d.file.name).join(", ")}`;
+    const base = { campos, camposDaUnidade, foco, rapido: !!T.rapido, visao: null, imagens: [] };
+    let args;
+    if (tipo === "projeto") {
+      const p = ds[0].file;
+      if (p.size > LC_MAX_DOC) {
+        const g = await lcGradeDoProjeto(p, () => {});
+        regioes = g.regioes || [];
+        args = { ...base, visao: g.visao, imagens: g.imagens, projeto: g.imagem ? null : p, foco: "" };
+      } else args = { ...base, projeto: p };
+    } else if (tipo === "alvara") args = { ...base, alvara: ds[0].file, outros: ds.slice(1).map((d, i) => ({ file: d.file, nome: `ALVARA${i + 2}`, legenda: d.legenda || "" })) };
+    else if (tipo === "matricula") args = { ...base, matricula: ds[0].file, outros: ds.slice(1).map((d, i) => ({ file: d.file, nome: `MATRICULA${i + 2}`, legenda: d.legenda || "" })) };
+    else args = { ...base, outros: ds.map((d, i) => ({ file: d.file, nome: `${tipo.toUpperCase()}${ds.length > 1 ? i + 1 : ""}`, legenda: d.legenda || d.file.name })) };
+    try {
+      const r = await api.ia.lerCampos(args, () => {});
+      return { tipo, arquivos: ds.map((d) => d.file.name), leitura: (r && r.leitura) || null };
+    } catch (e) {
+      return { tipo, arquivos: ds.map((d) => d.file.name), leitura: null, erro: (e && e.message) || "não consegui ler" };
+    } finally { prontos++; etapa("lendo", { prontos, total }); }
+  };
+  const lidas = await Promise.all(tipos.map(lerTipo));
+  const proj = lidas.find((x) => x.tipo === "projeto");
+  if (!proj || !proj.leitura) throw new Error(`Não consegui ler o projeto${proj && proj.erro ? `: ${proj.erro}` : "."} Tente de novo.`);
+  const J = lcJuntarLeituras(lidas);
+  // o parecer sobre os fatos (rápido: sem imagem)
+  etapa("diagnostico");
+  let diag = { diagnostico: "", pasta: "", perguntas: [] };
+  try {
+    const rotulos = {}; (typeof DC_CAMPOS !== "undefined" ? DC_CAMPOS : []).forEach((c) => { rotulos[c.id] = c.rotulo; });
+    const fatos = { porDocumento: J.notas, dados: J.campos.map((c) => ({ campo: rotulos[c.id] || c.id, valor: c.valor, fonte: c.fonte, confianca: c.confianca })),
+      unidades: J.unidades.map((u) => ({ unidade: u.designacao, dados: (u.campos || []).map((c) => ({ campo: rotulos[c.id] || c.id, valor: c.valor, confianca: c.confianca })) })),
+      falhas: lidas.filter((x) => !x.leitura).map((x) => ({ tipo: x.tipo, erro: x.erro })) };
+    const r = await api.ia.diagnostico({ fatos, divergencias: J.divergencias.map((d) => ({ campo: rotulos[d.campo] || d.campo, valores: d.valores })), modeloId, servico });
+    diag = (r && r.diagnostico) || diag;
+  } catch (e) { diag = { diagnostico: J.notas.map((n) => n.nota && `${n.tipo}: ${n.nota}`).filter(Boolean).join("\n"), pasta: "", perguntas: [] }; }
+  const leitura = { campos: J.campos, unidades: J.unidades, observacoes: [...J.notas.map((n) => n.observacoes).filter(Boolean), ...lidas.filter((x) => !x.leitura).map((x) => `Não li ${x.tipo}: ${x.erro}`)].join(" · ").slice(0, 1900),
+    diagnostico: [diag.diagnostico, diag.perguntas && diag.perguntas.length ? `Perguntas para o escritório:\n• ${diag.perguntas.join("\n• ")}` : ""].filter(Boolean).join("\n\n"),
+    pasta: diag.pasta || J.pasta };
+  const arquivosLidos = lidas.flatMap((x) => x.arquivos.map((nome) => ({ tipo: x.tipo, nome })));
+  etapa("gravando");
+  const g = await api.orcamentos.documentacao(orc.id, { acao: "gravarLeitura", alvo, leitura: { ...leitura, arquivos: arquivosLidos, regioes } });
+  return { leitura, divergencias: J.divergencias, perguntas: diag.perguntas || [], lidas, documentacao: g && g.documentacao };
 }
 
 function LeituraDosDocumentos({ orc, alvo, nomeDoAlvo, modeloId, unidadesEsperadas, isMobile, onClose, aoGravado }) {
@@ -79568,10 +79728,33 @@ function epSepararFaltas(faltam, campos) {
   for (const g of grupos.values()) (org[g.id] === "escritorio" ? resp : doc).push(txt(g));
   return { doc, resp };
 }
+// Os documentos da pasta para a leitura, pelo tipo: o projeto, o alvará e a
+// matrícula mais recentes e, dos demais, até alguns arquivos de cada tipo
+const EP_TIPO_LEITURA = { projeto_aprovado: "projeto", matricula_atualizada: "matricula", alvara_construcao: "alvara", art_rrt: "rrt", docs_titular_pj: "titular",
+  docs_titular_pf: "titular", procuracao: "titular", habite_se: "habite", cnd_obra_rfb: "cno", titulo_aquisitivo: "escritura", certidao_filiacao_vintenaria: "vintenaria" };
+const EP_MAX_POR_TIPO = { projeto: 1, alvara: 1, matricula: 3, rrt: 3, titular: 6, habite: 1, cno: 2, escritura: 2, vintenaria: 3 };
+function epDocsParaLeitura(item, limiteBytes) {
+  const lim = limiteBytes || 9.5 * 1024 * 1024;
+  const todos = [];
+  ((item && item.entradas) || []).forEach((e) => (e.arquivos || []).forEach((a) => {
+    const tipo = EP_TIPO_LEITURA[epIdDoArquivo(e, a)];
+    if (tipo) todos.push({ tipo, url: a.url, nome: a.nome, bytes: Number(a.bytes) || 0, enviadoEm: a.enviadoEm || "", legenda: `${e.nome || ""} (${a.nome})` });
+  }));
+  todos.sort((x, y) => String(y.enviadoEm).localeCompare(String(x.enviadoEm)));
+  const out = [], usados = {};
+  for (const d of todos) {
+    const u = usados[d.tipo] || { n: 0, bytes: 0 };
+    if (u.n >= (EP_MAX_POR_TIPO[d.tipo] || 1)) continue;
+    if (u.n > 0 && u.bytes + d.bytes > lim) continue;
+    usados[d.tipo] = { n: u.n + 1, bytes: u.bytes + d.bytes };
+    out.push(d);
+  }
+  return out;
+}
 // ── Espaço: fim da parte pura ──────────────────────────────────
 
 const EP_ETAPAS = { baixando: "Pegando os arquivos da pasta…", preparando: "Preparando a prancha…", regioes: "Achando o carimbo, os quadros e as plantas…",
-  recortando: "Recortando as regiões…", lendo: "Analisando os documentos", fila: "Na fila da IA…", gravando: "Gravando a leitura…",
+  recortando: "Recortando as regiões…", lendo: "Lendo os documentos", diagnostico: "Fazendo o diagnóstico com o que foi lido…", fila: "Na fila da IA…", gravando: "Gravando a leitura…",
   guardando: "Guardando os arquivos…", checklist: "Montando o checklist…", pensando: "A IA está analisando…", executando: "Executando…" };
 
 function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
@@ -79708,18 +79891,8 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
     }
     trabalho(id, { etapa: "baixando" });
     try {
-      const pegar = async (k) => {
-        const l = local(k); if (l) return l;
-        const f = fontes[k]; if (!f) return null;
-        const c = cacheRef.current.get(f.url); if (c) return c;
-        const r = await buscarPapel(f.url, f.nome);
-        if (!r.ok) throw new Error(`Não consegui abrir ${f.nome}. Arraste o arquivo aqui de novo.`);
-        const b = await r.blob();
-        return new File([b], f.nome, { type: /^(application\/pdf|image\/)/.test(b.type) ? b.type : epTipoPeloNome(f.nome) });
-      };
-      // tudo baixa ao mesmo tempo (o que acabou de ser mandado já está aqui)
-      const [projeto, alvara, matricula, outros] = await Promise.all([pegar("projeto"), pegar("alvara"), pegar("matricula"),
-        Promise.all(epOutrosParaLeitura(it, 6 * 1024 * 1024).map(async (o) => {
+      // cada documento da pasta, pelo tipo; o que acabou de ser mandado já está aqui
+      const baixar = async (o) => {
         try {
           let f = cacheRef.current.get(o.url);
           if (!f) {
@@ -79728,14 +79901,16 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
             const b = await r.blob();
             f = new File([b], o.nome, { type: /^(application\/pdf|image\/)/.test(b.type) ? b.type : epTipoPeloNome(o.nome) });
           }
-          if (f.size > 10 * 1024 * 1024) return null;
-          return { file: f, nome: o.rotulo, legenda: o.legenda };
-        } catch (e) { return null; /* esse fica de fora da leitura */ }
-      }))]);
-      const arquivos = { projeto, alvara, matricula, outros: outros.filter(Boolean) };
+          return f.size > 10 * 1024 * 1024 && o.tipo !== "projeto" ? null : { tipo: o.tipo, file: f, legenda: o.legenda };
+        } catch (e) { return null; }
+      };
+      const lista = epDocsParaLeitura(it);
+      const baixados = (await Promise.all(lista.map(baixar))).filter(Boolean);
+      locais.forEach((l) => { if (!baixados.some((b) => b.tipo === l.tipo && b.file === l.file)) baixados.unshift({ tipo: l.tipo, file: l.file, legenda: l.file.name }); });
+      if (!baixados.some((b) => b.tipo === "projeto")) throw new Error("Não consegui abrir o projeto. Arraste o arquivo aqui de novo.");
       const modeloId = (typeof dcModeloDoItem === "function" && dcModeloDoItem(it)) || "instituicao";
-      const r = await lcLerDocumentos({ orc, alvo: id, arquivos, modeloId, unidadesEsperadas: 0,
-        aoEtapa: (e, n) => setTrabalhos((x) => ({ ...x, [id]: { etapa: e, rodada: n || (x[id] && x[id].rodada) || 0 } })) });
+      const r = await lcLerPasta({ orc, alvo: id, docs: baixados, modeloId, servico: (it.servico && it.servico.nome) || "",
+        aoEtapa: (e, n) => setTrabalhos((x) => ({ ...x, [id]: { etapa: e, prog: n && typeof n === "object" ? n : (x[id] && x[id].prog) || null } })) });
       if (r.documentacao) usar(r.documentacao);
       const L = r.leitura || {};
       const atual = itemDe(id);
@@ -79752,6 +79927,7 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
         `Li ${res.total} dados (${res.alta} com confiança alta, ${res.media} média, ${res.baixa} baixa)${res.unidades ? ` e ${res.unidades} ${res.unidades === 1 ? "unidade" : "unidades"}` : ""}. Os de confiança alta e média já entram nos dados das peças.`,
         duv.length ? `Li com dúvida — confirme ou corrija aqui na conversa:\n• ${duv.slice(0, 12).join("\n• ")}${duv.length > 12 ? `\n• e mais ${duv.length - 12}` : ""}` : "",
         regras.length ? `Conferência do VICKE:\n• ${regras.map((x) => `${x.gravidade === "bloqueia" ? "Corrigir" : "Atenção"}: ${x.texto}`).join("\n• ")}` : "",
+        r.divergencias && r.divergencias.length ? `Divergências entre os documentos (o VICKE cruzou):\n• ${r.divergencias.map((d) => `${rotulos[d.campo] || d.campo}: ${d.valores.map((v) => `${v.valor} (${v.fontes.join(", ")})`).join(" × ")}`).join("\n• ")}` : "",
         L.observacoes ? `Observações da leitura: ${L.observacoes}` : "",
         "O diagnóstico aponta o que corrigir ou conferir; não garante o registro."].filter(Boolean);
       postar(id, { autor: "ia", texto: partes.join("\n\n") });
@@ -80017,7 +80193,7 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
   const etapaTexto = (t) => {
     if (!t) return "";
     const base = EP_ETAPAS[t.etapa] || "Trabalhando…";
-    if (t.etapa === "lendo") return `${base}${t.rodada ? ` — rodada ${t.rodada}${t.rodada > 1 ? ", ampliando o que pediu" : ", visão geral e documentos"}` : ""}. Leva de 2 a 5 minutos; deixe esta página aberta.`;
+    if (t.etapa === "lendo") return `${base}${t.prog && t.prog.total ? ` — ${t.prog.total} ${t.prog.total === 1 ? "tipo" : "tipos"} ao mesmo tempo, ${t.prog.prontos} ${t.prog.prontos === 1 ? "pronto" : "prontos"}` : ""}. Deixe esta página aberta.`;
     return base;
   };
   const bolha = (m, i) => {

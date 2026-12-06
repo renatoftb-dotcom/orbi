@@ -204,10 +204,33 @@ function epSepararFaltas(faltam, campos) {
   for (const g of grupos.values()) (org[g.id] === "escritorio" ? resp : doc).push(txt(g));
   return { doc, resp };
 }
+// Os documentos da pasta para a leitura, pelo tipo: o projeto, o alvará e a
+// matrícula mais recentes e, dos demais, até alguns arquivos de cada tipo
+const EP_TIPO_LEITURA = { projeto_aprovado: "projeto", matricula_atualizada: "matricula", alvara_construcao: "alvara", art_rrt: "rrt", docs_titular_pj: "titular",
+  docs_titular_pf: "titular", procuracao: "titular", habite_se: "habite", cnd_obra_rfb: "cno", titulo_aquisitivo: "escritura", certidao_filiacao_vintenaria: "vintenaria" };
+const EP_MAX_POR_TIPO = { projeto: 1, alvara: 1, matricula: 3, rrt: 3, titular: 6, habite: 1, cno: 2, escritura: 2, vintenaria: 3 };
+function epDocsParaLeitura(item, limiteBytes) {
+  const lim = limiteBytes || 9.5 * 1024 * 1024;
+  const todos = [];
+  ((item && item.entradas) || []).forEach((e) => (e.arquivos || []).forEach((a) => {
+    const tipo = EP_TIPO_LEITURA[epIdDoArquivo(e, a)];
+    if (tipo) todos.push({ tipo, url: a.url, nome: a.nome, bytes: Number(a.bytes) || 0, enviadoEm: a.enviadoEm || "", legenda: `${e.nome || ""} (${a.nome})` });
+  }));
+  todos.sort((x, y) => String(y.enviadoEm).localeCompare(String(x.enviadoEm)));
+  const out = [], usados = {};
+  for (const d of todos) {
+    const u = usados[d.tipo] || { n: 0, bytes: 0 };
+    if (u.n >= (EP_MAX_POR_TIPO[d.tipo] || 1)) continue;
+    if (u.n > 0 && u.bytes + d.bytes > lim) continue;
+    usados[d.tipo] = { n: u.n + 1, bytes: u.bytes + d.bytes };
+    out.push(d);
+  }
+  return out;
+}
 // ── Espaço: fim da parte pura ──────────────────────────────────
 
 const EP_ETAPAS = { baixando: "Pegando os arquivos da pasta…", preparando: "Preparando a prancha…", regioes: "Achando o carimbo, os quadros e as plantas…",
-  recortando: "Recortando as regiões…", lendo: "Analisando os documentos", fila: "Na fila da IA…", gravando: "Gravando a leitura…",
+  recortando: "Recortando as regiões…", lendo: "Lendo os documentos", diagnostico: "Fazendo o diagnóstico com o que foi lido…", fila: "Na fila da IA…", gravando: "Gravando a leitura…",
   guardando: "Guardando os arquivos…", checklist: "Montando o checklist…", pensando: "A IA está analisando…", executando: "Executando…" };
 
 function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
@@ -344,18 +367,8 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
     }
     trabalho(id, { etapa: "baixando" });
     try {
-      const pegar = async (k) => {
-        const l = local(k); if (l) return l;
-        const f = fontes[k]; if (!f) return null;
-        const c = cacheRef.current.get(f.url); if (c) return c;
-        const r = await buscarPapel(f.url, f.nome);
-        if (!r.ok) throw new Error(`Não consegui abrir ${f.nome}. Arraste o arquivo aqui de novo.`);
-        const b = await r.blob();
-        return new File([b], f.nome, { type: /^(application\/pdf|image\/)/.test(b.type) ? b.type : epTipoPeloNome(f.nome) });
-      };
-      // tudo baixa ao mesmo tempo (o que acabou de ser mandado já está aqui)
-      const [projeto, alvara, matricula, outros] = await Promise.all([pegar("projeto"), pegar("alvara"), pegar("matricula"),
-        Promise.all(epOutrosParaLeitura(it, 6 * 1024 * 1024).map(async (o) => {
+      // cada documento da pasta, pelo tipo; o que acabou de ser mandado já está aqui
+      const baixar = async (o) => {
         try {
           let f = cacheRef.current.get(o.url);
           if (!f) {
@@ -364,14 +377,16 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
             const b = await r.blob();
             f = new File([b], o.nome, { type: /^(application\/pdf|image\/)/.test(b.type) ? b.type : epTipoPeloNome(o.nome) });
           }
-          if (f.size > 10 * 1024 * 1024) return null;
-          return { file: f, nome: o.rotulo, legenda: o.legenda };
-        } catch (e) { return null; /* esse fica de fora da leitura */ }
-      }))]);
-      const arquivos = { projeto, alvara, matricula, outros: outros.filter(Boolean) };
+          return f.size > 10 * 1024 * 1024 && o.tipo !== "projeto" ? null : { tipo: o.tipo, file: f, legenda: o.legenda };
+        } catch (e) { return null; }
+      };
+      const lista = epDocsParaLeitura(it);
+      const baixados = (await Promise.all(lista.map(baixar))).filter(Boolean);
+      locais.forEach((l) => { if (!baixados.some((b) => b.tipo === l.tipo && b.file === l.file)) baixados.unshift({ tipo: l.tipo, file: l.file, legenda: l.file.name }); });
+      if (!baixados.some((b) => b.tipo === "projeto")) throw new Error("Não consegui abrir o projeto. Arraste o arquivo aqui de novo.");
       const modeloId = (typeof dcModeloDoItem === "function" && dcModeloDoItem(it)) || "instituicao";
-      const r = await lcLerDocumentos({ orc, alvo: id, arquivos, modeloId, unidadesEsperadas: 0,
-        aoEtapa: (e, n) => setTrabalhos((x) => ({ ...x, [id]: { etapa: e, rodada: n || (x[id] && x[id].rodada) || 0 } })) });
+      const r = await lcLerPasta({ orc, alvo: id, docs: baixados, modeloId, servico: (it.servico && it.servico.nome) || "",
+        aoEtapa: (e, n) => setTrabalhos((x) => ({ ...x, [id]: { etapa: e, prog: n && typeof n === "object" ? n : (x[id] && x[id].prog) || null } })) });
       if (r.documentacao) usar(r.documentacao);
       const L = r.leitura || {};
       const atual = itemDe(id);
@@ -388,6 +403,7 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
         `Li ${res.total} dados (${res.alta} com confiança alta, ${res.media} média, ${res.baixa} baixa)${res.unidades ? ` e ${res.unidades} ${res.unidades === 1 ? "unidade" : "unidades"}` : ""}. Os de confiança alta e média já entram nos dados das peças.`,
         duv.length ? `Li com dúvida — confirme ou corrija aqui na conversa:\n• ${duv.slice(0, 12).join("\n• ")}${duv.length > 12 ? `\n• e mais ${duv.length - 12}` : ""}` : "",
         regras.length ? `Conferência do VICKE:\n• ${regras.map((x) => `${x.gravidade === "bloqueia" ? "Corrigir" : "Atenção"}: ${x.texto}`).join("\n• ")}` : "",
+        r.divergencias && r.divergencias.length ? `Divergências entre os documentos (o VICKE cruzou):\n• ${r.divergencias.map((d) => `${rotulos[d.campo] || d.campo}: ${d.valores.map((v) => `${v.valor} (${v.fontes.join(", ")})`).join(" × ")}`).join("\n• ")}` : "",
         L.observacoes ? `Observações da leitura: ${L.observacoes}` : "",
         "O diagnóstico aponta o que corrigir ou conferir; não garante o registro."].filter(Boolean);
       postar(id, { autor: "ia", texto: partes.join("\n\n") });
@@ -653,7 +669,7 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
   const etapaTexto = (t) => {
     if (!t) return "";
     const base = EP_ETAPAS[t.etapa] || "Trabalhando…";
-    if (t.etapa === "lendo") return `${base}${t.rodada ? ` — rodada ${t.rodada}${t.rodada > 1 ? ", ampliando o que pediu" : ", visão geral e documentos"}` : ""}. Leva de 2 a 5 minutos; deixe esta página aberta.`;
+    if (t.etapa === "lendo") return `${base}${t.prog && t.prog.total ? ` — ${t.prog.total} ${t.prog.total === 1 ? "tipo" : "tipos"} ao mesmo tempo, ${t.prog.prontos} ${t.prog.prontos === 1 ? "pronto" : "prontos"}` : ""}. Deixe esta página aberta.`;
     return base;
   };
   const bolha = (m, i) => {

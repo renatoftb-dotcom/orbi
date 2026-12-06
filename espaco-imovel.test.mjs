@@ -14,7 +14,7 @@ const pedaco = (arq, ini, fim) => { const s = readFileSync(join(raiz, "src", "mo
 const F = new Function(
   pedaco("documentacao-modelos.jsx", "// ── Modelos da documentação: parte pura", "// ── Modelos da documentação: fim da parte pura")
   + pedaco("espaco-imovel.jsx", "// ── Espaço: parte pura", "// ── Espaço: fim da parte pura")
-  + "\nreturn { epClassificar, epIntencao, epArquivosParaLeitura, epResumo, epFaltam, epDuvidas, epNomeProvisorio, epNomeNovaPasta, epPedidoParaPecas, epTextoDoPedido, epTextoDoQueFalta, epOutrosParaLeitura, epPrecisaLer, epSepararFaltas, DC_CAMPOS };")();
+  + "\nreturn { epClassificar, epIntencao, epArquivosParaLeitura, epResumo, epFaltam, epDuvidas, epNomeProvisorio, epNomeNovaPasta, epPedidoParaPecas, epTextoDoPedido, epTextoDoQueFalta, epOutrosParaLeitura, epPrecisaLer, epSepararFaltas, epDocsParaLeitura, DC_CAMPOS };")();
 const caminho = join(raiz, "..", "vicke-backend", "documentacao.js");
 const S = existsSync(caminho) ? createRequire(import.meta.url)(caminho) : null;
 
@@ -140,6 +140,16 @@ teste("peças e quadros: lê os documentos antes (sem leitura ou com arquivo nov
   const s = F.epSepararFaltas([{ id: "cub_valor", rotulo: "Valor do CUB por m²" }, { id: "area_terreno", rotulo: "Área do terreno" },
     { id: "unidade_composicao", rotulo: "Composição", unidade: "Casa 1" }, { id: "unidade_composicao", rotulo: "Composição", unidade: "Casa 2" }], F.DC_CAMPOS);
   assert.deepStrictEqual(s, { resp: ["Valor do CUB por m²"], doc: ["Área do terreno", "Composição (Casa 1, Casa 2)"] });
+});
+
+teste("documentos para a leitura: por tipo, o mais recente, titular com vários arquivos", () => {
+  const MB = 1024 * 1024;
+  const item = { entradas: [
+    { modeloId: "projeto_aprovado", nome: "Projeto", arquivos: [{ url: "p1", nome: "velho.pdf", bytes: MB, enviadoEm: "2026-12-01" }, { url: "p2", nome: "PROJETO.pdf", bytes: 8 * MB, enviadoEm: "2026-12-02" }] },
+    { modeloId: "docs_titular_pj", nome: "Titular", arquivos: [{ url: "c1", nome: "ctto social.pdf", bytes: 2 * MB, enviadoEm: "2026-12-02" }, { url: "c2", nome: "CNPJ.pdf", bytes: MB, enviadoEm: "2026-12-02" }] },
+    { nome: "Outros documentos", modeloId: "", arquivos: [{ url: "r", nome: "4. RRT PROJETO.pdf", bytes: 200, enviadoEm: "2026-12-02" }, { url: "x", nome: "foto.jpg", bytes: 10 }] } ] };
+  const d = F.epDocsParaLeitura(item);
+  assert.deepStrictEqual(d.map((x) => [x.tipo, x.url]), [["projeto", "p2"], ["titular", "c1"], ["titular", "c2"], ["rrt", "r"]]);
 });
 
 const ctxE = { perfil: "escritorio", usuarioId: "u1", nome: "Escritório", arquivoDaEmpresa: (u) => u.includes("/vicke/emp1/"), agora: "2026-12-05T10:00:00Z" };
