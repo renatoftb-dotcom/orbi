@@ -39,9 +39,21 @@ const LC_ONDE = {
   unidade_confrontacoes: "implantação: frente, laterais e fundos da unidade", unidade_tem_vaga: "implantação: a unidade tem vaga? sim ou nao",
   unidade_vaga_identificacao: "implantação: como a vaga está identificada", unidade_vaga_largura: "implantação: largura da vaga (m)",
   unidade_vaga_comprimento: "implantação: comprimento da vaga (m)",
+  pessoa_qualificacao: "contrato social, cartão CNPJ ou RG/CPF e certidão de casamento: a qualificação completa, como nas peças",
+  pessoa_endereco: "cartão CNPJ (sede) ou comprovante/RG (residência)", pessoa_natureza_juridica: "contrato social ou cartão CNPJ",
+  pessoa_nacionalidade: "documentos do titular pessoa física", pessoa_estado_civil: "certidão de casamento ou RG", pessoa_regime_bens: "certidão de casamento",
+  pessoa_profissao: "documentos do titular pessoa física", pessoa_rg: "RG ou CNH do titular", pessoa_feminino: "documentos do titular: é mulher? sim ou nao",
+  conjuge_nome: "certidão de casamento", conjuge_cpf: "documentos do cônjuge", conjuge_rg: "documentos do cônjuge", conjuge_feminino: "certidão de casamento: o cônjuge é mulher? sim ou nao",
+  representante_nome: "contrato social (administrador) ou procuração: quem assina", representante_cpf: "RG/CPF/CNH de quem assina",
+  representante_residencia: "documentos de quem assina: residência e domicílio", rt_endereco: "RRT/ART: endereço do profissional",
+  proprietarios_quantidade: "matrícula: quantos titulares do domínio", cno_numero: "CNO da obra (Receita Federal)",
 };
 // campos de documento do cliente que também se leem nos papéis
-const LC_EXTRAS = ["alvara_numero", "alvara_data", "habite_se_numero", "pessoa_nome", "pessoa_cpf_cnpj", "pessoa_tipo", "rt_nome", "rt_registro", "rt_rrt_art"];
+const LC_EXTRAS = ["alvara_numero", "alvara_data", "habite_se_numero", "pessoa_nome", "pessoa_cpf_cnpj", "pessoa_tipo", "rt_nome", "rt_registro", "rt_rrt_art",
+  // dos documentos do titular, de quem assina e do RRT (quando vierem)
+  "pessoa_qualificacao", "pessoa_endereco", "pessoa_natureza_juridica", "pessoa_nacionalidade", "pessoa_estado_civil", "pessoa_regime_bens", "pessoa_profissao", "pessoa_rg",
+  "pessoa_feminino", "conjuge_nome", "conjuge_cpf", "conjuge_rg", "conjuge_feminino", "representante_nome", "representante_cpf", "representante_residencia", "rt_endereco",
+  "proprietarios_quantidade", "cno_numero"];
 const LC_PULA = ["eh_incorporacao", "eh_instituicao", "tem_vagas", "pessoa_pj", "pessoa_pf", "prazo_carencia_existe", "tipo_servico", "unidade_indice"];
 const lcDoc = (c) => ({ id: c.id, rotulo: c.rotulo, formato: c.formato, onde: LC_ONDE[c.id] || (c.origem === "matricula" ? "matrícula" : "prancha do projeto"),
   ...(Array.isArray(c.valores) ? { valores: c.valores } : {}) });
@@ -263,11 +275,12 @@ async function lcLerDocumentos({ orc, alvo, arquivos, modeloId, unidadesEsperada
   }
   etapa("lendo");
   const r = await api.ia.lerCampos({
-    visao, imagens, projeto: imagem ? null : p, alvara: arq.alvara || null, matricula: arq.matricula || null,
+    visao, imagens, projeto: imagem ? null : p, alvara: arq.alvara || null, matricula: arq.matricula || null, outros: arq.outros || [],
     campos: lcCamposParaLer(modeloId), camposDaUnidade: lcCamposDaUnidade(modeloId), unidadesEsperadas,
   }, (pr) => { if (pr && pr.etapa === "fila") etapa("fila"); else etapa("lendo", pr && pr.etapa === "rodada" ? pr.itens : 0); });
   const leitura = (r && r.leitura) || { campos: [], unidades: [], observacoes: "" };
-  const arquivosLidos = ["projeto", "alvara", "matricula"].filter((k) => arq[k]).map((k) => ({ tipo: k, nome: arq[k].name }));
+  const arquivosLidos = [...["projeto", "alvara", "matricula"].filter((k) => arq[k]).map((k) => ({ tipo: k, nome: arq[k].name })),
+    ...(arq.outros || []).filter((o) => o && o.file).map((o) => ({ tipo: String(o.nome || "outro").toLowerCase(), nome: o.file.name }))];
   etapa("gravando");
   const g = await api.orcamentos.documentacao(orc.id, { acao: "gravarLeitura", alvo, leitura: { ...leitura, arquivos: arquivosLidos, regioes } });
   return { leitura, regioes, rotacao, observacao, arquivos: arquivosLidos, recortes: imagens.length, documentacao: g && g.documentacao };
@@ -365,7 +378,7 @@ function LeituraDosDocumentos({ orc, alvo, nomeDoAlvo, modeloId, unidadesEsperad
           </div>
         )}
         {ocupado && <div data-vk-leitura-etapa={etapa} style={{ fontSize: 13, color: "#111827", background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 10, padding: "10px 12px", lineHeight: 1.5 }}>
-          {ETAPAS[etapa] || "Lendo…"}{etapa === "lendo" && rodada ? <span style={{ display: "block", fontSize: 12, color: "#4b5563" }}>{`Rodada ${rodada}${rodada > 1 ? " — ampliando o que pediu" : " — visão geral e documentos"}. Pode levar de 5 a 15 minutos.`}</span> : null}</div>}
+          {ETAPAS[etapa] || "Lendo…"}{etapa === "lendo" && rodada ? <span style={{ display: "block", fontSize: 12, color: "#4b5563" }}>{`Rodada ${rodada}${rodada > 1 ? " — ampliando o que pediu" : " — visão geral e documentos"}. Leva de 2 a 5 minutos.`}</span> : null}</div>}
         {erro && <div data-vk-leitura-erro="1" style={{ fontSize: 12.5, color: "#b91c1c" }}>{erro}</div>}
         {!result && (
           <div><button type="button" data-vk-leitura-ler="1" style={{ ...btnP, background: arq.projeto && !ocupado ? azul : "#93c5fd" }} disabled={!arq.projeto || ocupado} onClick={ler}>Ler documentos</button></div>

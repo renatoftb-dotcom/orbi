@@ -104,6 +104,88 @@ const epNovoId = () => "p" + Date.now().toString(36) + Math.random().toString(36
 const epTipoPeloNome = (nome) => (/\.pdf$/i.test(nome) ? "application/pdf" : /\.png$/i.test(nome) ? "image/png" : /\.webp$/i.test(nome) ? "image/webp" : "image/jpeg");
 const epArquivoAceito = (f) => /^(application\/pdf|image\/(jpeg|png|webp))$/.test((f && f.type) || "") || /\.(pdf|jpe?g|png|webp)$/i.test((f && f.name) || "");
 const EP_DIAG = "Diagnóstico\n";
+// O que é preciso para elaborar as peças, como o agente de incorporação
+// pede: os documentos (e o que cada um alimenta) e as decisões do cliente
+const EP_PEDIDO_INI = "Para elaborar as peças";
+const EP_PEDIDO_DOCS = [
+  { chave: "matricula", ids: ["matricula_atualizada"], rotulo: "Matrícula atualizada, com negativa de ônus", para: "descrição do terreno, titulares e área" },
+  { chave: "projeto", ids: ["projeto_aprovado"], rotulo: "Projeto aprovado, com o carimbo da Prefeitura", para: "áreas, unidades, plantas e vagas" },
+  { chave: "alvara", ids: ["alvara_construcao"], rotulo: "Alvará de construção", para: "número, data e área aprovada" },
+  { chave: "habite", ids: ["habite_se"], rotulo: "Habite-se", para: "averbação da construção", modelos: ["instituicao"] },
+  { chave: "cno", ids: ["cnd_obra_rfb"], rotulo: "CNO e CND da obra", para: "averbação da construção", modelos: ["instituicao"] },
+  { chave: "rrt", ids: ["art_rrt"], rotulo: "RRT ou ART do responsável técnico", para: "nome, CAU/CREA e número do RRT nas peças" },
+  { chave: "titular", ids: ["docs_titular_pj", "docs_titular_pf"], rotulo: "Documentos do titular e de quem assina", para: "qualificação nas peças",
+    detalhe: "empresa: contrato social com a última alteração, cartão CNPJ atual e RG/CPF do administrador; pessoa física: RG/CPF e certidão de casamento" },
+  { chave: "escritura", ids: ["titulo_aquisitivo"], rotulo: "Escritura de aquisição do terreno", para: "título de propriedade e histórico vintenário" },
+  { chave: "vintenaria", ids: ["certidao_filiacao_vintenaria"], rotulo: "Matrículas anteriores ou certidão vintenária", para: "histórico dos últimos 20 anos", opcional: "se a matrícula atual tiver menos de 20 anos" },
+  { chave: "procuracao", ids: ["procuracao"], rotulo: "Procuração", para: "quando alguém assina por procuração", opcional: "se houver" },
+];
+const EP_PERGUNTAS = {
+  incorporacao: [
+    ["regime_construcao", "Regime de construção: empreitada ou administração?"],
+    ["tem_patrimonio_afetacao", "Vai submeter ao patrimônio de afetação?"],
+    ["tem_permuta", "Alguma unidade será dada em pagamento do terreno (permuta)?"],
+    ["padrao_acabamento", "Padrão de acabamento: baixo, normal ou alto?"],
+    ["projeto_padrao_nbr", "Projeto-padrão da NBR 12721 adotado?"],
+    ["cub_valor", "CUB do mês: sindicato, mês de referência e valor por m²?"],
+  ],
+  instituicao: [["forma_instrumento", "O instrumento será por escritura pública ou instrumento particular?"]],
+};
+// os nomes dos documentos extras na leitura (a IA pede de novo por esse nome)
+const EP_NOME_LEITURA = { art_rrt: "RRT", docs_titular_pj: "TITULAR", docs_titular_pf: "PESSOA", procuracao: "PROCURACAO", habite_se: "HABITESE",
+  cnd_obra_rfb: "CNO", titulo_aquisitivo: "ESCRITURA", certidao_filiacao_vintenaria: "VINTENARIA" };
+const epTem = (v) => v != null && String(v).trim() !== "";
+function epIdDoArquivo(e, a) {
+  const pelo = epClassificar(a && a.nome).modeloId;
+  return e && e.modeloId && e.modeloId !== "" ? e.modeloId : pelo;
+}
+// { docs: [{ ...slot, ok }], perguntas: [{ campo, texto, ok }], faltamDocs, faltamPerguntas }
+// conj: os valores da ficha montada ({ campo: { valor } } ou { campo: valor })
+function epPedidoParaPecas(item, modelo, conj) {
+  const es = (item && item.entradas) || [];
+  const recebidos = new Set();
+  es.forEach((e) => (e.arquivos || []).forEach((a) => { recebidos.add(epIdDoArquivo(e, a)); recebidos.add(epClassificar(a.nome).modeloId); }));
+  const docs = EP_PEDIDO_DOCS.filter((d) => !d.modelos || d.modelos.includes(modelo)).map((d) => ({ ...d, ok: d.ids.some((id) => recebidos.has(id)) }));
+  const C = conj || {};
+  const valor = (k) => (C[k] && typeof C[k] === "object" && "valor" in C[k] ? C[k].valor : C[k]);
+  const perguntas = (EP_PERGUNTAS[modelo] || []).map(([campo, texto]) => ({ campo, texto, ok: epTem(valor(campo)) }));
+  return { docs, perguntas, faltamDocs: docs.filter((d) => !d.ok && !d.opcional), faltamPerguntas: perguntas.filter((p) => !p.ok) };
+}
+// "Gerar peças" com documento faltando: em vez de gerar, pede só os documentos que faltam
+function epTextoDoPedido(nomeServico, ped) {
+  const faltam = ped.docs.filter((d) => !d.ok);
+  const tem = ped.docs.filter((d) => d.ok);
+  const linhas = faltam.map((d, i) => `${i + 1}. ${d.rotulo}${d.opcional ? ` (${d.opcional})` : ""} — ${d.para}${d.detalhe ? `. ${d.detalhe[0].toUpperCase()}${d.detalhe.slice(1)}` : ""}`);
+  return [`${EP_PEDIDO_INI}${nomeServico ? ` da ${String(nomeServico).toLowerCase()}` : ""}, ainda preciso destes documentos. Pode arrastar todos de uma vez aqui, que eu coloco cada um no lugar:`,
+    linhas.join("\n"),
+    tem.length ? `Já recebi: ${tem.map((d) => d.rotulo.toLowerCase()).join("; ")}.` : "",
+    "Assim que chegarem os obrigatórios, eu gero as peças."].filter(Boolean).join("\n\n");
+}
+function epTextoDoQueFalta(ped) {
+  if (!ped) return "";
+  if (!ped.faltamDocs.length) return "Já tenho todos os documentos para as peças. É só pedir para gerar.";
+  return `Ainda faltam para as peças:\n• ${ped.faltamDocs.map((d) => d.rotulo).join("\n• ")}`;
+}
+// os documentos extras para a leitura (RRT, titular, escritura…): os mais úteis primeiro, até 8 e ~12 MB
+function epOutrosParaLeitura(item, limiteBytes) {
+  const ordem = ["art_rrt", "docs_titular_pj", "docs_titular_pf", "procuracao", "habite_se", "cnd_obra_rfb", "titulo_aquisitivo", "certidao_filiacao_vintenaria"];
+  const lista = [];
+  ((item && item.entradas) || []).forEach((e) => (e.arquivos || []).forEach((a) => {
+    const id = epIdDoArquivo(e, a);
+    if (ordem.includes(id)) lista.push({ id, url: a.url, nome: a.nome, bytes: Number(a.bytes) || 0, enviadoEm: a.enviadoEm || "" });
+  }));
+  lista.sort((x, y) => (ordem.indexOf(x.id) - ordem.indexOf(y.id)) || String(y.enviadoEm).localeCompare(String(x.enviadoEm)));
+  const lim = limiteBytes || 12 * 1024 * 1024;
+  const out = []; let total = 0; const cont = {};
+  for (const x of lista) {
+    if (out.length >= 8 || total + x.bytes > lim) continue;
+    total += x.bytes;
+    cont[x.id] = (cont[x.id] || 0) + 1;
+    const cat = typeof DC_CATALOGO !== "undefined" ? DC_CATALOGO.find((d) => d.id === x.id) : null;
+    out.push({ ...x, rotulo: `${EP_NOME_LEITURA[x.id]}${cont[x.id] > 1 ? cont[x.id] : ""}`, legenda: `${cat ? cat.nome : x.id} (${x.nome})` });
+  }
+  return out;
+}
 // ── Espaço: fim da parte pura ──────────────────────────────────
 
 const EP_ETAPAS = { baixando: "Pegando os arquivos da pasta…", preparando: "Preparando a prancha…", regioes: "Achando o carimbo, os quadros e as plantas…",
@@ -123,6 +205,9 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
   const [verDocs, setVerDocs] = useState(false);
   const [renomeando, setRenomeando] = useState(null);
   const [pecas, setPecas] = useState(null);       // { montado, conf, modeloId }
+  const [pedidoFechado, setPedidoFechado] = useState({}); // itemId → true/false (o cartão "Para elaborar as peças")
+  const slotRef = useRef(null);
+  const slotAlvo = useRef(null);
   const convRef = useRef({});                     // itemId → mensagens
   const cacheRef = useRef(new Map());             // url → File (o que foi mandado agora)
   const soLocalRef = useRef({});                  // itemId → [{ tipo, file }] (não subiu)
@@ -175,12 +260,41 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
   const servicoDaProposta = typeof dcTextosDoServico === "function" ? dcTextosDoServico(orc).filter(Boolean).join(" · ").slice(0, 600) : "";
   const sugServ = typeof dcServicoSugerido === "function" && typeof dcTextosDoServico === "function" ? dcServicoSugerido(dcTextosDoServico(orc)) : "";
 
-  // ── os arquivos vão para o documento do mesmo tipo, na pasta
-  const guardarArquivos = async (id, files) => {
+  // ── o que falta para as peças (documentos e decisões), com o que já foi lido e confirmado
+  const conjDa = (id, modelo) => {
+    try {
+      return fcMontar({ ficha: ((docRef.current.fichas || {})[id]) || {}, sugestoes: fcSugestoes({ doc: docRef.current, alvo: id, modeloId: modelo, cliente: cliente || {}, escritorio: escritorio || {} }), modeloId: modelo }).conj || {};
+    } catch (e) { return {}; }
+  };
+  const pedidoDa = (id) => {
+    const it = itemDe(id);
+    const modelo = it && typeof dcModeloDoItem === "function" ? dcModeloDoItem(it) : "";
+    if (!modelo) return null;
+    return { ...epPedidoParaPecas(it, modelo, conjDa(id, modelo)), modelo, servico: (it.servico && it.servico.nome) || "" };
+  };
+  const jaPediu = (id) => (convRef.current[id] || []).some((m) => m.autor !== "voce" && String(m.texto || "").startsWith(EP_PEDIDO_INI));
+  // depois de receber arquivos: o que guardou, o que ainda falta e, com tudo, o diagnóstico
+  const respostaDosArquivos = (id, linhas, comTexto) => {
+    const it = itemDe(id);
+    const ped = pedidoDa(id);
+    const leitura = ((docRef.current.leituras || {})[id]) || null;
+    const temProjeto = !!epArquivosParaLeitura(it).projeto;
+    const pediu = ped && jaPediu(id);
+    return [`Guardei na pasta:\n• ${linhas.join("\n• ")}`,
+      pediu ? epTextoDoQueFalta(ped) : "",
+      !comTexto && !pediu && temProjeto && !(leitura && leitura.diagnostico) ? "Quer que eu faça o diagnóstico agora? Leio os documentos e aponto o que o cartório deve exigir." : ""].filter(Boolean).join("\n\n");
+  };
+
+  // ── os arquivos vão para o documento do mesmo tipo, na pasta (ou no documento escolhido)
+  const guardarArquivos = async (id, files, ids) => {
     const linhas = [];
     for (const f of files) {
       if (!epArquivoAceito(f)) { linhas.push(`${f.name}: não guardei — use PDF ou imagem (JPG, PNG, WEBP).`); continue; }
-      const d = epClassificar(f.name);
+      const pelo = epClassificar(f.name);
+      const alvoId = ids && ids.length ? (ids.includes(pelo.modeloId) ? pelo.modeloId : ids[0]) : "";
+      const cat = alvoId && typeof DC_CATALOGO !== "undefined" ? DC_CATALOGO.find((x) => x.id === alvoId) : null;
+      const d = cat ? { modeloId: cat.id, nome: cat.nome, quem: cat.quem === "cliente" ? "cliente" : "escritorio", fonte: cat.quem === "cartorio_orgao" ? "cartorio" : "",
+        obrigatorio: cat.obrigatorio !== false, validadeDias: cat.validadeDias || 0, curto: (EP_TIPOS.find((x) => x.id === cat.id) || {}).curto || cat.nome } : pelo;
       const { curto, ...documento } = d;
       try {
         const arq = typeof enviarAnexo === "function" ? await enviarAnexo(f, "comprovante_pagamento") : null;
@@ -220,7 +334,22 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
         const b = await r.blob();
         return new File([b], f.nome, { type: /^(application\/pdf|image\/)/.test(b.type) ? b.type : epTipoPeloNome(f.nome) });
       };
-      const arquivos = { projeto: await pegar("projeto"), alvara: await pegar("alvara"), matricula: await pegar("matricula") };
+      // tudo baixa ao mesmo tempo (o que acabou de ser mandado já está aqui)
+      const [projeto, alvara, matricula, outros] = await Promise.all([pegar("projeto"), pegar("alvara"), pegar("matricula"),
+        Promise.all(epOutrosParaLeitura(it).map(async (o) => {
+        try {
+          let f = cacheRef.current.get(o.url);
+          if (!f) {
+            const r = await buscarPapel(o.url, o.nome);
+            if (!r.ok) return null;
+            const b = await r.blob();
+            f = new File([b], o.nome, { type: /^(application\/pdf|image\/)/.test(b.type) ? b.type : epTipoPeloNome(o.nome) });
+          }
+          if (f.size > 10 * 1024 * 1024) return null;
+          return { file: f, nome: o.rotulo, legenda: o.legenda };
+        } catch (e) { return null; /* esse fica de fora da leitura */ }
+      }))]);
+      const arquivos = { projeto, alvara, matricula, outros: outros.filter(Boolean) };
       const modeloId = (typeof dcModeloDoItem === "function" && dcModeloDoItem(it)) || "instituicao";
       const r = await lcLerDocumentos({ orc, alvo: id, arquivos, modeloId, unidadesEsperadas: 0,
         aoEtapa: (e, n) => setTrabalhos((x) => ({ ...x, [id]: { etapa: e, rodada: n || (x[id] && x[id].rodada) || 0 } })) });
@@ -280,6 +409,12 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
     const modelo = it && typeof dcModeloDoItem === "function" ? dcModeloDoItem(it) : "";
     if (!modelo || typeof ModalPecasCondominio !== "function") {
       postar(id, { autor: "ia", texto: "As peças estão prontas para instituição de condomínio e incorporação. Escolha o serviço da pasta acima." });
+      return;
+    }
+    const ped = pedidoDa(id);
+    if (ped && ped.faltamDocs.length) {
+      postar(id, { autor: "ia", texto: epTextoDoPedido(ped.servico, ped) });
+      setPedidoFechado((x) => ({ ...x, [id]: false }));
       return;
     }
     try {
@@ -371,13 +506,9 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
       trabalho(id, { etapa: "guardando" });
       const linhas = await guardarArquivos(id, files);
       trabalho(id, null);
-      const it = itemDe(id);
-      const temProjeto = !!epArquivosParaLeitura(it).projeto;
-      const leitura = ((docRef.current.leituras || {})[id]) || null;
-      postar(id, { autor: "ia", texto: [`Guardei na pasta:\n• ${linhas.join("\n• ")}`,
-        !t && temProjeto && !(leitura && leitura.diagnostico) ? "Quer que eu faça o diagnóstico agora? Leio o projeto, o alvará e a matrícula e aponto o que o cartório deve exigir." : ""].filter(Boolean).join("\n\n") }, !t);
+      postar(id, { autor: "ia", texto: respostaDosArquivos(id, linhas, !!t) }, false);
     }
-    if (!t) return;
+    if (!t) { guardarConversa(id); return; }
     const intencao = epIntencao(t);
     if (intencao) guardarConversa(id);
     if (intencao === "diagnostico") await diagnosticar(id);
@@ -423,7 +554,19 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
   };
   const trocarServico = async (it, sid) => {
     const s = sid && typeof dcServico === "function" ? dcServico(sid) : null;
-    try { await agir({ acao: "servicoDoItem", itemId: it.id, servico: s ? s.id : "", nome: s ? s.nome : "" }); } catch (x) { setErro((x && x.message) || "Não consegui gravar."); }
+    try { await agir({ acao: "servicoDoItem", itemId: it.id, servico: s ? s.id : "", nome: s ? s.nome : "" }); }
+    catch (x) { setErro((x && x.message) || "Não consegui gravar."); }
+  };
+  // arquivo escolhido para um documento do pedido (ex.: "inserir" no RRT)
+  const receberNoSlot = async (slot, files) => {
+    const id = abertaId;
+    const fs = Array.from(files || []);
+    if (!id || !fs.length || trabalhos[id]) return;
+    postar(id, { autor: "voce", texto: `${slot.rotulo}: ${fs.map((f) => f.name).join(", ")}` }, false);
+    trabalho(id, { etapa: "guardando" });
+    const linhas = await guardarArquivos(id, fs, slot.ids);
+    trabalho(id, null);
+    postar(id, { autor: "ia", texto: respostaDosArquivos(id, linhas, false) });
   };
   const renomear = async () => {
     const r = renomeando; if (!r || !String(r.nome).trim()) { setRenomeando(null); return; }
@@ -439,13 +582,14 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
   const btnLink = { background: "none", border: "none", padding: "2px 4px", color: azul, fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" };
   const leituraAberta = aberta ? ((doc.leituras || {})[aberta.id]) || null : null;
   const res = aberta ? epResumo(aberta, leituraAberta) : null;
+  const pedAberta = aberta && jaPediu(aberta.id) ? pedidoDa(aberta.id) : null;
   const ocupadaAberta = !!trab;
   const podeEnviar = pode && !ocupadaAberta && (String(texto).trim() || anexos.length);
 
   const etapaTexto = (t) => {
     if (!t) return "";
     const base = EP_ETAPAS[t.etapa] || "Trabalhando…";
-    if (t.etapa === "lendo") return `${base}${t.rodada ? ` — rodada ${t.rodada}${t.rodada > 1 ? ", ampliando o que pediu" : ", visão geral e documentos"}` : ""}. Pode levar de 5 a 15 minutos; deixe esta página aberta.`;
+    if (t.etapa === "lendo") return `${base}${t.rodada ? ` — rodada ${t.rodada}${t.rodada > 1 ? ", ampliando o que pediu" : ", visão geral e documentos"}` : ""}. Leva de 2 a 5 minutos; deixe esta página aberta.`;
     return base;
   };
   const bolha = (m, i) => {
@@ -611,6 +755,37 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
             )}
           </div>
           {verDocs && listaDocs(aberta)}
+          {pedAberta && (() => {
+            const nOk = pedAberta.docs.filter((d) => d.ok).length;
+            const completo = !pedAberta.faltamDocs.length;
+            const fechado = pedidoFechado[aberta.id] != null ? pedidoFechado[aberta.id] : completo;
+            return (
+              <div data-vk-espaco-pedido={aberta.id} style={{ border: `1px solid ${completo ? "#bbf7d0" : "#fde68a"}`, background: completo ? "#f0fdf4" : "#fffbeb", borderRadius: 10, padding: "8px 12px" }}>
+                <button type="button" data-vk-espaco-pedido-abrir="1" onClick={() => setPedidoFechado((x) => ({ ...x, [aberta.id]: !fechado }))}
+                  style={{ background: "none", border: "none", padding: 0, width: "100%", display: "flex", justifyContent: "space-between", gap: 8, cursor: "pointer", fontFamily: "inherit", textAlign: "left" }}>
+                  <span style={{ fontSize: 13, fontWeight: 700, color: "#111827" }}>Para elaborar as peças</span>
+                  <span style={{ fontSize: 12, color: completo ? "#047857" : "#92400e", whiteSpace: "nowrap" }}>{nOk} de {pedAberta.docs.length} documentos {fechado ? "▸" : "▾"}</span>
+                </button>
+                {!fechado && (
+                  <div style={{ display: "grid", gap: 2, marginTop: 6 }}>
+                    {pedAberta.docs.map((d, i) => (
+                      <div key={d.chave} data-vk-espaco-pedido-doc={d.chave} data-ok={d.ok ? "1" : "0"} style={{ display: "flex", gap: 8, alignItems: "baseline", padding: "4px 0", borderTop: i ? "1px solid rgba(0,0,0,0.05)" : "none", fontSize: 12.5 }}>
+                        <span style={{ color: d.ok ? "#047857" : "#9ca3af", fontWeight: 700, width: 14, flexShrink: 0 }}>{d.ok ? "✓" : "○"}</span>
+                        <span style={{ flex: 1, minWidth: 0, color: "#111827" }}>
+                          {d.rotulo}{d.opcional ? <span style={{ color: "#9ca3af" }}> ({d.opcional})</span> : null}
+                          <span style={{ display: "block", fontSize: 11.5, color: "#6b7280" }}>{d.detalhe || d.para}</span>
+                        </span>
+                        {pode && <button type="button" data-vk-espaco-inserir={d.chave} disabled={ocupadaAberta} style={{ ...btnLink, fontSize: 12, whiteSpace: "nowrap" }}
+                          onClick={() => { slotAlvo.current = d; if (slotRef.current) slotRef.current.click(); }}>{d.ok ? "mais um" : "inserir"}</button>}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+          <input ref={slotRef} type="file" multiple accept="application/pdf,image/jpeg,image/png,image/webp" style={{ display: "none" }} data-vk-espaco-slot-input="1"
+            onChange={(ev) => { const fs = Array.from(ev.target.files || []); ev.target.value = ""; const s = slotAlvo.current; slotAlvo.current = null; if (s) receberNoSlot(s, fs); }} />
 
           {/* a conversa */}
           <div data-vk-espaco-conversa="1" style={{ display: "grid", gap: 8, maxHeight: isMobile ? "none" : 560, overflowY: isMobile ? "visible" : "auto", paddingRight: 2 }}>

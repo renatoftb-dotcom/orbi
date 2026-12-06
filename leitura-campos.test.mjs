@@ -150,21 +150,24 @@ if (existsSync(join(back, "ia.js"))) {
     const jpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 0xff, 0xd9]);
     const r = await I.lerCamposComIA({ visao: { buffer: jpg, mimetype: "image/jpeg" },
       acervo: [{ nome: "A1", buffer: jpg, mimetype: "image/jpeg", legenda: "quadro A1 da grade" }, { nome: "B2", buffer: jpg, mimetype: "image/jpeg", legenda: "quadro B2 da grade" }, { nome: "R1", buffer: jpg, mimetype: "image/jpeg", legenda: "carimbo" }],
-      documentos: [{ buffer: Buffer.from("%PDF-1.4"), mimetype: "application/pdf", tipo: "alvara" }, { buffer: Buffer.from("%PDF-1.4"), mimetype: "application/pdf", tipo: "matricula" }],
+      documentos: [{ buffer: Buffer.from("%PDF-1.4"), mimetype: "application/pdf", tipo: "alvara" }, { buffer: Buffer.from("%PDF-1.4"), mimetype: "application/pdf", tipo: "matricula" },
+        { buffer: Buffer.from("%PDF-1.4"), mimetype: "application/pdf", tipo: "outro", nome: "rrt", legenda: "ART ou RRT do responsável técnico (RRT PROJETO.pdf)" }],
       campos, camposDaUnidade, unidadesEsperadas: 2 }, { sdk });
     assert.strictEqual(rodada, 2);
     assert.deepStrictEqual(r.leitura.campos.map((x) => [x.id, x.valor, x.confianca]), [["area_terreno", "250,00", "alta"], ["cadastro_municipal", "7-15", "baixa"]]);
     assert.strictEqual(r.leitura.campos[1].fonte, "outro");
     assert.deepStrictEqual(r.leitura.unidades.map((u) => [u.designacao, u.campos.map((x) => x.id)]), [["Casa 1", ["unidade_composicao"]]]);
     assert.ok(/68,40/.test(r.leitura.diagnostico));
-    assert.deepStrictEqual(r.leitura.vistos, ["B2", "R1"]);
+    assert.deepStrictEqual(r.leitura.vistos, ["R1", "B2"]);
     assert.ok(!("ver" in r.leitura));
     await new Promise((z) => setTimeout(z, 20));
     if (conteudos[0]) {
       const t1 = conteudos[0].conteudo.filter((b) => b.type === "text").map((b) => b.text);
       assert.ok(/RODADA 1/.test(t1[0]) && /A1 — quadro A1 da grade/.test(t1[0]) && /O projeto deve ter 2 unidades/.test(t1[0]));
       assert.ok(t1.includes("ALVARA") && t1.includes("MATRICULA") && t1.some((t) => /VISÃO GERAL/.test(t)));
-      assert.strictEqual(conteudos[0].conteudo.filter((b) => b.type === "image").length, 1); // só a visão geral
+      assert.ok(t1.includes("RRT — ART ou RRT do responsável técnico (RRT PROJETO.pdf)"));   // os documentos das peças vão junto, com nome
+      assert.ok(t1.includes("Imagem R1 — carimbo"));                                          // o carimbo já vai ampliado na 1ª rodada
+      assert.strictEqual(conteudos[0].conteudo.filter((b) => b.type === "image").length, 2); // visão geral + carimbo
       assert.strictEqual(conteudos[0].modelo, "opus");
       const t2 = conteudos[1].conteudo.filter((b) => b.type === "text").map((b) => b.text);
       assert.ok(/Sua leitura até a rodada anterior/.test(t2[0]) && t2.includes("Imagem B2 — quadro B2 da grade") && t2.includes("Imagem R1 — carimbo") && t2.includes("MATRICULA") && !t2.includes("ALVARA"));
@@ -174,7 +177,7 @@ if (existsSync(join(back, "ia.js"))) {
     const base = { itens: [{ id: "geral", entradas: [] }, { id: "i1", nome: "Lote", entradas: [] }] };
     const g = D.aplicarNaDocumentacao(base, { acao: "gravarLeitura", alvo: "i1", leitura: { ...r.leitura, arquivos: [{ tipo: "projeto", nome: "p.pdf" }], regioes: rg.regioes } }, { perfil: "escritorio", nome: "Renato", agora: "2026-12-06T10:00:00Z" });
     const L = g.doc.leituras.i1;
-    assert.ok(/68,40/.test(L.diagnostico)); assert.deepStrictEqual(L.vistos, ["B2", "R1"]);
+    assert.ok(/68,40/.test(L.diagnostico)); assert.deepStrictEqual(L.vistos, ["R1", "B2"]);
     assert.deepStrictEqual(Object.keys(L.campos), ["area_terreno", "cadastro_municipal"]);
     assert.strictEqual(L.unidades[0].campos.unidade_composicao.valor, "sala");
     assert.strictEqual(L.regioes[0].tipo, "carimbo"); assert.strictEqual(L.em, "2026-12-06T10:00:00Z");

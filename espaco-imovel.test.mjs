@@ -14,7 +14,7 @@ const pedaco = (arq, ini, fim) => { const s = readFileSync(join(raiz, "src", "mo
 const F = new Function(
   pedaco("documentacao-modelos.jsx", "// ── Modelos da documentação: parte pura", "// ── Modelos da documentação: fim da parte pura")
   + pedaco("espaco-imovel.jsx", "// ── Espaço: parte pura", "// ── Espaço: fim da parte pura")
-  + "\nreturn { epClassificar, epIntencao, epArquivosParaLeitura, epResumo, epFaltam, epDuvidas, epNomeProvisorio, epNomeNovaPasta };")();
+  + "\nreturn { epClassificar, epIntencao, epArquivosParaLeitura, epResumo, epFaltam, epDuvidas, epNomeProvisorio, epNomeNovaPasta, epPedidoParaPecas, epTextoDoPedido, epTextoDoQueFalta, epOutrosParaLeitura };")();
 const caminho = join(raiz, "..", "vicke-backend", "documentacao.js");
 const S = existsSync(caminho) ? createRequire(import.meta.url)(caminho) : null;
 
@@ -94,6 +94,40 @@ teste("nome da pasta: provisório até a leitura dar o nome", () => {
   assert.ok(F.epNomeProvisorio("Imóvel 2"));
   assert.ok(F.epNomeProvisorio("Nova pasta"));
   assert.ok(!F.epNomeProvisorio("Residencial Salaro"));
+});
+
+teste("gerar peças: pede só os documentos que faltam (incorporação e instituição)", () => {
+  const arqs = (n) => [{ url: "u-" + n, nome: n, bytes: 1000 }];
+  const item = { entradas: [
+    { modeloId: "projeto_aprovado", arquivos: arqs("PROJETO.pdf") }, { modeloId: "alvara_construcao", arquivos: arqs("ALVARA.pdf") },
+    { nome: "Outros documentos", modeloId: "", arquivos: arqs("9. MATRICULA RICARDO.PDF") }, { modeloId: "art_rrt", arquivos: [] } ] };
+  const inc = F.epPedidoParaPecas(item, "incorporacao", {});
+  assert.deepStrictEqual(inc.docs.filter((d) => d.ok).map((d) => d.chave), ["matricula", "projeto", "alvara"]);
+  assert.deepStrictEqual(inc.faltamDocs.map((d) => d.chave), ["rrt", "titular", "escritura"]);   // vintenária e procuração: se houver
+  const ins = F.epPedidoParaPecas(item, "instituicao", {});
+  assert.deepStrictEqual(ins.faltamDocs.map((d) => d.chave), ["habite", "cno", "rrt", "titular", "escritura"]);
+  const t = F.epTextoDoPedido("Incorporação imobiliária", inc);
+  assert.ok(t.startsWith("Para elaborar as peças da incorporação imobiliária, ainda preciso destes documentos"));
+  assert.ok(/1\. RRT ou ART/.test(t) && /contrato social/.test(t) && !/1\. Matrícula/.test(t) && /Já recebi: matrícula atualizada/.test(t));
+  assert.ok(/Ainda faltam para as peças/.test(F.epTextoDoQueFalta(inc)));
+  const cheio = { entradas: [...item.entradas, { modeloId: "art_rrt", arquivos: arqs("RRT.pdf") }, { modeloId: "docs_titular_pj", arquivos: arqs("CNPJ.pdf") },
+    { modeloId: "titulo_aquisitivo", arquivos: arqs("escritura.pdf") }] };
+  const ok = F.epPedidoParaPecas(cheio, "incorporacao", { regime_construcao: { valor: "administracao" } });
+  assert.strictEqual(ok.faltamDocs.length, 0);
+  assert.ok(/Já tenho todos os documentos/.test(F.epTextoDoQueFalta(ok)));
+  assert.strictEqual(ok.perguntas.find((p) => p.campo === "regime_construcao").ok, true);
+});
+
+teste("leitura: os documentos das peças vão junto, com nome, até 8 e ~12 MB", () => {
+  const MB = 1024 * 1024;
+  const item = { entradas: [
+    { modeloId: "projeto_aprovado", arquivos: [{ url: "p", nome: "PROJETO.pdf", bytes: 8 * MB }] },
+    { modeloId: "titulo_aquisitivo", arquivos: [{ url: "e", nome: "escritura.pdf", bytes: 9 * MB }] },
+    { modeloId: "docs_titular_pj", arquivos: [{ url: "c1", nome: "ctto social.pdf", bytes: 2 * MB }, { url: "c2", nome: "CNPJ.pdf", bytes: 1 * MB }] },
+    { nome: "Outros documentos", modeloId: "", arquivos: [{ url: "r", nome: "4. RRT PROJETO.pdf", bytes: 0.2 * MB }, { url: "x", nome: "foto.jpg", bytes: MB }] } ] };
+  const o = F.epOutrosParaLeitura(item);
+  assert.deepStrictEqual(o.map((x) => x.rotulo), ["RRT", "TITULAR", "TITULAR2"]);   // a escritura passaria de 12 MB
+  assert.ok(/ART ou RRT/.test(o[0].legenda) && /RRT PROJETO\.pdf/.test(o[0].legenda));
 });
 
 const ctxE = { perfil: "escritorio", usuarioId: "u1", nome: "Escritório", arquivoDaEmpresa: (u) => u.includes("/vicke/emp1/"), agora: "2026-12-05T10:00:00Z" };
