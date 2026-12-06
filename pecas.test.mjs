@@ -31,7 +31,7 @@ teste("instituição: pacote na ordem, sem averbação quando a construção já
   const ctx = F.pcContexto(montar(completo), "instituicao");
   const p = F.pcPacote("instituicao", ctx);
   assert.deepStrictEqual(p.map((x) => x.id.split(":")[0]), ["requerimento_registro_instituicao", "instrumento_instituicao", "convencao_instituicao", "memorial_descritivo_geral_instituicao",
-    "memorial_descritivo_unidade", "memorial_descritivo_unidade", "memorial_descritivo_unidade", "memorial_descritivo_unidade"]);
+    "memorial_descritivo_unidade", "memorial_descritivo_unidade", "memorial_descritivo_unidade", "memorial_descritivo_unidade", "quadros_nbr"]);
   assert.deepStrictEqual(p.map((x) => x.numero).slice(0, 3), ["01", "02", "03"]);
   const p2 = F.pcPacote("instituicao", F.pcContexto(montar({ ...completo, construcao_averbada: "nao" }), "instituicao"));
   assert.strictEqual(p2[0].id, "requerimento_averbacao_construcao");

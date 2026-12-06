@@ -14,7 +14,10 @@
 // "RRT do projeto" é RRT, não projeto)
 const EP_TIPOS = [
   { re: /\b(rrt|art)\b/, id: "art_rrt", curto: "RRT/ART" },
-  { re: /habite|ocupe|conclusao de obra|certificado de conclusao/, id: "habite_se", curto: "Habite-se / Ocupe-se" },
+  { re: /habite|ocupe|conclusao de obra|certificado de conclusao|carta de habitacao/, id: "habite_se", curto: "Habite-se / Ocupe-se" },
+  { re: /denominacao/, id: "certidao_denominacao", curto: "Certidão de denominação" },
+  { re: /\bbci\b|cadastro imobiliario|boletim de cadastro/, id: "cadastro_imobiliario", curto: "Cadastro imobiliário" },
+  { re: /licenca ambiental|cetesb|sedest|\biat\b/, id: "licenca_ambiental", curto: "Licença ambiental" },
   { re: /alvar/, id: "alvara_construcao", curto: "Alvará" },
   { re: /matric/, id: "matricula_atualizada", curto: "Matrícula" },
   { re: /vintenari|filiacao/, id: "certidao_filiacao_vintenaria", curto: "Certidão vintenária" },
@@ -112,12 +115,20 @@ const EP_PEDIDO_DOCS = [
   { chave: "matricula", ids: ["matricula_atualizada"], rotulo: "Matrícula atualizada, com negativa de ônus", para: "descrição do terreno, titulares e área" },
   { chave: "projeto", ids: ["projeto_aprovado"], rotulo: "Projeto aprovado, com o carimbo da Prefeitura", para: "áreas, unidades, plantas e vagas" },
   { chave: "alvara", ids: ["alvara_construcao"], rotulo: "Alvará de construção", para: "número, data e área aprovada", campos: ["alvara_numero", "alvara_data"] },
-  { chave: "habite", ids: ["habite_se"], rotulo: "Habite-se", rotuloNaoRes: "Certificado de Conclusão de Obra (Ocupe-se)", para: "averbação da construção", modelos: ["instituicao"] },
+  { chave: "habite", ids: ["habite_se"], rotulo: "Habite-se", rotuloNaoRes: "Certificado de Conclusão de Obra (Ocupe-se)", para: "averbação da construção (no Paraná, Carta de Habitação)", modelos: ["instituicao"] },
   { chave: "cno", ids: ["cnd_obra_rfb"], rotulo: "CNO e CND da obra", para: "averbação da construção", modelos: ["instituicao"] },
-  { chave: "rrt", ids: ["art_rrt"], rotulo: "RRT ou ART do responsável técnico", para: "nome, CAU/CREA e número do RRT nas peças", campos: ["rt_nome", "rt_registro", "rt_rrt_art"] },
+  { chave: "rrt", ids: ["art_rrt"], rotulo: "RRT ou ART do responsável técnico", rotuloPorModelo: { instituicao: "RRT ou ART do responsável técnico (projeto e execução)" }, para: "nome, CAU/CREA e número do RRT nas peças", campos: ["rt_nome", "rt_registro", "rt_rrt_art"] },
   { chave: "titular", ids: ["docs_titular_pj", "docs_titular_pf"], rotulo: "Documentos do titular e de quem assina", para: "qualificação nas peças",
-    detalhe: "empresa: contrato social com a última alteração, cartão CNPJ atual e RG/CPF do administrador; pessoa física: RG/CPF, certidão de casamento e comprovante de endereço atual" },
-  { chave: "escritura", ids: ["titulo_aquisitivo"], rotulo: "Escritura de aquisição do terreno", para: "título de propriedade e histórico vintenário", campos: ["registro_aquisicao"] },
+    detalhe: "empresa: contrato social com a última alteração, cartão CNPJ atual e RG/CPF do administrador; pessoa física: RG/CPF, certidão de casamento e comprovante de endereço atual; empresa no Paraná: certidão simplificada da Junta Comercial (até 30 dias)" },
+  { chave: "escritura", ids: ["titulo_aquisitivo"], rotulo: "Escritura de aquisição do terreno", para: "título de propriedade e histórico vintenário", campos: ["registro_aquisicao"], modelos: ["incorporacao"] },
+  // instituição (obra pronta): a matrícula atualizada basta; a escritura ajuda se a matrícula for antiga
+  { chave: "escritura", ids: ["titulo_aquisitivo"], rotulo: "Escritura de aquisição do terreno", para: "título de propriedade", opcional: "na instituição, a matrícula basta", modelos: ["instituicao"] },
+  // SP: emolumentos da especificação sobre terreno + custo global; a averbação da construção pede IPTU e valor venal
+  { chave: "valor_venal", ids: ["certidao_valor_venal", "certidao_iptu"], rotulo: "Certidões de valor venal e negativa de IPTU", para: "base dos emolumentos e averbação da construção", modelos: ["instituicao"] },
+  // Paraná: o que os cartórios pedem a mais
+  { chave: "denominacao", ids: ["certidao_denominacao"], rotulo: "Certidão de inexistência de denominação do condomínio", para: "dos Registros de Imóveis da comarca", opcional: "exigida no Paraná", modelos: ["instituicao"] },
+  { chave: "bci", ids: ["cadastro_imobiliario"], rotulo: "Boletim de cadastro imobiliário (BCI)", para: "cadastro do imóvel na Prefeitura", opcional: "exigido no Paraná", modelos: ["instituicao"] },
+  { chave: "ambiental", ids: ["licenca_ambiental"], rotulo: "Licença ambiental", para: "quando a atividade ou o município exigir", opcional: "no Paraná, se exigida", modelos: ["instituicao"] },
   // a incorporação leva o histórico vintenário no pacote (peça 09): a certidão é necessária
   { chave: "vintenaria", ids: ["certidao_filiacao_vintenaria"], rotulo: "Certidão de filiação vintenária", para: "histórico vintenário dos títulos de domínio", modelos: ["incorporacao"], campos: ["historico_vintenario_atos", "certidao_vintenaria_ref"] },
   { chave: "vintenaria", ids: ["certidao_filiacao_vintenaria"], rotulo: "Matrículas anteriores ou certidão vintenária", para: "histórico dos últimos 20 anos", opcional: "se a matrícula atual tiver menos de 20 anos", modelos: ["instituicao"] },
@@ -156,7 +167,7 @@ function epPedidoParaPecas(item, modelo, conj) {
   const dest = String(valor("destinacao_empreendimento") || ""), usos = String(valor("destinacao_usos") || "");
   const naoResidencial = valor("tipo_edificacao") === "galpoes" || /comerc|industr|misto|armaz/.test(dest + " " + usos);
   const docs = EP_PEDIDO_DOCS.filter((d) => (!d.modelos || d.modelos.includes(modelo)) && (!d.soNaoResidencial || naoResidencial)).map((d0) => {
-    const d = naoResidencial && d0.rotuloNaoRes ? { ...d0, rotulo: d0.rotuloNaoRes } : d0;
+    const d = naoResidencial && d0.rotuloNaoRes ? { ...d0, rotulo: d0.rotuloNaoRes } : d0.rotuloPorModelo && d0.rotuloPorModelo[modelo] ? { ...d0, rotulo: d0.rotuloPorModelo[modelo] } : d0;
     const ok = d.ids.some((id) => recebidos.has(id));
     return { ...d, ok, suprido: !ok && !!(d.campos && d.campos.length) && d.campos.every((k) => epTem(valor(k))) };
   });

@@ -75839,6 +75839,12 @@ const DC_CATALOGO = [
     obs: "Base dos emolumentos. Conferir o endereço: a certidão municipal já veio com logradouro diferente do da matrícula." },
   { id: "certidao_iptu", nome: "Certidão negativa de débitos de IPTU", tipos: ["incorporacao","instituicao"], nivel: "geral", quem: "cliente", obrigatorio: true, validadeDias: 180,
     obs: "Mesmo cuidado com o endereço." },
+  { id: "certidao_denominacao", nome: "Certidão de inexistência de denominação do condomínio", tipos: ["instituicao"], nivel: "geral", quem: "cartorio_orgao", obrigatorio: false, validadeDias: 30,
+    obs: "Exigida pelos Registros de Imóveis do Paraná: nenhum condomínio da comarca com o mesmo nome." },
+  { id: "cadastro_imobiliario", nome: "Boletim de cadastro imobiliário (BCI)", tipos: ["instituicao"], nivel: "geral", quem: "cliente", obrigatorio: false, validadeDias: 180,
+    obs: "Exigido no Paraná: o cadastro simplificado do imóvel na Prefeitura." },
+  { id: "licenca_ambiental", nome: "Licença ambiental", tipos: ["instituicao"], nivel: "geral", quem: "cliente", obrigatorio: false, validadeDias: null,
+    obs: "Quando a atividade ou o município exigir (no Paraná, conforme a Resolução SEDEST 50/2022)." },
   { id: "certidao_numeracao_predial", nome: "Certidão de numeração predial", tipos: ["incorporacao","instituicao"], nivel: "geral", quem: "cliente", obrigatorio: false, validadeDias: null,
     obs: "Quando a Prefeitura emite e quando a matrícula não traz numeração compatível com o projeto." },
   { id: "docs_titular_pj", nome: "Documentos do titular pessoa jurídica", tipos: ["incorporacao","instituicao"], nivel: "geral", quem: "cliente", obrigatorio: false, validadeDias: null,
@@ -78648,7 +78654,7 @@ function pcPacote(modeloId, ctx) {
       "declaracao_carencia", ...((Number(c.proprietarios_quantidade) || 1) === 1 ? ["declaracao_proprietario_unico"] : []),
       ...(sim("tem_patrimonio_afetacao") ? ["requerimento_patrimonio_afetacao"] : []), "historico_vintenario", "quadros_nbr", "ata_comissao_representantes"]
     : [...(sim("construcao_averbada") ? [] : ["requerimento_averbacao_construcao"]), "requerimento_registro_instituicao", "instrumento_instituicao",
-      "convencao_instituicao", "memorial_descritivo_geral_instituicao", "unidades"];
+      "convencao_instituicao", "memorial_descritivo_geral_instituicao", "unidades", "quadros_nbr"];
   const M = typeof PC_MODELOS !== "undefined" ? PC_MODELOS : {};
   const pecas = [];
   let n = 0;
@@ -79006,7 +79012,7 @@ function nbrCalcular(d) {
   const pct = (x, t) => (t > 0 ? nbrR((x / t) * 100, 2) : 0);
   q3.p41 = pct(q3.a41, q3.a43); q3.p42 = nbrR(100 - q3.p41, 2); q3.p44 = pct(q3.a44, q3.a46); q3.p45 = nbrR(100 - q3.p44, 2);
   const inc = D.modeloId !== "instituicao";
-  if (!cub && inc) falta("CUB do mês (valor por m², sindicato e mês)");
+  if (!cub) falta("CUB do mês (valor por m², sindicato e mês)");   // também na instituição: base dos emolumentos em SP
   // como a planilha: 4.6 sai impresso com 2 casas, mas a conta usa a área sem arredondar
   const eqExata = q1.reduce((s, r) => s + (r.c2 + r.c3 * F + r.c7 + r.c8 * F + r.c12 + r.c13 * F) * r.qtd, 0);
   q3.basico = nbrR(eqExata * cub, 2);
@@ -79144,7 +79150,7 @@ function nbrFolhas(calc, linhasPorFolha, modeloId) {
   const partes = Math.max(1, Math.ceil(n / L));
   const tabela = (q) => Array.from({ length: partes }, (_, p) => ({ q, orient: "paisagem", parte: p + 1, de: partes, linhas: [p * L, Math.min(n, (p + 1) * L)] }));
   const fs = modeloId === "instituicao"
-    ? [{ q: "ip", orient: "retrato" }, { q: "q1", orient: "paisagem" }, ...tabela("q2"), ...tabela("q4b"), { q: "q5", orient: "paisagem" }]
+    ? [{ q: "ip", orient: "retrato" }, { q: "q1", orient: "paisagem" }, ...tabela("q2"), { q: "q3", orient: "retrato" }, ...tabela("q4a"), ...tabela("q4b"), { q: "q5", orient: "paisagem" }]
     : [{ q: "ip", orient: "retrato" }, { q: "q1", orient: "paisagem" }, ...tabela("q2"), { q: "q3", orient: "retrato" }, ...tabela("q4a"), ...tabela("q4b"),
       { q: "q5", orient: "paisagem" }, { q: "q6", orient: "paisagem" }, { q: "q7", orient: "paisagem" }, { q: "q8", orient: "paisagem" }];
   return fs.map((f, i) => ({ ...f, folha: i + 1, total: fs.length }));
@@ -79334,9 +79340,9 @@ function NbrFolha({ f, c, d, papel, modeloId, ed }) {
           {linha("3.1", "Nome do empreendimento:", E("nome_empreendimento", { txt: d.emp.nome }))}
           {linha("3.2", "Local da construção:", E("endereco_imovel", { txt: d.emp.endereco }))}
           {linha("3.3", "Cidade / UF:", E("cidade_uf", { txt: d.emp.cidadeUf }))}
-          {linha("3.4", "Designação do projeto-padrão da NBR 12.721 mais semelhante ao imóvel:", modeloId === "instituicao" ? (d.emp.projetoPadrao || "—") : E("projeto_padrao_nbr", { txt: d.emp.projetoPadrao }))}
+          {linha("3.4", "Designação do projeto-padrão da NBR 12.721 mais semelhante ao imóvel:", E("projeto_padrao_nbr", { txt: d.emp.projetoPadrao }))}
           {linha("3.5", "Quantidade de unidades autônomas:", nbrN(c.T2.qtd, 0))}
-          {linha("3.6", "Padrão de acabamento:", modeloId === "instituicao" ? (d.emp.padrao || "—") : E("padrao_acabamento", { txt: d.emp.padrao }))}
+          {linha("3.6", "Padrão de acabamento:", E("padrao_acabamento", { txt: d.emp.padrao }))}
           {linha("3.7", "Número de pavimentos:", E("numero_pavimentos", { txt: d.numPavimentos ? String(d.numPavimentos) : "" }))}
           {linha("3.8", "Quantidade de vagas de estacionamento para veículos:", E("vagas_total", { txt: d.emp.vagasTotal != null ? String(d.emp.vagasTotal) : "" }))}
           {linha("", "3.8.1 Vagas de estacionamento (unidade autônoma)", "0")}
@@ -79986,7 +79992,10 @@ function AssistenteDoImovel({ orc, doc, item, agir, servicoDaProposta, isMobile,
 // "RRT do projeto" é RRT, não projeto)
 const EP_TIPOS = [
   { re: /\b(rrt|art)\b/, id: "art_rrt", curto: "RRT/ART" },
-  { re: /habite|ocupe|conclusao de obra|certificado de conclusao/, id: "habite_se", curto: "Habite-se / Ocupe-se" },
+  { re: /habite|ocupe|conclusao de obra|certificado de conclusao|carta de habitacao/, id: "habite_se", curto: "Habite-se / Ocupe-se" },
+  { re: /denominacao/, id: "certidao_denominacao", curto: "Certidão de denominação" },
+  { re: /\bbci\b|cadastro imobiliario|boletim de cadastro/, id: "cadastro_imobiliario", curto: "Cadastro imobiliário" },
+  { re: /licenca ambiental|cetesb|sedest|\biat\b/, id: "licenca_ambiental", curto: "Licença ambiental" },
   { re: /alvar/, id: "alvara_construcao", curto: "Alvará" },
   { re: /matric/, id: "matricula_atualizada", curto: "Matrícula" },
   { re: /vintenari|filiacao/, id: "certidao_filiacao_vintenaria", curto: "Certidão vintenária" },
@@ -80084,12 +80093,20 @@ const EP_PEDIDO_DOCS = [
   { chave: "matricula", ids: ["matricula_atualizada"], rotulo: "Matrícula atualizada, com negativa de ônus", para: "descrição do terreno, titulares e área" },
   { chave: "projeto", ids: ["projeto_aprovado"], rotulo: "Projeto aprovado, com o carimbo da Prefeitura", para: "áreas, unidades, plantas e vagas" },
   { chave: "alvara", ids: ["alvara_construcao"], rotulo: "Alvará de construção", para: "número, data e área aprovada", campos: ["alvara_numero", "alvara_data"] },
-  { chave: "habite", ids: ["habite_se"], rotulo: "Habite-se", rotuloNaoRes: "Certificado de Conclusão de Obra (Ocupe-se)", para: "averbação da construção", modelos: ["instituicao"] },
+  { chave: "habite", ids: ["habite_se"], rotulo: "Habite-se", rotuloNaoRes: "Certificado de Conclusão de Obra (Ocupe-se)", para: "averbação da construção (no Paraná, Carta de Habitação)", modelos: ["instituicao"] },
   { chave: "cno", ids: ["cnd_obra_rfb"], rotulo: "CNO e CND da obra", para: "averbação da construção", modelos: ["instituicao"] },
-  { chave: "rrt", ids: ["art_rrt"], rotulo: "RRT ou ART do responsável técnico", para: "nome, CAU/CREA e número do RRT nas peças", campos: ["rt_nome", "rt_registro", "rt_rrt_art"] },
+  { chave: "rrt", ids: ["art_rrt"], rotulo: "RRT ou ART do responsável técnico", rotuloPorModelo: { instituicao: "RRT ou ART do responsável técnico (projeto e execução)" }, para: "nome, CAU/CREA e número do RRT nas peças", campos: ["rt_nome", "rt_registro", "rt_rrt_art"] },
   { chave: "titular", ids: ["docs_titular_pj", "docs_titular_pf"], rotulo: "Documentos do titular e de quem assina", para: "qualificação nas peças",
-    detalhe: "empresa: contrato social com a última alteração, cartão CNPJ atual e RG/CPF do administrador; pessoa física: RG/CPF, certidão de casamento e comprovante de endereço atual" },
-  { chave: "escritura", ids: ["titulo_aquisitivo"], rotulo: "Escritura de aquisição do terreno", para: "título de propriedade e histórico vintenário", campos: ["registro_aquisicao"] },
+    detalhe: "empresa: contrato social com a última alteração, cartão CNPJ atual e RG/CPF do administrador; pessoa física: RG/CPF, certidão de casamento e comprovante de endereço atual; empresa no Paraná: certidão simplificada da Junta Comercial (até 30 dias)" },
+  { chave: "escritura", ids: ["titulo_aquisitivo"], rotulo: "Escritura de aquisição do terreno", para: "título de propriedade e histórico vintenário", campos: ["registro_aquisicao"], modelos: ["incorporacao"] },
+  // instituição (obra pronta): a matrícula atualizada basta; a escritura ajuda se a matrícula for antiga
+  { chave: "escritura", ids: ["titulo_aquisitivo"], rotulo: "Escritura de aquisição do terreno", para: "título de propriedade", opcional: "na instituição, a matrícula basta", modelos: ["instituicao"] },
+  // SP: emolumentos da especificação sobre terreno + custo global; a averbação da construção pede IPTU e valor venal
+  { chave: "valor_venal", ids: ["certidao_valor_venal", "certidao_iptu"], rotulo: "Certidões de valor venal e negativa de IPTU", para: "base dos emolumentos e averbação da construção", modelos: ["instituicao"] },
+  // Paraná: o que os cartórios pedem a mais
+  { chave: "denominacao", ids: ["certidao_denominacao"], rotulo: "Certidão de inexistência de denominação do condomínio", para: "dos Registros de Imóveis da comarca", opcional: "exigida no Paraná", modelos: ["instituicao"] },
+  { chave: "bci", ids: ["cadastro_imobiliario"], rotulo: "Boletim de cadastro imobiliário (BCI)", para: "cadastro do imóvel na Prefeitura", opcional: "exigido no Paraná", modelos: ["instituicao"] },
+  { chave: "ambiental", ids: ["licenca_ambiental"], rotulo: "Licença ambiental", para: "quando a atividade ou o município exigir", opcional: "no Paraná, se exigida", modelos: ["instituicao"] },
   // a incorporação leva o histórico vintenário no pacote (peça 09): a certidão é necessária
   { chave: "vintenaria", ids: ["certidao_filiacao_vintenaria"], rotulo: "Certidão de filiação vintenária", para: "histórico vintenário dos títulos de domínio", modelos: ["incorporacao"], campos: ["historico_vintenario_atos", "certidao_vintenaria_ref"] },
   { chave: "vintenaria", ids: ["certidao_filiacao_vintenaria"], rotulo: "Matrículas anteriores ou certidão vintenária", para: "histórico dos últimos 20 anos", opcional: "se a matrícula atual tiver menos de 20 anos", modelos: ["instituicao"] },
@@ -80128,7 +80145,7 @@ function epPedidoParaPecas(item, modelo, conj) {
   const dest = String(valor("destinacao_empreendimento") || ""), usos = String(valor("destinacao_usos") || "");
   const naoResidencial = valor("tipo_edificacao") === "galpoes" || /comerc|industr|misto|armaz/.test(dest + " " + usos);
   const docs = EP_PEDIDO_DOCS.filter((d) => (!d.modelos || d.modelos.includes(modelo)) && (!d.soNaoResidencial || naoResidencial)).map((d0) => {
-    const d = naoResidencial && d0.rotuloNaoRes ? { ...d0, rotulo: d0.rotuloNaoRes } : d0;
+    const d = naoResidencial && d0.rotuloNaoRes ? { ...d0, rotulo: d0.rotuloNaoRes } : d0.rotuloPorModelo && d0.rotuloPorModelo[modelo] ? { ...d0, rotulo: d0.rotuloPorModelo[modelo] } : d0;
     const ok = d.ids.some((id) => recebidos.has(id));
     return { ...d, ok, suprido: !ok && !!(d.campos && d.campos.length) && d.campos.every((k) => epTem(valor(k))) };
   });
@@ -81069,7 +81086,16 @@ const DP_DECISOES = {
   instituicao: [
     { id: "nome_empreendimento", rotulo: "Nome do condomínio", tipo: "texto" },
     ...DP_FILTROS_CONVENCAO(DP_SIM_NAO),
-    { id: "forma_instrumento", rotulo: "Forma do instrumento", opcoes: [["instrumento_particular", "Instrumento particular"], ["escritura_publica", "Escritura pública"]] },
+    { id: "forma_instrumento", rotulo: "Forma do instrumento", opcoes: [["instrumento_particular", "Instrumento particular"], ["escritura_publica", "Escritura pública"]],
+      ajuda: "Instrumento particular com as firmas reconhecidas de todos os proprietários, ou escritura pública (Código Civil, art. 1.332; Lei 6.015/73, art. 221)." },
+    // o quadro da NBR com o custo global também vai na instituição: em SP, os emolumentos da especificação são sobre o terreno + custo global da obra
+    { id: "padrao_acabamento", rotulo: "Padrão de acabamento", opcoes: [["Baixo", "Baixo"], ["Normal", "Normal"], ["Alto", "Alto"]], soNaoGalpao: true },
+    { id: "projeto_padrao_nbr", rotulo: "Projeto-padrão da NBR 12721", tipo: "projeto_padrao" },
+    { id: "cub_valor", rotulo: "CUB do mês (R$/m²)", tipo: "cub",
+      ajuda: "Na instituição, o CUB entra no quadro da NBR 12721 para dar o custo global da obra. Em São Paulo, os emolumentos do registro da especificação são calculados sobre o valor do terreno mais esse custo global." },
+    { id: "custo_projeto_arquitetonico", rotulo: "Projeto arquitetônico (R$)", tipo: "moeda", pct: true },
+    { id: "custo_projeto_estrutural", rotulo: "Projeto estrutural (R$)", tipo: "moeda", pct: true },
+    { id: "emolumentos_cartoriais", rotulo: "Impostos, taxas e emolumentos (R$)", tipo: "moeda", pct: true },
     { id: "cidade_assinatura", rotulo: "Cidade da assinatura", tipo: "texto" },
     { id: "data_assinatura", rotulo: "Data da assinatura", tipo: "data" },
   ],
@@ -81324,7 +81350,7 @@ function dpQualificacaoIds(C, estadoCivil) {
 function dpPerguntas({ montado, conf, modeloId, leitura }) {
   const C = (montado && montado.conj) || {};
   const confirmado = (id) => !!(C[id] && C[id].fonte === "voce");
-  const custoObra = modeloId === "incorporacao" ? dpCustoDaObra(montado, modeloId) : 0;
+  const custoObra = (modeloId === "incorporacao" || modeloId === "instituicao") ? dpCustoDaObra(montado, modeloId) : 0;
   const algumaNaPermuta = ((montado && montado.unidades) || []).some((u) => u.campos && u.campos.unidade_sub_rogada && String(u.campos.unidade_sub_rogada.valor) === "sim");
   const usosSalvos = dpUsos((id) => dpValor(C, id), C, montado && montado.unidades), tipoSug = dpSugerirTipo(C, montado && montado.unidades);
   const tipoSalvo = dpValor(C, "tipo_edificacao") || tipoSug;
@@ -81828,7 +81854,7 @@ function DadosParaPecas({ orc, item, doc, modeloId, cliente, escritorio, pode, i
   );
   // projetos e impostos: % do custo da obra, recalculado com o CUB que estiver na tela
   const cubNaTela = Object.prototype.hasOwnProperty.call(vals, "cub_valor") ? vals.cub_valor : null;
-  const custoVivo = modeloId === "incorporacao" ? dpCustoDaObra(montado, modeloId, cubNaTela) : 0;
+  const custoVivo = (modeloId === "incorporacao" || modeloId === "instituicao") ? dpCustoDaObra(montado, modeloId, cubNaTela) : 0;
   const reais = (v) => Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const calcDe = (id) => (custoVivo > 0 && dpPctDe(id) ? Math.round(custoVivo * dpPctDe(id)) / 100 : null);
   const okNaTela = (d) => (d.id === "tem_permuta" ? permutaOk() : d.ok || dpTem(vals[d.id]) || (!!d.pct && calcDe(d.id) != null));

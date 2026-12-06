@@ -143,7 +143,7 @@ function nbrCalcular(d) {
   const pct = (x, t) => (t > 0 ? nbrR((x / t) * 100, 2) : 0);
   q3.p41 = pct(q3.a41, q3.a43); q3.p42 = nbrR(100 - q3.p41, 2); q3.p44 = pct(q3.a44, q3.a46); q3.p45 = nbrR(100 - q3.p44, 2);
   const inc = D.modeloId !== "instituicao";
-  if (!cub && inc) falta("CUB do mês (valor por m², sindicato e mês)");
+  if (!cub) falta("CUB do mês (valor por m², sindicato e mês)");   // também na instituição: base dos emolumentos em SP
   // como a planilha: 4.6 sai impresso com 2 casas, mas a conta usa a área sem arredondar
   const eqExata = q1.reduce((s, r) => s + (r.c2 + r.c3 * F + r.c7 + r.c8 * F + r.c12 + r.c13 * F) * r.qtd, 0);
   q3.basico = nbrR(eqExata * cub, 2);
@@ -281,7 +281,7 @@ function nbrFolhas(calc, linhasPorFolha, modeloId) {
   const partes = Math.max(1, Math.ceil(n / L));
   const tabela = (q) => Array.from({ length: partes }, (_, p) => ({ q, orient: "paisagem", parte: p + 1, de: partes, linhas: [p * L, Math.min(n, (p + 1) * L)] }));
   const fs = modeloId === "instituicao"
-    ? [{ q: "ip", orient: "retrato" }, { q: "q1", orient: "paisagem" }, ...tabela("q2"), ...tabela("q4b"), { q: "q5", orient: "paisagem" }]
+    ? [{ q: "ip", orient: "retrato" }, { q: "q1", orient: "paisagem" }, ...tabela("q2"), { q: "q3", orient: "retrato" }, ...tabela("q4a"), ...tabela("q4b"), { q: "q5", orient: "paisagem" }]
     : [{ q: "ip", orient: "retrato" }, { q: "q1", orient: "paisagem" }, ...tabela("q2"), { q: "q3", orient: "retrato" }, ...tabela("q4a"), ...tabela("q4b"),
       { q: "q5", orient: "paisagem" }, { q: "q6", orient: "paisagem" }, { q: "q7", orient: "paisagem" }, { q: "q8", orient: "paisagem" }];
   return fs.map((f, i) => ({ ...f, folha: i + 1, total: fs.length }));
@@ -471,9 +471,9 @@ function NbrFolha({ f, c, d, papel, modeloId, ed }) {
           {linha("3.1", "Nome do empreendimento:", E("nome_empreendimento", { txt: d.emp.nome }))}
           {linha("3.2", "Local da construção:", E("endereco_imovel", { txt: d.emp.endereco }))}
           {linha("3.3", "Cidade / UF:", E("cidade_uf", { txt: d.emp.cidadeUf }))}
-          {linha("3.4", "Designação do projeto-padrão da NBR 12.721 mais semelhante ao imóvel:", modeloId === "instituicao" ? (d.emp.projetoPadrao || "—") : E("projeto_padrao_nbr", { txt: d.emp.projetoPadrao }))}
+          {linha("3.4", "Designação do projeto-padrão da NBR 12.721 mais semelhante ao imóvel:", E("projeto_padrao_nbr", { txt: d.emp.projetoPadrao }))}
           {linha("3.5", "Quantidade de unidades autônomas:", nbrN(c.T2.qtd, 0))}
-          {linha("3.6", "Padrão de acabamento:", modeloId === "instituicao" ? (d.emp.padrao || "—") : E("padrao_acabamento", { txt: d.emp.padrao }))}
+          {linha("3.6", "Padrão de acabamento:", E("padrao_acabamento", { txt: d.emp.padrao }))}
           {linha("3.7", "Número de pavimentos:", E("numero_pavimentos", { txt: d.numPavimentos ? String(d.numPavimentos) : "" }))}
           {linha("3.8", "Quantidade de vagas de estacionamento para veículos:", E("vagas_total", { txt: d.emp.vagasTotal != null ? String(d.emp.vagasTotal) : "" }))}
           {linha("", "3.8.1 Vagas de estacionamento (unidade autônoma)", "0")}

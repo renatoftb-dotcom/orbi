@@ -544,7 +544,7 @@ function pcPacote(modeloId, ctx) {
       "declaracao_carencia", ...((Number(c.proprietarios_quantidade) || 1) === 1 ? ["declaracao_proprietario_unico"] : []),
       ...(sim("tem_patrimonio_afetacao") ? ["requerimento_patrimonio_afetacao"] : []), "historico_vintenario", "quadros_nbr", "ata_comissao_representantes"]
     : [...(sim("construcao_averbada") ? [] : ["requerimento_averbacao_construcao"]), "requerimento_registro_instituicao", "instrumento_instituicao",
-      "convencao_instituicao", "memorial_descritivo_geral_instituicao", "unidades"];
+      "convencao_instituicao", "memorial_descritivo_geral_instituicao", "unidades", "quadros_nbr"];
   const M = typeof PC_MODELOS !== "undefined" ? PC_MODELOS : {};
   const pecas = [];
   let n = 0;

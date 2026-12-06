@@ -189,7 +189,7 @@ teste("modelo sugerido pelo serviço fechado; documentos do modelo", () => {
   assert.strictEqual(new Set(ids).size, ids.length);
   assert.ok(M.DC_CATALOGO.every((d) => !/Salaro|166\.563/.test(d.obs)));
   const inst = M.dcDocsDoModelo("instituicao");
-  assert.strictEqual(inst.gerais.length + inst.porUnidade.length, 24);
+  assert.strictEqual(inst.gerais.length + inst.porUnidade.length, 27);   // + denominação, BCI e licença ambiental (Paraná)
   assert.deepStrictEqual(inst.porUnidade.map((d) => d.modeloId), ["memorial_descritivo_unidade"]);
   // o que o cliente envia vem primeiro; cartório vira "escritório pede"
   assert.strictEqual(inst.gerais[0].quem, "cliente");

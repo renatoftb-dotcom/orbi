@@ -107,7 +107,11 @@ teste("gerar peças: pede só os documentos que faltam (incorporação e institu
   assert.deepStrictEqual(inc.docs.filter((d) => d.ok).map((d) => d.chave), ["matricula", "projeto", "alvara"]);
   assert.deepStrictEqual(inc.faltamDocs.map((d) => d.chave), ["rrt", "titular", "escritura", "vintenaria"]);   // procuração: se houver; vintenária: peça 09
   const ins = F.epPedidoParaPecas(item, "instituicao", {});
-  assert.deepStrictEqual(ins.faltamDocs.map((d) => d.chave), ["habite", "cno", "rrt", "titular", "escritura"]);
+  // instituição: o que a lei federal, SP e PR pedem; escritura opcional (a matrícula basta); PR como opcional
+  assert.deepStrictEqual(ins.faltamDocs.map((d) => d.chave), ["habite", "cno", "rrt", "titular", "valor_venal"]);
+  assert.ok(["escritura", "denominacao", "bci", "ambiental"].every((k) => ins.docs.some((d) => d.chave === k && d.opcional)));
+  assert.strictEqual(ins.docs.find((d) => d.chave === "rrt").rotulo, "RRT ou ART do responsável técnico (projeto e execução)");
+  assert.strictEqual(F.epClassificar("CARTA DE HABITACAO.pdf").modeloId, "habite_se");
   // galpões e comércio: o AVCB/CLCB entra no pedido (opcional); nas casas, não
   assert.ok(!ins.docs.some((d) => d.chave === "avcb"));
   const galp = F.epPedidoParaPecas(item, "instituicao", { tipo_edificacao: { valor: "galpoes" } });

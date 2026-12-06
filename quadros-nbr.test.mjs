@@ -82,13 +82,13 @@ teste("descoberta privativa e falta de dados", () => {
   const v = F.nbrCalcular({ modeloId: "incorporacao", unidades: [{ nome: "A", cob: 0 }], emp: {}, incorporador: {}, rt: {}, assinatura: {} });
   assert.ok(v.faltas.some((x) => /CUB/.test(x)) && v.faltas.some((x) => /coluna 20/.test(x)) && v.faltas.some((x) => /RRT/.test(x)));
   const inst = F.nbrCalcular({ ...salaro(), modeloId: "instituicao", cub: {} });
-  assert.ok(!inst.faltas.some((x) => /CUB/.test(x)));
+  assert.ok(inst.faltas.some((x) => /CUB/.test(x)));                               // instituição também leva o custo (emolumentos em SP)
 });
 
-teste("folhas: tabelas continuam na folha seguinte; instituição só com as áreas", () => {
+teste("folhas: tabelas continuam na folha seguinte; instituição com áreas e custo global", () => {
   const c = F.nbrCalcular(salaro());
   assert.deepStrictEqual(F.nbrFolhas(c, undefined, "incorporacao").map((f) => f.q), ["ip", "q1", "q2", "q3", "q4a", "q4b", "q5", "q6", "q7", "q8"]);
-  assert.deepStrictEqual(F.nbrFolhas(c, undefined, "instituicao").map((f) => f.q), ["ip", "q1", "q2", "q4b", "q5"]);
+  assert.deepStrictEqual(F.nbrFolhas(c, undefined, "instituicao").map((f) => f.q), ["ip", "q1", "q2", "q3", "q4a", "q4b", "q5"]);
   const d = salaro(); d.unidades = Array.from({ length: 40 }, (_, i) => ({ nome: `Casa ${i + 1}`, cob: 50 + (i % 3), qtd: 1 })); d.pavimentos = [];
   const fs = F.nbrFolhas(F.nbrCalcular(d), undefined, "incorporacao");
   assert.strictEqual(fs.length, 16);

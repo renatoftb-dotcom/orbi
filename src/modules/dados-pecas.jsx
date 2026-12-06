@@ -50,7 +50,16 @@ const DP_DECISOES = {
   instituicao: [
     { id: "nome_empreendimento", rotulo: "Nome do condomínio", tipo: "texto" },
     ...DP_FILTROS_CONVENCAO(DP_SIM_NAO),
-    { id: "forma_instrumento", rotulo: "Forma do instrumento", opcoes: [["instrumento_particular", "Instrumento particular"], ["escritura_publica", "Escritura pública"]] },
+    { id: "forma_instrumento", rotulo: "Forma do instrumento", opcoes: [["instrumento_particular", "Instrumento particular"], ["escritura_publica", "Escritura pública"]],
+      ajuda: "Instrumento particular com as firmas reconhecidas de todos os proprietários, ou escritura pública (Código Civil, art. 1.332; Lei 6.015/73, art. 221)." },
+    // o quadro da NBR com o custo global também vai na instituição: em SP, os emolumentos da especificação são sobre o terreno + custo global da obra
+    { id: "padrao_acabamento", rotulo: "Padrão de acabamento", opcoes: [["Baixo", "Baixo"], ["Normal", "Normal"], ["Alto", "Alto"]], soNaoGalpao: true },
+    { id: "projeto_padrao_nbr", rotulo: "Projeto-padrão da NBR 12721", tipo: "projeto_padrao" },
+    { id: "cub_valor", rotulo: "CUB do mês (R$/m²)", tipo: "cub",
+      ajuda: "Na instituição, o CUB entra no quadro da NBR 12721 para dar o custo global da obra. Em São Paulo, os emolumentos do registro da especificação são calculados sobre o valor do terreno mais esse custo global." },
+    { id: "custo_projeto_arquitetonico", rotulo: "Projeto arquitetônico (R$)", tipo: "moeda", pct: true },
+    { id: "custo_projeto_estrutural", rotulo: "Projeto estrutural (R$)", tipo: "moeda", pct: true },
+    { id: "emolumentos_cartoriais", rotulo: "Impostos, taxas e emolumentos (R$)", tipo: "moeda", pct: true },
     { id: "cidade_assinatura", rotulo: "Cidade da assinatura", tipo: "texto" },
     { id: "data_assinatura", rotulo: "Data da assinatura", tipo: "data" },
   ],
@@ -305,7 +314,7 @@ function dpQualificacaoIds(C, estadoCivil) {
 function dpPerguntas({ montado, conf, modeloId, leitura }) {
   const C = (montado && montado.conj) || {};
   const confirmado = (id) => !!(C[id] && C[id].fonte === "voce");
-  const custoObra = modeloId === "incorporacao" ? dpCustoDaObra(montado, modeloId) : 0;
+  const custoObra = (modeloId === "incorporacao" || modeloId === "instituicao") ? dpCustoDaObra(montado, modeloId) : 0;
   const algumaNaPermuta = ((montado && montado.unidades) || []).some((u) => u.campos && u.campos.unidade_sub_rogada && String(u.campos.unidade_sub_rogada.valor) === "sim");
   const usosSalvos = dpUsos((id) => dpValor(C, id), C, montado && montado.unidades), tipoSug = dpSugerirTipo(C, montado && montado.unidades);
   const tipoSalvo = dpValor(C, "tipo_edificacao") || tipoSug;
@@ -809,7 +818,7 @@ function DadosParaPecas({ orc, item, doc, modeloId, cliente, escritorio, pode, i
   );
   // projetos e impostos: % do custo da obra, recalculado com o CUB que estiver na tela
   const cubNaTela = Object.prototype.hasOwnProperty.call(vals, "cub_valor") ? vals.cub_valor : null;
-  const custoVivo = modeloId === "incorporacao" ? dpCustoDaObra(montado, modeloId, cubNaTela) : 0;
+  const custoVivo = (modeloId === "incorporacao" || modeloId === "instituicao") ? dpCustoDaObra(montado, modeloId, cubNaTela) : 0;
   const reais = (v) => Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const calcDe = (id) => (custoVivo > 0 && dpPctDe(id) ? Math.round(custoVivo * dpPctDe(id)) / 100 : null);
   const okNaTela = (d) => (d.id === "tem_permuta" ? permutaOk() : d.ok || dpTem(vals[d.id]) || (!!d.pct && calcDe(d.id) != null));
