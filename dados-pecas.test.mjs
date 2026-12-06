@@ -82,7 +82,7 @@ teste("memorial padrão para cada padrão de acabamento cobre os itens do memori
 });
 
 teste("com tudo respondido o bloco fica completo", () => {
-  const extra = { nome_empreendimento: v("Cristiane"), regime_construcao: v("administracao"), tem_patrimonio_afetacao: v("sim"), tem_permuta: v("nao"), padrao_acabamento: v("Baixo"),
+  const extra = { nome_empreendimento: { valor: "Cristiane", fonte: "voce" }, regime_construcao: v("administracao"), tem_patrimonio_afetacao: v("sim"), tem_permuta: v("nao"), padrao_acabamento: v("Baixo"),
     projeto_padrao_nbr: v("R1-B"), cub_valor: v(2123.23), cub_sindicato: v("Sinduscon-SP"), cub_mes: v("01/08/2026"), cidade_assinatura: v("Ourinhos/SP"), data_assinatura: v("17/09/2026"),
     pessoa_estado_civil: v("solteiro"), pessoa_endereco: v("Rua Exemplo, 1"), pessoa_nacionalidade: v("brasileira"), pessoa_profissao: v("comerciante"), pessoa_rg: v("1"), pessoa_cpf_cnpj: v("000.000.000-00") };
   Object.entries(F.DP_MEMORIAL_PADRAO.Baixo).forEach(([k, t]) => { extra[k] = v(t); });
@@ -90,6 +90,25 @@ teste("com tudo respondido o bloco fica completo", () => {
   const P = F.dpPerguntas({ montado: m, conf: F.fcConferir(m, "incorporacao"), modeloId: "incorporacao", leitura: null });
   assert.strictEqual(P.prontos, P.decisoes.length + 1);
   assert.ok(P.memorial.every((x) => x.ok));
+});
+
+teste("o nome lido dos documentos ainda precisa ser confirmado (pode ser o loteamento)", () => {
+  const m = cristiane({ nome_empreendimento: v("Residencial Exemplo II") });
+  const P = F.dpPerguntas({ montado: m, conf: F.fcConferir(m, "incorporacao"), modeloId: "incorporacao", leitura: null });
+  assert.strictEqual(P.decisoes.find((d) => d.id === "nome_empreendimento").ok, false);
+  const m2 = cristiane({ nome_empreendimento: { valor: "Condomínio Exemplo", fonte: "voce" } });
+  assert.strictEqual(F.dpPerguntas({ montado: m2, conf: F.fcConferir(m2, "incorporacao"), modeloId: "incorporacao", leitura: null }).decisoes.find((d) => d.id === "nome_empreendimento").ok, true);
+});
+
+teste("a qualificação do titular é pedida pelo tipo de pessoa", () => {
+  const ids = (extra) => { const m = cristiane(extra); return F.dpPerguntas({ montado: m, conf: F.fcConferir(m, "incorporacao"), modeloId: "incorporacao", leitura: null }).faltam.map((f) => f.id); };
+  const pf = ids({ pessoa_estado_civil: v("casado") });
+  for (const id of ["pessoa_nacionalidade", "pessoa_profissao", "pessoa_rg", "pessoa_regime_bens", "conjuge_nome", "conjuge_cpf"]) assert.ok(pf.includes(id), id);
+  assert.ok(!ids({ pessoa_estado_civil: v("solteiro") }).includes("conjuge_nome"));
+  const pj = ids({ pessoa_tipo: v("pessoa_juridica") });
+  for (const id of ["pessoa_natureza_juridica", "representante_nome", "representante_cpf", "representante_cargo", "representante_residencia"]) assert.ok(pj.includes(id), id);
+  assert.ok(!pj.includes("pessoa_rg"));
+  assert.strictEqual(pf.filter((id) => id === "pessoa_endereco").length <= 1, true);
 });
 
 for (const [n, fn] of testes) { try { await fn(); console.log("  ok   " + n); } catch (e) { falhas++; console.log("  FALHOU " + n + "\n         " + e.message); } }

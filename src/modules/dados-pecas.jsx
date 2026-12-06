@@ -66,6 +66,11 @@ const DP_MEMORIAL_PADRAO = {
     md_esquadrias: "Alumínio com pintura eletrostática e vidros temperados, conforme tabela do projeto", md_pintura: "Látex acrílico premium nas paredes e esmalte nas esquadrias",
     md_areas_externas: "Piso drenante, paisagismo e área permeável conforme projeto" },
 };
+// o que a qualificação nas peças usa, por tipo de pessoa
+const DP_TITULAR = {
+  pessoa_fisica: ["pessoa_nacionalidade", "pessoa_estado_civil", "pessoa_profissao", "pessoa_rg", "pessoa_endereco"],
+  pessoa_juridica: ["pessoa_natureza_juridica", "pessoa_endereco", "representante_nome", "representante_cpf", "representante_nacionalidade", "representante_cargo", "representante_residencia"],
+};
 const dpNorm = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\d+/g, (d) => String(parseInt(d, 10))).replace(/\s+/g, " ").trim();
 const dpTem = (v) => v !== undefined && v !== null && String(v).trim() !== "";
 const dpValor = (C, id) => (C && C[id] && dpTem(C[id].valor) ? C[id].valor : null);
@@ -120,7 +125,9 @@ function dpDuvidas(leitura) {
 // o memorial e as dúvidas — e quantas já estão respondidas
 function dpPerguntas({ montado, conf, modeloId, leitura }) {
   const C = (montado && montado.conj) || {};
-  const decisoes = (DP_DECISOES[modeloId] || []).map((d) => ({ ...d, ok: d.tipo === "carencia" || dpTem(dpValor(C, d.id)) || dpTem(d.padrao) }));
+  const confirmado = (id) => !!(C[id] && C[id].fonte === "voce");
+  const decisoes = (DP_DECISOES[modeloId] || []).map((d) => ({ ...d, ok: d.tipo === "carencia" || dpTem(d.padrao)
+    || (d.id === "nome_empreendimento" ? confirmado(d.id) : dpTem(dpValor(C, d.id))) }));
   const deDecisao = new Set((DP_DECISOES[modeloId] || []).flatMap((d) => [d.id, ...(DP_JUNTO[d.id] || [])]));
   const memIds = modeloId === "incorporacao" || modeloId === "instituicao" ? dpMemorialIds(C) : [];
   const deMemorial = new Set(DP_MEMORIAL.map(([id]) => id));
@@ -128,8 +135,12 @@ function dpPerguntas({ montado, conf, modeloId, leitura }) {
   const naDuvida = new Set(duvidas.map((x) => `${dpNorm(x.unidade)}|${x.id}`));
   // o que foi lido com dúvida aparece só uma vez (na lista de dúvidas)
   const calculado = new Set((typeof DC_CAMPOS !== "undefined" ? DC_CAMPOS : []).filter((c) => c.origem === "calculado").map((c) => c.id));
-  const faltam = ((conf && conf.faltam) || []).filter((f) => !deDecisao.has(f.id) && !deMemorial.has(f.id) && !calculado.has(f.id)
-    && !naDuvida.has(`${dpNorm(f.unidade)}|${f.id}`));
+  const rotuloDe = (id) => (((typeof DC_CAMPOS !== "undefined" ? DC_CAMPOS : []).find((c) => c.id === id)) || {}).rotulo || id;
+  const titular = (DP_TITULAR[dpValor(C, "pessoa_tipo")] || []).filter((id) => !dpTem(dpValor(C, id))).map((id) => ({ id, rotulo: rotuloDe(id) }));
+  const casado = dpValor(C, "pessoa_tipo") === "pessoa_fisica" && /casad|uniao/.test(String(dpValor(C, "pessoa_estado_civil") || ""));
+  if (casado) ["pessoa_regime_bens", "conjuge_nome", "conjuge_cpf"].forEach((id) => { if (!dpTem(dpValor(C, id))) titular.push({ id, rotulo: rotuloDe(id) }); });
+  const faltam = [...((conf && conf.faltam) || []), ...titular].filter((f, i, a) => a.findIndex((g) => g.id === f.id && g.unidade === f.unidade) === i)
+    .filter((f) => !deDecisao.has(f.id) && !deMemorial.has(f.id) && !calculado.has(f.id) && !naDuvida.has(`${dpNorm(f.unidade)}|${f.id}`));
   const memorial = memIds.map(([id, rotulo]) => ({ id, rotulo, ok: dpTem(dpValor(C, id)) }));
   // o contador é das perguntas do escritório; o que falta dos documentos vem à parte
   const total = decisoes.length + (memorial.length ? 1 : 0);

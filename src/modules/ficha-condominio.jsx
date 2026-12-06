@@ -135,7 +135,7 @@ function fcOrigemDoAlvo(doc, alvo) {
 function fcSugestoes({ doc, alvo, modeloId, cliente, escritorio }) {
   const { conj: c, unidades } = fcOrigemDoAlvo(doc, alvo);
   const S = {};
-  const poe = (id, valor, fonte) => { if (fcTem(valor) && !(typeof valor === "number" && !(valor > 0)) && !S[id]) S[id] = { valor, fonte }; };
+  const poe = (id, valor, fonte, zeroVale) => { if (fcTem(valor) && (zeroVale || !(typeof valor === "number" && !(valor > 0))) && !S[id]) S[id] = { valor, fonte }; };
   // a leitura dos documentos (projeto, alvará, matrícula) vem primeiro; a de
   // confiança baixa não vira sugestão: fica em "duvidas" até alguém conferir
   const L = ((doc && doc.leituras) || {})[alvo] || null;
@@ -145,7 +145,7 @@ function fcSugestoes({ doc, alvo, modeloId, cliente, escritorio }) {
   if (L) Object.entries(L.campos || {}).forEach(([id, x]) => {
     if (!x || !fcTem(x.valor)) return;
     if (x.confianca === "baixa") { duvidas.conj[id] = x; return; }
-    poe(id, fcValorDigitado(x.valor, fmtDe(id)), fonteLida(x));
+    poe(id, fcValorDigitado(x.valor, fmtDe(id)), fonteLida(x), true);
   });
   const lq = [c.lote && `Lote ${c.lote}`, c.quadra && `Quadra ${c.quadra}`].filter(Boolean).join(", ");
   poe("endereco_imovel", [c.endereco, lq, c.loteamento].filter(Boolean).join(", "), "projeto");
@@ -160,7 +160,9 @@ function fcSugestoes({ doc, alvo, modeloId, cliente, escritorio }) {
   // titular: o proprietário do projeto; o cadastro do cliente completa
   // quando é a mesma pessoa (ou quando o projeto não trouxe o dono)
   const cl = cliente || {};
-  const mesmo = !c.proprietario || (fcDigitos(c.documentoProprietario) && fcDigitos(c.documentoProprietario) === fcDigitos(cl.cpfCnpj));
+  const docTitular = fcDigitos((S.pessoa_cpf_cnpj && S.pessoa_cpf_cnpj.valor) || c.documentoProprietario);
+  const nomeTitular = (S.pessoa_nome && S.pessoa_nome.valor) || c.proprietario;
+  const mesmo = docTitular ? docTitular === fcDigitos(cl.cpfCnpj) : (!nomeTitular || fcChave(nomeTitular) === fcChave(cl.nome));
   poe("pessoa_nome", c.proprietario, "projeto"); poe("pessoa_cpf_cnpj", c.documentoProprietario, "projeto");
   if (mesmo) {
     poe("pessoa_nome", cl.nome, "cadastro"); poe("pessoa_cpf_cnpj", cl.cpfCnpj, "cadastro");
