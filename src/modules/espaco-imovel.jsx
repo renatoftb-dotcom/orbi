@@ -928,7 +928,7 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
               ) : (
                 <div style={{ display: "flex", gap: 6, alignItems: "baseline", flexWrap: "wrap" }}>
                   <span data-vk-espaco-titulo="1" style={{ fontSize: 15.5, fontWeight: 700, color: "#111827", overflowWrap: "anywhere" }}>{aberta.nome}</span>
-                  {pode && <button type="button" style={{ ...btnLink, fontSize: 12, fontWeight: 500, color: "#6b7280" }} onClick={() => setRenomeando({ id: aberta.id, nome: aberta.nome })}>renomear</button>}
+                  {pode && <button type="button" style={{ ...btnLink, fontSize: 12 }} onClick={() => setRenomeando({ id: aberta.id, nome: aberta.nome })}>renomear</button>}
                 </div>
               )}
               <div data-vk-espaco-resumo="1" style={{ fontSize: 12, color: "#4b5563", marginTop: 3, display: "flex", gap: 6, flexWrap: "wrap" }}>
@@ -952,7 +952,7 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
             const completo = pedDoc ? !pedDoc.faltamDocs.length && !pedDoc.avisos.length : true;
             const fechado = pedidoFechado[aberta.id] != null ? pedidoFechado[aberta.id] : completo;
             return (
-              <div data-vk-espaco-pedido={aberta.id} style={{ border: "1px solid #e5e7eb", background: "#fff", borderRadius: 10, padding: "8px 12px" }}>
+              <div data-vk-espaco-pedido={aberta.id} style={{ border: "1px solid #e5e7eb", background: "#f7f9fc", borderRadius: 10, padding: "8px 12px" }}>
                 <button type="button" data-vk-espaco-pedido-abrir="1" onClick={() => setPedidoFechado((x) => ({ ...x, [aberta.id]: !fechado }))}
                   style={{ background: "none", border: "none", padding: 0, width: "100%", display: "flex", justifyContent: "space-between", gap: 8, cursor: "pointer", fontFamily: "inherit", textAlign: "left" }}>
                   <span style={{ fontSize: 13, fontWeight: 700, color: "#111827" }}>Documentação</span>
@@ -975,7 +975,7 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
                         ))}
                       </>
                     )}
-                    <button type="button" data-vk-espaco-ver-docs="1" style={{ ...btnLink, fontSize: 12, padding: "6px 0 2px", textAlign: "left" }} onClick={() => setVerDocs((v) => !v)}>
+                    <button type="button" data-vk-espaco-ver-docs="1" style={{ ...btnLink, fontSize: 12, padding: "6px 0 2px", textAlign: "left", justifySelf: "start" }} onClick={() => setVerDocs((v) => !v)}>
                       {verDocs ? "esconder os arquivos" : `ver todos os arquivos (${res.arquivos})`}</button>
                     {verDocs && listaDocs(aberta)}
                   </div>

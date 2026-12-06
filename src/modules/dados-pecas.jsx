@@ -252,7 +252,7 @@ function DadosParaPecas({ orc, item, doc, modeloId, cliente, escritorio, pode, i
       {lista.map(([v, r]) => {
         const on = String(atual) === v;
         return <button key={v} type="button" data-vk-dp-opcao={`${k}=${v}`} disabled={!pode} onClick={() => muda(k, v)}
-          style={{ ...btn, height: 30, fontWeight: on ? 700 : 500, background: on ? "#eff6ff" : "#fff", borderColor: on ? "#3b82f6" : "rgba(38,36,33,0.18)", color: on ? "#1e3a8a" : "#111827" }}>{r}</button>;
+          style={{ ...btn, height: 30, fontWeight: on ? 700 : 500, background: on ? "#0474f4" : "#fff", borderColor: on ? "#0474f4" : "rgba(38,36,33,0.18)", color: on ? "#fff" : "#111827" }}>{r}</button>;
       })}
     </div>
   );
@@ -266,7 +266,7 @@ function DadosParaPecas({ orc, item, doc, modeloId, cliente, escritorio, pode, i
           {[["nao", "Sem carência"], ["sim", "Até a data"]].map(([o, r]) => {
             const on = (vals.__carencia || (tem ? "sim" : "nao")) === o;
             return <button key={o} type="button" data-vk-dp-opcao={`carencia=${o}`} disabled={!pode} onClick={() => { setAviso(""); setVals((x) => ({ ...x, __carencia: o, ...(o === "nao" ? { [k]: "" } : {}) })); }}
-              style={{ ...btn, height: 30, fontWeight: on ? 700 : 500, background: on ? "#eff6ff" : "#fff", borderColor: on ? "#3b82f6" : "rgba(38,36,33,0.18)", color: on ? "#1e3a8a" : "#111827" }}>{r}</button>;
+              style={{ ...btn, height: 30, fontWeight: on ? 700 : 500, background: on ? "#0474f4" : "#fff", borderColor: on ? "#0474f4" : "rgba(38,36,33,0.18)", color: on ? "#fff" : "#111827" }}>{r}</button>;
           })}
           {(vals.__carencia || (tem ? "sim" : "nao")) === "sim" && <input data-vk-dp-campo={k} style={{ ...inp, width: 140 }} placeholder="dd/mm/aaaa" value={v === "nao" ? "" : v} disabled={!pode} onChange={(e) => muda(k, e.target.value)} />}
         </div>
@@ -306,7 +306,7 @@ function DadosParaPecas({ orc, item, doc, modeloId, cliente, escritorio, pode, i
   const mudou = Object.keys(vals).some((k) => k !== "__carencia");
 
   return (
-    <div data-vk-dp={item.id} style={{ border: "1px solid #e5e7eb", background: "#fff", borderRadius: 10, padding: "8px 12px" }}>
+    <div data-vk-dp={item.id} style={{ border: "1px solid #d6e4fb", background: "#eef5ff", borderRadius: 10, padding: "8px 12px" }}>
       <button type="button" data-vk-dp-abrir="1" onClick={() => setAberto(fechado)}
         style={{ background: "none", border: "none", padding: 0, width: "100%", display: "flex", justifyContent: "space-between", gap: 8, cursor: "pointer", fontFamily: "inherit", textAlign: "left" }}>
         <span style={{ fontSize: 13, fontWeight: 700, color: "#111827", whiteSpace: "nowrap" }}>Dados para as peças</span>
