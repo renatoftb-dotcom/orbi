@@ -133,7 +133,6 @@ const EP_PEDIDO_DOCS = [
   { chave: "vintenaria", ids: ["certidao_filiacao_vintenaria"], rotulo: "Certidão de filiação vintenária", para: "histórico vintenário dos títulos de domínio", modelos: ["incorporacao"], campos: ["historico_vintenario_atos", "certidao_vintenaria_ref"] },
   { chave: "vintenaria", ids: ["certidao_filiacao_vintenaria"], rotulo: "Matrículas anteriores ou certidão vintenária", para: "histórico dos últimos 20 anos", opcional: "se a matrícula atual tiver menos de 20 anos", modelos: ["instituicao"] },
   { chave: "procuracao", ids: ["procuracao"], rotulo: "Procuração", para: "quando alguém assina por procuração", opcional: "se houver" },
-  { chave: "avcb", ids: ["avcb"], rotulo: "AVCB ou CLCB do Corpo de Bombeiros", para: "prevenção de incêndio no memorial descritivo", opcional: "se houver", soNaoResidencial: true },
 ];
 const EP_PERGUNTAS = {
   incorporacao: [

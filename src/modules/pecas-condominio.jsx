@@ -486,7 +486,9 @@ function pcContextoDasPecas(raiz) {
   const naoRes = t("tipo_edificacao") === "galpoes" || (usos.length ? usos.some((u) => u !== "residencial") : /comerc|industr|misto/.test(dest || ""));
   raiz.doc_conclusao = naoRes ? "Certificado de Conclusão de Obra (Ocupe-se)" : "habite-se";
   const inc = t("md_incendio");
-  if (inc) raiz.md_incendio_completo = /bombeiro/i.test(inc) ? inc.replace(/[\s.;,]+$/, "") : `${inc.replace(/[\s.;,]+$/, "")}, conforme o projeto de segurança contra incêndio aprovado pelo Corpo de Bombeiros`;
+  // não citar Corpo de Bombeiros por conta própria: só o que veio do AVCB/CLCB inserido; sem nada, a frase neutra
+  raiz.md_incendio_completo = inc ? inc.replace(/[\s.;,]+$/, "")
+    : "As medidas de prevenção e combate a incêndio de cada unidade autônoma serão providenciadas pelo respectivo proprietário ou ocupante, conforme a atividade nela exercida e as normas aplicáveis";
   raiz.conv_publico_sim = t("conv_publico") === "nao" ? null : true;     // sem resposta: o mais amplo
   raiz.conv_carga_sim = t("conv_carga") === "nao" ? null : true;
   raiz.conv_perigosos_proibidos = t("conv_perigosos") === "proibidos" ? true : null;

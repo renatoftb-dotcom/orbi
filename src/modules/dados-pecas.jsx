@@ -637,7 +637,7 @@ function dpMontarMemorialGalpao(E, ctx) {
     arr(co.extras).includes("zenital") && "iluminação zenital com telhas translúcidas, conforme o projeto",
     arr(co.extras).includes("ventilacao") && "ventilação natural por lanternim ou exaustores, conforme o projeto"]);
   const inc = ordem(["extintores", "sinalizacao", "hidrantes", "sprinklers", "alarme"], e("g_incendio").itens);
-  if (inc.length) out.md_incendio = `Sistema de prevenção e combate a incêndio conforme o projeto aprovado pelo Corpo de Bombeiros, com ${dpLista(inc.flatMap((x) => ({ extintores: ["extintores"], sinalizacao: ["sinalização de emergência", "iluminação de emergência"], hidrantes: ["rede de hidrantes"], sprinklers: ["chuveiros automáticos"], alarme: ["alarme e detecção de incêndio"] })[x]))}`;
+  if (inc.length) out.md_incendio = `Prevenção e combate a incêndio nas áreas comuns, instalados conforme as normas técnicas aplicáveis: ${dpLista(inc.flatMap((x) => ({ extintores: ["extintores"], sinalizacao: ["sinalização de emergência", "iluminação de emergência"], hidrantes: ["rede de hidrantes"], sprinklers: ["chuveiros automáticos"], alarme: ["alarme e detecção de incêndio"] })[x]))}`;
   const eq = e("g_esquadrias"), pt = ordem(["enrolar", "seccionados", "basculantes", "deslizantes"], eq.portoes);
   if (pt.length || eq.janelas) out.md_esquadrias = dpFrases([
     pt.length && `acesso ao galpão por portões ${dpLista(pt.map((x) => ({ enrolar: "de enrolar", seccionados: "seccionados", basculantes: "basculantes", deslizantes: "deslizantes" })[x]))}, com dimensões conforme o projeto`,

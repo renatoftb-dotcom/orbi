@@ -78596,7 +78596,9 @@ function pcContextoDasPecas(raiz) {
   const naoRes = t("tipo_edificacao") === "galpoes" || (usos.length ? usos.some((u) => u !== "residencial") : /comerc|industr|misto/.test(dest || ""));
   raiz.doc_conclusao = naoRes ? "Certificado de Conclusão de Obra (Ocupe-se)" : "habite-se";
   const inc = t("md_incendio");
-  if (inc) raiz.md_incendio_completo = /bombeiro/i.test(inc) ? inc.replace(/[\s.;,]+$/, "") : `${inc.replace(/[\s.;,]+$/, "")}, conforme o projeto de segurança contra incêndio aprovado pelo Corpo de Bombeiros`;
+  // não citar Corpo de Bombeiros por conta própria: só o que veio do AVCB/CLCB inserido; sem nada, a frase neutra
+  raiz.md_incendio_completo = inc ? inc.replace(/[\s.;,]+$/, "")
+    : "As medidas de prevenção e combate a incêndio de cada unidade autônoma serão providenciadas pelo respectivo proprietário ou ocupante, conforme a atividade nela exercida e as normas aplicáveis";
   raiz.conv_publico_sim = t("conv_publico") === "nao" ? null : true;     // sem resposta: o mais amplo
   raiz.conv_carga_sim = t("conv_carga") === "nao" ? null : true;
   raiz.conv_perigosos_proibidos = t("conv_perigosos") === "proibidos" ? true : null;
@@ -80111,7 +80113,6 @@ const EP_PEDIDO_DOCS = [
   { chave: "vintenaria", ids: ["certidao_filiacao_vintenaria"], rotulo: "Certidão de filiação vintenária", para: "histórico vintenário dos títulos de domínio", modelos: ["incorporacao"], campos: ["historico_vintenario_atos", "certidao_vintenaria_ref"] },
   { chave: "vintenaria", ids: ["certidao_filiacao_vintenaria"], rotulo: "Matrículas anteriores ou certidão vintenária", para: "histórico dos últimos 20 anos", opcional: "se a matrícula atual tiver menos de 20 anos", modelos: ["instituicao"] },
   { chave: "procuracao", ids: ["procuracao"], rotulo: "Procuração", para: "quando alguém assina por procuração", opcional: "se houver" },
-  { chave: "avcb", ids: ["avcb"], rotulo: "AVCB ou CLCB do Corpo de Bombeiros", para: "prevenção de incêndio no memorial descritivo", opcional: "se houver", soNaoResidencial: true },
 ];
 const EP_PERGUNTAS = {
   incorporacao: [
@@ -81673,7 +81674,7 @@ function dpMontarMemorialGalpao(E, ctx) {
     arr(co.extras).includes("zenital") && "iluminação zenital com telhas translúcidas, conforme o projeto",
     arr(co.extras).includes("ventilacao") && "ventilação natural por lanternim ou exaustores, conforme o projeto"]);
   const inc = ordem(["extintores", "sinalizacao", "hidrantes", "sprinklers", "alarme"], e("g_incendio").itens);
-  if (inc.length) out.md_incendio = `Sistema de prevenção e combate a incêndio conforme o projeto aprovado pelo Corpo de Bombeiros, com ${dpLista(inc.flatMap((x) => ({ extintores: ["extintores"], sinalizacao: ["sinalização de emergência", "iluminação de emergência"], hidrantes: ["rede de hidrantes"], sprinklers: ["chuveiros automáticos"], alarme: ["alarme e detecção de incêndio"] })[x]))}`;
+  if (inc.length) out.md_incendio = `Prevenção e combate a incêndio nas áreas comuns, instalados conforme as normas técnicas aplicáveis: ${dpLista(inc.flatMap((x) => ({ extintores: ["extintores"], sinalizacao: ["sinalização de emergência", "iluminação de emergência"], hidrantes: ["rede de hidrantes"], sprinklers: ["chuveiros automáticos"], alarme: ["alarme e detecção de incêndio"] })[x]))}`;
   const eq = e("g_esquadrias"), pt = ordem(["enrolar", "seccionados", "basculantes", "deslizantes"], eq.portoes);
   if (pt.length || eq.janelas) out.md_esquadrias = dpFrases([
     pt.length && `acesso ao galpão por portões ${dpLista(pt.map((x) => ({ enrolar: "de enrolar", seccionados: "seccionados", basculantes: "basculantes", deslizantes: "deslizantes" })[x]))}, com dimensões conforme o projeto`,

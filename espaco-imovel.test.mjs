@@ -112,10 +112,10 @@ teste("gerar peças: pede só os documentos que faltam (incorporação e institu
   assert.ok(["escritura", "denominacao", "bci", "ambiental"].every((k) => ins.docs.some((d) => d.chave === k && d.opcional)));
   assert.strictEqual(ins.docs.find((d) => d.chave === "rrt").rotulo, "RRT ou ART do responsável técnico (projeto e execução)");
   assert.strictEqual(F.epClassificar("CARTA DE HABITACAO.pdf").modeloId, "habite_se");
-  // galpões e comércio: o AVCB/CLCB entra no pedido (opcional); nas casas, não
+  // AVCB/CLCB não entra no pedido (o cartório não exige; se vier, a leitura aproveita)
   assert.ok(!ins.docs.some((d) => d.chave === "avcb"));
   const galp = F.epPedidoParaPecas(item, "instituicao", { tipo_edificacao: { valor: "galpoes" } });
-  assert.ok(galp.docs.some((d) => d.chave === "avcb" && d.opcional) && !galp.faltamDocs.some((d) => d.chave === "avcb"));
+  assert.ok(!galp.docs.some((d) => d.chave === "avcb"));
   assert.strictEqual(galp.docs.find((d) => d.chave === "habite").rotulo, "Certificado de Conclusão de Obra (Ocupe-se)");
   assert.strictEqual(ins.docs.find((d) => d.chave === "habite").rotulo, "Habite-se");
   assert.strictEqual(F.epClassificar("OCUPE-SE GALPAO.pdf").modeloId, "habite_se");

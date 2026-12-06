@@ -157,6 +157,12 @@ teste("incorporação: Residencial Salaro igual ao pacote registrado (unidade 4,
   const reqR = F.pcPacote("instituicao", F.pcContexto(montar({ ...completo, construcao_averbada: "nao", destinacao_usos: "residencial", habite_se_numero: "nº 9" }), "instituicao"))[0].texto;
   assert.ok(reqR.includes("recebeu o habite-se nº 9"));
   assert.strictEqual((memI.match(/Corpo de Bombeiros/g) || []).length, 1);
+  // sem AVCB: não cita Bombeiros; sem nada escolhido, a frase neutra (cada unidade conforme a atividade)
+  const semAvcb = (md) => F.pcPacote("instituicao", F.pcContexto(montar({ ...completo, destinacao_usos: "comercial", md_incendio: md }), "instituicao")).find((x) => x.id === "memorial_descritivo_geral_instituicao").texto;
+  const mExt = semAvcb("Prevenção e combate a incêndio nas áreas comuns: extintores");
+  assert.ok(mExt.includes("áreas comuns: extintores.") && !/Bombeiros/.test(mExt));
+  const mNada = semAvcb("");
+  assert.ok(mNada.includes("providenciadas pelo respectivo proprietário ou ocupante") && !/Bombeiros/.test(mNada) && !/INCÊNDIO\n\n\./.test(mNada));
 });
 
 teste("por extenso: quantidades no feminino e valores em reais", () => {

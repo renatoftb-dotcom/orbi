@@ -218,7 +218,7 @@ teste("galpões: memorial próprio, CUB GI de padrão único, aviso quando o uso
     assert.ok(t[id] && !/[;.,]$/.test(t[id]) && /^[A-ZÁÉ]/.test(t[id]), id);
   assert.strictEqual(t.md_laje_piso, "");                                          // sem mezanino
   assert.ok(/pilares e vigas pré-moldados/.test(t.md_estrutura) && /blocos de concreto até a altura indicada no projeto, complementado com telhas metálicas/.test(t.md_fechamento));
-  assert.ok(/piso do galpão industrial de concreto/i.test(t.md_piso) && /portões de enrolar/.test(t.md_esquadrias) && /Corpo de Bombeiros/.test(t.md_incendio) && /trifásica/.test(t.md_eletrica));
+  assert.ok(/piso do galpão industrial de concreto/i.test(t.md_piso) && /portões de enrolar/.test(t.md_esquadrias) && /normas técnicas/.test(t.md_incendio) && !/Bombeiros/.test(t.md_incendio) && /trifásica/.test(t.md_eletrica));
   const m = F.dpMontarMemorial({ g_estrutura: { sistema: "metalica" }, g_mezanino: { tipo: "metalico" } }, { tipo: "galpoes" });
   assert.ok(/anticorrosiva/.test(m.md_pintura) && /Mezanino em estrutura metálica/.test(m.md_laje_piso));
   // as casas continuam com o memorial delas
