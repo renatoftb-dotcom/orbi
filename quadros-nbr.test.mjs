@@ -33,10 +33,11 @@ teste("Quadro I: térreo e superior, área comum no térreo, totais", () => {
   assert.deepStrictEqual([c.T1.c2, c.T1.c17, c.T1.c18], [508.52, 826.73, 524.43]);
 });
 
-teste("Quadro II: coeficientes somam 1,00000 sem quebrar unidades iguais; rateios fecham com o Quadro I", () => {
+teste("Quadro II igual ao registrado: coeficientes somam 1,00000 com a sobra na unidade de maior coeficiente", () => {
   const c = F.nbrCalcular(salaro());
   const co = c.q2.map((r) => r.c31);
-  assert.deepStrictEqual(co, [0.14106, 0.14106, 0.14106, 0.15041, 0.14106, 0.14106, 0.14429]);   // a planilha dava 1,00002
+  assert.deepStrictEqual(co, [0.14106, 0.14106, 0.14106, 0.15040, 0.14106, 0.14106, 0.14430]);   // como no pacote registrado (a planilha dava 1,00002)
+  assert.deepStrictEqual([c.q2[3].c35, c.q2[3].c37, c.q2[6].c35, c.q2[6].c37, c.q2[0].c38], [47.86, 124.35, 45.92, 119.30, 73.97]);
   assert.strictEqual(c.T2.c31, 1);
   assert.strictEqual(c.q2[0].c35, 44.89); assert.strictEqual(c.q2[0].c37, 116.62);
   assert.strictEqual(c.T2.c33, 318.21); assert.strictEqual(c.T2.c34, 15.91); assert.strictEqual(c.T2.c37, 826.73); assert.strictEqual(c.T2.c38, 524.43);
@@ -47,10 +48,14 @@ teste("Quadro II: coeficientes somam 1,00000 sem quebrar unidades iguais; rateio
 
 teste("Quadro III e IV A: custo básico pela área impressa, custo por unidade fecha no centavo, sem sub-rogação as colunas 43 a 49 ficam vazias", () => {
   const c = F.nbrCalcular(salaro());
-  assert.strictEqual(c.q3.basico, 1113485.51);                 // 524,43 × 2.123,23 (a planilha usava 524,4305)
+  assert.strictEqual(c.q3.basico, 1113486.57);                 // 524,4305 × 2.123,23, como a planilha registrada
   assert.deepStrictEqual([c.q3.p41, c.q3.p42, c.q3.p44, c.q3.p45], [61.51, 38.49, 96.97, 3.03]);
-  assert.strictEqual(c.q3.global, 1113485.51); assert.strictEqual(c.q3.unitario, 2123.23);
-  assert.strictEqual(Math.round(c.q4.reduce((s, r) => s + r.c41, 0) * 100) / 100, c.q3.global);
+  assert.strictEqual(c.q3.global, 1113486.57); assert.strictEqual(c.q3.unitario, 2123.23);
+  // com projetos e emolumentos do Salaro registrado: custo global 1.118.736,57 e a Residência 4 com 168.257,98
+  const d2 = salaro(); d2.custos = { projArquitetonico: 1500, projEstrutural: 1500, emolumentos: 2250 };
+  const c2 = F.nbrCalcular(d2);
+  assert.strictEqual(c2.q3.global, 1118736.57); assert.strictEqual(c2.q4[3].c41, 168257.98); assert.strictEqual(c2.q4[6].c41, 161433.69);
+  assert.ok(Math.abs(Math.round(c.q4.reduce((s, r) => s + r.c41, 0) * 100) / 100 - c.q3.global) < 0.1);
   assert.strictEqual(c.temSub, false); assert.strictEqual(c.q4[0].c43, undefined);
   assert.deepStrictEqual([c.T4.c50, c.T4.c51, c.T4.c52], [7, 0, 7]);
 });
@@ -99,12 +104,12 @@ teste("a ficha usa as mesmas contas (coeficiente, área total, custo)", () => {
   const conj = { area_terreno: { valor: 579.2 }, area_comum_real: { valor: 318.21 }, cub_valor: { valor: 2123.23 }, area_coberta_terreo: { valor: 256.85 }, area_coberta_superior: { valor: 251.67 } };
   const sug = { conj, unidades: areas.map((a, i) => ({ chave: `residencia ${i + 1}`, campos: { unidade_designacao: { valor: `Residência ${i + 1}` }, unidade_area_coberta_padrao: { valor: a } } })) };
   const m = F.fcMontar({ ficha: {}, sugestoes: sug, modeloId: "incorporacao" });
-  assert.strictEqual(m.unidades[3].campos.unidade_coeficiente.valor, 0.15041);
+  assert.strictEqual(m.unidades[3].campos.unidade_coeficiente.valor, 0.15040);
   assert.strictEqual(m.unidades[0].campos.unidade_area_total.valor, 116.62);
   assert.strictEqual(m.conj.area_equivalente_global.valor, 524.43);
-  assert.strictEqual(m.conj.custo_global.valor, 1113485.51);
+  assert.strictEqual(m.conj.custo_global.valor, 1113486.57);
   assert.strictEqual(m.conj.total_folhas_nbr.valor, 10);
-  assert.strictEqual(Math.round(m.unidades.reduce((s, u) => s + u.campos.unidade_custo.valor, 0) * 100) / 100, 1113485.51);
+  assert.ok(Math.abs(m.unidades.reduce((s, u) => s + u.campos.unidade_custo.valor, 0) - 1113486.57) < 0.1);
 });
 
 for (const [nome, fn] of testes) {

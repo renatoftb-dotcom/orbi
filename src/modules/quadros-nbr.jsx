@@ -102,24 +102,36 @@ function nbrCalcular(d) {
     r.c30 = nbrR(r.c24 + r.c29, 2);
     return r;
   });
-  // coeficiente (31) em 5 casas, somando exatamente 1,00000
+  // coeficiente (31) em 5 casas, como no pacote registrado do Salaro: arredonda e
+  // a sobra para fechar 1,00000 vai para a unidade de maior coeficiente
   const s30 = q2.reduce((s, r, i) => s + r.c30 * k[i], 0);
   let ajustados = [];
+  const prop = q2.map((r) => (s30 > 0 ? r.c30 / s30 : 0));
   if (s30 > 0) {
-    const raw = q2.map((r) => (r.c30 / s30) * 1e5);
-    const { v, sobra } = nbrDistribuir(raw, k, 1e5);
-    q2.forEach((r, i) => { r.c31 = v[i] / 1e5; if (v[i] !== Math.round(raw[i])) ajustados.push(r.nome); });
-    if (sobra) avisos.push("Os coeficientes não fecharam em 1,00000 com unidades idênticas agrupadas; separe as unidades.");
+    const v = prop.map((p) => Math.round(p * 1e5));
+    const diff = 1e5 - v.reduce((t, x, i) => t + x * k[i], 0);
+    if (diff) {
+      let iMaior = 0; prop.forEach((p, i) => { if (p > prop[iMaior] + 1e-12) iMaior = i; });
+      if (diff % k[iMaior] === 0) { v[iMaior] += diff / k[iMaior]; ajustados.push(`${q2[iMaior].nome} (${diff > 0 ? "+" : "−"}${nbrN(Math.abs(diff) / 1e5, 5)})`); }
+      else avisos.push("Os coeficientes não fecham em 1,00000: a unidade de maior coeficiente tem unidades idênticas agrupadas; separe-as.");
+    }
+    q2.forEach((r, i) => { r.c31 = v[i] / 1e5; });
   } else q2.forEach((r) => { r.c31 = 0; });
-  const pc = q2.map((r) => r.c31);
-  const c32 = nbrRatear(T1.c12, pc, k, 2), c33 = nbrRatear(T1.c13, pc, k, 2), c34 = nbrRatear(T1.c14, pc, k, 2);
+  // colunas 32 a 38: a proporção exata × o total do Quadro I (como na planilha da NBR);
+  // os totais são os do Quadro I (a soma das células arredondadas pode diferir em centavos)
+  const raw = q2.map((r, i) => ({ c32: prop[i] * T1.c12, c33: prop[i] * T1.c13, c34: prop[i] * T1.c14 }));
   q2.forEach((r, i) => {
-    r.c32 = c32[i]; r.c33 = c33[i]; r.c34 = c34[i];
-    r.c35 = nbrR(r.c32 + r.c33, 2); r.c36 = nbrR(r.c32 + r.c34, 2);
-    r.c37 = nbrR(r.c23 + r.c28 + r.c35, 2); r.c38 = nbrR(r.c30 + r.c36, 2);
+    const x = raw[i];
+    r.c32 = nbrR(x.c32, 2); r.c33 = nbrR(x.c33, 2); r.c34 = nbrR(x.c34, 2);
+    x.c35 = x.c32 + x.c33; x.c36 = x.c32 + x.c34; x.c37 = r.c23 + r.c28 + x.c35; x.c38 = r.c30 + x.c36;
+    r.c35 = nbrR(x.c35, 2); r.c36 = nbrR(x.c36, 2); r.c37 = nbrR(x.c37, 2); r.c38 = nbrR(x.c38, 2);
   });
   const T2 = { qtd: k.reduce((s, x) => s + x, 0) };
-  for (let c = 20; c <= 38; c++) T2["c" + c] = c === 31 ? nbrR(q2.reduce((s, r, i) => s + r.c31 * k[i], 0), 5) : sk(q2.map((r) => r["c" + c]));
+  for (let c = 20; c <= 38; c++) {
+    if (c === 31) T2.c31 = nbrR(q2.reduce((s, r, i) => s + r.c31 * k[i], 0), 5);
+    else if (c >= 32) T2["c" + c] = nbrR(raw.reduce((s, x, i) => s + x["c" + c] * k[i], 0), 2);
+    else T2["c" + c] = sk(q2.map((r) => r["c" + c]));
+  }
   const temNaoProp = q2.some((r) => r.c25 || r.c26);
   // ── Quadro III (custos)
   const C = D.custos || {};
@@ -130,7 +142,9 @@ function nbrCalcular(d) {
   q3.p41 = pct(q3.a41, q3.a43); q3.p42 = nbrR(100 - q3.p41, 2); q3.p44 = pct(q3.a44, q3.a46); q3.p45 = nbrR(100 - q3.p44, 2);
   const inc = D.modeloId !== "instituicao";
   if (!cub && inc) falta("CUB do mês (valor por m², sindicato e mês)");
-  q3.basico = nbrR(q3.a46 * cub, 2);
+  // como a planilha: 4.6 sai impresso com 2 casas, mas a conta usa a área sem arredondar
+  const eqExata = q1.reduce((s, r) => s + (r.c2 + r.c3 * F + r.c7 + r.c8 * F + r.c12 + r.c13 * F) * r.qtd, 0);
+  q3.basico = nbrR(eqExata * cub, 2);
   q3.pctMat = Number(C.pctMateriais) > 0 ? Number(C.pctMateriais) : 75;
   q3.materiais = nbrR(q3.basico * q3.pctMat / 100, 2); q3.maoDeObra = nbrR(q3.basico - q3.materiais, 2);
   const n = (x) => nbrR(Number(x) || 0, 2);
@@ -142,21 +156,22 @@ function nbrCalcular(d) {
   q3.subtotal2 = nbrR(q3.subtotal1 + q3.emolumentos + Object.values(q3.proj).reduce((s, x) => s + x, 0), 2);
   q3.remConstrutor = n(C.remConstrutor); q3.remIncorporador = n(C.remIncorporador);
   q3.global = nbrR(q3.subtotal2 + q3.remConstrutor + q3.remIncorporador, 2);
-  q3.unitario = q3.a46 > 0 ? nbrR(q3.global / q3.a46, 2) : 0;
+  q3.unitario = eqExata > 0 ? nbrR(q3.global / eqExata, 2) : 0;
   // ── Quadro IV A (custo por unidade e rerrateio de sub-rogação)
   const temSub = q2.some((r) => r.sub > 0);
-  const c41 = nbrRatear(q3.global, pc, k, 2);
+  const c41 = q2.map((r) => nbrR(r.c31 * q3.global, 2));
   const naoSub = q2.map((r) => Math.max(0, r.qtd - Math.min(r.sub, r.qtd)));
   const q4 = q2.map((r, i) => ({ chave: r.chave, nome: r.nome, c40: r.c38, c41: c41[i], c42: r.c31, c50: r.qtd, c51: Math.min(r.sub, r.qtd), c52: naoSub[i] }));
   if (temSub) {
     const pesos = q2.map((r) => r.c38);
     const s = pesos.reduce((t, p, i) => t + p * naoSub[i], 0);
-    const raw = pesos.map((p, i) => (naoSub[i] && s > 0 ? (p / s) * 1e5 : 0));
     const kk = naoSub.map((x) => Math.max(1, x));
-    const { v } = nbrDistribuir(raw, kk, 1e5);
-    const c44 = v.map((x, i) => (naoSub[i] ? x / 1e5 : 0));
+    const idx = pesos.map((_, i) => i).filter((i) => naoSub[i] > 0);   // só as que suportam o custo
+    const { v: vv } = nbrDistribuir(idx.map((i) => (s > 0 ? (pesos[i] / s) * 1e5 : 0)), idx.map((i) => naoSub[i]), 1e5);
+    const c44 = pesos.map(() => 0); idx.forEach((i, j) => { c44[i] = vv[j] / 1e5; });
     const sub48 = q2.reduce((t, r, i) => t + r.c37 * q4[i].c51, 0);
-    const p45 = nbrRatear(T2.c38, c44, kk, 2), p46 = nbrRatear(q3.global, c44, kk, 2), p49 = nbrRatear(sub48, c44, kk, 2);
+    const soSuportam = (total) => { const out = pesos.map(() => 0); const v = nbrRatear(total, idx.map((i) => c44[i]), idx.map((i) => naoSub[i]), 2); idx.forEach((i, j) => { out[i] = v[j]; }); return out; };
+    const p45 = soSuportam(T2.c38), p46 = soSuportam(q3.global), p49 = soSuportam(sub48);
     q4.forEach((r, i) => {
       r.c43 = naoSub[i] ? nbrR(q2[i].c31 * naoSub[i] / q2[i].qtd, 5) : 0;
       r.c44 = c44[i]; r.c45 = naoSub[i] ? p45[i] : 0; r.c46 = naoSub[i] ? p46[i] : 0; r.c47 = nbrR(r.c46 - r.c41, 2);
@@ -174,7 +189,7 @@ function nbrCalcular(d) {
   // ── conferência
   const conf = [];
   const ok = (texto, bom) => conf.push({ texto, ok: !!bom });
-  if (q2.length) ok(`Coeficientes (coluna 31) somam ${nbrN(T2.c31, 5)}${ajustados.length ? ` — ajuste de 0,00001 em ${ajustados.join(", ")}` : ""}.`, Math.abs(T2.c31 - 1) < 1e-9);
+  if (q2.length) ok(`Coeficientes (coluna 31) somam ${nbrN(T2.c31, 5)}${ajustados.length ? ` — ajuste na unidade de maior coeficiente: ${ajustados.join(", ")}` : ""}.`, Math.abs(T2.c31 - 1) < 1e-9);
   const iguais = [["c20", "c2"], ["c21", "c3"], ["c22", "c4"], ["c25", "c7"], ["c26", "c8"], ["c27", "c9"], ["c32", "c12"], ["c33", "c13"], ["c34", "c14"], ["c37", "c17"], ["c38", "c18"]]
     .every(([a, b]) => Math.abs(T2[a] - T1[b]) < 0.005);
   ok(iguais ? "Os totais dos Quadros I e II são iguais." : "Os totais dos Quadros I e II não fecham.", iguais);
@@ -186,7 +201,7 @@ function nbrCalcular(d) {
     ok(Math.abs(proj - D.terreno) < 0.005 ? "Térreo + área comum = área do terreno." : `Térreo + área comum dá ${nbrN(proj)} m², e o terreno tem ${nbrN(D.terreno)} m² (confira se todo o terreno foi distribuído).`, Math.abs(proj - D.terreno) < 0.005);
   } else falta("área do terreno");
   if (cub && inc) ok(`Custo global (${nbrN(q3.global)}) = custo básico + adicionais + emolumentos + projetos + remunerações.`,
-    Math.abs(q3.global - (q3.subtotal2 + q3.remConstrutor + q3.remIncorporador)) < 0.005 && Math.abs(T4.c41 - q3.global) < 0.005);
+    Math.abs(q3.global - (q3.subtotal2 + q3.remConstrutor + q3.remIncorporador)) < 0.005 && Math.abs(T4.c41 - q3.global) < 0.1);
   const t = (v, rot) => { if (!String(v || "").trim()) falta(rot); };
   const E = D.emp || {}, I = D.incorporador || {}, RT = D.rt || {}, AS = D.assinatura || {};
   t(E.nome, "nome do empreendimento"); t(E.endereco, "endereço do imóvel"); t(E.alvara, "número do alvará"); t(E.alvaraData, "data de aprovação do projeto");
