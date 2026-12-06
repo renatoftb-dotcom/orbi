@@ -48,7 +48,13 @@ teste("sugestões: projeto, cadastro do cliente (mesmo CNPJ) e escritório", () 
   assert.strictEqual(s.conj.area_terreno.valor, 238.39);
   assert.strictEqual(s.conj.pessoa_tipo.valor, "pessoa_juridica");
   assert.strictEqual(s.conj.pessoa_endereco.fonte, "cadastro");
-  assert.strictEqual(s.conj.cidade_assinatura.valor, "Cidade Escritório/SP");
+  // assina-se na cidade do imóvel (a do escritório só quando o imóvel não tem cidade)
+  assert.strictEqual(s.conj.cidade_assinatura.valor, s.conj.cidade_uf.valor);
+  assert.notStrictEqual(s.conj.cidade_uf.valor, "Cidade Escritório/SP");
+  assert.strictEqual(s.conj.cidade_assinatura.valor, "Cidade Exemplo/SP");
+  const pSem = { ...projeto, conjunto: { ...projeto.conjunto, cidade: "", uf: "" } };
+  const semCidade = F.fcSugestoes({ doc: { ...doc, itens: doc.itens.map((i) => (i.id === "g1" ? { ...i, projeto: pSem } : i)) }, alvo: "g1", modeloId: "instituicao", cliente, escritorio });
+  assert.strictEqual(semCidade.conj.cidade_assinatura.valor, "Cidade Escritório/SP");
   assert.strictEqual(s.conj.destinacao_empreendimento.valor, "comercial");
   assert.strictEqual(s.unidades.length, 4);
   // outro dono: o endereço do cliente não entra

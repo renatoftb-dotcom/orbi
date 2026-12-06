@@ -14,6 +14,8 @@
 
 // ── Quadros NBR: parte pura ────────────────────────────────────
 const NBR_FATOR = 0.05;        // área descoberta → área equivalente de custo padrão (como na planilha do escritório)
+// sem valor na ficha, projetos e impostos saem como % do custo da obra (1º subtotal: custo básico + adicionais)
+const NBR_PCT_PADRAO = { custo_projeto_arquitetonico: 1, custo_projeto_estrutural: 0.5, emolumentos_cartoriais: 1 };
 const NBR_LINHAS = 18;         // linhas de unidade por folha nas tabelas em paisagem
 const nbrR = (x, c) => { const f = Math.pow(10, c); return Math.round((Number(x) || 0) * f + (x >= 0 ? 1e-7 : -1e-7)) / f; };
 // Distribui um total inteiro (centavos, ou 100.000 nos coeficientes) pelos pesos,
@@ -151,8 +153,9 @@ function nbrCalcular(d) {
   q3.ad = { fundacoes: n(C.fundacoes), elevadores: n(C.elevadores), equipamentos: n(C.equipamentos), playground: n(C.playground), urbanizacao: n(C.urbanizacao),
     recreacao: n(C.recreacao), ajardinamento: n(C.ajardinamento), instalacaoCondominio: n(C.instalacaoCondominio), outrasObras: n(C.outrasObras), outrosServicos: n(C.outrosServicos) };
   q3.subtotal1 = nbrR(q3.basico + Object.values(q3.ad).reduce((s, x) => s + x, 0), 2);
-  q3.emolumentos = n(C.emolumentos);
-  q3.proj = { arquitetonico: n(C.projArquitetonico), estrutural: n(C.projEstrutural), instalacoes: n(C.projInstalacoes), especiais: n(C.projEspeciais) };
+  const pctDe = (v, id) => (v != null && v !== "" ? n(v) : nbrR(q3.subtotal1 * NBR_PCT_PADRAO[id] / 100, 2));
+  q3.emolumentos = pctDe(C.emolumentos, "emolumentos_cartoriais");
+  q3.proj = { arquitetonico: pctDe(C.projArquitetonico, "custo_projeto_arquitetonico"), estrutural: pctDe(C.projEstrutural, "custo_projeto_estrutural"), instalacoes: n(C.projInstalacoes), especiais: n(C.projEspeciais) };
   q3.subtotal2 = nbrR(q3.subtotal1 + q3.emolumentos + Object.values(q3.proj).reduce((s, x) => s + x, 0), 2);
   q3.remConstrutor = n(C.remConstrutor); q3.remIncorporador = n(C.remIncorporador);
   q3.global = nbrR(q3.subtotal2 + q3.remConstrutor + q3.remIncorporador, 2);

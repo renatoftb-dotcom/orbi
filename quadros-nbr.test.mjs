@@ -47,11 +47,16 @@ teste("Quadro II igual ao registrado: coeficientes somam 1,00000 com a sobra na 
 });
 
 teste("Quadro III e IV A: custo básico pela área impressa, custo por unidade fecha no centavo, sem sub-rogação as colunas 43 a 49 ficam vazias", () => {
-  const c = F.nbrCalcular(salaro());
+  const d0 = salaro(); d0.custos = { ...(d0.custos || {}), projArquitetonico: 0, projEstrutural: 0, emolumentos: 0 };
+  const c = F.nbrCalcular(d0);
   assert.strictEqual(c.q3.basico, 1113486.57);                 // 524,4305 × 2.123,23, como a planilha registrada
   assert.deepStrictEqual([c.q3.p41, c.q3.p42, c.q3.p44, c.q3.p45], [61.51, 38.49, 96.97, 3.03]);
   assert.strictEqual(c.q3.global, 1113486.57); assert.strictEqual(c.q3.unitario, 2123.23);
   // com projetos e emolumentos do Salaro registrado: custo global 1.118.736,57 e a Residência 4 com 168.257,98
+  // sem valor na ficha: arquitetônico 1%, estrutural 0,5% e impostos 1% do custo da obra (1º subtotal)
+  const cp = F.nbrCalcular(salaro());
+  assert.deepStrictEqual([cp.q3.proj.arquitetonico, cp.q3.proj.estrutural, cp.q3.emolumentos], [11134.87, 5567.43, 11134.87]);
+  assert.strictEqual(cp.q3.subtotal2, Math.round((1113486.57 + 11134.87 + 5567.43 + 11134.87) * 100) / 100);
   const d2 = salaro(); d2.custos = { projArquitetonico: 1500, projEstrutural: 1500, emolumentos: 2250 };
   const c2 = F.nbrCalcular(d2);
   assert.strictEqual(c2.q3.global, 1118736.57); assert.strictEqual(c2.q4[3].c41, 168257.98); assert.strictEqual(c2.q4[6].c41, 161433.69);
@@ -107,9 +112,10 @@ teste("a ficha usa as mesmas contas (coeficiente, área total, custo)", () => {
   assert.strictEqual(m.unidades[3].campos.unidade_coeficiente.valor, 0.15040);
   assert.strictEqual(m.unidades[0].campos.unidade_area_total.valor, 116.62);
   assert.strictEqual(m.conj.area_equivalente_global.valor, 524.43);
-  assert.strictEqual(m.conj.custo_global.valor, 1113486.57);
+  // sem projetos e impostos na ficha: 1% + 0,5% + 1% do custo da obra
+  assert.strictEqual(m.conj.custo_global.valor, 1141323.74);
   assert.strictEqual(m.conj.total_folhas_nbr.valor, 10);
-  assert.ok(Math.abs(m.unidades.reduce((s, u) => s + u.campos.unidade_custo.valor, 0) - 1113486.57) < 0.1);
+  assert.ok(Math.abs(m.unidades.reduce((s, u) => s + u.campos.unidade_custo.valor, 0) - 1141323.74) < 0.1);
 });
 
 for (const [nome, fn] of testes) {

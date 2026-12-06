@@ -16,7 +16,7 @@ const FC_OPCOES = {
   pessoa_tipo: [["pessoa_juridica", "Pessoa jurídica"], ["pessoa_fisica", "Pessoa física"]],
   pessoa_papel: [["proprietario", "Proprietário"], ["incorporador", "Incorporador"], ["procurador", "Procurador"]],
   construcao_averbada: FC_SIM_NAO, tem_permuta: FC_SIM_NAO, tem_patrimonio_afetacao: FC_SIM_NAO, unidade_sub_rogada: FC_SIM_NAO,
-  regime_construcao: [["administracao", "Administração (art. 48)"], ["empreitada", "Empreitada (art. 43)"]],
+  regime_construcao: [["administracao", "Administração (art. 48)"], ["empreitada", "Empreitada (art. 55)"]],
   destinacao_empreendimento: FC_DESTINACAO, unidade_destinacao: FC_DESTINACAO,
   forma_instrumento: [["escritura_publica", "Escritura pública"], ["instrumento_particular", "Instrumento particular"]],
   padrao_acabamento: [["Baixo", "Baixo"], ["Normal", "Normal"], ["Alto", "Alto"]],
@@ -174,6 +174,8 @@ function fcSugestoes({ doc, alvo, modeloId, cliente, escritorio }) {
   poe("pessoa_papel", modeloId === "incorporacao" ? "incorporador" : "proprietario", "modelo");
   if (S.pessoa_nome) poe("proprietarios_quantidade", 1, S.pessoa_nome.fonte);
   const es = escritorio || {};
+  // assina-se na cidade do imóvel; sem ela, na do escritório
+  if (S.cidade_uf && fcTem(S.cidade_uf.valor)) poe("cidade_assinatura", S.cidade_uf.valor, S.cidade_uf.fonte);
   poe("cidade_assinatura", [es.cidade, es.estado].filter(Boolean).join("/"), "escritorio");
   const dest = S.destinacao_empreendimento && S.destinacao_empreendimento.valor;
   const us = unidades.map((u) => {

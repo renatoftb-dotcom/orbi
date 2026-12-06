@@ -12,7 +12,7 @@ const F = new Function(
   + pedaco("ficha-condominio.jsx", "// ── Ficha: parte pura", "// ── Ficha: fim da parte pura")
   + pedaco("quadros-nbr.jsx", "// ── Quadros NBR: parte pura", "// ── Quadros NBR: fim da parte pura")
   + pedaco("dados-pecas.jsx", "// ── Dados para as peças: parte pura", "// ── Dados para as peças: fim da parte pura")
-  + "\nreturn { fcMontar, fcConferir, dpPerguntas, dpParaGravar, dpCategoriaDoCub, dpSugerirProjetoPadrao, dpMesParaData, dpMemorialIds, dpDuvidas, dpUf, DP_MEMORIAL_PADRAO };")();
+  + "\nreturn { fcMontar, fcConferir, dpPerguntas, dpParaGravar, dpCategoriaDoCub, dpSugerirProjetoPadrao, dpMesParaData, dpMemorialIds, dpDuvidas, dpUf, DP_MEMORIAL_PADRAO, dpProjetoPadraoComPadrao };")();
 
 const testes = []; let falhas = 0;
 const teste = (n, fn) => testes.push([n, fn]);
@@ -31,9 +31,9 @@ teste("pergunta só as decisões, o que falta dos documentos e o memorial; conta
   const P = F.dpPerguntas({ montado: m, conf: F.fcConferir(m, "incorporacao"), modeloId: "incorporacao", leitura: null });
   assert.deepStrictEqual(P.decisoes.map((d) => d.id), ["nome_empreendimento", "regime_construcao", "tem_patrimonio_afetacao", "tem_permuta", "prazo_carencia", "padrao_acabamento",
     "projeto_padrao_nbr", "cub_valor", "custo_projeto_arquitetonico", "custo_projeto_estrutural", "emolumentos_cartoriais", "cidade_assinatura", "data_assinatura", "ata_hora"]);
-  // sem resposta: nome, regime, afetação, permuta, padrão, projeto-padrão, CUB, cidade, data (carência, custos e horário têm padrão)
+  // sem resposta: nome, regime, afetação, permuta, padrão, projeto-padrão, CUB, projetos e impostos (sem CUB não dá para calcular), cidade
   assert.deepStrictEqual(P.decisoes.filter((d) => !d.ok).map((d) => d.id), ["nome_empreendimento", "regime_construcao", "tem_patrimonio_afetacao", "tem_permuta", "padrao_acabamento",
-    "projeto_padrao_nbr", "cub_valor", "cidade_assinatura", "data_assinatura"]);
+    "projeto_padrao_nbr", "cub_valor", "custo_projeto_arquitetonico", "custo_projeto_estrutural", "emolumentos_cartoriais", "cidade_assinatura"]);   // a data vem sugerida (hoje); projetos e impostos esperam o CUB
   // o que falta dos documentos não repete decisão nem memorial
   assert.ok(!P.faltam.some((f) => /^(cub_|md_|regime|padrao_acabamento|projeto_padrao)/.test(f.id)), P.faltam.map((f) => f.id).join(","));
   assert.ok(P.faltam.some((f) => f.id === "pessoa_estado_civil" || f.id === "pessoa_endereco"));
@@ -69,6 +69,10 @@ teste("projeto-padrão sugerido, CUB pela categoria do coletor, mês e UF", () =
   assert.deepStrictEqual(F.dpCategoriaDoCub("PP-4-N"), ["PP-4", "Normal"]);
   assert.deepStrictEqual(F.dpCategoriaDoCub("R16-A"), ["R-16", "Alto"]);
   assert.strictEqual(F.dpCategoriaDoCub("xx"), null);
+  // trocar o padrão mantém a tipologia escolhida
+  assert.strictEqual(F.dpProjetoPadraoComPadrao("R8-N", "Baixo", "R1-B"), "R8-B");
+  assert.strictEqual(F.dpProjetoPadraoComPadrao("R16-N", "Baixo", "R1-B"), "R1-B");   // não há R16-B
+  assert.strictEqual(F.dpProjetoPadraoComPadrao("", "Alto", "R1-A"), "R1-A");
   assert.strictEqual(F.dpMesParaData("2026-08-01"), "01/08/2026"); assert.strictEqual(F.dpMesParaData("8/2026"), "01/08/2026");
   assert.strictEqual(F.dpUf("Ourinhos/SP"), "SP"); assert.strictEqual(F.dpUf("Ourinhos SP"), "SP");
 });
@@ -98,6 +102,15 @@ teste("o nome lido dos documentos ainda precisa ser confirmado (pode ser o lotea
   assert.strictEqual(P.decisoes.find((d) => d.id === "nome_empreendimento").ok, false);
   const m2 = cristiane({ nome_empreendimento: { valor: "Condomínio Exemplo", fonte: "voce" } });
   assert.strictEqual(F.dpPerguntas({ montado: m2, conf: F.fcConferir(m2, "incorporacao"), modeloId: "incorporacao", leitura: null }).decisoes.find((d) => d.id === "nome_empreendimento").ok, true);
+});
+
+teste("permuta com Sim só fica respondida com ao menos uma unidade escolhida", () => {
+  const ok = (m) => F.dpPerguntas({ montado: m, conf: F.fcConferir(m, "incorporacao"), modeloId: "incorporacao", leitura: null }).decisoes.find((d) => d.id === "tem_permuta").ok;
+  assert.strictEqual(ok(cristiane({ tem_permuta: v("nao") })), true);
+  const m = cristiane({ tem_permuta: v("sim") });
+  assert.strictEqual(ok(m), false);
+  m.unidades[1].campos.unidade_sub_rogada = v("sim");
+  assert.strictEqual(ok(m), true);
 });
 
 teste("a qualificação do titular é pedida pelo tipo de pessoa", () => {
