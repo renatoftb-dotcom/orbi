@@ -143,8 +143,14 @@ teste("incorporação: Residencial Salaro igual ao pacote registrado (unidade 4,
     "de acordo com a lei de zoneamento e de uso e ocupação do solo do Município", "o alvará de funcionamento e as demais licenças", "Os contratos de venda, locação ou cessão das unidades deverão mencionar",
     "Não é permitida a permanência de veículos de carga", "bem como de seus clientes e visitantes", "somente poderão ser mantidos nas unidades com as licenças"].forEach((f) => assert.ok(convG.includes(f), f));
   assert.ok(!convG.includes("Crianças menores") && !convG.includes("{{"));
-  const convI = F.pcPacote("instituicao", F.pcContexto(montar({ ...completo, destinacao_usos: "comercial,armazenagem" }), "instituicao")).find((x) => x.id === "convencao_instituicao").texto;
+  const pI = F.pcPacote("instituicao", F.pcContexto(montar({ ...completo, destinacao_usos: "comercial,armazenagem", md_incendio: "Sistema conforme o projeto aprovado pelo Corpo de Bombeiros" }), "instituicao"));
+  const convI = pI.find((x) => x.id === "convencao_instituicao").texto;
   assert.ok(convI.includes("destinação comercial, de prestação de serviços, de armazenagem e de logística") && convI.includes("lei de zoneamento"));
+  // instituição de galpões: regras de uso na convenção, mesma destinação no instrumento, incêndio sem repetir
+  assert.ok(convI.includes("Art. 9º-A. Do uso das unidades e das áreas comuns") && convI.includes("veículos de carga") && !convI.includes("{{"));
+  assert.ok(pI.find((x) => x.id === "instrumento_instituicao").texto.includes("As unidades autônomas destinam-se a uso comercial, de prestação de serviços, de armazenagem e de logística, nelas podendo"));
+  const memI = pI.find((x) => x.id === "memorial_descritivo_geral_instituicao").texto;
+  assert.strictEqual((memI.match(/Corpo de Bombeiros/g) || []).length, 1);
 });
 
 teste("por extenso: quantidades no feminino e valores em reais", () => {

@@ -122,6 +122,7 @@ const EP_PEDIDO_DOCS = [
   { chave: "vintenaria", ids: ["certidao_filiacao_vintenaria"], rotulo: "Certidão de filiação vintenária", para: "histórico vintenário dos títulos de domínio", modelos: ["incorporacao"], campos: ["historico_vintenario_atos", "certidao_vintenaria_ref"] },
   { chave: "vintenaria", ids: ["certidao_filiacao_vintenaria"], rotulo: "Matrículas anteriores ou certidão vintenária", para: "histórico dos últimos 20 anos", opcional: "se a matrícula atual tiver menos de 20 anos", modelos: ["instituicao"] },
   { chave: "procuracao", ids: ["procuracao"], rotulo: "Procuração", para: "quando alguém assina por procuração", opcional: "se houver" },
+  { chave: "avcb", ids: ["avcb"], rotulo: "AVCB ou CLCB do Corpo de Bombeiros", para: "prevenção de incêndio no memorial descritivo", opcional: "se houver", soNaoResidencial: true },
 ];
 const EP_PERGUNTAS = {
   incorporacao: [
@@ -136,7 +137,7 @@ const EP_PERGUNTAS = {
 };
 // os nomes dos documentos extras na leitura (a IA pede de novo por esse nome)
 const EP_NOME_LEITURA = { art_rrt: "RRT", docs_titular_pj: "TITULAR", docs_titular_pf: "PESSOA", procuracao: "PROCURACAO", habite_se: "HABITESE",
-  cnd_obra_rfb: "CNO", titulo_aquisitivo: "ESCRITURA", certidao_filiacao_vintenaria: "VINTENARIA" };
+  cnd_obra_rfb: "CNO", titulo_aquisitivo: "ESCRITURA", certidao_filiacao_vintenaria: "VINTENARIA", avcb: "AVCB" };
 const epTem = (v) => v != null && String(v).trim() !== "";
 function epIdDoArquivo(e, a) {
   const pelo = epClassificar(a && a.nome).modeloId;
@@ -152,7 +153,9 @@ function epPedidoParaPecas(item, modelo, conj) {
   es.forEach((e) => (e.arquivos || []).forEach((a) => { recebidos.add(epIdDoArquivo(e, a)); recebidos.add(epClassificar(a.nome).modeloId); }));
   const C = conj || {};
   const valor = (k) => (C[k] && typeof C[k] === "object" && "valor" in C[k] ? C[k].valor : C[k]);
-  const docs = EP_PEDIDO_DOCS.filter((d) => !d.modelos || d.modelos.includes(modelo)).map((d) => {
+  const dest = String(valor("destinacao_empreendimento") || ""), usos = String(valor("destinacao_usos") || "");
+  const naoResidencial = valor("tipo_edificacao") === "galpoes" || /comerc|industr|misto|armaz/.test(dest + " " + usos);
+  const docs = EP_PEDIDO_DOCS.filter((d) => (!d.modelos || d.modelos.includes(modelo)) && (!d.soNaoResidencial || naoResidencial)).map((d) => {
     const ok = d.ids.some((id) => recebidos.has(id));
     return { ...d, ok, suprido: !ok && !!(d.campos && d.campos.length) && d.campos.every((k) => epTem(valor(k))) };
   });
@@ -179,7 +182,7 @@ function epTextoDoQueFalta(ped) {
 }
 // os documentos extras para a leitura (RRT, titular, escritura…): os mais úteis primeiro, até 8 e ~12 MB
 function epOutrosParaLeitura(item, limiteBytes) {
-  const ordem = ["art_rrt", "docs_titular_pj", "docs_titular_pf", "procuracao", "habite_se", "cnd_obra_rfb", "titulo_aquisitivo", "certidao_filiacao_vintenaria"];
+  const ordem = ["art_rrt", "docs_titular_pj", "docs_titular_pf", "procuracao", "habite_se", "cnd_obra_rfb", "titulo_aquisitivo", "certidao_filiacao_vintenaria", "avcb"];
   const lista = [];
   ((item && item.entradas) || []).forEach((e) => (e.arquivos || []).forEach((a) => {
     const id = epIdDoArquivo(e, a);
@@ -217,8 +220,8 @@ function epSepararFaltas(faltam, campos) {
 // Os documentos da pasta para a leitura, pelo tipo: o projeto, o alvará e a
 // matrícula mais recentes e, dos demais, até alguns arquivos de cada tipo
 const EP_TIPO_LEITURA = { projeto_aprovado: "projeto", matricula_atualizada: "matricula", alvara_construcao: "alvara", art_rrt: "rrt", docs_titular_pj: "titular",
-  docs_titular_pf: "titular", procuracao: "titular", habite_se: "habite", cnd_obra_rfb: "cno", titulo_aquisitivo: "escritura", certidao_filiacao_vintenaria: "vintenaria" };
-const EP_MAX_POR_TIPO = { projeto: 1, alvara: 1, matricula: 3, rrt: 3, titular: 6, habite: 1, cno: 2, escritura: 2, vintenaria: 3 };
+  docs_titular_pf: "titular", procuracao: "titular", habite_se: "habite", cnd_obra_rfb: "cno", titulo_aquisitivo: "escritura", certidao_filiacao_vintenaria: "vintenaria", avcb: "avcb" };
+const EP_MAX_POR_TIPO = { projeto: 1, alvara: 1, matricula: 3, rrt: 3, titular: 6, habite: 1, cno: 2, escritura: 2, vintenaria: 3, avcb: 1 };
 function epDocsParaLeitura(item, limiteBytes) {
   const lim = limiteBytes || 9.5 * 1024 * 1024;
   const todos = [];

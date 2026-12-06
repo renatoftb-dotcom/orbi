@@ -55,6 +55,7 @@ const LC_ONDE = {
   registro_aquisicao: "matrícula: o registro (R.n/matrícula) que transmitiu o imóvel ao titular atual e a data por extenso (ex.: R.3/12.345, de 07 de dezembro de 2023)",
   descricao_condominio: "projeto (implantação e plantas): um parágrafo que descreve o condomínio — quantas unidades e de que tipo, pavimentos de cada uma, os ambientes de cada pavimento (diga quais unidades diferem), as vagas e o acesso; frases completas, sem inventar",
   partes_comuns: "implantação e quadro de áreas: o que é de uso comum, numa frase que completa 'PARTES COMUNS, que serão, além daquelas definidas no artigo 3º da Lei nº 4.591/64:' — acessos, a área comum com o piso e a metragem, as vagas nela demarcadas (se houver), a infraestrutura externa; termine com 'e ainda tudo o mais que por sua natureza ou destino seja de uso e propriedade comum.' Só o que está desenhado ou escrito no projeto: 'entrada' ou 'acesso' é abertura, não portão — não cite portões, guaritas, interfones, lixeiras ou pavimentação que não estejam indicados; a calçada (passeio público) fica fora do lote e não é parte comum",
+  md_incendio: "AVCB/CLCB ou projeto dos Bombeiros: as medidas de segurança contra incêndio exigidas (extintores, sinalização, iluminação de emergência, hidrantes, chuveiros automáticos, alarme), numa frase, sem número de processo",
   md_esquadrias: "tabela de esquadrias: as janelas e portas das unidades como a tabela indica (tipo, material, vidro, medidas); não inclua portões nem acessos do lote",
   md_areas_externas: "implantação: só o que está indicado nas áreas comuns descobertas (pisos, áreas permeáveis, muros); não deduza portões, guaritas ou equipamentos de 'entrada' ou 'acesso'; a calçada pública não entra",
   md_laje_piso: "cortes e memorial: laje entre pavimentos, se houver", md_escada: "cortes e memorial: estrutura e revestimento da escada, se houver",
@@ -230,11 +231,13 @@ const LC_TIPOS_DOC = {
   // a vintenária dá o histórico dos títulos (a narrativa da peça)
   // da escritura vale só a qualificação do comprador (o titular atual); os vendedores são titulares anteriores
   escritura: { rotulo: "escritura de aquisição do terreno (titulares anteriores, cadeia dominial; o comprador é o titular atual)", ids: ["pessoa_qualificacao", "pessoa_endereco", "pessoa_natureza_juridica", "pessoa_nacionalidade", "pessoa_estado_civil", "pessoa_regime_bens", "pessoa_profissao", "pessoa_rg", "pessoa_feminino", "conjuge_nome", "conjuge_cpf"], rapido: true },
+  // AVCB/CLCB: as medidas de segurança contra incêndio exigidas (vão para o memorial)
+  avcb: { rotulo: "AVCB ou CLCB do Corpo de Bombeiros", ids: ["md_incendio"], rapido: true },
   vintenaria: { rotulo: "certidão vintenária / matrículas anteriores (cadeia dominial)", ids: ["historico_vintenario_atos", "certidao_vintenaria_ref"] },
 };
 // o documento do catálogo → o tipo da leitura
 const LC_TIPO_DO_CATALOGO = { projeto_aprovado: "projeto", matricula_atualizada: "matricula", alvara_construcao: "alvara", art_rrt: "rrt", docs_titular_pj: "titular",
-  docs_titular_pf: "titular", procuracao: "titular", habite_se: "habite", cnd_obra_rfb: "cno", titulo_aquisitivo: "escritura", certidao_filiacao_vintenaria: "vintenaria" };
+  docs_titular_pf: "titular", procuracao: "titular", habite_se: "habite", cnd_obra_rfb: "cno", titulo_aquisitivo: "escritura", certidao_filiacao_vintenaria: "vintenaria", avcb: "avcb" };
 // de onde vale cada dado (o primeiro que tiver); o resto vai pela ordem padrão
 const LC_ORDEM_PADRAO = ["titular", "rrt", "alvara", "matricula", "habite", "cno", "projeto", "escritura", "vintenaria"];
 const LC_PREFERE = {

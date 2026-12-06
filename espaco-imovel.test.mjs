@@ -108,6 +108,10 @@ teste("gerar peças: pede só os documentos que faltam (incorporação e institu
   assert.deepStrictEqual(inc.faltamDocs.map((d) => d.chave), ["rrt", "titular", "escritura", "vintenaria"]);   // procuração: se houver; vintenária: peça 09
   const ins = F.epPedidoParaPecas(item, "instituicao", {});
   assert.deepStrictEqual(ins.faltamDocs.map((d) => d.chave), ["habite", "cno", "rrt", "titular", "escritura"]);
+  // galpões e comércio: o AVCB/CLCB entra no pedido (opcional); nas casas, não
+  assert.ok(!ins.docs.some((d) => d.chave === "avcb"));
+  const galp = F.epPedidoParaPecas(item, "instituicao", { tipo_edificacao: { valor: "galpoes" } });
+  assert.ok(galp.docs.some((d) => d.chave === "avcb" && d.opcional) && !galp.faltamDocs.some((d) => d.chave === "avcb"));
   const t = F.epTextoDoPedido("Incorporação imobiliária", inc);
   assert.ok(t.startsWith("Para elaborar as peças da incorporação imobiliária, ainda preciso destes documentos"));
   assert.ok(/1\. RRT ou ART/.test(t) && /contrato social/.test(t) && !/1\. Matrícula/.test(t) && /Já recebi: matrícula atualizada/.test(t));
