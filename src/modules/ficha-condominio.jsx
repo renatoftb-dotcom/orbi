@@ -348,8 +348,8 @@ function fcConferir(montado, modeloId) {
     regra("areas_fecham_com_terreno", "alerta", Math.abs(s - ter) <= 0.01 ? "Área privativa + área comum = área do terreno." : `Área privativa + área comum dá ${m2(s)} m², e o terreno tem ${m2(ter)} m². Confira se todo o terreno foi distribuído.`, Math.abs(s - ter) <= 0.01);
   }
   if (modeloId === "instituicao") {
-    regra("construcao_averbada_antes", "alerta", averbada == null ? "A construção está averbada na matrícula (informe em Imóvel e registro)." : averbada === "sim" ? "A construção já está averbada na matrícula." : "A construção ainda não está averbada: o requerimento pede a averbação antes da instituição (com habite-se e CND de obra).", averbada == null ? null : averbada === "sim");
-    if (averbada === "nao") regra("habite_se_e_cnd_obra", "bloqueia", "Para averbar a construção: número do habite-se e do CNO da obra.", !!(v("habite_se_numero") && v("cno_numero")));
+    regra("construcao_averbada_antes", "alerta", averbada == null ? "A construção está averbada na matrícula (informe em Imóvel e registro)." : averbada === "sim" ? "A construção já está averbada na matrícula." : "A construção ainda não está averbada: o requerimento pede a averbação antes da instituição (com habite-se ou ocupe-se e CND de obra).", averbada == null ? null : averbada === "sim");
+    if (averbada === "nao") regra("habite_se_e_cnd_obra", "bloqueia", "Para averbar a construção: número do habite-se (ou ocupe-se) e do CNO da obra.", !!(v("habite_se_numero") && v("cno_numero")));
   }
   const alv = v("alvara_numero");
   if (alv != null) regra("alvara_sem_separador_milhar", "alerta", /\d\.\d{3}/.test(String(alv)) ? "O número do alvará está com ponto de milhar; é número de documento, sem separador." : "O número do alvará está sem separador de milhar.", !/\d\.\d{3}/.test(String(alv)));

@@ -150,6 +150,12 @@ teste("incorporação: Residencial Salaro igual ao pacote registrado (unidade 4,
   assert.ok(convI.includes("Art. 9º-A. Do uso das unidades e das áreas comuns") && convI.includes("veículos de carga") && !convI.includes("{{"));
   assert.ok(pI.find((x) => x.id === "instrumento_instituicao").texto.includes("As unidades autônomas destinam-se a uso comercial, de prestação de serviços, de armazenagem e de logística, nelas podendo"));
   const memI = pI.find((x) => x.id === "memorial_descritivo_geral_instituicao").texto;
+  // galpão: certificado de conclusão de obra (ocupe-se) no lugar do habite-se
+  const pA = F.pcPacote("instituicao", F.pcContexto(montar({ ...completo, construcao_averbada: "nao", destinacao_usos: "comercial,armazenagem", habite_se_numero: "nº 123/2026" }), "instituicao"));
+  const req = pA.find((x) => x.id === "requerimento_averbacao_construcao").texto;
+  assert.ok(req.includes("recebeu o Certificado de Conclusão de Obra (Ocupe-se) nº 123/2026") && !/habite-se/i.test(req));
+  const reqR = F.pcPacote("instituicao", F.pcContexto(montar({ ...completo, construcao_averbada: "nao", destinacao_usos: "residencial", habite_se_numero: "nº 9" }), "instituicao"))[0].texto;
+  assert.ok(reqR.includes("recebeu o habite-se nº 9"));
   assert.strictEqual((memI.match(/Corpo de Bombeiros/g) || []).length, 1);
 });
 

@@ -262,7 +262,8 @@ function nbrDadosDoMontado(montado, modeloId, ler) {
       projInstalacoes: num(C, "custo_projeto_instalacoes"), projEspeciais: num(C, "custo_projetos_especiais"), remConstrutor: num(C, "remuneracao_construtor"), remIncorporador: num(C, "remuneracao_incorporador") },
     emp: { nome: txt("nome_empreendimento"), endereco: txt("endereco_imovel"), cidadeUf: txt("cidade_uf"), cep: txt("cep_imovel"), matricula: txt("matricula_numero"), cartorio: txt("cartorio_ri"),
       alvara: txt("alvara_numero"), alvaraData: nbrData(val(C, "alvara_data")), padrao: txt("padrao_acabamento"), projetoPadrao: txt("projeto_padrao_nbr"), destinacao: txt("destinacao_empreendimento"),
-      vagasTotal, vagasComum, vagasAcessorias: num(C, "vagas_acessorias_unidade"), habiteSe: txt("habite_se_numero") },
+      vagasTotal, vagasComum, vagasAcessorias: num(C, "vagas_acessorias_unidade"), habiteSe: txt("habite_se_numero"),
+      docConclusao: txt("tipo_edificacao") === "galpoes" || /comerc|industr|armaz|misto/.test(txt("destinacao_usos") + " " + txt("destinacao_empreendimento")) ? "Certificado de Conclusão de Obra (Ocupe-se)" : "habite-se" },
     incorporador: { nome: txt("pessoa_nome"), doc: txt("pessoa_cpf_cnpj"), endereco: txt("pessoa_endereco") },
     rt: { nome: txt("rt_nome"), registro: txt("rt_registro"), rrt: txt("rt_rrt_art"), endereco: txt("rt_endereco") },
     assinatura: { cidade: txt("cidade_assinatura"), data: nbrData(val(C, "data_assinatura")) },
@@ -706,7 +707,7 @@ function NbrFolha({ f, c, d, papel, modeloId, ed }) {
           {it("d) explicitação da numeração das unidades autônomas;", nomes)}
           {it("e) pavimentos especiais (pilotis, transição, garagens, comunitários, outros);", E("nbr_pavimentos_especiais", { txt: d.textos.pavEspeciais || `Garagens: ${vagas}. Não há outros pavimentos especiais.`, largo: true }))}
           {it("f) data da aprovação do projeto e repartição competente;", <>{E("alvara_data", { txt: d.emp.alvaraData })}{d.emp.cidadeUf ? ` — Prefeitura Municipal de ${String(d.emp.cidadeUf).split(/[\/-]/)[0].trim()}` : ""}</>)}
-          {it("g) outras indicações.", E("nbr_outras_indicacoes", { txt: d.textos.outrasIndicacoes || `Alvará de construção nº ${d.emp.alvara || ""}${d.emp.habiteSe ? `; habite-se ${d.emp.habiteSe}` : ""}.`, largo: true }))}
+          {it("g) outras indicações.", E("nbr_outras_indicacoes", { txt: d.textos.outrasIndicacoes || `Alvará de construção nº ${d.emp.alvara || ""}${d.emp.habiteSe ? `; ${d.emp.docConclusao || "habite-se"} ${d.emp.habiteSe}` : ""}.`, largo: true }))}
           {it("Total de unidades autônomas e descrição", `${nUn} ${nUn === 1 ? "unidade autônoma" : "unidades autônomas"}, identificadas como ${nomes}.`)}
           {it("Número do alvará", E("alvara_numero", { txt: d.emp.alvara }))}
           {it("Número do projeto/planta", E("numero_projeto_planta", { txt: d.textos.numeroProjeto }))}

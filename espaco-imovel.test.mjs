@@ -112,6 +112,9 @@ teste("gerar peças: pede só os documentos que faltam (incorporação e institu
   assert.ok(!ins.docs.some((d) => d.chave === "avcb"));
   const galp = F.epPedidoParaPecas(item, "instituicao", { tipo_edificacao: { valor: "galpoes" } });
   assert.ok(galp.docs.some((d) => d.chave === "avcb" && d.opcional) && !galp.faltamDocs.some((d) => d.chave === "avcb"));
+  assert.strictEqual(galp.docs.find((d) => d.chave === "habite").rotulo, "Certificado de Conclusão de Obra (Ocupe-se)");
+  assert.strictEqual(ins.docs.find((d) => d.chave === "habite").rotulo, "Habite-se");
+  assert.strictEqual(F.epClassificar("OCUPE-SE GALPAO.pdf").modeloId, "habite_se");
   const t = F.epTextoDoPedido("Incorporação imobiliária", inc);
   assert.ok(t.startsWith("Para elaborar as peças da incorporação imobiliária, ainda preciso destes documentos"));
   assert.ok(/1\. RRT ou ART/.test(t) && /contrato social/.test(t) && !/1\. Matrícula/.test(t) && /Já recebi: matrícula atualizada/.test(t));

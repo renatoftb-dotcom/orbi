@@ -22,7 +22,7 @@ const LC_ONDE = {
   construcao_averbada: "matrícula: há averbação (Av.) da construção desta edificação? sim ou nao",
   pessoa_fracao_titularidade: "matrícula: fração de cada titular, se houver mais de um",
   alvara_numero: "alvará: número, sem separador de milhar", alvara_data: "alvará: data em que foi dado/deferido",
-  habite_se_numero: "habite-se, se vier", area_aprovada: "alvará e carimbo: área total a construir/aprovada",
+  habite_se_numero: "habite-se, ocupe-se ou certificado de conclusão de obra, se vier: número e data", area_aprovada: "alvará e carimbo: área total a construir/aprovada",
   area_coberta_padrao: "carimbo ou quadro de áreas: área construída total (soma dos pavimentos)",
   area_descoberta_privativa: "quadro de áreas: área descoberta privativa somada", numero_pavimentos: "cortes e carimbo",
   numero_unidades: "alvará e implantação", destinacao_empreendimento: "alvará e carimbo: residencial, comercial, misto ou industrial",
@@ -225,7 +225,7 @@ const LC_TIPOS_DOC = {
     "pessoa_qualificacao", "pessoa_endereco", "pessoa_natureza_juridica", "pessoa_nacionalidade", "pessoa_estado_civil", "pessoa_regime_bens", "pessoa_profissao", "pessoa_rg", "pessoa_feminino",
     "conjuge_nome", "conjuge_cpf", "conjuge_rg", "conjuge_feminino", "representante_nome", "representante_cpf", "representante_residencia",
     "representante_nacionalidade", "representante_cargo", "representante_feminino", "pessoa_registro_junta"], rapido: true },
-  habite: { rotulo: "habite-se", ids: ["habite_se_numero", "area_aprovada", "endereco_imovel"], rapido: true },
+  habite: { rotulo: "habite-se, ocupe-se ou certificado de conclusão de obra", ids: ["habite_se_numero", "area_aprovada", "endereco_imovel"], rapido: true },
   cno: { rotulo: "CNO / CND da obra", ids: ["cno_numero"], rapido: true },
   // escritura: só a nota para o diagnóstico (os nomes ali são de titulares anteriores);
   // a vintenária dá o histórico dos títulos (a narrativa da peça)

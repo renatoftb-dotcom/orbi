@@ -14,7 +14,7 @@
 // "RRT do projeto" é RRT, não projeto)
 const EP_TIPOS = [
   { re: /\b(rrt|art)\b/, id: "art_rrt", curto: "RRT/ART" },
-  { re: /habite|conclusao de obra/, id: "habite_se", curto: "Habite-se" },
+  { re: /habite|ocupe|conclusao de obra|certificado de conclusao/, id: "habite_se", curto: "Habite-se / Ocupe-se" },
   { re: /alvar/, id: "alvara_construcao", curto: "Alvará" },
   { re: /matric/, id: "matricula_atualizada", curto: "Matrícula" },
   { re: /vintenari|filiacao/, id: "certidao_filiacao_vintenaria", curto: "Certidão vintenária" },
@@ -112,7 +112,7 @@ const EP_PEDIDO_DOCS = [
   { chave: "matricula", ids: ["matricula_atualizada"], rotulo: "Matrícula atualizada, com negativa de ônus", para: "descrição do terreno, titulares e área" },
   { chave: "projeto", ids: ["projeto_aprovado"], rotulo: "Projeto aprovado, com o carimbo da Prefeitura", para: "áreas, unidades, plantas e vagas" },
   { chave: "alvara", ids: ["alvara_construcao"], rotulo: "Alvará de construção", para: "número, data e área aprovada", campos: ["alvara_numero", "alvara_data"] },
-  { chave: "habite", ids: ["habite_se"], rotulo: "Habite-se", para: "averbação da construção", modelos: ["instituicao"] },
+  { chave: "habite", ids: ["habite_se"], rotulo: "Habite-se", rotuloNaoRes: "Certificado de Conclusão de Obra (Ocupe-se)", para: "averbação da construção", modelos: ["instituicao"] },
   { chave: "cno", ids: ["cnd_obra_rfb"], rotulo: "CNO e CND da obra", para: "averbação da construção", modelos: ["instituicao"] },
   { chave: "rrt", ids: ["art_rrt"], rotulo: "RRT ou ART do responsável técnico", para: "nome, CAU/CREA e número do RRT nas peças", campos: ["rt_nome", "rt_registro", "rt_rrt_art"] },
   { chave: "titular", ids: ["docs_titular_pj", "docs_titular_pf"], rotulo: "Documentos do titular e de quem assina", para: "qualificação nas peças",
@@ -155,7 +155,8 @@ function epPedidoParaPecas(item, modelo, conj) {
   const valor = (k) => (C[k] && typeof C[k] === "object" && "valor" in C[k] ? C[k].valor : C[k]);
   const dest = String(valor("destinacao_empreendimento") || ""), usos = String(valor("destinacao_usos") || "");
   const naoResidencial = valor("tipo_edificacao") === "galpoes" || /comerc|industr|misto|armaz/.test(dest + " " + usos);
-  const docs = EP_PEDIDO_DOCS.filter((d) => (!d.modelos || d.modelos.includes(modelo)) && (!d.soNaoResidencial || naoResidencial)).map((d) => {
+  const docs = EP_PEDIDO_DOCS.filter((d) => (!d.modelos || d.modelos.includes(modelo)) && (!d.soNaoResidencial || naoResidencial)).map((d0) => {
+    const d = naoResidencial && d0.rotuloNaoRes ? { ...d0, rotulo: d0.rotuloNaoRes } : d0;
     const ok = d.ids.some((id) => recebidos.has(id));
     return { ...d, ok, suprido: !ok && !!(d.campos && d.campos.length) && d.campos.every((k) => epTem(valor(k))) };
   });
