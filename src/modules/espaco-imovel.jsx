@@ -327,6 +327,7 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
   const [erro, setErro] = useState("");
   const [reduzindo, setReduzindo] = useState("");  // arquivos grandes sendo reduzidos
   const [verDocs, setVerDocs] = useState(false);
+  const [conversaFechada, setConversaFechada] = useState({}); // itemId → true (a conversa recolhida)
   const [renomeando, setRenomeando] = useState(null);
   const [pecas, setPecas] = useState(null);       // { montado, conf, modeloId }
   const [quadros, setQuadros] = useState(null);   // { montado, modeloId, nome }
@@ -762,7 +763,6 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
   const btnLink = { background: "none", border: "none", padding: "2px 4px", color: azul, fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" };
   const leituraAberta = aberta ? ((doc.leituras || {})[aberta.id]) || null : null;
   const res = aberta ? epResumo(aberta, leituraAberta) : null;
-  const pedAberta = aberta && jaPediu(aberta.id) ? pedidoDa(aberta.id) : null;
   const ocupadaAberta = !!trab;
   const podeEnviar = !reduzindo && (pode && !ocupadaAberta && (String(texto).trim() || anexos.length));
 
@@ -926,7 +926,6 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
                 <span>{res.arquivos} {res.arquivos === 1 ? "arquivo" : "arquivos"}</span>
                 {res.checklist && <span>· checklist {res.recebidos} de {res.total}</span>}
                 <span>· {res.diagnosticoEm ? `diagnóstico em ${dcDataBR(res.diagnosticoEm)}` : "sem diagnóstico"}</span>
-                <button type="button" data-vk-espaco-ver-docs="1" style={{ ...btnLink, fontSize: 12, padding: 0 }} onClick={() => setVerDocs((v) => !v)}>{verDocs ? "esconder documentos" : "ver documentos"}</button>
               </div>
             </div>
             {typeof DC_SERVICOS !== "undefined" && (
@@ -937,31 +936,39 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
               </select>
             )}
           </div>
-          {verDocs && listaDocs(aberta)}
-          {pedAberta && (() => {
-            const nOk = pedAberta.docs.filter((d) => d.ok).length;
-            const completo = !pedAberta.faltamDocs.length;
+          {/* documentação: o que as peças pedem (com inserir) e todos os arquivos da pasta */}
+          {(() => {
+            const pedDoc = pedidoDa(aberta.id);
+            const nOk = pedDoc ? pedDoc.docs.filter((d) => d.ok).length : res.arquivos;
+            const completo = pedDoc ? !pedDoc.faltamDocs.length : true;
             const fechado = pedidoFechado[aberta.id] != null ? pedidoFechado[aberta.id] : completo;
             return (
-              <div data-vk-espaco-pedido={aberta.id} style={{ border: `1px solid ${completo ? "#bbf7d0" : "#fde68a"}`, background: completo ? "#f0fdf4" : "#fffbeb", borderRadius: 10, padding: "8px 12px" }}>
+              <div data-vk-espaco-pedido={aberta.id} style={{ border: `1px solid ${pedDoc ? (completo ? "#bbf7d0" : "#fde68a") : "#e5e7eb"}`, background: pedDoc ? (completo ? "#f0fdf4" : "#fffbeb") : "#fff", borderRadius: 10, padding: "8px 12px" }}>
                 <button type="button" data-vk-espaco-pedido-abrir="1" onClick={() => setPedidoFechado((x) => ({ ...x, [aberta.id]: !fechado }))}
                   style={{ background: "none", border: "none", padding: 0, width: "100%", display: "flex", justifyContent: "space-between", gap: 8, cursor: "pointer", fontFamily: "inherit", textAlign: "left" }}>
-                  <span style={{ fontSize: 13, fontWeight: 700, color: "#111827" }}>Para elaborar as peças</span>
-                  <span style={{ fontSize: 12, color: completo ? "#047857" : "#92400e", whiteSpace: "nowrap" }}>{nOk} de {pedAberta.docs.length} documentos {fechado ? "▸" : "▾"}</span>
+                  <span style={{ fontSize: 13, fontWeight: 700, color: "#111827" }}>Documentação</span>
+                  <span style={{ fontSize: 12, color: pedDoc ? (completo ? "#047857" : "#92400e") : "#4b5563", whiteSpace: "nowrap" }}>{pedDoc ? `${nOk} de ${pedDoc.docs.length} documentos` : `${res.arquivos} ${res.arquivos === 1 ? "arquivo" : "arquivos"}`} {fechado ? "▸" : "▾"}</span>
                 </button>
                 {!fechado && (
                   <div style={{ display: "grid", gap: 2, marginTop: 6 }}>
-                    {pedAberta.docs.map((d, i) => (
-                      <div key={d.chave} data-vk-espaco-pedido-doc={d.chave} data-ok={d.ok ? "1" : "0"} style={{ display: "flex", gap: 8, alignItems: "baseline", padding: "4px 0", borderTop: i ? "1px solid rgba(0,0,0,0.05)" : "none", fontSize: 12.5 }}>
-                        <span style={{ color: d.ok ? "#047857" : "#9ca3af", fontWeight: 700, width: 14, flexShrink: 0 }}>{d.ok ? "✓" : "○"}</span>
-                        <span style={{ flex: 1, minWidth: 0, color: "#111827" }}>
-                          {d.rotulo}{d.opcional ? <span style={{ color: "#9ca3af" }}> ({d.opcional})</span> : null}
-                          <span style={{ display: "block", fontSize: 11.5, color: "#6b7280" }}>{d.detalhe || d.para}</span>
-                        </span>
-                        {pode && <button type="button" data-vk-espaco-inserir={d.chave} disabled={ocupadaAberta} style={{ ...btnLink, fontSize: 12, whiteSpace: "nowrap" }}
-                          onClick={() => { slotAlvo.current = d; if (slotRef.current) slotRef.current.click(); }}>{d.ok ? "mais um" : "inserir"}</button>}
-                      </div>
-                    ))}
+                    {pedDoc && (
+                      <>
+                    {pedDoc.docs.map((d, i) => (
+                          <div key={d.chave} data-vk-espaco-pedido-doc={d.chave} data-ok={d.ok ? "1" : "0"} style={{ display: "flex", gap: 8, alignItems: "baseline", padding: "4px 0", borderTop: i ? "1px solid rgba(0,0,0,0.05)" : "none", fontSize: 12.5 }}>
+                            <span style={{ color: d.ok ? "#047857" : "#9ca3af", fontWeight: 700, width: 14, flexShrink: 0 }}>{d.ok ? "✓" : "○"}</span>
+                            <span style={{ flex: 1, minWidth: 0, color: "#111827" }}>
+                              {d.rotulo}{d.opcional ? <span style={{ color: "#9ca3af" }}> ({d.opcional})</span> : null}
+                              <span style={{ display: "block", fontSize: 11.5, color: "#6b7280" }}>{d.detalhe || d.para}</span>
+                            </span>
+                            {pode && <button type="button" data-vk-espaco-inserir={d.chave} disabled={ocupadaAberta} style={{ ...btnLink, fontSize: 12, whiteSpace: "nowrap" }}
+                              onClick={() => { slotAlvo.current = d; if (slotRef.current) slotRef.current.click(); }}>{d.ok ? "mais um" : "inserir"}</button>}
+                          </div>
+                        ))}
+                      </>
+                    )}
+                    <button type="button" data-vk-espaco-ver-docs="1" style={{ ...btnLink, fontSize: 12, padding: "6px 0 2px", textAlign: "left" }} onClick={() => setVerDocs((v) => !v)}>
+                      {verDocs ? "esconder os arquivos" : `ver todos os arquivos (${res.arquivos})`}</button>
+                    {verDocs && listaDocs(aberta)}
                   </div>
                 )}
               </div>
@@ -975,13 +982,27 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
           <input ref={slotRef} type="file" multiple accept="application/pdf,image/jpeg,image/png,image/webp" style={{ display: "none" }} data-vk-espaco-slot-input="1"
             onChange={(ev) => { const fs = Array.from(ev.target.files || []); ev.target.value = ""; const s = slotAlvo.current; slotAlvo.current = null; if (s) receberNoSlot(s, fs); }} />
 
-          {/* a conversa */}
-          <div data-vk-espaco-conversa="1" style={{ display: "grid", gap: 8, maxHeight: isMobile ? "none" : 560, overflowY: isMobile ? "visible" : "auto", paddingRight: 2 }}>
+          {/* a conversa (recolhível; abre sozinha quando o VICKE está trabalhando) */}
+          {(() => {
+            const fechada = !trab && !!conversaFechada[aberta.id];
+            return (
+              <div data-vk-espaco-conversa-bloco={aberta.id} style={{ border: "1px solid #e5e7eb", background: "#fff", borderRadius: 10, padding: "8px 12px" }}>
+                <button type="button" data-vk-espaco-conversa-abrir="1" onClick={() => setConversaFechada((x) => ({ ...x, [aberta.id]: !fechada }))}
+                  style={{ background: "none", border: "none", padding: 0, width: "100%", display: "flex", justifyContent: "space-between", gap: 8, cursor: "pointer", fontFamily: "inherit", textAlign: "left" }}>
+                  <span style={{ fontSize: 13, fontWeight: 700, color: "#111827" }}>Conversa</span>
+                  <span style={{ fontSize: 12, color: "#4b5563", whiteSpace: "nowrap" }}>{trab ? "trabalhando…" : `${msgs.length} ${msgs.length === 1 ? "mensagem" : "mensagens"}`} {fechada ? "▸" : "▾"}</span>
+                </button>
+                {!fechada && (
+          <div data-vk-espaco-conversa="1" style={{ display: "grid", gap: 8, marginTop: 8, maxHeight: isMobile ? "none" : 560, overflowY: isMobile ? "visible" : "auto", paddingRight: 2 }}>
             {msgs.length === 0 && <div style={{ fontSize: 12.5, color: "#6b7280", lineHeight: 1.5 }}>Arraste os documentos desta pasta ou peça o que precisa: diagnóstico, checklist, o que falta, as peças.</div>}
             {msgs.map(bolha)}
             {trab && <div data-vk-espaco-trabalhando={trab.etapa} style={{ fontSize: 12.5, color: "#1e3a8a", background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 10, padding: "8px 11px", lineHeight: 1.5 }}>{etapaTexto(trab)}</div>}
             <div ref={fimRef} />
           </div>
+                )}
+              </div>
+            );
+          })()}
 
           {pode && (
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
