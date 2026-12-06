@@ -123,6 +123,11 @@ teste("incorporação: Residencial Salaro igual ao pacote registrado (unidade 4,
   assert.ok(un.startsWith("MEMORIAL DESCRITIVO — RESIDÊNCIA 4"));
   assert.ok(un.includes("Fração ideal: 0,15040 (15,04%)"));
   const ata = p.find((x) => x.id === "ata_comissao_representantes").texto;
+  // livro lido como "2 - Registro Geral" e residência com logradouro
+  const c2 = F.pcContexto(F.fcMontar({ ficha: { campos: { ...campos, matricula_livro: "2 - Registro Geral", representante_residencia: "Rua Um, 10, Cidade/SP" }, unidades }, sugestoes: { conj: {}, unidades: [] }, modeloId: "incorporacao" }), "incorporacao");
+  const p2 = F.pcPacote("incorporacao", c2);
+  assert.ok(p2[0].texto.includes("do Livro 2 a INCORPORAÇÃO"));
+  assert.ok(p2[0].texto.includes("residente e domiciliada na Rua Um, 10, Cidade/SP"));
   assert.ok(ata.includes("Aos 09 (nove) dias do mês de setembro de 2026, às 14h00"));
   assert.ok(ata.includes("registrada na JUCESP sob o NIRE 00.000.000.000, neste ato representada por sua sócia única e administradora FULANO DE TAL, brasileira"));
   assert.ok(ata.includes("pelo regime de administração previsto no artigo 48 da mesma lei"));

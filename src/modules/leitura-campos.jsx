@@ -50,7 +50,7 @@ const LC_ONDE = {
   representante_nacionalidade: "documentos de quem assina: nacionalidade no gênero da pessoa (brasileira, brasileiro)",
   representante_cargo: "contrato social: cargo de quem assina, por extenso e em minúsculas (ex.: sócia única e administradora)",
   representante_feminino: "documentos de quem assina: é mulher? sim ou nao", pessoa_registro_junta: "contrato social ou cartão CNPJ: junta e NIRE (ex.: JUCESP sob o NIRE 00.000.000.000)",
-  orgao_aprovador: "alvará: quem aprovou o projeto, por extenso (ex.: Prefeitura Municipal de Cidade)",
+  orgao_aprovador: "alvará: quem aprovou o projeto, só o órgão principal, sem a secretaria (ex.: Prefeitura Municipal de Cidade)",
   matricula_livro: "matrícula: número do livro (Registro Geral, em geral 2)",
   registro_aquisicao: "matrícula: o registro (R.n/matrícula) que transmitiu o imóvel ao titular atual e a data por extenso (ex.: R.3/12.345, de 07 de dezembro de 2023)",
   descricao_condominio: "projeto (implantação e plantas): um parágrafo que descreve o condomínio — quantas unidades e de que tipo, pavimentos de cada uma, os ambientes de cada pavimento (diga quais unidades diferem), as vagas e o acesso; frases completas, sem inventar",
