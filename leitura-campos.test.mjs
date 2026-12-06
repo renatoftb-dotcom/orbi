@@ -46,6 +46,18 @@ teste("leitura por documento: cada tipo lê os seus campos; juntar escolhe a fon
   assert.deepStrictEqual(div.pessoa_nome, ["ALIARA ENERGYS EIRELI", "Aliara Energys Ltda"]);             // razão social antiga (exigência 6)
   assert.strictEqual(J.unidades.length, 1); assert.strictEqual(J.pasta, "Residencial Salaro");
   assert.strictEqual(F.lcNormal("alvara_data", "28/01/2026"), F.lcNormal("alvara_data", "28-1-26"));
+  // prancha ilegível: as áreas das unidades vêm do alvará
+  const J2 = F.lcJuntarLeituras([
+    { tipo: "projeto", leitura: { campos: [], unidades: [{ designacao: "Residência 1", campos: [c("unidade_composicao", "sala, cozinha")] }, { designacao: "Residência 2", campos: [c("unidade_area_coberta_padrao", "7,3", "baixa")] }] } },
+    { tipo: "alvara", leitura: { campos: [], unidades: [{ designacao: "Unidade 01", campos: [c("unidade_area_coberta_padrao", "71,73")] }, { designacao: "Unidade 02", campos: [c("unidade_area_coberta_padrao", "71,73")] }] } },
+    { tipo: "escritura", leitura: { campos: [], diagnostico: "cadeia: R.3 compra e venda" } },
+  ]);
+  assert.deepStrictEqual(J2.unidades.map((u) => [u.designacao, (u.campos.find((x) => x.id === "unidade_area_coberta_padrao") || {}).valor]), [["Residência 1", "71,73"], ["Residência 2", "71,73"]]);
+  assert.ok(J2.unidades[0].campos.some((x) => x.id === "unidade_composicao"));
+  const soAlvara = F.lcJuntarLeituras([{ tipo: "projeto", leitura: { campos: [], unidades: [] } }, { tipo: "alvara", leitura: { campos: [], unidades: [{ designacao: "Casa 1", campos: [c("unidade_area_coberta_padrao", "50")] }] } }]);
+  assert.strictEqual(soAlvara.unidades.length, 1);
+  assert.deepStrictEqual(F.lcCamposDoTipo("escritura", "incorporacao").campos, []);
+  assert.deepStrictEqual(F.lcCamposDoTipo("alvara", "incorporacao").camposDaUnidade.map((x) => x.id).sort(), ["unidade_area_coberta_padrao", "unidade_designacao", "unidade_destinacao"]);
 });
 
 teste("lista fechada de campos: o que se lê nos papéis, sem calculados nem derivados", () => {

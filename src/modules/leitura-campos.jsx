@@ -200,15 +200,18 @@ const LC_TIPOS_DOC = {
     "nome_empreendimento", "alvara_numero", "endereco_imovel", "cadastro_municipal", "area_terreno"], projeto: true, unidades: true },
   matricula: { rotulo: "certidão de matrícula do Registro de Imóveis", ids: ["pessoa_nome", "pessoa_cpf_cnpj", "pessoa_tipo", "proprietarios_quantidade", "pessoa_fracao_titularidade"], matricula: true },
   alvara: { rotulo: "alvará de construção (aprovação do projeto)", ids: ["alvara_numero", "alvara_data", "area_aprovada", "numero_unidades", "destinacao_empreendimento", "endereco_imovel", "cadastro_municipal",
-    "pessoa_nome", "rt_nome", "rt_registro", "numero_pavimentos", "nome_empreendimento"], rapido: true },
+    "pessoa_nome", "rt_nome", "rt_registro", "numero_pavimentos", "nome_empreendimento"], rapido: true,
+    // o alvará costuma listar cada unidade com a área: serve quando a prancha não deixa ler
+    unidadesIds: ["unidade_designacao", "unidade_area_coberta_padrao", "unidade_destinacao"] },
   rrt: { rotulo: "RRT/ART do responsável técnico", ids: ["rt_nome", "rt_registro", "rt_rrt_art", "rt_endereco"], rapido: true },
   titular: { rotulo: "documentos do titular e de quem assina (contrato social, cartão CNPJ, RG/CPF/CNH, certidão de casamento, procuração)", ids: ["pessoa_nome", "pessoa_cpf_cnpj", "pessoa_tipo",
     "pessoa_qualificacao", "pessoa_endereco", "pessoa_natureza_juridica", "pessoa_nacionalidade", "pessoa_estado_civil", "pessoa_regime_bens", "pessoa_profissao", "pessoa_rg", "pessoa_feminino",
     "conjuge_nome", "conjuge_cpf", "conjuge_rg", "conjuge_feminino", "representante_nome", "representante_cpf", "representante_residencia"], rapido: true },
   habite: { rotulo: "habite-se", ids: ["habite_se_numero", "area_aprovada", "endereco_imovel"], rapido: true },
   cno: { rotulo: "CNO / CND da obra", ids: ["cno_numero"], rapido: true },
-  escritura: { rotulo: "escritura de aquisição do terreno", ids: ["pessoa_nome", "pessoa_cpf_cnpj", "matricula_numero", "area_terreno"], rapido: true },
-  vintenaria: { rotulo: "certidão vintenária / matrículas anteriores", ids: ["matricula_numero", "pessoa_nome"], rapido: true },
+  // escritura e vintenária: só a nota para o diagnóstico (os nomes ali são de titulares anteriores)
+  escritura: { rotulo: "escritura de aquisição do terreno (titulares anteriores, cadeia dominial)", ids: [], rapido: true },
+  vintenaria: { rotulo: "certidão vintenária / matrículas anteriores (cadeia dominial)", ids: [], rapido: true },
 };
 // o documento do catálogo → o tipo da leitura
 const LC_TIPO_DO_CATALOGO = { projeto_aprovado: "projeto", matricula_atualizada: "matricula", alvara_construcao: "alvara", art_rrt: "rrt", docs_titular_pj: "titular",
@@ -235,7 +238,8 @@ function lcCamposDoTipo(tipo, modeloId) {
   const todos = lcCamposParaLer(modeloId);
   const origem = {}; (typeof DC_CAMPOS !== "undefined" ? DC_CAMPOS : []).forEach((c) => { origem[c.id] = c.origem; });
   const campos = todos.filter((c) => T.ids.includes(c.id) || (T.projeto && origem[c.id] === "projeto") || (T.matricula && origem[c.id] === "matricula"));
-  return { campos, camposDaUnidade: T.unidades ? lcCamposDaUnidade(modeloId) : [] };
+  const cu = T.unidades ? lcCamposDaUnidade(modeloId) : T.unidadesIds ? lcCamposDaUnidade(modeloId).filter((c) => T.unidadesIds.includes(c.id)) : [];
+  return { campos, camposDaUnidade: cu };
 }
 const lcSemAc = (v) => String(v == null ? "" : v).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 function lcNormal(id, v) {
@@ -270,8 +274,23 @@ function lcJuntarLeituras(leituras) {
     lista.forEach((c) => { const k = lcNormal(id, c.valor); if (!vals.has(k)) vals.set(k, []); vals.get(k).push(c); });
     if (vals.size > 1) divergencias.push({ campo: id, valores: [...vals.values()].map((cs) => ({ valor: cs[0].valor, fontes: cs.map((c) => c.tipo) })) });
   });
+  // unidades: as do projeto; o que a prancha não deixou ler (ou leu com dúvida) vem do alvará
   const proj = L.find((x) => x.tipo === "projeto");
-  const unidades = proj ? (proj.leitura.unidades || []) : [];
+  const alv = L.find((x) => x.tipo === "alvara");
+  const chaveU = (n) => { const m = String(n || "").match(/\d+/); return m ? String(parseInt(m[0], 10)) : lcSemAc(n).trim(); };
+  const uP = (proj && proj.leitura.unidades) || [], uA = (alv && alv.leitura.unidades) || [];
+  const base = uP.length ? uP : uA;
+  const unidades = base.map((u, i) => {
+    const outra = (base === uP ? uA : []).find((a) => chaveU(a.designacao) === chaveU(u.designacao)) || (uA.length === uP.length && base === uP ? uA[i] : null);
+    if (!outra) return u;
+    const cs = (u.campos || []).filter((c) => c && String(c.valor || "").trim());
+    (outra.campos || []).forEach((c) => {
+      const tem = cs.find((x) => x.id === c.id);
+      if (!tem) cs.push({ ...c, fonte: "alvara", observacao: [c.observacao, "do alvará"].filter(Boolean).join(" · ") });
+      else if (tem.confianca === "baixa" && c.confianca !== "baixa") cs[cs.indexOf(tem)] = { ...c, fonte: "alvara", observacao: [c.observacao, `do alvará (projeto: ${tem.valor})`].filter(Boolean).join(" · ") };
+    });
+    return { ...u, campos: cs };
+  });
   const notas = L.map((x) => ({ tipo: x.tipo, arquivos: x.arquivos || [], nota: String(x.leitura.diagnostico || "").trim(), observacoes: String(x.leitura.observacoes || "").trim() }));
   const pasta = (proj && proj.leitura.pasta) || ((L.find((x) => x.leitura.pasta) || {}).leitura || {}).pasta || "";
   return { campos, unidades, divergencias, notas, pasta };
@@ -410,12 +429,13 @@ async function lcLerPasta({ orc, alvo, docs, modeloId, servico, aoEtapa }) {
     const base = { campos, camposDaUnidade, foco, rapido: !!T.rapido, visao: null, imagens: [] };
     let args;
     if (tipo === "projeto") {
+      // prancha escaneada: a página inteira chega reduzida e ilegível para a IA —
+      // vai a visão geral com os quadros ampliados (o quadro de áreas, as plantas);
+      // projeto vetorial vai inteiro
       const p = ds[0].file;
-      if (p.size > LC_MAX_DOC) {
-        const g = await lcGradeDoProjeto(p, () => {});
-        regioes = g.regioes || [];
-        args = { ...base, visao: g.visao, imagens: g.imagens, projeto: g.imagem ? null : p, foco: "" };
-      } else args = { ...base, projeto: p };
+      const g = await lcGradeDoProjeto(p, () => {});
+      if (g.imagem) { regioes = g.regioes || []; args = { ...base, visao: g.visao, imagens: g.imagens, foco: "" }; }
+      else args = { ...base, projeto: p };
     } else if (tipo === "alvara") args = { ...base, alvara: ds[0].file, outros: ds.slice(1).map((d, i) => ({ file: d.file, nome: `ALVARA${i + 2}`, legenda: d.legenda || "" })) };
     else if (tipo === "matricula") args = { ...base, matricula: ds[0].file, outros: ds.slice(1).map((d, i) => ({ file: d.file, nome: `MATRICULA${i + 2}`, legenda: d.legenda || "" })) };
     else args = { ...base, outros: ds.map((d, i) => ({ file: d.file, nome: `${tipo.toUpperCase()}${ds.length > 1 ? i + 1 : ""}`, legenda: d.legenda || d.file.name })) };
@@ -441,7 +461,8 @@ async function lcLerPasta({ orc, alvo, docs, modeloId, servico, aoEtapa }) {
     const r = await api.ia.diagnostico({ fatos, divergencias: J.divergencias.map((d) => ({ campo: rotulos[d.campo] || d.campo, valores: d.valores })), modeloId, servico });
     diag = (r && r.diagnostico) || diag;
   } catch (e) { diag = { diagnostico: J.notas.map((n) => n.nota && `${n.tipo}: ${n.nota}`).filter(Boolean).join("\n"), pasta: "", perguntas: [] }; }
-  const leitura = { campos: J.campos, unidades: J.unidades, observacoes: [...J.notas.map((n) => n.observacoes).filter(Boolean), ...lidas.filter((x) => !x.leitura).map((x) => `Não li ${x.tipo}: ${x.erro}`)].join(" · ").slice(0, 1900),
+  // as observações de cada leitura (parciais, de um documento só) vão para o diagnóstico; aqui fica só o que falhou
+  const leitura = { campos: J.campos, unidades: J.unidades, observacoes: lidas.filter((x) => !x.leitura).map((x) => `Não li ${x.tipo}: ${x.erro}`).join(" · ").slice(0, 1900),
     diagnostico: [diag.diagnostico, diag.perguntas && diag.perguntas.length ? `Perguntas para o escritório:\n• ${diag.perguntas.join("\n• ")}` : ""].filter(Boolean).join("\n\n"),
     pasta: diag.pasta || J.pasta };
   const arquivosLidos = lidas.flatMap((x) => x.arquivos.map((nome) => ({ tipo: x.tipo, nome })));
