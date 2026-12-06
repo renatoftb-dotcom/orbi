@@ -80,7 +80,7 @@ teste("JPEG de dentro do PDF: pega o maior; PDF sem imagem → nada", () => {
 });
 
 const casos = [["Salaro", "incorporacoes/Salaro/PROJETO-autenticado.pdf", [6616, 9357]], ["Alice", "incorporacoes/alice/documentos/projeto-autenticado.pdf", [5176, 9062]],
-  ["Cristiane", "incorporacoes/CRISTIANE/documentos/projeto-autenticado.pdf", null]];
+  ["Cristiane", "incorporacoes/CRISTIANE/documentos/PROJETO APROVADO.pdf", null]];
 for (const [nome, rel, dims] of casos) {
   const arq = join(raiz, "..", rel);
   if (!existsSync(arq)) continue;

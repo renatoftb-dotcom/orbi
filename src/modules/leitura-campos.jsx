@@ -37,7 +37,7 @@ const LC_ONDE = {
   unidade_area_coberta_padrao: "quadro de áreas e alvará: área construída da unidade", unidade_area_descoberta: "quadro de áreas: área descoberta privativa da unidade",
   unidade_composicao: "planta baixa da unidade: ambientes por pavimento (suíte só se a porta do banheiro abre no dormitório)",
   unidade_confrontacoes: "implantação: frente, laterais e fundos da unidade", unidade_tem_vaga: "implantação: a unidade tem vaga? sim ou nao",
-  unidade_vaga_identificacao: "implantação: como a vaga está identificada", unidade_vaga_largura: "implantação: largura da vaga (m)",
+  unidade_vaga_identificacao: "implantação: só o rótulo da vaga escrito na planta (ex.: VAGA 01), sem descrição nem medidas", unidade_vaga_largura: "implantação: largura da vaga (m)",
   unidade_vaga_comprimento: "implantação: comprimento da vaga (m)",
   pessoa_qualificacao: "contrato social, cartão CNPJ ou RG/CPF e certidão de casamento: a qualificação completa, como nas peças",
   pessoa_endereco: "cartão CNPJ (sede) ou comprovante/RG (residência)", pessoa_natureza_juridica: "contrato social ou cartão CNPJ",
