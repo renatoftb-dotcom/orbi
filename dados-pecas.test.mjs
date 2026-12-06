@@ -1,0 +1,97 @@
+// Testes do bloco "Dados para as peças" (src/modules/dados-pecas.jsx)
+//   node dados-pecas.test.mjs
+import { readFileSync } from "fs";
+import { fileURLToPath } from "url";
+import { dirname, join } from "path";
+import assert from "assert";
+
+const raiz = dirname(fileURLToPath(import.meta.url));
+const pedaco = (arq, ini, fim) => { const s = readFileSync(join(raiz, "src", "modules", arq), "utf8"); return s.slice(s.indexOf(ini), s.indexOf(fim)); };
+const F = new Function(
+  pedaco("documentacao-modelos.jsx", "// ── Modelos da documentação: parte pura", "// ── Modelos da documentação: fim da parte pura")
+  + pedaco("ficha-condominio.jsx", "// ── Ficha: parte pura", "// ── Ficha: fim da parte pura")
+  + pedaco("quadros-nbr.jsx", "// ── Quadros NBR: parte pura", "// ── Quadros NBR: fim da parte pura")
+  + pedaco("dados-pecas.jsx", "// ── Dados para as peças: parte pura", "// ── Dados para as peças: fim da parte pura")
+  + "\nreturn { fcMontar, fcConferir, dpPerguntas, dpParaGravar, dpCategoriaDoCub, dpSugerirProjetoPadrao, dpMesParaData, dpMemorialIds, dpDuvidas, dpUf, DP_MEMORIAL_PADRAO };")();
+
+const testes = []; let falhas = 0;
+const teste = (n, fn) => testes.push([n, fn]);
+const v = (valor) => ({ valor, fonte: "lido" });
+// a Cristiane depois da leitura: 2 casas, sem as decisões do escritório
+const cristiane = (extra) => {
+  const conj = { area_terreno: v(250), area_comum_real: v(52.79), area_coberta_terreo: v(137.23), numero_pavimentos: v(1), destinacao_empreendimento: v("residencial"),
+    cidade_uf: v("Ourinhos/SP"), pessoa_tipo: v("pessoa_fisica"), pessoa_nome: v("TITULAR EXEMPLO"), tem_forro: v("sim"), tem_escada: v("nao"), ...(extra || {}) };
+  const unidades = [["Casa 01", 68.4], ["Casa 02", 68.83]].map(([n, a]) => ({ chave: n.toLowerCase().replace("01", "1").replace("02", "2"),
+    campos: { unidade_designacao: v(n), unidade_area_coberta_padrao: v(a), unidade_area_descoberta: v(29.99) } }));
+  return F.fcMontar({ ficha: {}, sugestoes: { conj, unidades }, modeloId: "incorporacao" });
+};
+
+teste("pergunta só as decisões, o que falta dos documentos e o memorial; conta o que já está pronto", () => {
+  const m = cristiane();
+  const P = F.dpPerguntas({ montado: m, conf: F.fcConferir(m, "incorporacao"), modeloId: "incorporacao", leitura: null });
+  assert.deepStrictEqual(P.decisoes.map((d) => d.id), ["nome_empreendimento", "regime_construcao", "tem_patrimonio_afetacao", "tem_permuta", "prazo_carencia", "padrao_acabamento",
+    "projeto_padrao_nbr", "cub_valor", "custo_projeto_arquitetonico", "custo_projeto_estrutural", "emolumentos_cartoriais", "cidade_assinatura", "data_assinatura", "ata_hora"]);
+  // sem resposta: nome, regime, afetação, permuta, padrão, projeto-padrão, CUB, cidade, data (carência, custos e horário têm padrão)
+  assert.deepStrictEqual(P.decisoes.filter((d) => !d.ok).map((d) => d.id), ["nome_empreendimento", "regime_construcao", "tem_patrimonio_afetacao", "tem_permuta", "padrao_acabamento",
+    "projeto_padrao_nbr", "cub_valor", "cidade_assinatura", "data_assinatura"]);
+  // o que falta dos documentos não repete decisão nem memorial
+  assert.ok(!P.faltam.some((f) => /^(cub_|md_|regime|padrao_acabamento|projeto_padrao)/.test(f.id)), P.faltam.map((f) => f.id).join(","));
+  assert.ok(P.faltam.some((f) => f.id === "pessoa_estado_civil" || f.id === "pessoa_endereco"));
+  // térrea sem escada: o memorial não pergunta escada nem laje entre pavimentos
+  assert.ok(!P.memorial.some((x) => x.id === "md_escada" || x.id === "md_laje_piso") && P.memorial.some((x) => x.id === "md_forro"));
+  assert.strictEqual(P.completo, false);
+});
+
+teste("o que foi lido com dúvida aparece uma vez, na lista de dúvidas", () => {
+  const m = cristiane();
+  const leitura = { campos: { pessoa_estado_civil: { valor: "solteiro", confianca: "baixa", observacao: "RG" } }, unidades: [{ designacao: "CASA 01", campos: { unidade_composicao: { valor: "sala", confianca: "baixa" } } }] };
+  const P = F.dpPerguntas({ montado: m, conf: F.fcConferir(m, "incorporacao"), modeloId: "incorporacao", leitura });
+  assert.deepStrictEqual(P.duvidas.map((x) => `${x.unidade || ""}|${x.id}`), ["|pessoa_estado_civil", "CASA 01|unidade_composicao"]);
+  assert.ok(!P.faltam.some((f) => f.id === "pessoa_estado_civil"));
+  assert.ok(!P.faltam.some((f) => f.id === "unidade_composicao" && /01/.test(f.unidade)));
+});
+
+teste("o digitado vai para a ficha no tipo do campo, as unidades pela chave da ficha", () => {
+  const m = cristiane();
+  const g = F.dpParaGravar({ cub_valor: "2.123,23", regime_construcao: "administracao", __carencia: "nao", prazo_carencia: "", "Casa 01::unidade_composicao": "sala e cozinha", "CASA 02::unidade_sub_rogada": "nao" }, m);
+  assert.deepStrictEqual(g.campos, { cub_valor: 2123.23, regime_construcao: "administracao", prazo_carencia: "" });
+  assert.deepStrictEqual(Object.keys(g.unidades), ["casa 1", "casa 2"]);
+  assert.strictEqual(g.unidades["casa 1"].unidade_composicao, "sala e cozinha");
+});
+
+teste("projeto-padrão sugerido, CUB pela categoria do coletor, mês e UF", () => {
+  const m = cristiane();
+  assert.strictEqual(F.dpSugerirProjetoPadrao(m.conj, m.unidades, "Baixo"), "R1-B");
+  assert.strictEqual(F.dpSugerirProjetoPadrao(m.conj, m.unidades, "Alto"), "R1-A");
+  const predio = cristiane({ numero_pavimentos: v(4) });
+  assert.strictEqual(F.dpSugerirProjetoPadrao(predio.conj, [{ chave: "apto 11", campos: {} }], "Normal"), "PP-4-N");
+  assert.deepStrictEqual(F.dpCategoriaDoCub("R1-B"), ["R-1", "Baixo"]);
+  assert.deepStrictEqual(F.dpCategoriaDoCub("PP-4-N"), ["PP-4", "Normal"]);
+  assert.deepStrictEqual(F.dpCategoriaDoCub("R16-A"), ["R-16", "Alto"]);
+  assert.strictEqual(F.dpCategoriaDoCub("xx"), null);
+  assert.strictEqual(F.dpMesParaData("2026-08-01"), "01/08/2026"); assert.strictEqual(F.dpMesParaData("8/2026"), "01/08/2026");
+  assert.strictEqual(F.dpUf("Ourinhos/SP"), "SP"); assert.strictEqual(F.dpUf("Ourinhos SP"), "SP");
+});
+
+teste("memorial padrão para cada padrão de acabamento cobre os itens do memorial", () => {
+  for (const p of ["Baixo", "Normal", "Alto"]) {
+    const M = F.DP_MEMORIAL_PADRAO[p];
+    for (const id of ["md_fundacoes", "md_impermeabilizacao", "md_estrutura", "md_acabamentos_internos", "md_piso", "md_forro", "md_cobertura", "md_eletrica", "md_hidraulica", "md_esquadrias", "md_pintura", "md_areas_externas"])
+      assert.ok(M[id] && !/[;.]$/.test(M[id]), `${p} ${id}`);
+  }
+});
+
+teste("com tudo respondido o bloco fica completo", () => {
+  const extra = { nome_empreendimento: v("Cristiane"), regime_construcao: v("administracao"), tem_patrimonio_afetacao: v("sim"), tem_permuta: v("nao"), padrao_acabamento: v("Baixo"),
+    projeto_padrao_nbr: v("R1-B"), cub_valor: v(2123.23), cub_sindicato: v("Sinduscon-SP"), cub_mes: v("01/08/2026"), cidade_assinatura: v("Ourinhos/SP"), data_assinatura: v("17/09/2026"),
+    pessoa_estado_civil: v("solteiro"), pessoa_endereco: v("Rua Exemplo, 1"), pessoa_nacionalidade: v("brasileira"), pessoa_profissao: v("comerciante"), pessoa_rg: v("1"), pessoa_cpf_cnpj: v("000.000.000-00") };
+  Object.entries(F.DP_MEMORIAL_PADRAO.Baixo).forEach(([k, t]) => { extra[k] = v(t); });
+  const m = cristiane(extra);
+  const P = F.dpPerguntas({ montado: m, conf: F.fcConferir(m, "incorporacao"), modeloId: "incorporacao", leitura: null });
+  assert.strictEqual(P.prontos, P.decisoes.length + 1);
+  assert.ok(P.memorial.every((x) => x.ok));
+});
+
+for (const [n, fn] of testes) { try { await fn(); console.log("  ok   " + n); } catch (e) { falhas++; console.log("  FALHOU " + n + "\n         " + e.message); } }
+console.log(`\n${testes.length - falhas}/${testes.length} passaram`);
+process.exit(falhas ? 1 : 0);

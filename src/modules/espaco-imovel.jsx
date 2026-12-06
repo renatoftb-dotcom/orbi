@@ -967,6 +967,11 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
               </div>
             );
           })()}
+          {/* o que só o escritório informa (decisões, o que os documentos não trazem, memorial) */}
+          {aberta.servico && /^(incorporacao|instituicao)$/.test(aberta.servico.id) && typeof DadosParaPecas === "function" && (
+            <DadosParaPecas orc={orc} item={aberta} doc={doc} modeloId={aberta.servico.id} cliente={cliente} escritorio={escritorio} pode={pode && !ocupadaAberta}
+              isMobile={isMobile} agir={agir} aoPronto={(k) => (k === "quadros" ? abrirQuadros(aberta.id) : abrirPecas(aberta.id))} />
+          )}
           <input ref={slotRef} type="file" multiple accept="application/pdf,image/jpeg,image/png,image/webp" style={{ display: "none" }} data-vk-espaco-slot-input="1"
             onChange={(ev) => { const fs = Array.from(ev.target.files || []); ev.target.value = ""; const s = slotAlvo.current; slotAlvo.current = null; if (s) receberNoSlot(s, fs); }} />
 

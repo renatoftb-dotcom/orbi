@@ -167,6 +167,8 @@ const api = {
   escritorio: {
     get:    ()  => get("/api/escritorio"),
     save:   (e) => put("/api/escritorio", e),
+    // memorial descritivo de acabamentos que o escritório reaproveita (só md_*)
+    memorialPadrao: (m) => put("/api/escritorio/memorial-padrao", { memorial: m }),
   },
 
   // Logo continua disponível via endpoint dedicado (compat), mas
