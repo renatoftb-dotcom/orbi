@@ -78784,9 +78784,10 @@ function ModalPecasCondominio({ orc, montado, conf, modeloId, isMobile, onClose 
   const btnP = { ...btn, background: "#111827", color: "#fff", border: "none" };
   return (
     <div data-vk-pecas="1" style={{ position: "fixed", inset: 0, zIndex: 9999, background: "rgba(17,24,39,0.45)", display: "flex", alignItems: isMobile ? "stretch" : "flex-start",
-      justifyContent: "center", padding: isMobile ? 0 : "24px 16px", overflowY: "auto" }}>
-      <div style={{ background: "#fff", width: "100%", maxWidth: 880, borderRadius: isMobile ? 0 : 14, boxShadow: "0 20px 50px rgba(0,0,0,0.2)", fontFamily: "'Inter', system-ui, sans-serif", minHeight: isMobile ? "100%" : "auto" }}>
-        <div data-vk-noprint="1" style={{ position: "sticky", top: 0, zIndex: 2, background: "#fff", borderBottom: "1px solid #e5e7eb", padding: isMobile ? "12px 16px" : "14px 20px", borderRadius: isMobile ? 0 : "14px 14px 0 0", display: "grid", gap: 8 }}>
+      justifyContent: "center", padding: isMobile ? 0 : "24px 16px", overflow: "hidden" }}>
+      <div style={{ background: "#fff", width: "100%", maxWidth: 880, borderRadius: isMobile ? 0 : 14, boxShadow: "0 20px 50px rgba(0,0,0,0.2)", fontFamily: "'Inter', system-ui, sans-serif",
+        display: "flex", flexDirection: "column", overflow: "hidden", ...(isMobile ? { height: "100%" } : { maxHeight: "calc(100vh - 48px)" }) }}>
+        <div data-vk-noprint="1" data-vk-pecas-topo="1" style={{ flex: "none", background: "#fff", borderBottom: "1px solid #e5e7eb", padding: isMobile ? "12px 16px" : "14px 20px", display: "grid", gap: 8 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <div style={{ flex: isMobile ? "1 1 100%" : "1 1 200px", minWidth: 0 }}>
               <div style={{ fontSize: 14, fontWeight: 700, color: "#111827" }}>Peças do condomínio</div>
@@ -78814,7 +78815,7 @@ function ModalPecasCondominio({ orc, montado, conf, modeloId, isMobile, onClose 
             </div>
           )}
         </div>
-        <div style={{ padding: isMobile ? "18px 16px 28px" : "26px 34px 36px" }}>
+        <div data-vk-pecas-rolagem="1" style={{ flex: "1 1 auto", minHeight: 0, overflowY: "auto", padding: isMobile ? "18px 16px 28px" : "26px 34px 36px" }}>
           <div ref={docRef} data-vk-pecas-doc="1" style={PC_S.doc}>
             {mostradas.map((p, i) => <PcPeca key={p.id} peca={p} primeira={i === 0} />)}
           </div>
