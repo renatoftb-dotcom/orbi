@@ -101,7 +101,7 @@ function ServicoDoProjeto({ orc, cliente, data, save, isMobile, onVoltar, onAbri
 
   return (
     <div data-vk-ui="1" data-vk-servico="1" style={{ padding: isMobile ? "16px" : "28px 32px", background: "#fafafb", minHeight: "100%", fontFamily: "'Inter', system-ui, -apple-system, sans-serif" }}>
-      <div style={{ maxWidth: 900, margin: "0 auto", display: "grid", gap: 16 }}>
+      <div style={{ display: "grid", gap: 16, minWidth: 0 }}>
         <button onClick={onVoltar} style={{ background: "none", border: "none", padding: 0, color: "#4b5563", cursor: "pointer", fontFamily: "inherit", fontSize: 13, justifySelf: "start" }}>
           ← {(cliente && cliente.nome) || "Voltar"}</button>
         {/* cabeçalho do serviço */}

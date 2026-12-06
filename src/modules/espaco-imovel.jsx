@@ -952,11 +952,11 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
             const completo = pedDoc ? !pedDoc.faltamDocs.length && !pedDoc.avisos.length : true;
             const fechado = pedidoFechado[aberta.id] != null ? pedidoFechado[aberta.id] : completo;
             return (
-              <div data-vk-espaco-pedido={aberta.id} style={{ border: `1px solid ${pedDoc ? (completo ? "#bbf7d0" : "#fde68a") : "#e5e7eb"}`, background: pedDoc ? (completo ? "#f0fdf4" : "#fffbeb") : "#fff", borderRadius: 10, padding: "8px 12px" }}>
+              <div data-vk-espaco-pedido={aberta.id} style={{ border: "1px solid #e5e7eb", background: "#fff", borderRadius: 10, padding: "8px 12px" }}>
                 <button type="button" data-vk-espaco-pedido-abrir="1" onClick={() => setPedidoFechado((x) => ({ ...x, [aberta.id]: !fechado }))}
                   style={{ background: "none", border: "none", padding: 0, width: "100%", display: "flex", justifyContent: "space-between", gap: 8, cursor: "pointer", fontFamily: "inherit", textAlign: "left" }}>
                   <span style={{ fontSize: 13, fontWeight: 700, color: "#111827" }}>Documentação</span>
-                  <span style={{ fontSize: 12, color: pedDoc ? (completo ? "#047857" : "#92400e") : "#4b5563", whiteSpace: "nowrap" }}>{pedDoc ? `${nOk} de ${pedDoc.docs.length} documentos` : `${res.arquivos} ${res.arquivos === 1 ? "arquivo" : "arquivos"}`} {fechado ? "▸" : "▾"}</span>
+                  <span style={{ fontSize: 12, color: pedDoc && completo ? "#047857" : "#6b7280", whiteSpace: "nowrap" }}>{pedDoc ? `${nOk} de ${pedDoc.docs.length} documentos` : `${res.arquivos} ${res.arquivos === 1 ? "arquivo" : "arquivos"}`} {fechado ? "▸" : "▾"}</span>
                 </button>
                 {!fechado && (
                   <div style={{ display: "grid", gap: 2, marginTop: 6 }}>
@@ -964,10 +964,10 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
                       <>
                     {pedDoc.docs.map((d, i) => (
                           <div key={d.chave} data-vk-espaco-pedido-doc={d.chave} data-ok={d.ok ? "1" : d.suprido ? "aviso" : "0"} style={{ display: "flex", gap: 8, alignItems: "baseline", padding: "4px 0", borderTop: i ? "1px solid rgba(0,0,0,0.05)" : "none", fontSize: 12.5 }}>
-                            <span style={{ color: d.ok ? "#047857" : d.suprido ? "#b45309" : "#9ca3af", fontWeight: 700, width: 14, flexShrink: 0 }}>{d.ok ? "✓" : d.suprido ? "!" : "○"}</span>
+                            <span style={{ color: d.ok ? "#047857" : d.suprido ? "#dc2626" : "#9ca3af", fontWeight: 700, width: 14, flexShrink: 0 }}>{d.ok ? "✓" : d.suprido ? "!" : "○"}</span>
                             <span style={{ flex: 1, minWidth: 0, color: "#111827" }}>
                               {d.rotulo}{d.opcional ? <span style={{ color: "#9ca3af" }}> ({d.opcional})</span> : null}
-                              <span style={{ display: "block", fontSize: 11.5, color: d.suprido ? "#92400e" : "#6b7280" }}>{d.suprido ? "os dados já estão na pasta: não impede as peças, mas o cartório pode exigir" : (d.detalhe || d.para)}</span>
+                              <span style={{ display: "block", fontSize: 11.5, color: d.suprido ? "#4b5563" : "#6b7280" }}>{d.suprido ? "os dados já estão na pasta: não impede as peças, mas o cartório pode exigir" : (d.detalhe || d.para)}</span>
                             </span>
                             {pode && <button type="button" data-vk-espaco-inserir={d.chave} disabled={ocupadaAberta} style={{ ...btnLink, fontSize: 12, whiteSpace: "nowrap" }}
                               onClick={() => { slotAlvo.current = d; if (slotRef.current) slotRef.current.click(); }}>{d.ok ? "mais um" : "inserir"}</button>}

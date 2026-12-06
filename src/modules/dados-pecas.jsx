@@ -246,7 +246,7 @@ function DadosParaPecas({ orc, item, doc, modeloId, cliente, escritorio, pode, i
   const btn = { background: "#fff", color: "#111827", border: "1px solid rgba(38,36,33,0.18)", borderRadius: 8, height: 32, padding: "0 12px", fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" };
   const btnP = { ...btn, background: "#111827", color: "#fff", border: "none" };
   const linha = { display: "grid", gridTemplateColumns: isMobile ? "1fr" : "220px 1fr", gap: isMobile ? 4 : 10, alignItems: "center", padding: "5px 0" };
-  const rotulo = (txt, ok) => <span style={{ fontSize: 12.5, color: "#111827" }}><span style={{ color: ok ? "#047857" : "#b45309", fontWeight: 700, marginRight: 6 }}>{ok ? "✓" : "○"}</span>{txt}</span>;
+  const rotulo = (txt, ok) => <span style={{ fontSize: 12.5, color: "#111827" }}><span style={{ color: ok ? "#047857" : "#9ca3af", fontWeight: 700, marginRight: 6 }}>{ok ? "✓" : "○"}</span>{txt}</span>;
   const opcoes = (k, lista, atual) => (
     <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
       {lista.map(([v, r]) => {
@@ -306,11 +306,11 @@ function DadosParaPecas({ orc, item, doc, modeloId, cliente, escritorio, pode, i
   const mudou = Object.keys(vals).some((k) => k !== "__carencia");
 
   return (
-    <div data-vk-dp={item.id} style={{ border: `1px solid ${P.completo ? "#bbf7d0" : "#fde68a"}`, background: P.completo ? "#f0fdf4" : "#fffbeb", borderRadius: 10, padding: "8px 12px" }}>
+    <div data-vk-dp={item.id} style={{ border: "1px solid #e5e7eb", background: "#fff", borderRadius: 10, padding: "8px 12px" }}>
       <button type="button" data-vk-dp-abrir="1" onClick={() => setAberto(fechado)}
         style={{ background: "none", border: "none", padding: 0, width: "100%", display: "flex", justifyContent: "space-between", gap: 8, cursor: "pointer", fontFamily: "inherit", textAlign: "left" }}>
-        <span style={{ fontSize: 13, fontWeight: 700, color: "#111827" }}>Dados para as peças</span>
-        <span data-vk-dp-contagem="1" style={{ fontSize: 12, color: P.completo ? "#047857" : "#92400e", whiteSpace: "nowrap" }}>{P.prontos} de {P.total}{P.faltam.length ? ` · faltam ${P.faltam.length} dos documentos` : ""} {fechado ? "▸" : "▾"}</span>
+        <span style={{ fontSize: 13, fontWeight: 700, color: "#111827", whiteSpace: "nowrap" }}>Dados para as peças</span>
+        <span data-vk-dp-contagem="1" style={{ fontSize: 12, color: P.completo ? "#047857" : "#6b7280", textAlign: "right" }}>{P.prontos} de {P.total}{P.faltam.length ? ` · faltam ${P.faltam.length} dos documentos` : ""} {fechado ? "▸" : "▾"}</span>
       </button>
       {!fechado && (
         <div style={{ marginTop: 4 }}>
