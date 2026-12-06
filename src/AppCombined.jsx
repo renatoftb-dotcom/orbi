@@ -75915,6 +75915,8 @@ const DC_CAMPOS = [
   { id: "unidade_destinacao", rotulo: "Destinação da unidade", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "lista", origem: "projeto", obrigatorio: true, valores: ["residencial", "comercial", "misto", "industrial"] },
   { id: "unidade_area_coberta_padrao", rotulo: "Área coberta de padrão (coluna 20)", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "area_m2", origem: "projeto", obrigatorio: true },
   { id: "unidade_area_descoberta", rotulo: "Área coberta de padrão diferente ou descoberta (coluna 21)", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "area_m2", origem: "projeto", obrigatorio: false },
+  { id: "unidade_area_acessoria", rotulo: "Outras áreas privativas acessórias (Quadro IV B, coluna C)", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "area_m2", origem: "escritorio", obrigatorio: false },
+  { id: "unidade_observacao_nbr", rotulo: "Observação da unidade no Quadro IV B", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "texto", origem: "escritorio", obrigatorio: false },
   { id: "unidade_area_privativa_total", rotulo: "Área privativa total (coluna 23)", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "area_m2", origem: "calculado", obrigatorio: true },
   { id: "unidade_area_comum_rateada", rotulo: "Área de uso comum rateada (coluna 35)", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "area_m2", origem: "calculado", obrigatorio: true },
   { id: "unidade_area_total", rotulo: "Área total da unidade (coluna 37)", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "area_m2", origem: "calculado", obrigatorio: true },
@@ -75986,6 +75988,16 @@ const DC_CAMPOS = [
   { id: "md_pintura", rotulo: "Memorial — pintura", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "texto", origem: "projeto", obrigatorio: true },
   { id: "md_areas_externas", rotulo: "Memorial — áreas de uso comum externas", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "texto", origem: "projeto", obrigatorio: true },
   { id: "equipamentos_descricao", rotulo: "Equipamentos da edificação (Quadro VI da NBR)", tipos: ["incorporacao"], nivel: "conjunto", formato: "texto", origem: "projeto", obrigatorio: false },
+  { id: "equipamentos_tipo", rotulo: "Equipamentos — tipo ou marca (Quadro VI)", tipos: ["incorporacao"], nivel: "conjunto", formato: "texto", origem: "escritorio", obrigatorio: false },
+  { id: "equipamentos_acabamento", rotulo: "Equipamentos — acabamento (Quadro VI)", tipos: ["incorporacao"], nivel: "conjunto", formato: "texto", origem: "escritorio", obrigatorio: false },
+  { id: "equipamentos_detalhes", rotulo: "Equipamentos — detalhes gerais (Quadro VI)", tipos: ["incorporacao"], nivel: "conjunto", formato: "texto", origem: "escritorio", obrigatorio: false },
+  { id: "nbr_fator_descoberta", rotulo: "Coeficiente da área descoberta na área equivalente (NBR)", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "numero_br", origem: "escritorio", obrigatorio: false },
+  { id: "numero_projeto_planta", rotulo: "Número do projeto/planta aprovado (Quadro V)", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "texto", origem: "projeto", obrigatorio: false },
+  { id: "nbr_pavimentos_especiais", rotulo: "Pavimentos especiais e garagens (Quadro V, item e)", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "texto", origem: "escritorio", obrigatorio: false },
+  { id: "nbr_outras_indicacoes", rotulo: "Outras indicações (Quadro V, item g)", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "texto", origem: "escritorio", obrigatorio: false },
+  { id: "custo_equipamentos", rotulo: "Equipamentos e instalações (parcela adicional ao projeto-padrão)", tipos: ["incorporacao"], nivel: "conjunto", formato: "moeda", origem: "escritorio", obrigatorio: false },
+  { id: "custo_playground", rotulo: "Playground (parcela adicional ao projeto-padrão)", tipos: ["incorporacao"], nivel: "conjunto", formato: "moeda", origem: "escritorio", obrigatorio: false },
+  { id: "custo_obras_complementares", rotulo: "Obras e serviços complementares (parcela adicional ao projeto-padrão)", tipos: ["incorporacao"], nivel: "conjunto", formato: "moeda", origem: "escritorio", obrigatorio: false },
 ];
 const dcSemAcento = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 // O modelo que o serviço fechado sugere, pelo que está escrito no orçamento
@@ -76930,6 +76942,8 @@ function fcOrigemDoAlvo(doc, alvo) {
   const itens = (d.itens || []).filter((i) => i && i.id !== "geral");
   const it = alvo !== "servico" ? itens.find((i) => i.id === alvo) : null;
   if (it && it.projeto) return { conj: it.projeto.conjunto || {}, unidades: (it.projeto.unidades || []).filter((u) => u && u.nome) };
+  // a pasta de um imóvel não é ela mesma uma unidade: sem projeto lido, as unidades vêm da leitura
+  if (it) return { conj: it.dados || {}, unidades: [] };
   const comDados = itens.filter((i) => i.dados);
   const us = (comDados.length ? comDados : itens).map((i) => ({ ...(i.dados || {}), nome: (i.dados && i.dados.nome) || i.nome }));
   return { conj: d.dados || {}, unidades: us };
@@ -78607,7 +78621,7 @@ function nbrCalcular(d) {
   const F = Number(D.fator) > 0 ? Number(D.fator) : NBR_FATOR;
   const faltas = [], avisos = [];
   const falta = (rotulo) => { if (!faltas.includes(rotulo)) faltas.push(rotulo); };
-  const us = (D.unidades || []).map((u, i) => ({ nome: String(u.nome || `Unidade ${i + 1}`), cob: Number(u.cob) || 0, desc: Number(u.desc) || 0,
+  const us = (D.unidades || []).map((u, i) => ({ chave: u.chave, acess: Number(u.acess) || 0, obs: u.obs || "", nome: String(u.nome || `Unidade ${i + 1}`), cob: Number(u.cob) || 0, desc: Number(u.desc) || 0,
     ncCob: Number(u.ncCob) || 0, ncDesc: Number(u.ncDesc) || 0, qtd: Math.max(1, Math.round(Number(u.qtd) || 1)), sub: Math.max(0, Math.round(Number(u.sub) || 0)), semArea: !(Number(u.cob) > 0) }));
   if (!us.length) falta("unidades autônomas e suas áreas (quadro de áreas do projeto)");
   if (us.some((u) => u.semArea)) falta("área coberta de padrão de cada unidade (coluna 20)");
@@ -78639,7 +78653,7 @@ function nbrCalcular(d) {
   const c22 = nbrRatear(T1.c4, us.map((u) => u.desc), k, 2);
   const c27 = nbrRatear(T1.c9, us.map((u) => u.ncDesc), k, 2);
   const q2 = us.map((u, i) => {
-    const r = { nome: u.nome, qtd: u.qtd, sub: u.sub, c20: nbrR(u.cob, 2), c21: nbrR(u.desc, 2), c22: c22[i], c25: nbrR(u.ncCob, 2), c26: nbrR(u.ncDesc, 2), c27: c27[i] };
+    const r = { chave: u.chave, nome: u.nome, qtd: u.qtd, sub: u.sub, c20: nbrR(u.cob, 2), c21: nbrR(u.desc, 2), c22: c22[i], c25: nbrR(u.ncCob, 2), c26: nbrR(u.ncDesc, 2), c27: c27[i] };
     r.c23 = nbrR(r.c20 + r.c21, 2); r.c24 = nbrR(r.c20 + r.c22, 2);
     r.c28 = nbrR(r.c25 + r.c26, 2); r.c29 = nbrR(r.c25 + r.c27, 2);
     r.c30 = nbrR(r.c24 + r.c29, 2);
@@ -78690,7 +78704,7 @@ function nbrCalcular(d) {
   const temSub = q2.some((r) => r.sub > 0);
   const c41 = nbrRatear(q3.global, pc, k, 2);
   const naoSub = q2.map((r) => Math.max(0, r.qtd - Math.min(r.sub, r.qtd)));
-  const q4 = q2.map((r, i) => ({ nome: r.nome, c40: r.c38, c41: c41[i], c42: r.c31, c50: r.qtd, c51: Math.min(r.sub, r.qtd), c52: naoSub[i] }));
+  const q4 = q2.map((r, i) => ({ chave: r.chave, nome: r.nome, c40: r.c38, c41: c41[i], c42: r.c31, c50: r.qtd, c51: Math.min(r.sub, r.qtd), c52: naoSub[i] }));
   if (temSub) {
     const pesos = q2.map((r) => r.c38);
     const s = pesos.reduce((t, p, i) => t + p * naoSub[i], 0);
@@ -78713,7 +78727,7 @@ function nbrCalcular(d) {
     T4.c48 = nbrR(q4.reduce((s, r) => s + (r.c48 || 0) * r.c51, 0), 2);
   }
   // ── Quadro IV B (resumo para o registro)
-  const q4b = q2.map((r) => ({ nome: r.nome, a: r.nome, b: r.c23, c: 0, d: r.c23, e: nbrR(r.c28 + r.c35, 2), f: r.c37, g: r.c31, qtd: r.qtd }));
+  const q4b = q2.map((r, i) => { const ac = Math.min(nbrR(us[i].acess, 2), r.c23); return { chave: r.chave, nome: r.nome, a: r.nome, b: nbrR(r.c23 - ac, 2), c: ac, d: r.c23, e: nbrR(r.c28 + r.c35, 2), f: r.c37, g: r.c31, qtd: r.qtd, obs: us[i].obs }; });
   // ── conferência
   const conf = [];
   const ok = (texto, bom) => conf.push({ texto, ok: !!bom });
@@ -78768,8 +78782,8 @@ function nbrDadosDoMontado(montado, modeloId, ler) {
   const unidades = (M.unidades || []).map((u, i) => {
     const U = u.campos || {};
     const q = num(U, "unidade_quantidade_identicas") || 1;
-    return { nome: String(val(U, "unidade_designacao") || `Unidade ${i + 1}`), cob: num(U, "unidade_area_coberta_padrao"), desc: num(U, "unidade_area_descoberta") || 0,
-      qtd: q, sub: val(U, "unidade_sub_rogada") === "sim" ? q : 0 };
+    return { chave: u.chave, nome: String(val(U, "unidade_designacao") || `Unidade ${i + 1}`), cob: num(U, "unidade_area_coberta_padrao"), desc: num(U, "unidade_area_descoberta") || 0,
+      qtd: q, sub: val(U, "unidade_sub_rogada") === "sim" ? q : 0, acess: num(U, "unidade_area_acessoria") || 0, obs: String(val(U, "unidade_observacao_nbr") || "") };
   });
   const total = num(C, "area_comum_real");
   const cobComum = num(C, "area_comum_coberta") || 0;
@@ -78777,11 +78791,12 @@ function nbrDadosDoMontado(montado, modeloId, ler) {
   const pavimentos = terreo != null && terreo > 0 ? [{ nome: "Térreo", cob: terreo, qtd: 1 }, ...(superior > 0 ? [{ nome: "Superior", cob: superior, qtd: 1 }] : [])] : [];
   const vagasTotal = num(C, "vagas_total"), vagasComum = num(C, "vagas_area_comum");
   return {
-    modeloId, fator: NBR_FATOR, unidades, pavimentos, numPavimentos: num(C, "numero_pavimentos") || 1,
+    modeloId, fator: num(C, "nbr_fator_descoberta") || NBR_FATOR, unidades, pavimentos, pavimentosDaFicha: pavimentos.length > 0, numPavimentos: num(C, "numero_pavimentos") || 1,
     comum: { total, cob: cobComum, desc: total != null ? Math.max(0, nbrR(total - cobComum, 2)) : 0 },
     terreno: num(C, "area_terreno"), areaAprovada: num(C, "area_aprovada"),
     cub: { valor: num(C, "cub_valor"), sindicato: txt("cub_sindicato"), mes: nbrMes(val(C, "cub_mes")) },
     custos: { pctMateriais: num(C, "cub_pct_materiais"), fundacoes: num(C, "custo_fundacoes"), elevadores: num(C, "custo_elevadores"), outrosServicos: num(C, "custo_outros_servicos"),
+      equipamentos: num(C, "custo_equipamentos"), playground: num(C, "custo_playground"), outrasObras: num(C, "custo_obras_complementares"),
       emolumentos: num(C, "emolumentos_cartoriais"), projArquitetonico: num(C, "custo_projeto_arquitetonico"), projEstrutural: num(C, "custo_projeto_estrutural"),
       projInstalacoes: num(C, "custo_projeto_instalacoes"), projEspeciais: num(C, "custo_projetos_especiais"), remConstrutor: num(C, "remuneracao_construtor"), remIncorporador: num(C, "remuneracao_incorporador") },
     emp: { nome: txt("nome_empreendimento"), endereco: txt("endereco_imovel"), cidadeUf: txt("cidade_uf"), cep: txt("cep_imovel"), matricula: txt("matricula_numero"), cartorio: txt("cartorio_ri"),
@@ -78790,7 +78805,8 @@ function nbrDadosDoMontado(montado, modeloId, ler) {
     incorporador: { nome: txt("pessoa_nome"), doc: txt("pessoa_cpf_cnpj"), endereco: txt("pessoa_endereco") },
     rt: { nome: txt("rt_nome"), registro: txt("rt_registro"), rrt: txt("rt_rrt_art"), endereco: txt("rt_endereco") },
     assinatura: { cidade: txt("cidade_assinatura"), data: nbrData(val(C, "data_assinatura")) },
-    textos: { equipamentos: txt("equipamentos_descricao"),
+    textos: { equipamentos: txt("equipamentos_descricao"), equipTipo: txt("equipamentos_tipo"), equipAcab: txt("equipamentos_acabamento"), equipDet: txt("equipamentos_detalhes"),
+      pavEspeciais: txt("nbr_pavimentos_especiais"), outrasIndicacoes: txt("nbr_outras_indicacoes"), numeroProjeto: txt("numero_projeto_planta"),
       md: Object.fromEntries(["md_fundacoes", "md_impermeabilizacao", "md_estrutura", "md_fechamento", "md_piso", "md_acabamentos_internos", "md_forro", "md_cobertura", "md_esquadrias",
         "md_eletrica", "md_hidraulica", "md_incendio", "md_pintura", "md_areas_externas"].map((id) => [id, txt(id)])) },
   };
@@ -78863,6 +78879,9 @@ const NBR_CSS = `
 .nbr-folha .cinza { background: #ececec; }
 .nbr-folha .vert { writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; font-size: 6.8pt; }
 .nbr-folha .falta { background: #fef08a; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.nbr-folha .nbr-ed { border-bottom: 1px dashed #3b82f6; background: rgba(59,130,246,0.07); cursor: text; min-width: 6mm; display: inline-block; }
+.nbr-folha .nbr-input { width: 100%; min-width: 14mm; box-sizing: border-box; font: inherit; border: 1px solid #2563eb; border-radius: 2px; padding: 0 2px; background: #fff; }
+.nbr-folha textarea.nbr-input { resize: vertical; }
 .nbr-folha .t1 { font-size: 8.6pt; font-weight: 700; text-align: center; }
 .nbr-folha .rod { position: absolute; bottom: 4mm; right: 8mm; font-size: 7pt; color: #333; }
 @media print {
@@ -78872,6 +78891,8 @@ const NBR_CSS = `
   body:not([data-vk-imprimindo="1"]) [data-vk-nbr-doc="1"], body:not([data-vk-imprimindo="1"]) [data-vk-nbr-doc="1"] * { visibility: visible !important; }
   [data-vk-nbr-doc="1"] { zoom: 1 !important; position: static !important; }
   [data-vk-noprint="1"] { display: none !important; }
+  .nbr-folha .nbr-ed { border: none; background: none; }
+  .nbr-folha .nbr-ed.falta { background: #fef08a; }
   .nbr-folha { box-shadow: none; margin: 0; break-after: page; page-break-after: always; min-height: 0; }
   .nbr-folha:last-child { break-after: auto; page-break-after: auto; }
   .nbr-folha.paisagem { page: nbrPaisagem; width: 280mm; height: 190mm; min-height: 0; overflow: hidden; }
@@ -78886,6 +78907,24 @@ function NbrV({ v, casas, txt }) {
   if (txt != null) return String(txt).trim() ? <>{txt}</> : <span className="falta">&nbsp;&nbsp;&nbsp;&nbsp;</span>;
   const s = nbrN(v, casas);
   return s ? <>{s}</> : <span className="falta">&nbsp;&nbsp;&nbsp;&nbsp;</span>;
+}
+
+// Campo que fica aberto para digitar (clique, digite, Enter ou sair do campo grava
+// na ficha e as contas refazem); sem permissão, só mostra
+function NbrEd({ ed, campo, unidade, v, casas, txt, largo }) {
+  const [aberto, setAberto] = useState(false);
+  const [t, setT] = useState("");
+  const mostra = txt != null ? String(txt) : nbrN(v, casas);
+  if (!ed || !ed.pode || !campo) return <NbrV v={v} casas={casas} txt={txt} />;
+  const id = campo + (unidade ? ":" + unidade : "");
+  if (aberto) {
+    const fim = (gravar) => { setAberto(false); if (gravar && t.trim() !== mostra.trim()) ed.salvar(campo, unidade, t); };
+    const props = { autoFocus: true, value: t, className: "nbr-input", "data-vk-nbr-input": id, placeholder: "Digite o valor",
+      onChange: (e) => setT(e.target.value), onBlur: () => fim(true),
+      onKeyDown: (e) => { if (e.key === "Escape") { e.preventDefault(); fim(false); } else if (e.key === "Enter" && !(largo && e.shiftKey)) { e.preventDefault(); fim(true); } } };
+    return largo ? <textarea rows={3} {...props} /> : <input {...props} />;
+  }
+  return <span className={`nbr-ed${mostra.trim() ? "" : " falta"}`} data-vk-nbr-ed={id} title="Clique para digitar" onClick={() => { setT(mostra); setAberto(true); }}>{mostra.trim() ? mostra : "\u00a0\u00a0\u00a0\u00a0"}</span>;
 }
 
 // Cabeçalho das folhas (sem campo de assinatura: só a folha 1 é assinada)
@@ -78909,7 +78948,7 @@ function NbrCabecalho({ titulo, f, d, papel }) {
 }
 
 // Tabela com colunas numeradas, cabeçalho agrupado (cols: { n, rotulo, niveis, formula, get, total, casas, txt, larg })
-function NbrTabela({ cols, linhas, total, rotuloTotal, nivel }) {
+function NbrTabela({ cols, linhas, total, rotuloTotal, nivel, ed }) {
   const rows = nbrCabecalhoGrade(cols, nivel || 3).map((lin, kk) => (
     <tr key={"n" + kk}>{lin.map((cel) => {
       const c = cols[cel.i];
@@ -78923,14 +78962,20 @@ function NbrTabela({ cols, linhas, total, rotuloTotal, nivel }) {
     <table>
       <thead>{rows}</thead>
       <tbody>
-        {linhas.map((l, r) => <tr key={r}>{cols.map((c, i) => { const v = c.get(l); return c.txt ? <td key={i}>{v}</td> : <td key={i} className="num">{v == null ? "" : nbrN(v, c.casas)}</td>; })}</tr>)}
+        {linhas.map((l, r) => <tr key={r}>{cols.map((c, i) => {
+          const v = c.get(l);
+          const e = ed && c.ed ? c.ed(l, r) : null;
+          if (e) return <td key={i} className={c.txt ? "" : "num"}><NbrEd ed={ed} campo={e.campo} unidade={e.unidade} {...(c.txt ? { txt: v == null ? "" : String(v) } : { v, casas: c.casas })} largo={!!c.largo} /></td>;
+          return c.txt ? <td key={i}>{v}</td> : <td key={i} className="num">{v == null ? "" : nbrN(v, c.casas)}</td>;
+        })}</tr>)}
         {total && <tr className="tot">{cols.map((c, i) => (i === 0 ? <td key={i}>{rotuloTotal || "TOTAIS"}</td> : <td key={i} className="num">{c.total ? nbrN(c.total(total), c.casas) : ""}</td>))}</tr>}
       </tbody>
     </table>
   );
 }
 
-function NbrFolha({ f, c, d, papel, modeloId }) {
+function NbrFolha({ f, c, d, papel, modeloId, ed }) {
+  const E = (campo, props) => <NbrEd ed={ed} campo={campo} {...props} />;
   const fecha = f.parte == null || f.parte === f.de;
   const [i0, i1] = f.linhas || [0, 0];
   const P = papel || "INCORPORADOR";
@@ -78953,33 +78998,33 @@ function NbrFolha({ f, c, d, papel, modeloId }) {
           <td className="cen" style={{ width: "30mm" }}><b>FOLHA Nº</b><br /><span style={{ fontSize: "10pt", fontWeight: 700 }}>{f.folha}</span> de {f.total}</td></tr></tbody></table>
         <table style={{ tableLayout: "auto" }}><tbody>
           {titulo("1.", modeloId === "instituicao" ? "PROPRIETÁRIO" : "INCORPORADOR")}
-          {linha("1.1", "Nome:", <NbrV txt={d.incorporador.nome} />)}
-          {linha("1.2", "CNPJ / CPF:", <NbrV txt={d.incorporador.doc} />)}
-          {linha("1.3", "Endereço:", <NbrV txt={d.incorporador.endereco} />)}
+          {linha("1.1", "Nome:", E("pessoa_nome", { txt: d.incorporador.nome }))}
+          {linha("1.2", "CNPJ / CPF:", E("pessoa_cpf_cnpj", { txt: d.incorporador.doc }))}
+          {linha("1.3", "Endereço:", E("pessoa_endereco", { txt: d.incorporador.endereco }))}
           {titulo("2.", "RESPONSABILIDADE TÉCNICA PELAS INFORMAÇÕES E CÁLCULOS")}
-          {linha("2.1", "Profissional responsável técnico:", <NbrV txt={d.rt.nome} />)}
-          {linha("2.2", "Número de registro profissional (CAU/CREA):", <NbrV txt={d.rt.registro} />)}
-          {linha("2.3", "Registro/Anotação de Responsabilidade Técnica (RRT/ART):", <NbrV txt={d.rt.rrt} />)}
+          {linha("2.1", "Profissional responsável técnico:", E("rt_nome", { txt: d.rt.nome }))}
+          {linha("2.2", "Número de registro profissional (CAU/CREA):", E("rt_registro", { txt: d.rt.registro }))}
+          {linha("2.3", "Registro/Anotação de Responsabilidade Técnica (RRT/ART):", E("rt_rrt_art", { txt: d.rt.rrt }))}
           {titulo("3.", "DADOS DO PROJETO / IMÓVEL")}
-          {linha("3.1", "Nome do empreendimento:", <NbrV txt={d.emp.nome} />)}
-          {linha("3.2", "Local da construção:", <NbrV txt={d.emp.endereco} />)}
-          {linha("3.3", "Cidade / UF:", <NbrV txt={d.emp.cidadeUf} />)}
-          {linha("3.4", "Designação do projeto-padrão da NBR 12.721 mais semelhante ao imóvel:", modeloId === "instituicao" ? (d.emp.projetoPadrao || "—") : <NbrV txt={d.emp.projetoPadrao} />)}
+          {linha("3.1", "Nome do empreendimento:", E("nome_empreendimento", { txt: d.emp.nome }))}
+          {linha("3.2", "Local da construção:", E("endereco_imovel", { txt: d.emp.endereco }))}
+          {linha("3.3", "Cidade / UF:", E("cidade_uf", { txt: d.emp.cidadeUf }))}
+          {linha("3.4", "Designação do projeto-padrão da NBR 12.721 mais semelhante ao imóvel:", modeloId === "instituicao" ? (d.emp.projetoPadrao || "—") : E("projeto_padrao_nbr", { txt: d.emp.projetoPadrao }))}
           {linha("3.5", "Quantidade de unidades autônomas:", nbrN(c.T2.qtd, 0))}
-          {linha("3.6", "Padrão de acabamento:", modeloId === "instituicao" ? (d.emp.padrao || "—") : <NbrV txt={d.emp.padrao} />)}
-          {linha("3.7", "Número de pavimentos:", <NbrV txt={d.numPavimentos ? String(d.numPavimentos) : ""} />)}
-          {linha("3.8", "Quantidade de vagas de estacionamento para veículos:", <NbrV txt={d.emp.vagasTotal != null ? String(d.emp.vagasTotal) : ""} />)}
+          {linha("3.6", "Padrão de acabamento:", modeloId === "instituicao" ? (d.emp.padrao || "—") : E("padrao_acabamento", { txt: d.emp.padrao }))}
+          {linha("3.7", "Número de pavimentos:", E("numero_pavimentos", { txt: d.numPavimentos ? String(d.numPavimentos) : "" }))}
+          {linha("3.8", "Quantidade de vagas de estacionamento para veículos:", E("vagas_total", { txt: d.emp.vagasTotal != null ? String(d.emp.vagasTotal) : "" }))}
           {linha("", "3.8.1 Vagas de estacionamento (unidade autônoma)", "0")}
           {linha("", "3.8.2 Vagas de estacionamento (acessório de unidade autônoma)", d.emp.vagasTotal != null ? String(Math.max(0, (d.emp.vagasTotal || 0) - (d.emp.vagasComum || 0))) : "")}
-          {linha("", "3.8.3 Vagas de estacionamento (áreas de uso comum)", d.emp.vagasComum != null ? String(d.emp.vagasComum) : "")}
-          {linha("3.9", "Área do lote / terreno:", <NbrV v={d.terreno} />)}
-          {linha("3.10", "Número do alvará de aprovação do projeto arquitetônico:", <NbrV txt={d.emp.alvara} />)}
-          {linha("3.11", "Área de aprovação do projeto arquitetônico:", <NbrV v={d.areaAprovada} />)}
+          {linha("", "3.8.3 Vagas de estacionamento (áreas de uso comum)", E("vagas_area_comum", { txt: d.emp.vagasComum != null ? String(d.emp.vagasComum) : "" }))}
+          {linha("3.9", "Área do lote / terreno:", E("area_terreno", { v: d.terreno }))}
+          {linha("3.10", "Número do alvará de aprovação do projeto arquitetônico:", E("alvara_numero", { txt: d.emp.alvara }))}
+          {linha("3.11", "Área de aprovação do projeto arquitetônico:", E("area_aprovada", { v: d.areaAprovada }))}
           {titulo("4.", "INFORMAÇÕES PLANILHAS / QUADROS")}
           <tr><td className="sem" /><td className="sem" colSpan={2} style={{ textAlign: "justify" }}>
             Apresentando-se {f.total} folhas, numeradas seguidamente de 1 a {f.total}, assinadas nesta folha conjuntamente pelo profissional responsável técnico e pelo {modeloId === "instituicao" ? "proprietário" : "incorporador"}, para arquivamento e registro junto ao competente Cartório de Registro de Imóveis.</td></tr>
           {titulo("5.", "DATA, LOCAL, ASSINATURAS E CARIMBOS")}
-          <tr><td className="sem" /><td className="sem" colSpan={2}><NbrV txt={d.assinatura.cidade} />, <NbrV txt={d.assinatura.data} /></td></tr>
+          <tr><td className="sem" /><td className="sem" colSpan={2}>{E("cidade_assinatura", { txt: d.assinatura.cidade })}, {E("data_assinatura", { txt: d.assinatura.data })}</td></tr>
         </tbody></table>
         <div style={{ paddingLeft: "9mm" }}>
           {ass(`${modeloId === "instituicao" ? "Proprietário" : proprietarioEhIncorporador ? "Proprietário e incorporador" : "Incorporador"}: ${d.incorporador.nome || ""}${d.incorporador.doc ? ` — CPF/CNPJ ${d.incorporador.doc}` : ""}`)}
@@ -78994,7 +79039,7 @@ function NbrFolha({ f, c, d, papel, modeloId }) {
     const P1 = ["ÁREA PRIVATIVA"], NP = ["ÁREAS DE USO COMUM", "DIVISÃO NÃO PROPORCIONAL"], PR = ["ÁREAS DE USO COMUM", "DIVISÃO PROPORCIONAL"];
     const cols = [
       { n: 1, rotulo: "Pavimento", niveis: [null], txt: true, get: (r) => r.nome, larg: "24mm" },
-      { n: 2, rotulo: "Coberta padrão", niveis: [...P1, null], get: (r) => r.c2, total: (t) => t.c2 },
+      { n: 2, rotulo: "Coberta padrão", niveis: [...P1, null], get: (r) => r.c2, total: (t) => t.c2, ed: (r, i) => (d.pavimentosDaFicha ? { campo: i === 0 ? "area_coberta_terreo" : "area_coberta_superior" } : null) },
       { n: 3, rotulo: "Real", niveis: [...P1, "Coberta de padrão diferente ou descoberta"], get: (r) => r.c3, total: (t) => t.c3 },
       { n: 4, rotulo: "Equivalente", niveis: [...P1, "Coberta de padrão diferente ou descoberta"], get: (r) => r.c4, total: (t) => t.c4 },
       { n: 5, rotulo: "Real (2+3)", niveis: [...P1, "Totais"], get: (r) => r.c5, total: (t) => t.c5 },
@@ -79005,8 +79050,8 @@ function NbrFolha({ f, c, d, papel, modeloId }) {
         { n: 9, rotulo: "Equivalente", niveis: [...NP, "Coberta de padrão diferente ou descoberta"], get: (r) => r.c9, total: (t) => t.c9 },
         { n: 10, rotulo: "Real (7+8)", niveis: [...NP, "Totais"], get: (r) => r.c10, total: (t) => t.c10 },
         { n: 11, rotulo: "Equivalente (7+9)", niveis: [...NP, "Totais"], get: (r) => r.c11, total: (t) => t.c11 }] : []),
-      { n: 12, rotulo: "Coberta padrão", niveis: [...PR, null], get: (r) => r.c12, total: (t) => t.c12 },
-      { n: 13, rotulo: "Real", niveis: [...PR, "Coberta de padrão diferente ou descoberta"], get: (r) => r.c13, total: (t) => t.c13 },
+      { n: 12, rotulo: "Coberta padrão", niveis: [...PR, null], get: (r) => r.c12, total: (t) => t.c12, ed: (r, i) => (i === 0 ? { campo: "area_comum_coberta" } : null) },
+      { n: 13, rotulo: "Real", niveis: [...PR, "Coberta de padrão diferente ou descoberta"], get: (r) => r.c13, total: (t) => t.c13, ed: (r, i) => (i === 0 ? { campo: "__comum_desc" } : null) },
       { n: 14, rotulo: "Equivalente", niveis: [...PR, "Coberta de padrão diferente ou descoberta"], get: (r) => r.c14, total: (t) => t.c14 },
       { n: 15, rotulo: "Real (12+13)", niveis: [...PR, "Totais"], get: (r) => r.c15, total: (t) => t.c15 },
       { n: 16, rotulo: "Equivalente em área de custo padrão (12+14)", niveis: [...PR, "Totais"], get: (r) => r.c16, total: (t) => t.c16 },
@@ -79017,11 +79062,11 @@ function NbrFolha({ f, c, d, papel, modeloId }) {
     return (
       <div className="nbr-folha paisagem" data-vk-nbr-folha={f.folha}>
         <NbrCabecalho titulo={`QUADRO I - Cálculo das Áreas nos Pavimentos e da Área Global - Colunas 1 a 18`} f={f} d={d} papel={P} />
-        <NbrTabela cols={cols} linhas={c.q1} total={c.T1} />
+        <NbrTabela cols={cols} linhas={c.q1} total={c.T1} ed={ed} />
         <table style={{ marginTop: "1.5mm" }}><tbody><tr>
           <td><b>ÁREA REAL GLOBAL (total da coluna 17):</b> {nbrN(c.T1.c17)} m²</td>
           <td><b>ÁREA EQUIVALENTE GLOBAL (total da coluna 18):</b> {nbrN(c.T1.c18)} m²</td></tr></tbody></table>
-        <table style={{ marginTop: "1.5mm" }}><tbody><tr><td style={{ height: "10mm", verticalAlign: "top" }}><b>OBSERVAÇÕES:</b> Áreas em m². Área descoberta ou de padrão diferente convertida em área equivalente de custo padrão pelo coeficiente {nbrN(c.fator, 2)}.</td></tr></tbody></table>
+        <table style={{ marginTop: "1.5mm" }}><tbody><tr><td style={{ height: "10mm", verticalAlign: "top" }}><b>OBSERVAÇÕES:</b> Áreas em m². Área descoberta ou de padrão diferente convertida em área equivalente de custo padrão pelo coeficiente {E("nbr_fator_descoberta", { v: c.fator, casas: 2 })}.</td></tr></tbody></table>
         {rod}
       </div>
     );
@@ -79031,9 +79076,9 @@ function NbrFolha({ f, c, d, papel, modeloId }) {
     const NP = ["ÁREAS DE DIVISÃO NÃO PROPORCIONAL"], PV = [...NP, "ÁREA PRIVATIVA"], CN = [...NP, "ÁREA DE USO COMUM"];
     const PRO = ["ÁREAS DE DIVISÃO PROPORCIONAL", "ÁREAS DE USO COMUM"];
     const cols = [
-      { n: 19, rotulo: "Unidade", niveis: [null], txt: true, get: (r) => r.nome, larg: "22mm" },
-      { n: 20, rotulo: "Coberta padrão", niveis: [...PV, null], get: (r) => r.c20, total: (t) => t.c20 },
-      { n: 21, rotulo: "Real", niveis: [...PV, "Coberta de padrão diferente ou descoberta"], get: (r) => r.c21, total: (t) => t.c21 },
+      { n: 19, rotulo: "Unidade", niveis: [null], txt: true, get: (r) => r.nome, larg: "22mm", ed: (r) => ({ campo: "unidade_designacao", unidade: r.chave }) },
+      { n: 20, rotulo: "Coberta padrão", niveis: [...PV, null], get: (r) => r.c20, total: (t) => t.c20, ed: (r) => ({ campo: "unidade_area_coberta_padrao", unidade: r.chave }) },
+      { n: 21, rotulo: "Real", niveis: [...PV, "Coberta de padrão diferente ou descoberta"], get: (r) => r.c21, total: (t) => t.c21, ed: (r) => ({ campo: "unidade_area_descoberta", unidade: r.chave }) },
       { n: 22, rotulo: "Equivalente", niveis: [...PV, "Coberta de padrão diferente ou descoberta"], get: (r) => r.c22, total: (t) => t.c22 },
       { n: 23, rotulo: "Real (20+21)", niveis: [...PV, "Totais"], get: (r) => r.c23, total: (t) => t.c23 },
       { n: 24, rotulo: "Equivalente em área de custo padrão (20+22)", niveis: [...PV, "Totais"], get: (r) => r.c24, total: (t) => t.c24 },
@@ -79052,12 +79097,12 @@ function NbrFolha({ f, c, d, papel, modeloId }) {
       { n: 36, rotulo: "Equivalente em área de custo padrão (32+34)", niveis: [...PRO, "Totais"], get: (r) => r.c36, total: (t) => t.c36 },
       { n: 37, rotulo: `Real (23${np ? "+28" : ""}+35)`, niveis: ["ÁREA DA UNIDADE", null, null], get: (r) => r.c37, total: (t) => t.c37 },
       { n: 38, rotulo: "Equivalente em área de custo padrão (30+36)", niveis: ["ÁREA DA UNIDADE", null, null], get: (r) => r.c38, total: (t) => t.c38 },
-      { n: "", rotulo: "QUANTIDADE (nº de unidades idênticas)", niveis: [null], vert: true, get: (r) => r.qtd, total: (t) => t.qtd, casas: 0, larg: "9mm" },
+      { n: "", rotulo: "QUANTIDADE (nº de unidades idênticas)", niveis: [null], vert: true, get: (r) => r.qtd, total: (t) => t.qtd, casas: 0, larg: "9mm", ed: (r) => ({ campo: "unidade_quantidade_identicas", unidade: r.chave }) },
     ];
     return (
       <div className="nbr-folha paisagem" data-vk-nbr-folha={f.folha}>
         <NbrCabecalho titulo="QUADRO II - Cálculo das Áreas das Unidades Autônomas - Colunas 19 a 38" f={f} d={d} papel={P} />
-        <NbrTabela cols={cols} linhas={c.q2.slice(i0, i1)} total={fecha ? c.T2 : null} />
+        <NbrTabela cols={cols} linhas={c.q2.slice(i0, i1)} total={fecha ? c.T2 : null} ed={ed} />
         {fecha && <table style={{ marginTop: "1.5mm" }}><tbody><tr>
           <td><b>ÁREA REAL GLOBAL (total da coluna 37):</b> {nbrN(c.T2.c37)} m²</td>
           <td><b>ÁREA EQUIVALENTE GLOBAL (total da coluna 38):</b> {nbrN(c.T2.c38)} m²</td></tr></tbody></table>}
@@ -79084,13 +79129,13 @@ function NbrFolha({ f, c, d, papel, modeloId }) {
             <tr><th>Designação</th><th>Padrão de acabamento</th><th>Número de pavimentos</th><th>Área equivalente total</th><th>Quartos</th><th>Salas</th><th>Banheiros ou WC</th><th>Quartos de empregados</th></tr>
           </thead>
           <tbody><tr className="cen">
-            <td className="cen"><NbrV txt={d.emp.projetoPadrao} /></td><td className="cen"><NbrV txt={d.emp.padrao} /></td><td className="cen">{dep ? dep[4] : ""}</td>
+            <td className="cen">{E("projeto_padrao_nbr", { txt: d.emp.projetoPadrao })}</td><td className="cen">{E("padrao_acabamento", { txt: d.emp.padrao })}</td><td className="cen">{dep ? dep[4] : ""}</td>
             <td className="num">{nbrN(q.a46)}</td><td className="cen">{dep ? dep[0] : ""}</td><td className="cen">{dep ? dep[1] : ""}</td><td className="cen">{dep ? dep[2] : ""}</td><td className="cen">{dep ? dep[3] : ""}</td>
           </tr></tbody>
         </table>
         <table style={{ marginTop: "1.5mm", tableLayout: "auto" }}><tbody>
-          <tr><td className="sem">2. Sindicato que forneceu o Custo Unitário Básico:</td><td className="sem" colSpan={2}><NbrV txt={q.sindicato} /></td></tr>
-          <tr><td className="sem">3. Custo Unitário Básico para o mês de: <NbrV txt={q.mes} /></td><td className="sem num">R$/m²</td><td className="sem num"><NbrV v={q.cub || null} /></td></tr>
+          <tr><td className="sem">2. Sindicato que forneceu o Custo Unitário Básico:</td><td className="sem" colSpan={2}>{E("cub_sindicato", { txt: q.sindicato })}</td></tr>
+          <tr><td className="sem">3. Custo Unitário Básico para o mês de: {E("cub_mes", { txt: q.mes })}</td><td className="sem num">R$/m²</td><td className="sem num">{E("cub_valor", { v: q.cub || null })}</td></tr>
           <tr><td className="sem" colSpan={3}>4. Áreas globais do prédio projetado</td></tr>
           {A("4.1 Área real privativa global (QI, col. 5)", q.a41, q.p41)}
           {A("4.2 Área real de uso comum global (QI, col. 10 + 15)", q.a42, q.p42)}
@@ -79102,25 +79147,25 @@ function NbrFolha({ f, c, d, papel, modeloId }) {
         </tbody></table>
         <table style={{ marginTop: "1.5mm" }}><tbody>
           {L("5. Custo básico global da edificação (4.6 × custo unitário básico, item 3)", semCub ? <NbrV v={null} /> : nbrN(q.basico), { linha: true })}
-          {L(`5.1.1 Custo básico de materiais e outros (${nbrN(q.pctMat)} % do CUB)`, nbrN(q.materiais), { nivel: 6 })}
+          {L(<>5.1.1 Custo básico de materiais e outros ({E("cub_pct_materiais", { v: q.pctMat })} % do CUB)</>, nbrN(q.materiais), { nivel: 6 })}
           {L(`5.1.2 Custo básico de mão de obra (${nbrN(100 - q.pctMat)} % do CUB)`, nbrN(q.maoDeObra), { nivel: 6 })}
           {L("6. Parcelas adicionais não consideradas no projeto-padrão", "", { semRs: true })}
-          {L("6.1 Fundações", nbrN(q.ad.fundacoes), { nivel: 6 })}
-          {L("6.2 Elevador(es)", nbrN(q.ad.elevadores), { nivel: 6 })}
-          {L("6.3 Equipamentos e instalações (fogões, aquecedores, bombas, ar condicionado, ventilação etc.)", nbrN(q.ad.equipamentos), { nivel: 6 })}
-          {L("6.4 Playground", nbrN(q.ad.playground), { nivel: 6 })}
-          {L("6.5 Obras e serviços complementares (urbanização, recreação, ajardinamento, instalação do condomínio, outros)", nbrN(q.ad.urbanizacao + q.ad.recreacao + q.ad.ajardinamento + q.ad.instalacaoCondominio + q.ad.outrasObras), { nivel: 6 })}
-          {L("6.6 Outros serviços", nbrN(q.ad.outrosServicos), { nivel: 6 })}
+          {L("6.1 Fundações", E("custo_fundacoes", { v: q.ad.fundacoes }), { nivel: 6 })}
+          {L("6.2 Elevador(es)", E("custo_elevadores", { v: q.ad.elevadores }), { nivel: 6 })}
+          {L("6.3 Equipamentos e instalações (fogões, aquecedores, bombas, ar condicionado, ventilação etc.)", E("custo_equipamentos", { v: q.ad.equipamentos }), { nivel: 6 })}
+          {L("6.4 Playground", E("custo_playground", { v: q.ad.playground }), { nivel: 6 })}
+          {L("6.5 Obras e serviços complementares (urbanização, recreação, ajardinamento, instalação do condomínio, outros)", E("custo_obras_complementares", { v: nbrR(q.ad.urbanizacao + q.ad.recreacao + q.ad.ajardinamento + q.ad.instalacaoCondominio + q.ad.outrasObras, 2) }), { nivel: 6 })}
+          {L("6.6 Outros serviços", E("custo_outros_servicos", { v: q.ad.outrosServicos }), { nivel: 6 })}
           {L("7. 1º subtotal (5 + 6)", nbrN(q.subtotal1), { linha: true })}
-          {L("8. Impostos, taxas e emolumentos cartoriais", nbrN(q.emolumentos))}
+          {L("8. Impostos, taxas e emolumentos cartoriais", E("emolumentos_cartoriais", { v: q.emolumentos }))}
           {L("9. Projetos", "", { semRs: true })}
-          {L("9.1 Projetos arquitetônicos", nbrN(q.proj.arquitetonico), { nivel: 6 })}
-          {L("9.2 Projeto estrutural", nbrN(q.proj.estrutural), { nivel: 6 })}
-          {L("9.3 Projeto de instalações", nbrN(q.proj.instalacoes), { nivel: 6 })}
-          {L("9.4 Projetos especiais", nbrN(q.proj.especiais), { nivel: 6 })}
+          {L("9.1 Projetos arquitetônicos", E("custo_projeto_arquitetonico", { v: q.proj.arquitetonico }), { nivel: 6 })}
+          {L("9.2 Projeto estrutural", E("custo_projeto_estrutural", { v: q.proj.estrutural }), { nivel: 6 })}
+          {L("9.3 Projeto de instalações", E("custo_projeto_instalacoes", { v: q.proj.instalacoes }), { nivel: 6 })}
+          {L("9.4 Projetos especiais", E("custo_projetos_especiais", { v: q.proj.especiais }), { nivel: 6 })}
           {L("10. 2º subtotal (7 + 8 + 9)", nbrN(q.subtotal2), { linha: true })}
-          {L("11. Remuneração do construtor", nbrN(q.remConstrutor))}
-          {L("12. Remuneração do incorporador", nbrN(q.remIncorporador))}
+          {L("11. Remuneração do construtor", E("remuneracao_construtor", { v: q.remConstrutor }))}
+          {L("12. Remuneração do incorporador", E("remuneracao_incorporador", { v: q.remIncorporador }))}
           {L("13. Custo global da construção (10 + 11 + 12)", <b>{semCub ? <NbrV v={null} /> : nbrN(q.global)}</b>, { linha: true })}
           {L("14. Custo unitário da obra [custo global / área equivalente global (13 / 4.6)] — por m²", <b>{semCub ? <NbrV v={null} /> : nbrN(q.unitario)}</b>)}
         </tbody></table>
@@ -79144,13 +79189,13 @@ function NbrFolha({ f, c, d, papel, modeloId }) {
       { n: 48, rotulo: "Área real das unidades sub-rogadas", formula: "(QII-37)", niveis: R, get: (r) => (sr ? r.c48 : null), total: (t) => (sr ? t.c48 : null) },
       { n: 49, rotulo: "Quota da área real dada em pagamento do terreno", formula: "(44 × Σ48)", niveis: R, get: (r) => (sr ? r.c49 : null), total: (t) => (sr ? t.c49 : null) },
       { n: 50, rotulo: "Total (unidades idênticas sub-rogadas ou não)", niveis: ["Quantidade (número de unidades idênticas)"], get: (r) => r.c50, total: (t) => t.c50, casas: 0 },
-      { n: 51, rotulo: "Sub-rogadas", niveis: ["Quantidade (número de unidades idênticas)"], get: (r) => r.c51, total: (t) => t.c51, casas: 0 },
+      { n: 51, rotulo: "Sub-rogadas", niveis: ["Quantidade (número de unidades idênticas)"], get: (r) => r.c51, total: (t) => t.c51, casas: 0, ed: (r) => ({ campo: "unidade_sub_rogada", unidade: r.chave }) },
       { n: 52, rotulo: "Diferença (unidades que suportam o custo)", formula: "(50 - 51)", niveis: ["Quantidade (número de unidades idênticas)"], get: (r) => r.c52, total: (t) => t.c52, casas: 0 },
     ];
     return (
       <div className="nbr-folha paisagem" data-vk-nbr-folha={f.folha}>
         <NbrCabecalho titulo="QUADRO IV A - Avaliação do Custo de Construção de cada Unidade Autônoma e cálculo do rerrateio de sub-rogação - Colunas 39 a 52" f={f} d={d} papel={P} />
-        <NbrTabela cols={cols} linhas={c.q4.slice(i0, i1)} total={fecha ? c.T4 : null} nivel={1} />
+        <NbrTabela cols={cols} linhas={c.q4.slice(i0, i1)} total={fecha ? c.T4 : null} nivel={1} ed={ed} />
         {fecha && <table style={{ marginTop: "1.5mm" }}><tbody><tr><td><b>OBSERVAÇÃO — UNIDADES SUB-ROGADAS:</b> {sr ? c.q4.filter((r) => r.c51).map((r) => r.nome).join(", ") : "não há unidade dada em pagamento do terreno; as colunas 43 a 49 ficam em branco."}</td></tr></tbody></table>}
         {rod}
       </div>
@@ -79161,20 +79206,20 @@ function NbrFolha({ f, c, d, papel, modeloId }) {
     const cols = [
       { n: "A", rotulo: "Designação da unidade (19)", niveis: [null], txt: true, get: (r) => r.nome, larg: "30mm" },
       { n: "B", rotulo: "Área privativa (principal)", niveis: AR, get: (r) => r.b, total: (t) => t.b },
-      { n: "C", rotulo: "Outras áreas privativas (acessórias)", niveis: AR, get: () => null, total: () => null },
+      { n: "C", rotulo: "Outras áreas privativas (acessórias)", niveis: AR, get: (r) => r.c || null, total: (t) => t.c || null, ed: (r) => ({ campo: "unidade_area_acessoria", unidade: r.chave }) },
       { n: "D", rotulo: "Área privativa total (23) = (B + C)", niveis: AR, get: (r) => r.d, total: (t) => t.d },
       { n: "E", rotulo: `Área de uso comum (${c.temNaoProp ? "28 + " : ""}35)`, niveis: AR, get: (r) => r.e, total: (t) => t.e },
       { n: "F", rotulo: "Área real total (37) = (D + E)", niveis: AR, get: (r) => r.f, total: (t) => t.f },
       { n: "G", rotulo: "Coeficiente de proporcionalidade (31)", niveis: [null], get: (r) => r.g, total: (t) => t.g, casas: 5 },
       { n: "", rotulo: "QUANTIDADE (nº de unidades idênticas)", niveis: [null], vert: true, get: (r) => r.qtd, total: (t) => t.qtd, casas: 0, larg: "10mm" },
-      { n: "", rotulo: "OBSERVAÇÕES", niveis: [null], txt: true, get: () => "", larg: "40mm" },
+      { n: "", rotulo: "OBSERVAÇÕES", niveis: [null], txt: true, get: (r) => r.obs || "", larg: "40mm", ed: (r) => ({ campo: "unidade_observacao_nbr", unidade: r.chave }) },
     ];
     const sk = (k) => c.q4b.reduce((s, r) => s + r[k] * r.qtd, 0);
-    const T = { b: nbrR(sk("b"), 2), d: nbrR(sk("d"), 2), e: nbrR(sk("e"), 2), f: nbrR(sk("f"), 2), g: c.T2.c31, qtd: c.T2.qtd };
+    const T = { b: nbrR(sk("b"), 2), c: nbrR(sk("c"), 2), d: nbrR(sk("d"), 2), e: nbrR(sk("e"), 2), f: nbrR(sk("f"), 2), g: c.T2.c31, qtd: c.T2.qtd };
     return (
       <div className="nbr-folha paisagem" data-vk-nbr-folha={f.folha}>
         <NbrCabecalho titulo="QUADRO IV B - Resumo das áreas reais para os atos de registro e escrituração - Colunas A a G" f={f} d={d} papel={P} />
-        <NbrTabela cols={cols} linhas={c.q4b.slice(i0, i1)} total={fecha ? T : null} nivel={1} />
+        <NbrTabela cols={cols} linhas={c.q4b.slice(i0, i1)} total={fecha ? T : null} nivel={1} ed={ed} />
         {rod}
       </div>
     );
@@ -79194,15 +79239,16 @@ function NbrFolha({ f, c, d, papel, modeloId }) {
         <div style={{ fontSize: "7.8pt", margin: "2mm 1mm 2mm", textAlign: "justify" }}>
           Trata-se de {tipo} do empreendimento denominado "<NbrV txt={d.emp.nome} />", situado em <NbrV txt={d.emp.endereco} />, <NbrV txt={d.emp.cidadeUf} />{d.emp.matricula ? `, objeto da matrícula nº ${d.emp.matricula}${d.emp.cartorio ? ` do ${d.emp.cartorio}` : ""}` : ""}, com as seguintes características:</div>
         <table style={{ tableLayout: "auto" }}><tbody>
-          {it("a) tipo de edificação (residencial, comercial, misto, garagem etc.);", <NbrV txt={dest} />)}
-          {it("b) número de pavimentos;", `${pav} ${pav === 1 ? "pavimento" : "pavimentos"}`)}
+          {it("a) tipo de edificação (residencial, comercial, misto, garagem etc.);", E("destinacao_empreendimento", { txt: dest }))}
+          {it("b) número de pavimentos;", <>{E("numero_pavimentos", { txt: String(pav) })} {pav === 1 ? "pavimento" : "pavimentos"}</>)}
           {it("c) número de unidades autônomas por pavimento;", `${nUn} ${nUn === 1 ? "unidade autônoma" : "unidades autônomas"}${dest ? ` ${dest.toLowerCase()}${nUn === 1 ? "" : "s"}` : ""}${pav > 1 ? `, de ${pav} pavimentos cada` : ", térreas"}`)}
           {it("d) explicitação da numeração das unidades autônomas;", nomes)}
-          {it("e) pavimentos especiais (pilotis, transição, garagens, comunitários, outros);", `Garagens: ${vagas}. Não há outros pavimentos especiais.`)}
-          {it("f) data da aprovação do projeto e repartição competente;", <><NbrV txt={d.emp.alvaraData} />{d.emp.cidadeUf ? ` — Prefeitura Municipal de ${String(d.emp.cidadeUf).split(/[\/-]/)[0].trim()}` : ""}</>)}
-          {it("g) outras indicações.", <>Alvará de construção nº <NbrV txt={d.emp.alvara} />{d.emp.habiteSe ? `; habite-se ${d.emp.habiteSe}` : ""}.</>)}
+          {it("e) pavimentos especiais (pilotis, transição, garagens, comunitários, outros);", E("nbr_pavimentos_especiais", { txt: d.textos.pavEspeciais || `Garagens: ${vagas}. Não há outros pavimentos especiais.`, largo: true }))}
+          {it("f) data da aprovação do projeto e repartição competente;", <>{E("alvara_data", { txt: d.emp.alvaraData })}{d.emp.cidadeUf ? ` — Prefeitura Municipal de ${String(d.emp.cidadeUf).split(/[\/-]/)[0].trim()}` : ""}</>)}
+          {it("g) outras indicações.", E("nbr_outras_indicacoes", { txt: d.textos.outrasIndicacoes || `Alvará de construção nº ${d.emp.alvara || ""}${d.emp.habiteSe ? `; habite-se ${d.emp.habiteSe}` : ""}.`, largo: true }))}
           {it("Total de unidades autônomas e descrição", `${nUn} ${nUn === 1 ? "unidade autônoma" : "unidades autônomas"}, identificadas como ${nomes}.`)}
-          {it("Número do alvará", <NbrV txt={d.emp.alvara} />)}
+          {it("Número do alvará", E("alvara_numero", { txt: d.emp.alvara }))}
+          {it("Número do projeto/planta", E("numero_projeto_planta", { txt: d.textos.numeroProjeto }))}
           {it("Responsável técnico pelo projeto", <>{d.rt.nome}{d.rt.registro ? ` — CAU/CREA ${d.rt.registro}` : ""}{d.rt.rrt ? ` — RRT/ART ${d.rt.rrt}` : ""}</>)}
         </tbody></table>
         {rod}
@@ -79214,7 +79260,9 @@ function NbrFolha({ f, c, d, papel, modeloId }) {
       <div className="nbr-folha paisagem" data-vk-nbr-folha={f.folha}>
         <NbrCabecalho titulo="QUADRO VI - Memorial Descritivo dos Equipamentos" f={f} d={d} papel={P} />
         <table><thead><tr><th style={{ width: "22%" }}>EQUIPAMENTOS</th><th style={{ width: "18%" }}>TIPO (OU MARCA)</th><th style={{ width: "18%" }}>ACABAMENTO</th><th>DETALHES GERAIS</th></tr></thead>
-          <tbody><tr><td style={{ height: "18mm", verticalAlign: "top" }}><NbrV txt={d.textos.equipamentos} /></td><td /><td /><td /></tr></tbody></table>
+          <tbody><tr><td style={{ height: "18mm", verticalAlign: "top" }}>{E("equipamentos_descricao", { txt: d.textos.equipamentos, largo: true })}</td>
+            <td style={{ verticalAlign: "top" }}>{E("equipamentos_tipo", { txt: d.textos.equipTipo, largo: true })}</td><td style={{ verticalAlign: "top" }}>{E("equipamentos_acabamento", { txt: d.textos.equipAcab, largo: true })}</td>
+            <td style={{ verticalAlign: "top" }}>{E("equipamentos_detalhes", { txt: d.textos.equipDet, largo: true })}</td></tr></tbody></table>
         {rod}
       </div>
     );
@@ -79225,14 +79273,14 @@ function NbrFolha({ f, c, d, papel, modeloId }) {
       ["Pisos", "md_piso", "pisos"], ["Revestimentos", "md_acabamentos_internos", "paredes"], ["Forro", "md_forro", "tetos"], ["Cobertura", "md_cobertura"], ["Esquadrias", "md_esquadrias"],
       ["Instalações elétricas", "md_eletrica"], ["Instalações hidráulicas e sanitárias", "md_hidraulica"], ["Prevenção e combate a incêndio", "md_incendio"], ["Pintura", "md_pintura", "paredes"]];
     const linhas = f.q === "q7" ? priv.filter(([, id]) => id !== "md_forro" || md[id]) : [["Áreas de uso comum", "md_areas_externas"]];
-    const cel = (txt) => <NbrV txt={txt} />;
+    const cel = (txt, id) => E(id, { txt, largo: true });
     return (
       <div className="nbr-folha paisagem" data-vk-nbr-folha={f.folha}>
         <NbrCabecalho titulo={f.q === "q7" ? "QUADRO VII - Memorial Descritivo dos Acabamentos (dependências de uso privativo)" : "QUADRO VIII - Memorial Descritivo dos Acabamentos (dependências de uso comum)"} f={f} d={d} papel={P} />
         <table><thead><tr><th style={{ width: "20%" }}>DEPENDÊNCIAS</th><th style={{ width: "17%" }}>PISOS</th><th style={{ width: "17%" }}>PAREDES</th><th style={{ width: "14%" }}>TETOS</th><th>OUTROS</th></tr></thead>
           <tbody>{linhas.map(([rot, id, col]) => (
             <tr key={id}><td>{f.q === "q7" ? `Unidades autônomas — ${rot.toLowerCase()}` : rot}</td>
-              <td>{col === "pisos" ? cel(md[id]) : ""}</td><td>{col === "paredes" ? cel(md[id]) : ""}</td><td>{col === "tetos" ? cel(md[id]) : ""}</td><td>{!col ? cel(md[id]) : ""}</td></tr>
+              <td>{col === "pisos" ? cel(md[id], id) : ""}</td><td>{col === "paredes" ? cel(md[id], id) : ""}</td><td>{col === "tetos" ? cel(md[id], id) : ""}</td><td>{!col ? cel(md[id], id) : ""}</td></tr>
           ))}</tbody></table>
         {rod}
       </div>
@@ -79241,9 +79289,37 @@ function NbrFolha({ f, c, d, papel, modeloId }) {
   return null;
 }
 
-function ModalQuadrosNBR({ orc, montado, modeloId, nomePasta, isMobile, onClose }) {
+// doc + alvo: os campos abertos gravam na ficha da pasta e tudo se refaz;
+// só montado: só para ver
+function ModalQuadrosNBR({ orc, montado, doc, alvo, cliente, escritorio, modeloId, nomePasta, isMobile, onClose, aoGravar }) {
   const ler = typeof fcLer === "function" ? fcLer : undefined;
-  const d = nbrDadosDoMontado(montado, modeloId, ler);
+  const [docV, setDocV] = useState(doc || null);
+  const [gravando, setGravando] = useState(false);
+  const [erroEd, setErroEd] = useState("");
+  const M = docV && alvo && typeof fcMontar === "function"
+    ? fcMontar({ ficha: ((docV.fichas || {})[alvo]) || {}, sugestoes: fcSugestoes({ doc: docV, alvo, modeloId, cliente: cliente || {}, escritorio: escritorio || {} }), modeloId })
+    : montado;
+  const salvar = async (campo, unidade, texto) => {
+    const fmt = ((typeof DC_CAMPOS !== "undefined" ? DC_CAMPOS : []).find((x) => x.id === campo) || {}).formato || "texto";
+    const t = String(texto == null ? "" : texto).trim();
+    let id = campo, valor = typeof fcValorDigitado === "function" ? fcValorDigitado(t, fmt) : t;
+    if (campo === "__comum_desc") {   // a área comum descoberta: grava o total (coberta + descoberta)
+      const cob = Number(d.comum && d.comum.cob) || 0, n = ler ? ler(t) : Number(t);
+      id = "area_comum_real"; valor = t ? nbrR(cob + (Number(n) || 0), 2) : "";
+    }
+    if (campo === "unidade_sub_rogada") valor = !t ? "" : (/^(1|s|sim)/i.test(t) ? "sim" : "nao");
+    const acao = unidade ? { acao: "gravarFicha", alvo, campos: {}, unidades: { [unidade]: { [id]: valor } } } : { acao: "gravarFicha", alvo, campos: { [id]: valor }, unidades: {} };
+    setGravando(true); setErroEd("");
+    try {
+      const r = await api.orcamentos.documentacao(orc.id, acao);
+      const novo = (r && r.documentacao) || docV;
+      setDocV(novo);
+      if (typeof aoGravar === "function") aoGravar(novo);
+    } catch (e) { setErroEd((e && e.message) || "Não consegui gravar."); }
+    finally { setGravando(false); }
+  };
+  const ed = { pode: !!(docV && alvo && orc && orc.id), salvar };
+  const d = nbrDadosDoMontado(M, modeloId, ler);
   const c = nbrCalcular(d);
   const folhas = nbrFolhas(c, undefined, modeloId);
   const papel = modeloId === "instituicao" ? "PROPRIETÁRIO" : "INCORPORADOR";
@@ -79299,7 +79375,8 @@ function ModalQuadrosNBR({ orc, montado, modeloId, nomePasta, isMobile, onClose 
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <div style={{ flex: isMobile ? "1 1 100%" : "1 1 200px", minWidth: 0 }}>
               <div style={{ fontSize: 14, fontWeight: 700, color: "#111827" }}>Quadros da NBR 12721</div>
-              <div style={{ fontSize: 11.5, color: "#6b7280" }}>{folhas.length} folhas numeradas · {c.T2.qtd} {c.T2.qtd === 1 ? "unidade" : "unidades"} · assinatura só na folha 1</div>
+              <div style={{ fontSize: 11.5, color: "#6b7280" }}>{folhas.length} folhas numeradas · {c.T2.qtd} {c.T2.qtd === 1 ? "unidade" : "unidades"} · assinatura só na folha 1{ed.pode ? " · clique nos campos azuis para digitar" : ""}</div>
+              {(gravando || erroEd) && <div data-vk-nbr-gravando="1" style={{ fontSize: 11.5, color: erroEd ? "#b91c1c" : "#1d4ed8" }}>{erroEd || "Gravando e refazendo as contas…"}</div>}
             </div>
             <button type="button" data-vk-nbr-pdf="1" style={btnP} onClick={pdf}>Gerar PDF</button>
             <button type="button" data-vk-nbr-fechar="1" style={btn} onClick={onClose}>Fechar</button>
@@ -79313,7 +79390,7 @@ function ModalQuadrosNBR({ orc, montado, modeloId, nomePasta, isMobile, onClose 
         </div>
         <div ref={areaRef} style={{ padding: isMobile ? "12px 4px 24px" : "18px 16px 28px", overflowX: "hidden" }}>
           <div ref={docRef} data-vk-nbr-doc="1" className="nbr-doc" style={{ zoom }}>
-            {folhas.map((f) => <NbrFolha key={f.folha} f={f} c={c} d={d} papel={papel} modeloId={modeloId} />)}
+            {folhas.map((f) => <NbrFolha key={f.folha} f={f} c={c} d={d} papel={papel} modeloId={modeloId} ed={ed} />)}
           </div>
         </div>
       </div>
@@ -80026,7 +80103,7 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
         ruins.length ? `Confira:\n• ${ruins.map((x) => x.texto).join("\n• ")}` : "",
         q.avisos.length ? `• ${q.avisos.join("\n• ")}` : "",
         q.faltas.length ? `Faltam estes dados (saem em amarelo) — me diga aqui que eu preencho:\n• ${q.faltas.join("\n• ")}` : ""].filter(Boolean).join("\n\n") });
-      setQuadros({ montado, modeloId: modelo, nome: (it && it.nome) || "" });
+      setQuadros({ montado, modeloId: modelo, nome: (it && it.nome) || "", alvo: id });
     } catch (e) { postar(id, { autor: "ia", texto: (e && e.message) || "Não consegui montar os quadros.", erro: true }); }
   };
 
@@ -80412,7 +80489,8 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
         </div>
       )}
       {quadros && typeof ModalQuadrosNBR === "function" && (
-        <ModalQuadrosNBR orc={orc} montado={quadros.montado} modeloId={quadros.modeloId} nomePasta={quadros.nome} isMobile={isMobile} onClose={() => setQuadros(null)} />
+        <ModalQuadrosNBR orc={orc} montado={quadros.montado} doc={pode ? docRef.current : null} alvo={quadros.alvo} cliente={cliente} escritorio={escritorio} modeloId={quadros.modeloId}
+          nomePasta={quadros.nome} isMobile={isMobile} onClose={() => setQuadros(null)} aoGravar={(novo) => usar(novo)} />
       )}
       {pecas && typeof ModalPecasCondominio === "function" && (
         <ModalPecasCondominio orc={orc} montado={pecas.montado} conf={pecas.conf} modeloId={pecas.modeloId} isMobile={isMobile} onClose={() => setPecas(null)} />

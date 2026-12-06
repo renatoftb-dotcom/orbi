@@ -502,7 +502,7 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
         ruins.length ? `Confira:\n• ${ruins.map((x) => x.texto).join("\n• ")}` : "",
         q.avisos.length ? `• ${q.avisos.join("\n• ")}` : "",
         q.faltas.length ? `Faltam estes dados (saem em amarelo) — me diga aqui que eu preencho:\n• ${q.faltas.join("\n• ")}` : ""].filter(Boolean).join("\n\n") });
-      setQuadros({ montado, modeloId: modelo, nome: (it && it.nome) || "" });
+      setQuadros({ montado, modeloId: modelo, nome: (it && it.nome) || "", alvo: id });
     } catch (e) { postar(id, { autor: "ia", texto: (e && e.message) || "Não consegui montar os quadros.", erro: true }); }
   };
 
@@ -888,7 +888,8 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
         </div>
       )}
       {quadros && typeof ModalQuadrosNBR === "function" && (
-        <ModalQuadrosNBR orc={orc} montado={quadros.montado} modeloId={quadros.modeloId} nomePasta={quadros.nome} isMobile={isMobile} onClose={() => setQuadros(null)} />
+        <ModalQuadrosNBR orc={orc} montado={quadros.montado} doc={pode ? docRef.current : null} alvo={quadros.alvo} cliente={cliente} escritorio={escritorio} modeloId={quadros.modeloId}
+          nomePasta={quadros.nome} isMobile={isMobile} onClose={() => setQuadros(null)} aoGravar={(novo) => usar(novo)} />
       )}
       {pecas && typeof ModalPecasCondominio === "function" && (
         <ModalPecasCondominio orc={orc} montado={pecas.montado} conf={pecas.conf} modeloId={pecas.modeloId} isMobile={isMobile} onClose={() => setPecas(null)} />

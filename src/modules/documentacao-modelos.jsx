@@ -201,6 +201,8 @@ const DC_CAMPOS = [
   { id: "unidade_destinacao", rotulo: "Destinação da unidade", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "lista", origem: "projeto", obrigatorio: true, valores: ["residencial", "comercial", "misto", "industrial"] },
   { id: "unidade_area_coberta_padrao", rotulo: "Área coberta de padrão (coluna 20)", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "area_m2", origem: "projeto", obrigatorio: true },
   { id: "unidade_area_descoberta", rotulo: "Área coberta de padrão diferente ou descoberta (coluna 21)", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "area_m2", origem: "projeto", obrigatorio: false },
+  { id: "unidade_area_acessoria", rotulo: "Outras áreas privativas acessórias (Quadro IV B, coluna C)", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "area_m2", origem: "escritorio", obrigatorio: false },
+  { id: "unidade_observacao_nbr", rotulo: "Observação da unidade no Quadro IV B", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "texto", origem: "escritorio", obrigatorio: false },
   { id: "unidade_area_privativa_total", rotulo: "Área privativa total (coluna 23)", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "area_m2", origem: "calculado", obrigatorio: true },
   { id: "unidade_area_comum_rateada", rotulo: "Área de uso comum rateada (coluna 35)", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "area_m2", origem: "calculado", obrigatorio: true },
   { id: "unidade_area_total", rotulo: "Área total da unidade (coluna 37)", tipos: ["incorporacao","instituicao"], nivel: "unidade", formato: "area_m2", origem: "calculado", obrigatorio: true },
@@ -272,6 +274,16 @@ const DC_CAMPOS = [
   { id: "md_pintura", rotulo: "Memorial — pintura", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "texto", origem: "projeto", obrigatorio: true },
   { id: "md_areas_externas", rotulo: "Memorial — áreas de uso comum externas", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "texto", origem: "projeto", obrigatorio: true },
   { id: "equipamentos_descricao", rotulo: "Equipamentos da edificação (Quadro VI da NBR)", tipos: ["incorporacao"], nivel: "conjunto", formato: "texto", origem: "projeto", obrigatorio: false },
+  { id: "equipamentos_tipo", rotulo: "Equipamentos — tipo ou marca (Quadro VI)", tipos: ["incorporacao"], nivel: "conjunto", formato: "texto", origem: "escritorio", obrigatorio: false },
+  { id: "equipamentos_acabamento", rotulo: "Equipamentos — acabamento (Quadro VI)", tipos: ["incorporacao"], nivel: "conjunto", formato: "texto", origem: "escritorio", obrigatorio: false },
+  { id: "equipamentos_detalhes", rotulo: "Equipamentos — detalhes gerais (Quadro VI)", tipos: ["incorporacao"], nivel: "conjunto", formato: "texto", origem: "escritorio", obrigatorio: false },
+  { id: "nbr_fator_descoberta", rotulo: "Coeficiente da área descoberta na área equivalente (NBR)", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "numero_br", origem: "escritorio", obrigatorio: false },
+  { id: "numero_projeto_planta", rotulo: "Número do projeto/planta aprovado (Quadro V)", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "texto", origem: "projeto", obrigatorio: false },
+  { id: "nbr_pavimentos_especiais", rotulo: "Pavimentos especiais e garagens (Quadro V, item e)", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "texto", origem: "escritorio", obrigatorio: false },
+  { id: "nbr_outras_indicacoes", rotulo: "Outras indicações (Quadro V, item g)", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "texto", origem: "escritorio", obrigatorio: false },
+  { id: "custo_equipamentos", rotulo: "Equipamentos e instalações (parcela adicional ao projeto-padrão)", tipos: ["incorporacao"], nivel: "conjunto", formato: "moeda", origem: "escritorio", obrigatorio: false },
+  { id: "custo_playground", rotulo: "Playground (parcela adicional ao projeto-padrão)", tipos: ["incorporacao"], nivel: "conjunto", formato: "moeda", origem: "escritorio", obrigatorio: false },
+  { id: "custo_obras_complementares", rotulo: "Obras e serviços complementares (parcela adicional ao projeto-padrão)", tipos: ["incorporacao"], nivel: "conjunto", formato: "moeda", origem: "escritorio", obrigatorio: false },
 ];
 const dcSemAcento = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 // O modelo que o serviço fechado sugere, pelo que está escrito no orçamento

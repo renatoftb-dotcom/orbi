@@ -124,6 +124,8 @@ function fcOrigemDoAlvo(doc, alvo) {
   const itens = (d.itens || []).filter((i) => i && i.id !== "geral");
   const it = alvo !== "servico" ? itens.find((i) => i.id === alvo) : null;
   if (it && it.projeto) return { conj: it.projeto.conjunto || {}, unidades: (it.projeto.unidades || []).filter((u) => u && u.nome) };
+  // a pasta de um imóvel não é ela mesma uma unidade: sem projeto lido, as unidades vêm da leitura
+  if (it) return { conj: it.dados || {}, unidades: [] };
   const comDados = itens.filter((i) => i.dados);
   const us = (comDados.length ? comDados : itens).map((i) => ({ ...(i.dados || {}), nome: (i.dados && i.dados.nome) || i.nome }));
   return { conj: d.dados || {}, unidades: us };
