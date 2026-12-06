@@ -194,6 +194,7 @@ const DC_CAMPOS = [
   { id: "conv_publico", rotulo: "Atendimento ao público nas unidades", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "sim_nao", origem: "escritorio", obrigatorio: false, valores: ["sim", "nao"] },
   { id: "conv_carga", rotulo: "Carga e descarga com caminhões", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "sim_nao", origem: "escritorio", obrigatorio: false, valores: ["sim", "nao"] },
   { id: "conv_perigosos", rotulo: "Produtos inflamáveis ou perigosos", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "lista", origem: "escritorio", obrigatorio: false, valores: ["com_licenca", "proibidos"] },
+  { id: "abrir_matriculas", rotulo: "Abrir as matrículas das unidades agora", tipos: ["instituicao"], nivel: "conjunto", formato: "lista", origem: "escritorio", obrigatorio: false, valores: ["sim", "nao"] },
   { id: "conv_comunicacao", rotulo: "Placas e letreiros nas fachadas", tipos: ["incorporacao","instituicao"], nivel: "conjunto", formato: "lista", origem: "escritorio", obrigatorio: false, valores: ["padrao", "livre"] },
   { id: "regime_construcao", rotulo: "Regime de construção", tipos: ["incorporacao"], nivel: "conjunto", formato: "lista", origem: "escritorio", obrigatorio: true, valores: ["administracao", "empreitada"] },
   { id: "prazo_carencia", rotulo: "Prazo de carência", tipos: ["incorporacao"], nivel: "conjunto", formato: "data", origem: "escritorio", obrigatorio: false },

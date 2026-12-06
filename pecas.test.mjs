@@ -157,6 +157,13 @@ teste("incorporação: Residencial Salaro igual ao pacote registrado (unidade 4,
   const reqR = F.pcPacote("instituicao", F.pcContexto(montar({ ...completo, construcao_averbada: "nao", destinacao_usos: "residencial", habite_se_numero: "nº 9" }), "instituicao"))[0].texto;
   assert.ok(reqR.includes("recebeu o habite-se nº 9"));
   assert.strictEqual((memI.match(/Corpo de Bombeiros/g) || []).length, 1);
+  // requerimento: convenção no Livro 3 sempre; abertura das matrículas só se pedida (padrão: sim)
+  const reqI = (x) => F.pcPacote("instituicao", F.pcContexto(montar({ ...completo, ...x }), "instituicao"));
+  const rS = reqI({}), rN = reqI({ abrir_matriculas: "nao" });
+  const txt = (p, id) => p.find((y) => y.id === id).texto;
+  const idReq = rS.find((y) => /^REQUERIMENTO PARA REGISTRO DE INSTITUIÇÃO/.test(y.texto)).id, idIns = rS.find((y) => /^INSTITUIÇÃO E ESPECIFICAÇÃO/.test(y.texto)).id;
+  assert.ok(/Livro nº 3 — Registro Auxiliar/.test(txt(rS, idReq)) && /abertura de matrícula/.test(txt(rS, idReq)) && /abertura de matrícula/.test(txt(rS, idIns)));
+  assert.ok(/Livro nº 3 — Registro Auxiliar/.test(txt(rN, idReq)) && !/abertura de matrícula/.test(txt(rN, idReq)) && !/abertura de matrícula/.test(txt(rN, idIns)) && /Livro nº 3/.test(txt(rN, idIns)));
   // sem AVCB: não cita Bombeiros; sem nada escolhido, a frase neutra (cada unidade conforme a atividade)
   const semAvcb = (md) => F.pcPacote("instituicao", F.pcContexto(montar({ ...completo, destinacao_usos: "comercial", md_incendio: md }), "instituicao")).find((x) => x.id === "memorial_descritivo_geral_instituicao").texto;
   const mExt = semAvcb("Prevenção e combate a incêndio nas áreas comuns: extintores");

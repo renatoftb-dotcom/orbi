@@ -52,6 +52,8 @@ const DP_DECISOES = {
     ...DP_FILTROS_CONVENCAO(DP_SIM_NAO),
     { id: "forma_instrumento", rotulo: "Forma do instrumento", opcoes: [["instrumento_particular", "Instrumento particular"], ["escritura_publica", "Escritura pública"]],
       ajuda: "Instrumento particular com as firmas reconhecidas de todos os proprietários, ou escritura pública (Código Civil, art. 1.332; Lei 6.015/73, art. 221)." },
+    { id: "abrir_matriculas", rotulo: "Abrir as matrículas das unidades agora", opcoes: [["sim", "Sim"], ["nao", "Não, no primeiro ato de cada unidade"]], padrao: "sim",
+      ajuda: "A abertura das matrículas das unidades é facultativa (Lei 6.015/73, art. 237-A, §§ 4º e 5º). Pedida no requerimento, o cartório cobra os emolumentos de cada matrícula agora, e cada unidade já fica pronta para vender, locar, financiar e separar o IPTU.\n\nSem o pedido, a matrícula de cada unidade é aberta no primeiro ato sobre ela (uma venda, por exemplo), e o custo fica para esse momento." },
     // o quadro da NBR com o custo global também vai na instituição: em SP, os emolumentos da especificação são sobre o terreno + custo global da obra
     { id: "padrao_acabamento", rotulo: "Padrão de acabamento", opcoes: [["Baixo", "Baixo"], ["Normal", "Normal"], ["Alto", "Alto"]], soNaoGalpao: true },
     { id: "projeto_padrao_nbr", rotulo: "Projeto-padrão da NBR 12721", tipo: "projeto_padrao" },
