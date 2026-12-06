@@ -12,7 +12,7 @@ const F = new Function(
   + pedaco("ficha-condominio.jsx", "// ── Ficha: parte pura", "// ── Ficha: fim da parte pura")
   + pedaco("quadros-nbr.jsx", "// ── Quadros NBR: parte pura", "// ── Quadros NBR: fim da parte pura")
   + pedaco("dados-pecas.jsx", "// ── Dados para as peças: parte pura", "// ── Dados para as peças: fim da parte pura")
-  + "\nreturn { fcMontar, fcConferir, dpPerguntas, dpParaGravar, dpCategoriaDoCub, dpSugerirProjetoPadrao, dpMesParaData, dpMemorialIds, dpDuvidas, dpUf, DP_MEMORIAL_PADRAO, dpProjetoPadraoComPadrao, dpMontarMemorial, DP_MEM, DP_MEM_PADRAO, dpLerEscolhas, dpTrocarMaterialEsquadria, dpEnderecoPartes, dpEnderecoTexto, dpCodigoEstadoCivil };")();
+  + "\nreturn { fcMontar, fcConferir, dpPerguntas, dpParaGravar, dpCategoriaDoCub, dpSugerirProjetoPadrao, dpMesParaData, dpMemorialIds, dpDuvidas, dpUf, DP_MEMORIAL_PADRAO, dpProjetoPadraoComPadrao, dpMontarMemorial, DP_MEM, DP_MEM_PADRAO, dpLerEscolhas, dpTrocarMaterialEsquadria, dpEnderecoPartes, dpEnderecoTexto, dpCodigoEstadoCivil, dpOrigemQual };")();
 
 const testes = []; let falhas = 0;
 const teste = (n, fn) => testes.push([n, fn]);
@@ -172,6 +172,20 @@ teste("a qualificação do titular é pedida pelo tipo de pessoa", () => {
   for (const id of ["pessoa_natureza_juridica", "representante_nome", "representante_cpf", "representante_cargo", "representante_residencia"]) assert.ok(pj.includes(id), id);
   assert.ok(!pj.includes("pessoa_rg"));
   assert.strictEqual(pf.filter((id) => id === "pessoa_endereco").length, 1);
+});
+
+teste("qualificação: o que veio da matrícula espera confirmação; o gravado e o documento atual valem", () => {
+  const lido = (valor, fonte) => ({ valor, confianca: "alta", fonte });
+  const leitura = { campos: { pessoa_endereco: lido("Rua A, 1", "matricula"), pessoa_profissao: lido("empresária", "matricula"), pessoa_rg: lido("1", "matricula"), pessoa_nacionalidade: lido("brasileira", "titular") } };
+  const m = cristiane({ pessoa_endereco: { valor: "Rua A, 1", fonte: "lido" }, pessoa_profissao: { valor: "empresária", fonte: "lido" }, pessoa_rg: { valor: "1", fonte: "lido" },
+    pessoa_nacionalidade: { valor: "brasileira", fonte: "lido" }, pessoa_estado_civil: { valor: "solteiro", fonte: "voce" } });
+  const P = F.dpPerguntas({ montado: m, conf: F.fcConferir(m, "incorporacao"), modeloId: "incorporacao", leitura });
+  const q = Object.fromEntries(P.qualificacao.map((x) => [x.id, x]));
+  assert.deepStrictEqual([q.pessoa_endereco.ok, q.pessoa_endereco.confirmar, q.pessoa_endereco.origem], [false, true, "da matrícula"]);
+  assert.strictEqual(q.pessoa_profissao.ok, false);                                   // profissão sempre confirma
+  assert.deepStrictEqual([q.pessoa_rg.ok, q.pessoa_nacionalidade.ok, q.pessoa_estado_civil.ok], [true, true, true]);   // RG não muda; o gravado vale
+  // endereço de documento atual (comprovante, nos documentos do titular) não precisa confirmar
+  assert.strictEqual(F.dpOrigemQual({ pessoa_endereco: { valor: "Rua B", fonte: "lido" } }, { campos: { pessoa_endereco: lido("Rua B", "titular") } }, "pessoa_endereco").confirmar, false);
 });
 
 teste("endereço em partes: lê da matrícula ou do documento e monta sempre igual", () => {

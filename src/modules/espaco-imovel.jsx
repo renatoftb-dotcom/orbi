@@ -26,7 +26,7 @@ const EP_TIPOS = [
   { re: /avcb|bombeiro/, id: "avcb", curto: "AVCB" },
   { re: /procura/, id: "procuracao", curto: "Procuração" },
   { re: /cnpj|contrato social|ctto social|estatuto|jucesp|junta comercial/, id: "docs_titular_pj", curto: "Documentos da empresa" },
-  { re: /\b(cnh|rg|cpf)\b|casamento|nascimento|identidade/, id: "docs_titular_pf", curto: "Documentos pessoais" },
+  { re: /\b(cnh|rg|cpf)\b|casamento|nascimento|identidade|comprovante de (endereco|residencia)|comprovante endereco|conta de (luz|agua|energia)/, id: "docs_titular_pf", curto: "Documentos pessoais" },
   { re: /nbr|quadro de area|quadros de area/, id: "quadros_nbr_12721", curto: "Quadros NBR" },
   { re: /convenc/, id: "minuta_convencao", curto: "Convenção" },
   { re: /memorial/, id: "memorial_descritivo_geral", curto: "Memorial" },
@@ -116,7 +116,7 @@ const EP_PEDIDO_DOCS = [
   { chave: "cno", ids: ["cnd_obra_rfb"], rotulo: "CNO e CND da obra", para: "averbação da construção", modelos: ["instituicao"] },
   { chave: "rrt", ids: ["art_rrt"], rotulo: "RRT ou ART do responsável técnico", para: "nome, CAU/CREA e número do RRT nas peças", campos: ["rt_nome", "rt_registro", "rt_rrt_art"] },
   { chave: "titular", ids: ["docs_titular_pj", "docs_titular_pf"], rotulo: "Documentos do titular e de quem assina", para: "qualificação nas peças",
-    detalhe: "empresa: contrato social com a última alteração, cartão CNPJ atual e RG/CPF do administrador; pessoa física: RG/CPF e certidão de casamento" },
+    detalhe: "empresa: contrato social com a última alteração, cartão CNPJ atual e RG/CPF do administrador; pessoa física: RG/CPF, certidão de casamento e comprovante de endereço atual" },
   { chave: "escritura", ids: ["titulo_aquisitivo"], rotulo: "Escritura de aquisição do terreno", para: "título de propriedade e histórico vintenário", campos: ["registro_aquisicao"] },
   // a incorporação leva o histórico vintenário no pacote (peça 09): a certidão é necessária
   { chave: "vintenaria", ids: ["certidao_filiacao_vintenaria"], rotulo: "Certidão de filiação vintenária", para: "histórico vintenário dos títulos de domínio", modelos: ["incorporacao"], campos: ["historico_vintenario_atos", "certidao_vintenaria_ref"] },

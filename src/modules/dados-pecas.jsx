@@ -182,6 +182,22 @@ function dpDuvidas(leitura) {
   (L.unidades || []).forEach((u) => arr(u.campos).forEach((x) => { if (x && x.confianca === "baixa" && dpTem(x.valor)) lista.push({ id: x.id, unidade: u.designacao, valor: String(x.valor), obs: x.observacao || "" }); }));
   return lista;
 }
+// o que muda com o tempo: vindo da matrícula ou da escritura (situação na data da compra), precisa ser confirmado;
+// profissão e estado civil quase nunca estão em documento atual: pedem confirmação sempre (até alguém gravar)
+const DP_MUDA = ["pessoa_estado_civil", "pessoa_profissao", "pessoa_endereco", "pessoa_regime_bens", "conjuge_nome", "conjuge_cpf"];
+const DP_SEMPRE_CONFIRMA = ["pessoa_estado_civil", "pessoa_profissao"];
+const DP_DOC_ANTIGO = ["matricula", "escritura", "vintenaria"];
+const DP_ORIGEM = { matricula: "da matrícula", escritura: "da escritura", vintenaria: "da certidão vintenária", titular: "dos documentos do titular", projeto: "do projeto", alvara: "do alvará", rrt: "do RRT" };
+// de onde veio cada dado da qualificação e se ainda precisa ser confirmado
+function dpOrigemQual(C, leitura, id) {
+  const c = C && C[id];
+  if (!c || !dpTem(c.valor)) return { origem: "", confirmar: false };
+  if (c.fonte === "voce") return { origem: "confirmado", confirmar: false };
+  if (c.fonte === "cadastro") return { origem: "do cadastro do cliente", confirmar: DP_SEMPRE_CONFIRMA.includes(id) };
+  const L = leitura && leitura.campos, x = L ? (Array.isArray(L) ? L.find((y) => y && y.id === id) : L[id]) : null;
+  const doc = (x && x.fonte) || "";
+  return { origem: DP_ORIGEM[doc] || "lido nos documentos", doc, confirmar: DP_SEMPRE_CONFIRMA.includes(id) || (DP_MUDA.includes(id) && DP_DOC_ANTIGO.includes(doc)) };
+}
 // a qualificação do titular pelo tipo de pessoa (casado/união estável: regime e cônjuge)
 function dpQualificacaoIds(C, estadoCivil) {
   const tipo = dpValor(C, "pessoa_tipo");
@@ -208,7 +224,8 @@ function dpPerguntas({ montado, conf, modeloId, leitura }) {
   const calculado = new Set((typeof DC_CAMPOS !== "undefined" ? DC_CAMPOS : []).filter((c) => c.origem === "calculado").map((c) => c.id));
   const rotuloDe = (id) => (((typeof DC_CAMPOS !== "undefined" ? DC_CAMPOS : []).find((c) => c.id === id)) || {}).rotulo || id;
   const qualIds = dpQualificacaoIds(C);
-  const qualificacao = qualIds.map((id) => ({ id, rotulo: rotuloDe(id), ok: dpTem(dpValor(C, id)), duvida: naDuvida.has(`|${id}`) }));
+  const qualificacao = qualIds.map((id) => { const o = dpOrigemQual(C, leitura, id);
+    return { id, rotulo: rotuloDe(id), ok: dpTem(dpValor(C, id)) && !o.confirmar, confirmar: o.confirmar, origem: o.origem, duvida: naDuvida.has(`|${id}`) }; });
   const deQualificacao = new Set([...Object.values(DP_TITULAR).flat(), "pessoa_regime_bens", "conjuge_nome", "conjuge_cpf"]);
   const faltam = ((conf && conf.faltam) || []).filter((f, i, a) => a.findIndex((g) => g.id === f.id && g.unidade === f.unidade) === i)
     .filter((f) => !deDecisao.has(f.id) && !deMemorial.has(f.id) && !calculado.has(f.id) && !deQualificacao.has(f.id) && !naDuvida.has(`${dpNorm(f.unidade)}|${f.id}`));
@@ -710,8 +727,11 @@ function DadosParaPecas({ orc, item, doc, modeloId, cliente, escritorio, pode, i
             const cru = (id) => (Object.prototype.hasOwnProperty.call(vals, id) ? vals[id] : dpValor(C, id));
             const ec = dpCodigoEstadoCivil(cru("pessoa_estado_civil"));
             const ids = dpQualificacaoIds(C, ec);
-            const okQ = (id) => dpTem(cru(id));
+            // confirmado: digitado/confirmado agora ou já gravado; o que veio de documento antigo espera o "Confirmar"
+            const qDe = (id) => P.qualificacao.find((x) => x.id === id) || dpOrigemQual(C, leitura, id);
+            const okQ = (id) => dpTem(cru(id)) && (Object.prototype.hasOwnProperty.call(vals, id) || !qDe(id).confirmar);
             const pend = ids.filter((id) => !okQ(id)).length;
+            const dataCompra = (() => { const m = /,\s*de\s+(.+)$/.exec(String(dpValor(C, "registro_aquisicao") || "")); return m ? m[1] : ""; })();
             const rotQ = { pessoa_cpf_cnpj: pj ? "CNPJ" : "CPF", pessoa_feminino: "Gênero (concordância nas peças)", pessoa_endereco: pj ? "Endereço da sede" : "Endereço residencial", pessoa_rg: "RG e órgão expedidor" };
             const endereco = () => {
               const k = "pessoa_endereco", p = vals.__end || dpEnderecoPartes(valorDe(k, k));
@@ -737,11 +757,20 @@ function DadosParaPecas({ orc, item, doc, modeloId, cliente, escritorio, pode, i
                 <div style={{ fontSize: 12.5, color: "#111827", margin: "4px 0 0" }}><b>{dpValor(C, "pessoa_nome") || "Titular"}</b> · {pj ? "pessoa jurídica" : "pessoa física"}</div>
                 <div style={{ fontSize: 11.5, color: cinza, margin: "2px 0 4px" }}>Vem da matrícula (como estava na data da aquisição) e dos documentos {pj ? "da empresa" : "pessoais"}: confira se {pj ? "a sede e o representante" : "o endereço, o estado civil e a profissão"} ainda valem.</div>
                 {ids.map((id) => {
-                  const q = P.qualificacao.find((x) => x.id === id);
+                  const q = qDe(id), tocado = Object.prototype.hasOwnProperty.call(vals, id);
+                  const origem = tocado ? "" : q.origem === "da matrícula" && dataCompra ? `da matrícula (situação em ${dataCompra})` : q.origem;
+                  const pedeConfirmar = pode && !tocado && dpTem(cru(id)) && q.confirmar;
+                  const nota = [origem && origem !== "confirmado" ? origem : "", q && q.duvida ? "li com dúvida" : "", pedeConfirmar ? "confirme se ainda vale" : ""].filter(Boolean).join(" · ");
                   return (
                     <div key={id} data-vk-dp-qual={id} style={linha}>
-                      <span>{rotulo(rotQ[id] || rot[id] || id, okQ(id))}{q && q.duvida && <span style={{ display: "block", fontSize: 11, color: cinza, paddingLeft: 18 }}>li com dúvida: confira</span>}</span>
-                      {campo(id)}
+                      <span>{rotulo(rotQ[id] || rot[id] || id, okQ(id))}
+                        {nota && <span data-vk-dp-qual-origem={id} style={{ display: "block", fontSize: 11, color: cinza, paddingLeft: 18 }}>{nota}</span>}
+                      </span>
+                      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: isMobile ? "wrap" : "nowrap", minWidth: 0 }}>
+                        <div style={{ flex: 1, minWidth: 0 }}>{campo(id)}</div>
+                        {pedeConfirmar && <button type="button" data-vk-dp-confirmar={id} style={{ ...btn, height: 30, color: "#0474f4", borderColor: "#0474f4" }}
+                          onClick={() => muda(id, id === "pessoa_estado_civil" ? ec : cru(id))}>Confirmar</button>}
+                      </div>
                     </div>
                   );
                 })}
