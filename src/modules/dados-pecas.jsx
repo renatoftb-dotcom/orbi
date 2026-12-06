@@ -346,6 +346,23 @@ const DP_MEM_PADRAO = {
     forro: { laje: "sim", tipoLaje: "trelicada", acabamento: "gesso" }, cobertura: { estrutura: ["madeira"], telha: ["ceramica"], extras: ["calhas"] }, eletrica: { extras: ["chuveiro", "ar", "dados"] }, hidraulica: { esgoto: "rede", extras: ["solar"] },
     esquadrias: { material: "aluminio", vidro: "temperado" }, pintura: { interna: "acrilica", externa: "textura" }, areas: { infra: "nao" } },
 };
+// esquadrias: o texto lido do projeto (com as medidas) fica; muda só o material dos caixilhos e o vidro escolhidos
+function dpTrocarMaterialEsquadria(lido, e) {
+  const MAT = { aluminio: "alumínio", aco: "aço", madeira: "madeira", pvc: "PVC" };
+  let t = String(lido || "").trim().replace(/[\s.;,]+$/, ""), trocou = false;
+  const m = e && MAT[e.material];
+  if (m) {
+    const n = t.replace(/(?<![\p{L}])(ferro|aço|alum[ií]nio|pvc)(?![\p{L}])/giu, () => { trocou = true; return m; });
+    t = n;
+    if (!trocou) t = `${t}; caixilhos em ${m}`;
+  }
+  if (e && (e.vidro === "comum" || e.vidro === "temperado")) {
+    let achou = false;
+    t = t.replace(/vidros?\s+(comum|comuns|temperados?|liso|lisos|incolor|incolores)/giu, (x) => { achou = true; return /^vidros/i.test(x) ? `vidros ${e.vidro === "comum" ? "comuns" : "temperados"}` : `vidro ${e.vidro}`; });
+    if (!achou) t = `${t}, com vidro ${e.vidro}`;
+  }
+  return t;
+}
 const dpLerEscolhas = (s) => { try { const o = typeof s === "string" ? JSON.parse(s) : s; return o && typeof o === "object" && !Array.isArray(o) ? o : {}; } catch (e) { return {}; } };
 // ── Dados para as peças: fim da parte pura ─────────────────────
 
@@ -359,7 +376,12 @@ function DadosParaPecas({ orc, item, doc, modeloId, cliente, escritorio, pode, i
   const P = dpPerguntas({ montado, conf, modeloId, leitura });
   const C = montado.conj || {};
   const [aberto, setAberto] = useState(null);
-  const [vals, setVals] = useState({});
+  const chaveRascunho = `vk-dp-rascunho-${(orc && orc.id) || ""}-${item.id}`;
+  const [vals, setVals] = useState(() => { try { const r = JSON.parse(window.localStorage.getItem(chaveRascunho) || "null"); return r && typeof r === "object" ? r : {}; } catch (e) { return {}; } });
+  const [recuperado, setRecuperado] = useState(() => { try { return !!window.localStorage.getItem(chaveRascunho); } catch (e) { return false; } });
+  useEffect(() => {
+    try { if (Object.keys(vals).some((k) => k !== "__carencia")) window.localStorage.setItem(chaveRascunho, JSON.stringify(vals)); else window.localStorage.removeItem(chaveRascunho); } catch (e) { /* sem armazenamento: segue sem rascunho */ }
+  }, [vals, chaveRascunho]);
   const [salvando, setSalvando] = useState(false);
   const [aviso, setAviso] = useState("");
   const [erro, setErro] = useState("");
@@ -404,9 +426,16 @@ function DadosParaPecas({ orc, item, doc, modeloId, cliente, escritorio, pode, i
   const ctxMem = { pav: Number(String(dpValor(C, "numero_pavimentos") || "").replace(",", ".")) || 1, escada: dpValor(C, "tem_escada") === "sim" };
   // textos que dependem de outro item: a impermeabilização segue a fundação; a pintura, as esquadrias e a cobertura
   const DEPENDE = { fundacoes: ["impermeabilizacao"], esquadrias: ["pintura"], cobertura: ["pintura"] };
+  const lidoDe = (id) => {
+    const c = leitura && leitura.campos; if (!c) return "";
+    const x = Array.isArray(c) ? c.find((y) => y && y.id === id) : c[id];
+    return x && dpTem(x.valor) ? String(x.valor).trim().replace(/[\s.;,]+$/, "") : "";
+  };
   const aplicarEscolhas = (novo, itens0) => {
     const itens = [...new Set([...itens0, ...itens0.flatMap((k) => (DEPENDE[k] || []).filter((d) => novo[d]))])];
     const txt = dpMontarMemorial(novo, ctxMem);
+    // esquadrias: com o texto lido do projeto (medidas da tabela), muda só o material e o vidro
+    if (lidoDe("md_esquadrias") && novo.esquadrias && (novo.esquadrias.material || novo.esquadrias.vidro)) txt.md_esquadrias = dpTrocarMaterialEsquadria(lidoDe("md_esquadrias"), novo.esquadrias);
     setVals((x) => {
       const n = { ...x, memorial_escolhas: JSON.stringify(novo) };
       DP_MEM.filter((it) => itens.includes(it.k)).forEach((it) => it.ids.forEach((id) => { if (id in txt) n[id] = txt[id]; }));
@@ -456,7 +485,7 @@ function DadosParaPecas({ orc, item, doc, modeloId, cliente, escritorio, pode, i
     setSalvando(true); setErro(""); setAviso("");
     try {
       await agir({ acao: "gravarFicha", alvo: item.id, campos, unidades });
-      setVals({}); setAviso("Dados gravados.");
+      setVals({}); setRecuperado(false); setAviso("Dados gravados.");
     } catch (e) { setErro((e && e.message) || "Não consegui gravar. Tente de novo."); }
     finally { setSalvando(false); }
   };
@@ -692,6 +721,10 @@ function DadosParaPecas({ orc, item, doc, modeloId, cliente, escritorio, pode, i
                               <div key={id} data-vk-dp-memorial={id}>
                                 {visiveis.length > 1 && <div style={{ fontSize: 11.5, color: cinza, margin: "2px 0" }}>{nomeTexto[id] || id}</div>}
                                 {campoLivre(id, id)}
+                                {pode && lidoDe(id) && String(valorDe(id, id) || "").trim().replace(/[\s.;,]+$/, "") !== lidoDe(id) && (
+                                  <button type="button" data-vk-dp-mem-original={id} onClick={() => muda(id, lidoDe(id))}
+                                    style={{ background: "none", border: "none", padding: "3px 0 0", color: "#0474f4", fontSize: 11.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>voltar à descrição do projeto</button>
+                                )}
                               </div>
                             ))}
                           </div>
@@ -712,9 +745,12 @@ function DadosParaPecas({ orc, item, doc, modeloId, cliente, escritorio, pode, i
           {erro && <div style={{ fontSize: 12, color: "#b91c1c", marginTop: 6 }}>{erro}</div>}
           {aviso && <div style={{ fontSize: 12, color: "#047857", marginTop: 6 }}>{aviso}</div>}
           {pode && (
-            <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap", marginTop: 10 }}>
-              <button type="button" data-vk-dp-cancelar="1" style={btn} disabled={salvando || !mudou} onClick={() => { setVals({}); setErro(""); setAviso(""); }}>Cancelar</button>
-              <button type="button" data-vk-dp-gravar="1" style={btnP} disabled={salvando} onClick={gravar}>{salvando ? "Gravando…" : "Gravar dados"}</button>
+            // fica preso no rodapé da tela enquanto houver alteração: dá para gravar no meio do preenchimento
+            <div data-vk-dp-rodape="1" style={{ position: mudou ? "sticky" : "static", bottom: 0, zIndex: 5, display: "flex", gap: 8, justifyContent: "flex-end", alignItems: "center", flexWrap: "wrap", marginTop: 10,
+              ...(mudou ? { background: "#eef5ff", borderTop: "1px solid #d6e4fb", padding: "8px 0", boxShadow: "0 -6px 12px -10px rgba(17,24,39,0.25)" } : {}) }}>
+              {mudou && <span data-vk-dp-pendente="1" style={{ fontSize: 12, color: cinza, marginRight: "auto" }}>{recuperado ? "Preenchimento recuperado, ainda não gravado" : "Alterações ainda não gravadas"}</span>}
+              <button type="button" data-vk-dp-cancelar="1" style={btn} disabled={salvando || !mudou} onClick={() => { setVals({}); setRecuperado(false); setErro(""); setAviso(""); }}>{recuperado ? "Descartar" : "Cancelar"}</button>
+              <button type="button" data-vk-dp-gravar="1" style={btnP} disabled={salvando} onClick={gravar}>{salvando ? "Gravando…" : mudou ? "Gravar o que já preenchi" : "Gravar dados"}</button>
             </div>
           )}
         </div>

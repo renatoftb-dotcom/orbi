@@ -12,7 +12,7 @@ const F = new Function(
   + pedaco("ficha-condominio.jsx", "// ── Ficha: parte pura", "// ── Ficha: fim da parte pura")
   + pedaco("quadros-nbr.jsx", "// ── Quadros NBR: parte pura", "// ── Quadros NBR: fim da parte pura")
   + pedaco("dados-pecas.jsx", "// ── Dados para as peças: parte pura", "// ── Dados para as peças: fim da parte pura")
-  + "\nreturn { fcMontar, fcConferir, dpPerguntas, dpParaGravar, dpCategoriaDoCub, dpSugerirProjetoPadrao, dpMesParaData, dpMemorialIds, dpDuvidas, dpUf, DP_MEMORIAL_PADRAO, dpProjetoPadraoComPadrao, dpMontarMemorial, DP_MEM, DP_MEM_PADRAO, dpLerEscolhas };")();
+  + "\nreturn { fcMontar, fcConferir, dpPerguntas, dpParaGravar, dpCategoriaDoCub, dpSugerirProjetoPadrao, dpMesParaData, dpMemorialIds, dpDuvidas, dpUf, DP_MEMORIAL_PADRAO, dpProjetoPadraoComPadrao, dpMontarMemorial, DP_MEM, DP_MEM_PADRAO, dpLerEscolhas, dpTrocarMaterialEsquadria };")();
 
 const testes = []; let falhas = 0;
 const teste = (n, fn) => testes.push([n, fn]);
@@ -135,6 +135,12 @@ teste("memorial por escolhas: o texto sai das opções, genérico e sem ponto fi
   assert.strictEqual(cb, "Cobertura parte em telhas de fibrocimento e parte em telhas metálicas termoacústicas sobre estrutura parte de madeira e parte metálica, nas áreas e com a inclinação indicadas no projeto arquitetônico, com calhas, rufos e condutores");
   assert.strictEqual(F.dpMontarMemorial({ cobertura: { estrutura: "madeira", telha: ["fibrocimento"] } }, { pav: 1 }).md_cobertura,
     "Cobertura em telhas de fibrocimento sobre estrutura de madeira, com inclinação conforme o projeto arquitetônico");   // escolha antiga (texto)
+  // esquadrias: o texto lido (com medidas) fica; troca só o material e o vidro
+  const lido = "Esquadrias conforme Tabela: janelas de correr em vidro temperado (1,50 × 1,00 m) e em ferro e vidro (1,20 × 1,00 m); portas em madeira (0,80 × 2,10 m).";
+  const al = F.dpTrocarMaterialEsquadria(lido, { material: "aluminio" });
+  assert.strictEqual(al, "Esquadrias conforme Tabela: janelas de correr em vidro temperado (1,50 × 1,00 m) e em alumínio e vidro (1,20 × 1,00 m); portas em madeira (0,80 × 2,10 m)");
+  assert.ok(/em PVC e vidro/.test(F.dpTrocarMaterialEsquadria(lido, { material: "pvc" })) && /vidro comum \(1,50/.test(F.dpTrocarMaterialEsquadria(lido, { vidro: "comum" })));
+  assert.ok(/; caixilhos em alumínio$/.test(F.dpTrocarMaterialEsquadria("Conforme a tabela do projeto", { material: "aluminio" })));
   // piso com exceção por ambiente
   const p = F.dpMontarMemorial({ pisos: { interno: "ceramico", excecao: { ambientes: "dormitórios", material: "laminado" } } }, { pav: 1 });
   assert.strictEqual(p.md_piso, "Piso cerâmico em todos os ambientes internos, exceto dormitórios, em piso laminado");
