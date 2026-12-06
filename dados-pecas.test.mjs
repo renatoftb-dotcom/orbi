@@ -12,7 +12,7 @@ const F = new Function(
   + pedaco("ficha-condominio.jsx", "// ── Ficha: parte pura", "// ── Ficha: fim da parte pura")
   + pedaco("quadros-nbr.jsx", "// ── Quadros NBR: parte pura", "// ── Quadros NBR: fim da parte pura")
   + pedaco("dados-pecas.jsx", "// ── Dados para as peças: parte pura", "// ── Dados para as peças: fim da parte pura")
-  + "\nreturn { fcMontar, fcConferir, dpPerguntas, dpParaGravar, dpCategoriaDoCub, dpSugerirProjetoPadrao, dpMesParaData, dpMemorialIds, dpDuvidas, dpUf, DP_MEMORIAL_PADRAO, dpProjetoPadraoComPadrao, dpMontarMemorial, DP_MEM, DP_MEM_PADRAO, dpLerEscolhas, dpTrocarMaterialEsquadria, dpEnderecoPartes, dpEnderecoTexto, dpCodigoEstadoCivil, dpOrigemQual, dpTextosLidos, dpSugerirTipo, dpUsos, dpDestinacaoDosUsos };")();
+  + "\nreturn { fcMontar, fcConferir, dpPerguntas, dpParaGravar, dpCategoriaDoCub, dpSugerirProjetoPadrao, dpMesParaData, dpMemorialIds, dpDuvidas, dpUf, DP_MEMORIAL_PADRAO, dpProjetoPadraoComPadrao, dpMontarMemorial, DP_MEM, DP_MEM_PADRAO, dpLerEscolhas, dpTrocarMaterialEsquadria, dpEnderecoPartes, dpEnderecoTexto, dpCodigoEstadoCivil, dpOrigemQual, dpTextosLidos, dpSugerirTipo, dpUsos, dpDestinacaoDosUsos, dpConflitoUso, dpMontarMemorialGalpao, DP_MEM_PADRAO_GALPAO, DP_MEM_GALPAO, dpCategoriaDoCub, dpMemorialIds };")();
 
 const testes = []; let falhas = 0;
 const teste = (n, fn) => testes.push([n, fn]);
@@ -209,6 +209,25 @@ teste("tipo de edificação e usos: galpões sugerem comércio e armazenagem, pr
   const Pc = F.dpPerguntas({ montado: cristiane(), conf: F.fcConferir(cristiane(), "incorporacao"), modeloId: "incorporacao", leitura: null });
   assert.ok(!Pc.decisoes.some((d) => /^conv_/.test(d.id)));                       // casas: sem os filtros da convenção
   assert.deepStrictEqual([["residencial"], ["comercial", "armazenagem"], ["residencial", "comercial"], ["industrial"]].map(F.dpDestinacaoDosUsos), ["residencial", "comercial", "misto", "industrial"]);
+});
+
+teste("galpões: memorial próprio, CUB GI de padrão único, aviso quando o uso não bate com o alvará", () => {
+  const t = F.dpMontarMemorial(F.DP_MEM_PADRAO_GALPAO, { pav: 1, tipo: "galpoes" });
+  for (const id of ["md_fundacoes", "md_impermeabilizacao", "md_estrutura", "md_fechamento", "md_acabamentos_internos", "md_piso", "md_forro", "md_cobertura", "md_eletrica", "md_hidraulica", "md_incendio", "md_esquadrias", "md_pintura", "md_areas_externas"])
+    assert.ok(t[id] && !/[;.,]$/.test(t[id]) && /^[A-ZÁÉ]/.test(t[id]), id);
+  assert.strictEqual(t.md_laje_piso, "");                                          // sem mezanino
+  assert.ok(/pilares e vigas pré-moldados/.test(t.md_estrutura) && /blocos de concreto até a altura indicada no projeto, complementado com telhas metálicas/.test(t.md_fechamento));
+  assert.ok(/piso do galpão industrial de concreto/i.test(t.md_piso) && /portões de enrolar/.test(t.md_esquadrias) && /Corpo de Bombeiros/.test(t.md_incendio) && /trifásica/.test(t.md_eletrica));
+  const m = F.dpMontarMemorial({ g_estrutura: { sistema: "metalica" }, g_mezanino: { tipo: "metalico" } }, { tipo: "galpoes" });
+  assert.ok(/anticorrosiva/.test(m.md_pintura) && /Mezanino em estrutura metálica/.test(m.md_laje_piso));
+  // as casas continuam com o memorial delas
+  assert.ok(/brocas/.test(F.dpMontarMemorial(F.DP_MEM_PADRAO.Baixo, { pav: 1, tipo: "casas" }).md_fundacoes));
+  assert.deepStrictEqual(F.dpCategoriaDoCub("GI"), ["GI", "Único"]); assert.deepStrictEqual(F.dpCategoriaDoCub("CSL-8"), ["CSL-8", "Normal"]);
+  assert.ok(F.dpMemorialIds({}, "galpoes").some(([id]) => id === "md_incendio"));
+  assert.strictEqual(F.dpConflitoUso("residencial", ["comercial", "armazenagem"]), true);
+  assert.strictEqual(F.dpConflitoUso("comercial", ["comercial", "armazenagem"]), false);
+  assert.strictEqual(F.dpConflitoUso("comercial", ["comercial", "industrial"]), true);
+  assert.strictEqual(F.dpConflitoUso("Comercial", ["residencial"]), true);
 });
 
 teste("endereço em partes: lê da matrícula ou do documento e monta sempre igual", () => {

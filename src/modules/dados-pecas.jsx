@@ -137,8 +137,10 @@ const dpNorm = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/
 const dpTem = (v) => v !== undefined && v !== null && String(v).trim() !== "";
 const dpValor = (C, id) => (C && C[id] && dpTem(C[id].valor) ? C[id].valor : null);
 // o memorial que vale para a pasta: o que tem a obra (escada, laje entre pavimentos, forro)
-function dpMemorialIds(C) {
+function dpMemorialIds(C, tipo) {
   const pav = Number(String(dpValor(C, "numero_pavimentos") || "").replace(",", ".")) || 1;
+  // galpão: estrutura e fechamento separados e prevenção de incêndio; mezanino e escada só se houver
+  if (tipo === "galpoes") return DP_MEMORIAL.filter(([id]) => !["md_laje_piso", "md_escada"].includes(id) || dpTem(dpValor(C, id)));
   return DP_MEMORIAL.filter(([id]) => {
     if (id === "md_escada") return dpValor(C, "tem_escada") === "sim";
     if (id === "md_laje_piso") return pav > 1;
@@ -152,7 +154,8 @@ function dpCategoriaDoCub(pp) {
   const m = /^(R1|PP-4|R8|R16|RP1Q|PIS|CAL-8|CSL-8|CSL-16|GI)(?:-([BNA]))?$/.exec(String(pp || "").trim());
   if (!m) return null;
   const cat = { R1: "R-1", "PP-4": "PP-4", R8: "R-8", R16: "R-16" }[m[1]] || m[1];
-  return [cat, { B: "Baixo", N: "Normal", A: "Alto" }[m[2] || "B"]];
+  if (!m[2]) return [cat, { GI: "Único", RP1Q: "Único", PIS: "Baixo", "CAL-8": "Normal", "CSL-8": "Normal", "CSL-16": "Normal" }[m[1]] || "Baixo"];
+  return [cat, { B: "Baixo", N: "Normal", A: "Alto" }[m[2]]];
 }
 // o tipo de edificação pelo que a leitura trouxe (nomes das unidades e destinação)
 function dpSugerirTipo(C, unidades) {
@@ -175,6 +178,14 @@ function dpUsos(get, C, unidades) {
   return d === "misto" ? ["residencial", "comercial"] : d ? [String(d)] : ["residencial"];
 }
 const dpSoResidencial = (usos) => (usos || []).every((u) => u === "residencial");
+// a destinação lida no alvará ou no projeto aprovado bate com os usos da convenção? (o cartório compara)
+function dpConflitoUso(destLida, usos) {
+  const d = dpNorm(destLida);
+  if (!d) return false;
+  if (/resid/.test(d) && !/comerc|industr|misto/.test(d)) return !dpSoResidencial(usos);
+  if (/comerc|industr|servi|armaz|galp/.test(d) && !/resid|misto/.test(d)) return dpSoResidencial(usos) || ((usos || []).includes("industrial") && !/industr/.test(d));
+  return false;
+}
 // a destinação da ficha (uma só) a partir dos usos
 const dpDestinacaoDosUsos = (usos) => { const n = (usos || []).filter((u) => u !== "residencial"); return !n.length ? "residencial" : n.length < usos.length ? "misto" : n.every((u) => u === "industrial") ? "industrial" : "comercial"; };
 // o projeto-padrão que mais se parece: casas (ou poucos pavimentos) → R1; prédios → PP-4, R8, R16; salas e lojas → CSL; galpões → GI
@@ -301,7 +312,8 @@ function dpPerguntas({ montado, conf, modeloId, leitura }) {
     || (d.id === "tipo_edificacao" && dpTem(tipoSug)) || (d.id === "destinacao_usos" && (dpTem(dpValor(C, "tipo_edificacao")) || dpTem(tipoSug)))
     || (d.id === "nome_empreendimento" ? confirmado(d.id) : d.id === "tem_permuta" ? dpTem(dpValor(C, d.id)) && (dpValor(C, d.id) !== "sim" || algumaNaPermuta) : dpTem(dpValor(C, d.id))) }));
   const deDecisao = new Set((DP_DECISOES[modeloId] || []).flatMap((d) => [d.id, ...(DP_JUNTO[d.id] || [])]));
-  const memIds = modeloId === "incorporacao" || modeloId === "instituicao" ? dpMemorialIds(C) : [];
+  const tipoMem = dpValor(C, "tipo_edificacao") || dpSugerirTipo(C, montado && montado.unidades);
+  const memIds = modeloId === "incorporacao" || modeloId === "instituicao" ? dpMemorialIds(C, tipoMem) : [];
   const deMemorial = new Set(DP_MEMORIAL.map(([id]) => id));
   const duvidas = dpDuvidas(leitura);
   const naDuvida = new Set(duvidas.map((x) => `${dpNorm(x.unidade)}|${x.id}`));
@@ -399,6 +411,7 @@ const dpFrases = (l) => dpMaiusc(l.filter(Boolean).join("; "));
 const DP_LAJE_TXT = { trelicada: "treliçada pré-moldada", macica: "maciça de concreto armado", protendida: "protendida" };
 // o texto de cada campo md_* a partir das escolhas (E: { item: { grupo: valor | [valores] } })
 function dpMontarMemorial(E, ctx) {
+  if (ctx && ctx.tipo === "galpoes") return dpMontarMemorialGalpao(E, ctx);
   const c = ctx || {}, e = (k) => (E && E[k]) || {}, arr = (v) => (Array.isArray(v) ? v : v ? [v] : []);
   const out = {};
   // escolhas antigas ({ tipo: [...] }) viram o sistema novo
@@ -516,6 +529,116 @@ function dpTrocarMaterialEsquadria(lido, e) {
   return t;
 }
 const dpLerEscolhas = (s) => { try { const o = typeof s === "string" ? JSON.parse(s) : s; return o && typeof o === "object" && !Array.isArray(o) ? o : {}; } catch (e) { return {}; } };
+// ── Memorial de galpões: as mesmas peças, outras opções (estrutura pré-moldada ou metálica, piso industrial, portões…) ──
+// fundações, impermeabilização, instalações e áreas externas são as mesmas escolhas das casas
+const DP_MEM_GALPAO = [
+  { k: "fundacoes", rotulo: "Fundações", ids: ["md_fundacoes"], grupos: [
+    { k: "sistema", op: [["baldrame", "Vigas baldrame"], ["radier", "Radier"]] },
+    { k: "elementos", rotulo: "Apoiadas em", varios: true, quando: (e) => e.sistema === "baldrame", op: [["estacas", "Estacas"], ["sapatas", "Sapatas"], ["brocas", "Brocas"]] }] },
+  { k: "impermeabilizacao", rotulo: "Impermeabilização", ids: ["md_impermeabilizacao"], grupos: [
+    { k: "baldrame", rotulo: "Base das paredes", op: [["argamassa", "Argamassa com aditivo"], ["betuminosa", "Tinta betuminosa"], ["manta", "Manta asfáltica"]] },
+    { k: "extras", rotulo: "Também", varios: true, op: [["molhadas", "Áreas molhadas"], ["lajes", "Lajes expostas"]] }] },
+  { k: "g_estrutura", rotulo: "Estrutura e fechamento", ids: ["md_estrutura", "md_fechamento"], grupos: [
+    { k: "sistema", rotulo: "Estrutura", op: [["premoldado", "Pré-moldada de concreto"], ["metalica", "Metálica"], ["concreto", "Concreto moldado no local"]] },
+    { k: "fechamento", rotulo: "Fechamento", varios: true, op: [["bloco_concreto", "Bloco de concreto"], ["bloco_ceramico", "Bloco cerâmico"], ["painel", "Painel pré-moldado"], ["telha", "Telha metálica"]] }] },
+  { k: "g_mezanino", rotulo: "Mezanino", ids: ["md_laje_piso"], grupos: [
+    { k: "tipo", op: [["nao", "Não há"], ["laje", "Laje pré-moldada"], ["metalico", "Estrutura metálica"]] }] },
+  { k: "g_revestimento", rotulo: "Revestimento de paredes", ids: ["md_acabamentos_internos"], grupos: [
+    { k: "galpao", rotulo: "Galpão", op: [["bloco_aparente", "Bloco aparente pintado"], ["reboco", "Reboco"]] },
+    { k: "molhadas", rotulo: "Sanitários", op: [["ceramica", "Cerâmica"], ["porcelanato", "Porcelanato"]] }] },
+  { k: "g_pisos", rotulo: "Pisos", ids: ["md_piso"], grupos: [
+    { k: "galpao", rotulo: "Galpão", op: [["industrial", "Piso industrial de concreto"]] },
+    { k: "acabamento", rotulo: "Acabamento", quando: (e) => e.galpao === "industrial", op: [["polido", "Polido"], ["endurecedor", "Com endurecedor"], ["epoxi", "Epóxi"]] },
+    { k: "escritorio", rotulo: "Escritório", op: [["ceramico", "Cerâmico"], ["porcelanato", "Porcelanato"], ["vinilico", "Vinílico"]] },
+    { k: "externo", rotulo: "Pátio", varios: true, op: [["concreto", "Concreto"], ["intertravado", "Intertravado"], ["asfalto", "Asfalto"], ["grama", "Grama"]] }] },
+  { k: "g_forro", rotulo: "Forro", ids: ["md_forro"], grupos: [
+    { k: "galpao", rotulo: "Galpão", op: [["aparente", "Sem forro (estrutura aparente)"], ["forro", "Com forro"]] },
+    { k: "escritorio", rotulo: "Escritório", op: [["gesso", "Gesso"], ["pvc", "PVC"], ["laje", "Laje"]] }] },
+  { k: "g_cobertura", rotulo: "Cobertura", ids: ["md_cobertura"], grupos: [
+    { k: "estrutura", rotulo: "Estrutura", varios: true, op: [["metalica", "Metálica"], ["premoldado", "Pré-moldada"], ["madeira", "Madeira"]] },
+    { k: "telha", rotulo: "Telhas", varios: true, op: [["termoacustica", "Termoacústica"], ["metalica", "Metálica simples"], ["fibrocimento", "Fibrocimento"]] },
+    { k: "extras", rotulo: "Também", varios: true, op: [["zenital", "Iluminação zenital"], ["ventilacao", "Ventilação natural"], ["calhas", "Calhas e rufos"]] }] },
+  { k: "eletrica", rotulo: "Instalações elétricas", ids: ["md_eletrica"], base: true, grupos: [
+    { k: "extras", rotulo: "Inclui", varios: true, op: [["trifasica", "Entrada trifásica"], ["iluminacao", "Iluminação industrial"], ["spda", "Para-raios (SPDA)"], ["dados", "Telefone, internet e TV"], ["ar", "Infra de ar-condicionado"]] }] },
+  { k: "hidraulica", rotulo: "Instalações hidrossanitárias", ids: ["md_hidraulica"], base: true, grupos: [
+    { k: "esgoto", rotulo: "Esgoto", op: [["rede", "Rede pública"], ["fossa", "Fossa e sumidouro"]] },
+    { k: "extras", rotulo: "Inclui", varios: true, op: [["solar", "Aquecimento solar"], ["gas", "Instalação de gás"]] }] },
+  { k: "g_incendio", rotulo: "Prevenção de incêndio", ids: ["md_incendio"], grupos: [
+    { k: "itens", varios: true, op: [["extintores", "Extintores"], ["sinalizacao", "Sinalização e iluminação de emergência"], ["hidrantes", "Hidrantes"], ["sprinklers", "Chuveiros automáticos"], ["alarme", "Alarme e detecção"]] }] },
+  { k: "g_esquadrias", rotulo: "Portões e esquadrias", ids: ["md_esquadrias"], grupos: [
+    { k: "portoes", rotulo: "Portões", varios: true, op: [["enrolar", "De enrolar"], ["seccionados", "Seccionados"], ["basculantes", "Basculantes"], ["deslizantes", "Deslizantes"]] },
+    { k: "janelas", rotulo: "Janelas", op: [["aco", "Aço"], ["aluminio", "Alumínio"]] },
+    { k: "vidro", rotulo: "Vidro", op: [["comum", "Comum"], ["temperado", "Temperado"]] }] },
+  { k: "g_pintura", rotulo: "Pintura", ids: ["md_pintura"], grupos: [
+    { k: "paredes", rotulo: "Paredes", op: [["acrilica", "Látex acrílico"], ["textura", "Textura na cor"]] }] },
+  { k: "areas", rotulo: "Áreas comuns externas", ids: ["md_areas_externas"], grupos: [
+    { k: "infra", op: [["nao", "Não incluídas na incorporação"], ["sim", "Incluídas"]] },
+    { k: "itens", rotulo: "Quais", varios: true, quando: (e) => e.infra === "sim", op: [["muro", "Muro de divisa"], ["portao", "Portão"], ["calcada", "Calçada"], ["pavimentacao", "Pavimentação"], ["paisagismo", "Paisagismo"]] }] },
+];
+const DP_MEM_PADRAO_GALPAO = { fundacoes: { sistema: "baldrame", elementos: ["estacas"] }, impermeabilizacao: { baldrame: "argamassa" },
+  g_estrutura: { sistema: "premoldado", fechamento: ["bloco_concreto", "telha"] }, g_mezanino: { tipo: "nao" }, g_revestimento: { galpao: "bloco_aparente", molhadas: "ceramica" },
+  g_pisos: { galpao: "industrial", acabamento: "polido", escritorio: "ceramico", externo: ["concreto"] }, g_forro: { galpao: "aparente", escritorio: "pvc" },
+  g_cobertura: { estrutura: ["metalica"], telha: ["termoacustica"], extras: ["zenital", "calhas"] }, eletrica: { extras: ["trifasica", "iluminacao", "spda"] }, hidraulica: { esgoto: "rede" },
+  g_incendio: { itens: ["extintores", "sinalizacao"] }, g_esquadrias: { portoes: ["enrolar"], janelas: "aco", vidro: "comum" }, g_pintura: { paredes: "acrilica" }, areas: { infra: "nao" } };
+function dpMontarMemorialGalpao(E, ctx) {
+  const e = (k) => (E && E[k]) || {}, arr = (v) => (Array.isArray(v) ? v : v ? [v] : []);
+  const ordem = (lista, v) => lista.filter((x) => arr(v).includes(x));
+  // o que é igual às casas
+  const comum = {}; ["fundacoes", "impermeabilizacao", "eletrica", "hidraulica", "areas"].forEach((k) => { if (E && E[k]) comum[k] = E[k]; });
+  const out = dpMontarMemorial(comum, { ...(ctx || {}), tipo: "" });
+  if (E && E.eletrica) {
+    const ex = ordem(["trifasica", "iluminacao", "spda", "dados", "ar", "chuveiro"], e("eletrica").extras);
+    out.md_eletrica = "Instalações elétricas conforme o projeto elétrico, a NBR 5410 e as exigências da concessionária de energia local, com medição individual por unidade, quadro de distribuição com disjuntores e dispositivo DR, circuitos independentes e quantidade de pontos conforme o projeto, condutores de cobre em eletrodutos e sistema de aterramento"
+      + (ex.length ? `; inclui ${dpLista(ex.map((x) => ({ trifasica: "entrada de energia trifásica", iluminacao: "iluminação do galpão com luminárias industriais", spda: "sistema de proteção contra descargas atmosféricas conforme a NBR 5419", dados: "tubulação seca para telefonia, internet e TV", ar: "infraestrutura para ar-condicionado", chuveiro: "circuito exclusivo para chuveiro elétrico" })[x]))}` : "");
+  }
+  const es = e("g_estrutura");
+  if (es.sistema) out.md_estrutura = { premoldado: "Estrutura em pilares e vigas pré-moldados de concreto armado, conforme o projeto estrutural",
+    metalica: "Estrutura metálica em perfis de aço, com pilares, vigas e contraventamentos conforme o projeto estrutural",
+    concreto: "Estrutura em concreto armado moldado no local, com pilares e vigas conforme o projeto estrutural" }[es.sistema];
+  const fe = ordem(["bloco_concreto", "bloco_ceramico", "painel", "telha"], es.fechamento);
+  if (fe.length || es.sistema) {
+    const FE = { bloco_concreto: "alvenaria de blocos de concreto", bloco_ceramico: "alvenaria de blocos cerâmicos", painel: "painéis pré-moldados de concreto", telha: "telhas metálicas" };
+    const alv = fe.filter((x) => x !== "telha");
+    out.md_fechamento = !fe.length ? "" : fe.includes("telha") && alv.length
+      ? `Fechamento em ${dpLista(alv.map((x) => FE[x]))} até a altura indicada no projeto, complementado com telhas metálicas até a cobertura`
+      : `Fechamento em ${dpLista(fe.map((x) => FE[x]))}, conforme o projeto arquitetônico`;
+  }
+  const mz = e("g_mezanino");
+  if (mz.tipo) out.md_laje_piso = mz.tipo === "nao" ? "" : mz.tipo === "laje" ? "Mezanino em laje pré-moldada, com escada de acesso, conforme o projeto estrutural" : "Mezanino em estrutura metálica, com escada de acesso, conforme o projeto estrutural";
+  const rv = e("g_revestimento");
+  if (rv.galpao || rv.molhadas) out.md_acabamentos_internos = dpFrases([
+    rv.galpao && (rv.galpao === "reboco" ? "paredes do galpão revestidas com chapisco, emboço e reboco" : "paredes do galpão em blocos aparentes, com pintura"),
+    rv.molhadas && `escritório e sanitários com paredes rebocadas e revestimento ${rv.molhadas === "porcelanato" ? "em porcelanato" : "cerâmico"} nas áreas molhadas até a altura indicada no projeto`]);
+  const pi = e("g_pisos"), EXT = { concreto: "concreto", intertravado: "piso intertravado", asfalto: "pavimentação asfáltica", grama: "grama" };
+  if (pi.galpao || pi.escritorio || arr(pi.externo).length) out.md_piso = dpFrases([
+    pi.galpao && `piso do galpão industrial de concreto, com espessura, armação e resistência conforme o projeto estrutural${{ polido: ", com acabamento polido", endurecedor: ", com endurecedor de superfície", epoxi: ", com revestimento epóxi" }[pi.acabamento] || ""}`,
+    pi.escritorio && `escritório e sanitários com piso ${{ ceramico: "cerâmico", porcelanato: "em porcelanato", vinilico: "vinílico" }[pi.escritorio]}`,
+    arr(pi.externo).length && `pátio e áreas externas em ${dpLista(ordem(Object.keys(EXT), pi.externo).map((x) => EXT[x]))}, conforme o projeto arquitetônico`]);
+  const fo = e("g_forro");
+  if (fo.galpao || fo.escritorio) out.md_forro = dpFrases([
+    fo.galpao && (fo.galpao === "forro" ? "galpão com forro conforme o projeto arquitetônico" : "galpão sem forro, com a estrutura da cobertura aparente"),
+    fo.escritorio && `escritório e sanitários com ${{ gesso: "forro de gesso", pvc: "forro de PVC", laje: "laje de forro" }[fo.escritorio]}`]);
+  const co = e("g_cobertura"), TEL = { termoacustica: "telhas metálicas termoacústicas", metalica: "telhas metálicas", fibrocimento: "telhas de fibrocimento" }, EST = { metalica: "metálica", premoldado: "pré-moldada de concreto", madeira: "de madeira" };
+  const tl = ordem(Object.keys(TEL), co.telha), et = ordem(Object.keys(EST), co.estrutura);
+  const partes = (l) => (l.length > 1 ? dpLista(l.map((x) => `parte ${x}`)) : l.join(""));
+  if (tl.length || et.length) out.md_cobertura = dpFrases([
+    `cobertura ${tl.length ? partes(tl.map((t) => `em ${TEL[t]}`)) : "em telhas conforme o projeto"}${et.length ? ` sobre estrutura ${partes(et.map((x) => EST[x]))}` : ""}`
+      + `${tl.length > 1 || et.length > 1 ? ", nas áreas e com a inclinação indicadas no projeto arquitetônico" : ", com inclinação conforme o projeto arquitetônico"}${arr(co.extras).includes("calhas") ? ", com calhas, rufos e condutores" : ""}`,
+    arr(co.extras).includes("zenital") && "iluminação zenital com telhas translúcidas, conforme o projeto",
+    arr(co.extras).includes("ventilacao") && "ventilação natural por lanternim ou exaustores, conforme o projeto"]);
+  const inc = ordem(["extintores", "sinalizacao", "hidrantes", "sprinklers", "alarme"], e("g_incendio").itens);
+  if (inc.length) out.md_incendio = `Sistema de prevenção e combate a incêndio conforme o projeto aprovado pelo Corpo de Bombeiros, com ${dpLista(inc.flatMap((x) => ({ extintores: ["extintores"], sinalizacao: ["sinalização de emergência", "iluminação de emergência"], hidrantes: ["rede de hidrantes"], sprinklers: ["chuveiros automáticos"], alarme: ["alarme e detecção de incêndio"] })[x]))}`;
+  const eq = e("g_esquadrias"), pt = ordem(["enrolar", "seccionados", "basculantes", "deslizantes"], eq.portoes);
+  if (pt.length || eq.janelas) out.md_esquadrias = dpFrases([
+    pt.length && `acesso ao galpão por portões ${dpLista(pt.map((x) => ({ enrolar: "de enrolar", seccionados: "seccionados", basculantes: "basculantes", deslizantes: "deslizantes" })[x]))}, com dimensões conforme o projeto`,
+    eq.janelas && `janelas em ${eq.janelas === "aluminio" ? "alumínio" : "aço"}${eq.vidro ? ` com vidro ${eq.vidro}` : ""} e portas internas de madeira, com tipos e dimensões conforme a tabela de esquadrias do projeto arquitetônico`]);
+  const pn = e("g_pintura");
+  if (pn.paredes || es.sistema || pt.length) out.md_pintura = dpFrases([
+    pn.paredes && (pn.paredes === "textura" ? "paredes com textura já na cor" : "paredes com tinta látex acrílica"),
+    (es.sistema === "metalica" || et.includes("metalica")) && "estrutura metálica com pintura anticorrosiva",
+    (pt.length || eq.janelas === "aco") && "esmalte nos portões e esquadrias metálicas"]);
+  return out;
+}
 // ── Dados para as peças: fim da parte pura ─────────────────────
 
 function DadosParaPecas({ orc, item, doc, modeloId, cliente, escritorio, pode, isMobile, agir, aoPronto }) {
@@ -582,9 +705,11 @@ function DadosParaPecas({ orc, item, doc, modeloId, cliente, escritorio, pode, i
   // ── memorial por escolhas: as escolhas ficam na ficha (memorial_escolhas) e cada uma reescreve o texto do item
   const escSalvas = dpLerEscolhas(((((doc.fichas || {})[item.id]) || {}).campos || {}).memorial_escolhas);
   const esc = Object.prototype.hasOwnProperty.call(vals, "memorial_escolhas") ? dpLerEscolhas(vals.memorial_escolhas) : escSalvas;
-  const ctxMem = { pav: Number(String(dpValor(C, "numero_pavimentos") || "").replace(",", ".")) || 1, escada: dpValor(C, "tem_escada") === "sim" };
+  const ctxMem = { pav: Number(String(dpValor(C, "numero_pavimentos") || "").replace(",", ".")) || 1, escada: dpValor(C, "tem_escada") === "sim", tipo: tipoAtual };
+  // galpões têm o seu catálogo de opções (as escolhas ficam guardadas por item, sem misturar)
+  const galpao = tipoAtual === "galpoes", CATALOGO = galpao ? DP_MEM_GALPAO : DP_MEM;
   // textos que dependem de outro item: a impermeabilização segue a fundação; a pintura, as esquadrias e a cobertura
-  const DEPENDE = { fundacoes: ["impermeabilizacao"], esquadrias: ["pintura"], cobertura: ["pintura"] };
+  const DEPENDE = { fundacoes: ["impermeabilizacao"], esquadrias: ["pintura"], cobertura: ["pintura"], g_estrutura: ["g_pintura"], g_cobertura: ["g_pintura"], g_esquadrias: ["g_pintura"] };
   const lidoDe = (id) => {
     const c = leitura && leitura.campos; if (!c) return "";
     const x = Array.isArray(c) ? c.find((y) => y && y.id === id) : c[id];
@@ -594,13 +719,14 @@ function DadosParaPecas({ orc, item, doc, modeloId, cliente, escritorio, pode, i
     const itens = [...new Set([...itens0, ...itens0.flatMap((k) => (DEPENDE[k] || []).filter((d) => novo[d]))])];
     const txt = dpMontarMemorial(novo, ctxMem);
     // esquadrias: com o texto lido do projeto (medidas da tabela), muda só o material e o vidro
-    if (lidoDe("md_esquadrias") && novo.esquadrias && (novo.esquadrias.material || novo.esquadrias.vidro)) txt.md_esquadrias = dpTrocarMaterialEsquadria(lidoDe("md_esquadrias"), novo.esquadrias);
+    if (!galpao && lidoDe("md_esquadrias") && novo.esquadrias && (novo.esquadrias.material || novo.esquadrias.vidro)) txt.md_esquadrias = dpTrocarMaterialEsquadria(lidoDe("md_esquadrias"), novo.esquadrias);
     setVals((x) => {
       const n = { ...x, memorial_escolhas: JSON.stringify(novo) };
-      DP_MEM.filter((it) => itens.includes(it.k)).forEach((it) => it.ids.forEach((id) => { if (id in txt) n[id] = txt[id]; }));
+      CATALOGO.filter((it) => itens.includes(it.k)).forEach((it) => it.ids.forEach((id) => { if (id in txt) n[id] = txt[id]; }));
       // a escada e o forro só saem nas peças com tem_escada / tem_forro
       if (itens.includes("lajes") && txt.md_escada) n.tem_escada = "sim";
-      if (itens.includes("forro") && txt.md_forro) n.tem_forro = "sim";
+      if ((itens.includes("forro") || itens.includes("g_forro")) && txt.md_forro) n.tem_forro = "sim";
+      if (itens.includes("g_mezanino")) n.tem_escada = txt.md_laje_piso ? "sim" : "nao";
       return n;
     });
     setAviso("");
@@ -616,9 +742,9 @@ function DadosParaPecas({ orc, item, doc, modeloId, cliente, escritorio, pode, i
     ex[campo] = campo === "material" && ex.material === v ? "" : v;
     aplicarEscolhas({ ...esc, [itemK]: { ...atual, excecao: ex } }, [itemK]);
   };
-  const chavePadrao = `md_escolhas_${String(padraoAtual || "Baixo").toLowerCase()}`;
+  const chavePadrao = galpao ? "md_escolhas_galpoes" : `md_escolhas_${String(padraoAtual || "Baixo").toLowerCase()}`;
   const padraoDoEscritorio = memPadrao && memPadrao[chavePadrao] ? dpLerEscolhas(memPadrao[chavePadrao]) : null;
-  const preMarcar = () => aplicarEscolhas(JSON.parse(JSON.stringify(padraoDoEscritorio || DP_MEM_PADRAO[padraoAtual] || DP_MEM_PADRAO.Baixo)), DP_MEM.map((i) => i.k));
+  const preMarcar = () => aplicarEscolhas({ ...esc, ...JSON.parse(JSON.stringify(padraoDoEscritorio || (galpao ? DP_MEM_PADRAO_GALPAO : DP_MEM_PADRAO[padraoAtual] || DP_MEM_PADRAO.Baixo))) }, CATALOGO.map((i) => i.k));
   const [maisOpcoes, setMaisOpcoes] = useState({});
   const guardarPadrao = async () => {
     // guarda as escolhas para o padrão de acabamento atual, mantendo as dos outros padrões
@@ -733,6 +859,12 @@ function DadosParaPecas({ orc, item, doc, modeloId, cliente, escritorio, pode, i
                 onClick={() => muda(k, DP_USOS.map(([x]) => x).filter((x) => (x === v ? !on : usosVivos.includes(x))).join(","))}
                 style={{ ...btn, height: 30, fontWeight: on ? 700 : 500, background: on ? "#0474f4" : "#fff", borderColor: on ? "#0474f4" : "rgba(38,36,33,0.18)", color: on ? "#fff" : "#111827" }}>{r}</button>; })}
           </div>
+          {(() => {
+            const L = leitura && leitura.campos, x = L ? (Array.isArray(L) ? L.find((y) => y && y.id === "destinacao_empreendimento") : L.destinacao_empreendimento) : null;
+            if (!x || !dpTem(x.valor) || !dpConflitoUso(x.valor, usosVivos)) return null;
+            const onde = { alvara: "O alvará", projeto: "O projeto aprovado" }[x.fonte] || "Os documentos";
+            return <span data-vk-dp-uso-conflito="1" style={{ fontSize: 11.5, color: "#b91c1c" }}>! {onde} indica uso {String(x.valor).toLowerCase()}: a convenção precisa da mesma categoria de uso aprovada, senão o cartório pode exigir. Confira com a prefeitura antes de gerar.</span>;
+          })()}
           <span data-vk-dp-uso-texto="1" style={{ fontSize: 11.5, color: cinza }}>Na convenção: finalidade {dpSoResidencial(usosVivos) ? "exclusivamente residencial" : texto}{dpSoResidencial(usosVivos) ? "" : "; cada unidade tira as suas licenças, conforme o zoneamento"}</span>
         </div>
       );
@@ -956,22 +1088,23 @@ function DadosParaPecas({ orc, item, doc, modeloId, cliente, escritorio, pode, i
               <div style={{ fontSize: 12, color: cinza, margin: "2px 0 4px" }}>Escolha as opções de cada item; o VICKE escreve o texto, que você ainda pode ajustar.</div>
               {pode && (
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap", margin: "4px 0" }}>
-                  <button type="button" data-vk-dp-memorial-padrao="1" style={btn} onClick={preMarcar}>{padraoDoEscritorio ? `Marcar o padrão do escritório (${padraoAtual || "Baixo"})` : `Marcar o típico do padrão ${padraoAtual || "Baixo"}`}</button>
+                  <button type="button" data-vk-dp-memorial-padrao="1" style={btn} onClick={preMarcar}>{padraoDoEscritorio ? `Marcar o padrão do escritório (${galpao ? "galpões" : padraoAtual || "Baixo"})` : galpao ? "Marcar o típico de galpão" : `Marcar o típico do padrão ${padraoAtual || "Baixo"}`}</button>
                   <button type="button" data-vk-dp-memorial-guardar="1" style={btn} onClick={guardarPadrao}>Guardar como padrão do escritório</button>
                 </div>
               )}
               {(() => {
                 const ids = new Set(P.memorial.map((m) => m.id));
-                const itens = DP_MEM.filter((it) => (!it.quando || it.quando(ctxMem)) && it.ids.some((id) => ids.has(id) || id === "md_fechamento"));
+                const itens = CATALOGO.filter((it) => (!it.quando || it.quando(ctxMem)) && (galpao || it.ids.some((id) => ids.has(id) || id === "md_fechamento")));
                 const cobertos = new Set(itens.flatMap((it) => it.ids));
                 const chip = (on, onClick, txt, key, extra) => <button key={key} type="button" {...extra} aria-pressed={on} disabled={!pode} onClick={onClick}
                   style={{ ...btn, height: 28, padding: "0 10px", fontSize: 12, fontWeight: on ? 700 : 500, background: on ? "#0474f4" : "#fff", borderColor: on ? "#0474f4" : "rgba(38,36,33,0.18)", color: on ? "#fff" : "#111827" }}>{txt}</button>;
-                const nomeTexto = { md_fechamento: "Fechamento e paredes", md_laje_piso: "Laje de piso", md_escada: "Escada", md_estrutura: "Estrutura" };
+                const nomeTexto = { md_fechamento: "Fechamento e paredes", md_laje_piso: galpao ? "Mezanino" : "Laje de piso", md_escada: "Escada", md_estrutura: "Estrutura" };
                 return (
                   <>
                     {itens.map((it) => {
                       const e = esc[it.k] || {};
-                      const visiveis = it.ids.filter((id) => ids.has(id) || (id === "md_fechamento" && (e.sistema === "concreto" || dpTem(valorDe(id, id)))));
+                      const visiveis = galpao ? it.ids.filter((id) => id !== "md_laje_piso" || (e.tipo && e.tipo !== "nao") || dpTem(valorDe(id, id)))
+                        : it.ids.filter((id) => ids.has(id) || (id === "md_fechamento" && (e.sistema === "concreto" || dpTem(valorDe(id, id)))));
                       const ok = visiveis.every((id) => dpTem(valorDe(id, id)));
                       const temRara = it.grupos.some((g) => g.op.some((o) => o[2]));
                       return (
