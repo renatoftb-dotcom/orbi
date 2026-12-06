@@ -81122,6 +81122,145 @@ function dpParaGravar(vals, montado) {
   });
   return { campos, unidades };
 }
+// ── Memorial por escolhas: cada item tem grupos de opções; o VICKE monta o texto ──
+// textos genéricos: medidas, capacidades e tipos ficam "conforme o projeto"
+// [valor, rótulo, rara?] — as raras ficam em "mais opções"
+const DP_LAJE = [["trelicada", "Treliçada"], ["macica", "Maciça"], ["protendida", "Protendida", true]];
+const DP_MEM = [
+  { k: "fundacoes", rotulo: "Fundações", ids: ["md_fundacoes"], grupos: [
+    { k: "tipo", varios: true, op: [["brocas", "Brocas + baldrame"], ["sapatas", "Sapatas + baldrame"], ["radier", "Radier"], ["estacas", "Estacas + blocos", true]] }] },
+  { k: "impermeabilizacao", rotulo: "Impermeabilização", ids: ["md_impermeabilizacao"], grupos: [
+    { k: "baldrame", rotulo: "Baldrame", op: [["argamassa", "Argamassa com aditivo"], ["betuminosa", "Tinta betuminosa"], ["manta", "Manta asfáltica"]] },
+    { k: "extras", rotulo: "Também", varios: true, op: [["molhadas", "Áreas molhadas"], ["lajes", "Lajes expostas"]] }] },
+  { k: "estrutura", rotulo: "Estrutura", ids: ["md_estrutura", "md_fechamento"], grupos: [
+    { k: "sistema", op: [["concreto", "Concreto armado convencional"], ["bloco_ceramico", "Bloco estrutural cerâmico"], ["bloco_concreto", "Bloco estrutural de concreto"], ["paredes_concreto", "Paredes de concreto", true]] },
+    { k: "vedacao", rotulo: "Vedação", quando: (e) => e.sistema === "concreto", op: [["ceramico", "Bloco cerâmico"], ["concreto", "Bloco de concreto"], ["drywall", "Drywall nas paredes internas"]] }] },
+  { k: "lajes", rotulo: "Laje de piso e escada", ids: ["md_laje_piso", "md_escada"], quando: (c) => c.pav > 1 || c.escada, grupos: [
+    { k: "piso", rotulo: "Laje de piso", quando: (e, c) => c.pav > 1, op: DP_LAJE },
+    { k: "escada", rotulo: "Escada", quando: (e, c) => c.pav > 1 || c.escada, op: [["concreto", "Concreto armado"], ["metalica", "Metálica"], ["madeira", "Madeira"]] }] },
+  { k: "revestimento", rotulo: "Revestimento de paredes", ids: ["md_acabamentos_internos"], grupos: [
+    { k: "externo", rotulo: "Externo", op: [["reboco", "Reboco tradicional"], ["textura", "Massa niveladora ou textura"]] },
+    { k: "interno", rotulo: "Interno", op: [["reboco", "Reboco tradicional"], ["massa", "Massa niveladora"], ["gesso", "Gesso nas áreas secas"]] },
+    { k: "azulejo", rotulo: "Azulejo", op: [["ceramica", "Cerâmica"], ["porcelanato", "Porcelanato"]] },
+    { k: "onde", rotulo: "Onde", varios: true, quando: (e) => !!e.azulejo, op: [["banheiros", "Banheiros"], ["cozinha", "Cozinha"], ["servico", "Área de serviço"]] },
+    { k: "altura", rotulo: "Altura", quando: (e) => !!e.azulejo, op: [["projeto", "Indicada no projeto"], ["teto", "Até o teto"], ["box", "Só no box"]] }] },
+  { k: "pisos", rotulo: "Pisos", ids: ["md_piso"], grupos: [
+    { k: "interno", rotulo: "Interno", op: [["ceramico", "Cerâmico"], ["porcelanato", "Porcelanato"], ["vinilico", "Vinílico"], ["laminado", "Laminado"], ["concreto", "Concreto polido"]] },
+    { k: "excecao", rotulo: "Exceto em", tipo: "excecao", quando: (e) => !!e.interno, op: [["ceramico", "Cerâmico"], ["porcelanato", "Porcelanato"], ["vinilico", "Vinílico"], ["laminado", "Laminado"], ["concreto", "Concreto polido"]] },
+    { k: "externo", rotulo: "Externo", varios: true, op: [["cimentado", "Cimentado"], ["ceramico", "Cerâmico"], ["porcelanato", "Porcelanato"], ["pedra", "Pedra"], ["intertravado", "Intertravado"], ["grama", "Grama"]] }] },
+  { k: "forro", rotulo: "Forro", ids: ["md_forro"], grupos: [
+    { k: "tipo", op: [["laje", "Laje"], ["gesso", "Gesso"], ["pvc", "PVC"], ["madeira", "Madeira"], ["nenhum", "Sem forro (laje aparente)"]] },
+    { k: "laje", rotulo: "Tipo de laje", quando: (e) => e.tipo === "laje" || e.tipo === "nenhum", op: DP_LAJE }] },
+  { k: "cobertura", rotulo: "Cobertura", ids: ["md_cobertura"], grupos: [
+    { k: "estrutura", rotulo: "Estrutura", op: [["madeira", "Madeira"], ["metalica", "Metálica"]] },
+    { k: "telha", rotulo: "Telhas", varios: true, op: [["fibrocimento", "Fibrocimento"], ["ceramica", "Cerâmica"], ["metalica", "Metálica/termoacústica"], ["concreto", "Concreto"]] },
+    { k: "extras", rotulo: "Também", varios: true, op: [["calhas", "Calhas e rufos"], ["laje", "Trechos em laje impermeabilizada"]] }] },
+  { k: "eletrica", rotulo: "Instalações elétricas", ids: ["md_eletrica"], base: true, grupos: [
+    { k: "extras", rotulo: "Inclui", varios: true, op: [["chuveiro", "Circuito de chuveiro"], ["ar", "Infra de ar-condicionado"], ["dados", "Telefone, internet e TV"], ["spda", "Para-raios (SPDA)", true]] }] },
+  { k: "hidraulica", rotulo: "Instalações hidrossanitárias", ids: ["md_hidraulica"], base: true, grupos: [
+    { k: "esgoto", rotulo: "Esgoto", op: [["rede", "Rede pública"], ["fossa", "Fossa e sumidouro"]] },
+    { k: "extras", rotulo: "Inclui", varios: true, op: [["solar", "Aquecimento solar"], ["gas_aquecedor", "Aquecedor a gás"], ["gas", "Instalação de gás"]] }] },
+  { k: "esquadrias", rotulo: "Esquadrias", ids: ["md_esquadrias"], grupos: [
+    { k: "material", rotulo: "Material", op: [["aluminio", "Alumínio"], ["aco", "Aço"], ["madeira", "Madeira"], ["pvc", "PVC"]] },
+    { k: "vidro", rotulo: "Vidro", op: [["comum", "Comum"], ["temperado", "Temperado"]] }] },
+  { k: "pintura", rotulo: "Pintura", ids: ["md_pintura"], grupos: [
+    { k: "interna", rotulo: "Interna", op: [["pva", "Látex PVA"], ["acrilica", "Látex acrílico"]] },
+    { k: "externa", rotulo: "Externa", op: [["acrilica", "Látex acrílico"], ["textura", "Textura na cor"]] }] },
+  { k: "areas", rotulo: "Áreas comuns externas", ids: ["md_areas_externas"], grupos: [
+    { k: "infra", op: [["nao", "Não incluídas na incorporação"], ["sim", "Incluídas"]] },
+    { k: "itens", rotulo: "Quais", varios: true, quando: (e) => e.infra === "sim", op: [["muro", "Muro de divisa"], ["portao", "Portão"], ["calcada", "Calçada"], ["pavimentacao", "Pavimentação"], ["paisagismo", "Paisagismo"]] }] },
+];
+const dpMaiusc = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : "");
+const dpLista = (l) => (l.length <= 1 ? l.join("") : `${l.slice(0, -1).join(", ")} e ${l[l.length - 1]}`);
+const dpFrases = (l) => dpMaiusc(l.filter(Boolean).join("; "));
+const DP_LAJE_TXT = { trelicada: "treliçada pré-moldada", macica: "maciça de concreto armado", protendida: "protendida" };
+// o texto de cada campo md_* a partir das escolhas (E: { item: { grupo: valor | [valores] } })
+function dpMontarMemorial(E, ctx) {
+  const c = ctx || {}, e = (k) => (E && E[k]) || {}, arr = (v) => (Array.isArray(v) ? v : v ? [v] : []);
+  const out = {};
+  const f = e("fundacoes");
+  if (arr(f.tipo).length) out.md_fundacoes = dpFrases(arr(f.tipo).map((t) => ({
+    brocas: "fundação em brocas de concreto armado, com diâmetro e profundidade conforme o projeto estrutural, interligadas por vigas baldrame",
+    sapatas: "fundação em sapatas de concreto armado, com dimensões conforme o projeto estrutural, interligadas por vigas baldrame",
+    radier: "fundação em radier de concreto armado, com dimensões e armaduras conforme o projeto estrutural",
+    estacas: "fundação em estacas de concreto armado, com tipo, diâmetro e profundidade conforme o projeto estrutural, com blocos de coroamento interligados por vigas baldrame" })[t]));
+  const im = e("impermeabilizacao");
+  if (im.baldrame || arr(im.extras).length) out.md_impermeabilizacao = dpFrases([
+    im.baldrame && `vigas baldrame e primeiras fiadas impermeabilizadas com ${{ argamassa: "argamassa de cimento e areia com aditivo impermeabilizante", betuminosa: "tinta betuminosa", manta: "manta asfáltica" }[im.baldrame]}`,
+    arr(im.extras).includes("molhadas") && "áreas molhadas impermeabilizadas antes do assentamento do piso",
+    arr(im.extras).includes("lajes") && "lajes expostas às intempéries impermeabilizadas com sistema adequado"]);
+  const es = e("estrutura");
+  if (es.sistema) {
+    out.md_estrutura = dpMaiusc({ concreto: "estrutura em concreto armado, com pilares, vigas, vergas e contravergas conforme o projeto estrutural",
+      bloco_ceramico: "estrutura em alvenaria estrutural de blocos cerâmicos, com cintas, vergas e contravergas conforme o projeto estrutural",
+      bloco_concreto: "estrutura em alvenaria estrutural de blocos de concreto, com cintas, vergas e contravergas conforme o projeto estrutural",
+      paredes_concreto: "estrutura em paredes de concreto armado moldadas no local, conforme o projeto estrutural" }[es.sistema]);
+    out.md_fechamento = es.sistema === "concreto" && es.vedacao ? { ceramico: "Vedação em alvenaria de blocos cerâmicos, assentados com argamassa",
+      concreto: "Vedação em alvenaria de blocos de concreto, assentados com argamassa",
+      drywall: "Vedação em alvenaria de blocos cerâmicos nas paredes externas e em painéis de drywall nas paredes internas" }[es.vedacao] : "";
+  }
+  const la = e("lajes");
+  if (c.pav > 1 && la.piso) out.md_laje_piso = `Laje de piso ${DP_LAJE_TXT[la.piso]} entre os pavimentos, conforme o projeto estrutural`;
+  if ((c.pav > 1 || c.escada) && la.escada) out.md_escada = `Escada em ${{ concreto: "concreto armado", metalica: "estrutura metálica", madeira: "madeira" }[la.escada]}, conforme os projetos arquitetônico e estrutural`;
+  const rv = e("revestimento");
+  const REB = { reboco: "chapisco, emboço e reboco", textura: "massa niveladora ou textura aplicada ou projetada", massa: "massa niveladora", gesso: "gesso liso nas áreas secas e reboco nas áreas molhadas" };
+  if (rv.externo || rv.interno || rv.azulejo) {
+    const onde = arr(rv.onde).map((o) => ({ banheiros: "banheiros", cozinha: "cozinha", servico: "área de serviço" })[o]);
+    out.md_acabamentos_internos = dpFrases([
+      rv.externo && rv.externo === rv.interno ? `paredes revestidas, interna e externamente, com ${REB[rv.externo]}` : rv.externo && `paredes externas revestidas com ${REB[rv.externo]}`,
+      rv.interno && rv.interno !== rv.externo && `paredes internas revestidas com ${REB[rv.interno]}`,
+      rv.azulejo && `paredes ${onde.length ? `de ${dpLista(onde)}` : "das áreas molhadas"} revestidas com ${rv.azulejo === "porcelanato" ? "porcelanato" : "cerâmica"} até ${{ teto: "o teto", box: "a altura do box" }[rv.altura] || "a altura indicada no projeto"}`]);
+  }
+  const pi = e("pisos"), PISO = { ceramico: "piso cerâmico", porcelanato: "porcelanato", vinilico: "piso vinílico", laminado: "piso laminado", concreto: "concreto polido" };
+  const EXT = { cimentado: "piso cimentado sobre contrapiso de concreto", ceramico: "piso cerâmico", porcelanato: "porcelanato", pedra: "pedra", intertravado: "piso intertravado", grama: "grama" };
+  if (pi.interno || arr(pi.externo).length) out.md_piso = dpFrases([
+    pi.interno && `${PISO[pi.interno]} em todos os ambientes internos${pi.excecao && dpTem(pi.excecao.ambientes) && pi.excecao.material ? `, exceto ${String(pi.excecao.ambientes).trim()}, em ${PISO[pi.excecao.material]}` : ""}`,
+    arr(pi.externo).length && `áreas externas em ${dpLista(arr(pi.externo).map((x) => EXT[x]))}, conforme o projeto arquitetônico`]);
+  const fo = e("forro");
+  if (fo.tipo) out.md_forro = { laje: `Laje de forro ${DP_LAJE_TXT[fo.laje] || "de concreto"} nos ambientes internos, conforme o projeto estrutural`,
+    gesso: "Forro de gesso nos ambientes internos, conforme o projeto arquitetônico", pvc: "Forro de PVC nos ambientes internos, conforme o projeto arquitetônico",
+    madeira: "Forro de madeira nos ambientes internos, conforme o projeto arquitetônico",
+    nenhum: `Ambientes sem forro, com a laje ${DP_LAJE_TXT[fo.laje] || "de cobertura"} aparente e pintada` }[fo.tipo];
+  const co = e("cobertura"), TEL = { fibrocimento: "de fibrocimento", ceramica: "cerâmicas", metalica: "metálicas termoacústicas", concreto: "de concreto" };
+  if (arr(co.telha).length || co.estrutura) out.md_cobertura = dpFrases([
+    `cobertura em telhas ${arr(co.telha).length ? dpLista(arr(co.telha).map((t) => TEL[t])) : "conforme o projeto"}${co.estrutura ? ` sobre estrutura ${co.estrutura === "metalica" ? "metálica" : "de madeira"}` : ""}, com inclinação conforme o projeto arquitetônico${arr(co.extras).includes("calhas") ? ", com calhas, rufos e condutores" : ""}`,
+    arr(co.extras).includes("laje") && "trechos em laje impermeabilizada, conforme o projeto"]);
+  const el = e("eletrica");
+  if (E && E.eletrica) out.md_eletrica = "Instalações elétricas conforme o projeto elétrico, a NBR 5410 e as exigências da concessionária de energia local, com medição individual por unidade, quadro de distribuição com disjuntores e dispositivo DR, circuitos independentes e quantidade de pontos conforme o projeto, condutores de cobre em eletrodutos embutidos e sistema de aterramento"
+    + (arr(el.extras).length ? `; inclui ${dpLista(arr(el.extras).map((x) => ({ chuveiro: "circuito exclusivo para chuveiro elétrico", ar: "infraestrutura para ar-condicionado", dados: "tubulação seca para telefonia, internet e TV", spda: "sistema de proteção contra descargas atmosféricas conforme a NBR 5419" })[x]))}` : "");
+  const hi = e("hidraulica");
+  if (E && E.hidraulica) out.md_hidraulica = "Instalações hidrossanitárias conforme o projeto hidrossanitário e as exigências da concessionária de água e esgoto local: água fria conforme a NBR 5626, com hidrômetro individual por unidade e reservatório com capacidade conforme o projeto; esgoto sanitário conforme a NBR 8160, com caixas de inspeção e de gordura, "
+    + (hi.esgoto === "fossa" ? "com fossa séptica e sumidouro conforme as NBR 7229 e 13969" : "ligado à rede pública") + "; águas pluviais conforme a NBR 10844"
+    + arr(hi.extras).map((x) => ({ solar: "; aquecimento de água por sistema solar conforme a NBR 15569", gas_aquecedor: "; aquecedor a gás e rede de água quente", gas: "; instalação de gás conforme a NBR 15526" })[x]).join("");
+  const eq = e("esquadrias");
+  if (eq.material) out.md_esquadrias = `Janelas e portas externas em ${{ aluminio: "alumínio", aco: "aço", madeira: "madeira", pvc: "PVC" }[eq.material]}${eq.vidro ? ` com vidro ${eq.vidro === "temperado" ? "temperado" : "comum"}` : ""}, e portas internas de madeira, com tipos e dimensões conforme a tabela de esquadrias do projeto arquitetônico`;
+  const pt = e("pintura");
+  if (pt.interna || pt.externa) out.md_pintura = dpFrases([
+    pt.interna && `paredes internas com tinta látex ${pt.interna === "pva" ? "PVA" : "acrílica"}`,
+    pt.externa && (pt.externa === "textura" ? "paredes externas com textura já na cor" : "paredes externas com tinta látex acrílica"),
+    eq.material === "aco" && "esmalte nas esquadrias metálicas", eq.material === "madeira" && "verniz ou esmalte nas esquadrias de madeira",
+    co.estrutura === "madeira" && "verniz no madeiramento"]);
+  const ar = e("areas"), AR = { muro: "muro de divisa", portao: "portão", calcada: "calçada", pavimentacao: "pavimentação", paisagismo: "paisagismo" };
+  if (ar.infra === "nao") out.md_areas_externas = "As obras de infraestrutura externa (muros, portões, pavimentação, paisagismo e iluminação das áreas comuns) não integram a presente incorporação";
+  if (ar.infra === "sim") out.md_areas_externas = arr(ar.itens).length ? `Áreas comuns com ${dpLista(arr(ar.itens).map((x) => AR[x]))}, conforme o projeto arquitetônico` : "Áreas comuns conforme o projeto arquitetônico";
+  return out;
+}
+// as escolhas típicas de cada padrão (pré-marcação; o escritório pode guardar as suas)
+const DP_MEM_PADRAO = {
+  Baixo: { fundacoes: { tipo: ["brocas"] }, impermeabilizacao: { baldrame: "argamassa" }, estrutura: { sistema: "concreto", vedacao: "ceramico" }, lajes: { piso: "trelicada", escada: "concreto" },
+    revestimento: { externo: "reboco", interno: "reboco", azulejo: "ceramica", onde: ["banheiros", "cozinha"], altura: "projeto" }, pisos: { interno: "ceramico", externo: ["cimentado"] },
+    forro: { tipo: "laje", laje: "trelicada" }, cobertura: { estrutura: "madeira", telha: ["fibrocimento"], extras: ["calhas"] }, eletrica: { extras: ["chuveiro"] }, hidraulica: { esgoto: "rede" },
+    esquadrias: { material: "aco", vidro: "comum" }, pintura: { interna: "pva", externa: "acrilica" }, areas: { infra: "nao" } },
+  Normal: { fundacoes: { tipo: ["brocas"] }, impermeabilizacao: { baldrame: "argamassa", extras: ["molhadas"] }, estrutura: { sistema: "concreto", vedacao: "ceramico" }, lajes: { piso: "trelicada", escada: "concreto" },
+    revestimento: { externo: "reboco", interno: "reboco", azulejo: "ceramica", onde: ["banheiros", "cozinha", "servico"], altura: "teto" }, pisos: { interno: "porcelanato", externo: ["cimentado"] },
+    forro: { tipo: "gesso" }, cobertura: { estrutura: "madeira", telha: ["ceramica"], extras: ["calhas"] }, eletrica: { extras: ["chuveiro", "dados"] }, hidraulica: { esgoto: "rede" },
+    esquadrias: { material: "aluminio", vidro: "comum" }, pintura: { interna: "acrilica", externa: "acrilica" }, areas: { infra: "nao" } },
+  Alto: { fundacoes: { tipo: ["sapatas"] }, impermeabilizacao: { baldrame: "manta", extras: ["molhadas", "lajes"] }, estrutura: { sistema: "concreto", vedacao: "ceramico" }, lajes: { piso: "trelicada", escada: "concreto" },
+    revestimento: { externo: "textura", interno: "gesso", azulejo: "porcelanato", onde: ["banheiros", "cozinha", "servico"], altura: "teto" }, pisos: { interno: "porcelanato", externo: ["porcelanato", "grama"] },
+    forro: { tipo: "gesso" }, cobertura: { estrutura: "madeira", telha: ["ceramica"], extras: ["calhas"] }, eletrica: { extras: ["chuveiro", "ar", "dados"] }, hidraulica: { esgoto: "rede", extras: ["solar"] },
+    esquadrias: { material: "aluminio", vidro: "temperado" }, pintura: { interna: "acrilica", externa: "textura" }, areas: { infra: "nao" } },
+};
+const dpLerEscolhas = (s) => { try { const o = typeof s === "string" ? JSON.parse(s) : s; return o && typeof o === "object" && !Array.isArray(o) ? o : {}; } catch (e) { return {}; } };
 // ── Dados para as peças: fim da parte pura ─────────────────────
 
 function DadosParaPecas({ orc, item, doc, modeloId, cliente, escritorio, pode, isMobile, agir, aoPronto }) {
@@ -81173,13 +81312,42 @@ function DadosParaPecas({ orc, item, doc, modeloId, cliente, escritorio, pode, i
     } catch (e) { if (n === pedidoCub.current) setErro((e && e.message) || "Não consegui buscar o CUB."); }
     finally { if (n === pedidoCub.current) setBuscandoCub(false); }
   };
-  const usarMemorialPadrao = () => {
-    const base = memPadrao || DP_MEMORIAL_PADRAO[padraoAtual] || DP_MEMORIAL_PADRAO.Baixo;
-    setVals((x) => { const n = { ...x }; P.memorial.forEach((m) => { if (!dpTem(valorDe(m.id, m.id)) && base[m.id]) n[m.id] = base[m.id]; }); return n; });
+  // ── memorial por escolhas: as escolhas ficam na ficha (memorial_escolhas) e cada uma reescreve o texto do item
+  const escSalvas = dpLerEscolhas(((((doc.fichas || {})[item.id]) || {}).campos || {}).memorial_escolhas);
+  const esc = Object.prototype.hasOwnProperty.call(vals, "memorial_escolhas") ? dpLerEscolhas(vals.memorial_escolhas) : escSalvas;
+  const ctxMem = { pav: Number(String(dpValor(C, "numero_pavimentos") || "").replace(",", ".")) || 1, escada: dpValor(C, "tem_escada") === "sim" };
+  const aplicarEscolhas = (novo, itens) => {
+    const txt = dpMontarMemorial(novo, ctxMem);
+    setVals((x) => {
+      const n = { ...x, memorial_escolhas: JSON.stringify(novo) };
+      DP_MEM.filter((it) => itens.includes(it.k)).forEach((it) => it.ids.forEach((id) => { if (id in txt) n[id] = txt[id]; }));
+      // a escada e o forro só saem nas peças com tem_escada / tem_forro
+      if (itens.includes("lajes") && txt.md_escada) n.tem_escada = "sim";
+      if (itens.includes("forro") && txt.md_forro) n.tem_forro = "sim";
+      return n;
+    });
+    setAviso("");
   };
+  const escolher = (itemK, grupo, v, varios) => {
+    const atual = esc[itemK] || {};
+    const l = Array.isArray(atual[grupo]) ? atual[grupo] : [];
+    const nv = varios ? (l.includes(v) ? l.filter((x) => x !== v) : [...l, v]) : (atual[grupo] === v ? "" : v);
+    aplicarEscolhas({ ...esc, [itemK]: { ...atual, [grupo]: nv } }, [itemK]);
+  };
+  const mudarExcecao = (itemK, campo, v) => {
+    const atual = esc[itemK] || {}, ex = { ...(atual.excecao || {}) };
+    ex[campo] = campo === "material" && ex.material === v ? "" : v;
+    aplicarEscolhas({ ...esc, [itemK]: { ...atual, excecao: ex } }, [itemK]);
+  };
+  const chavePadrao = `md_escolhas_${String(padraoAtual || "Baixo").toLowerCase()}`;
+  const padraoDoEscritorio = memPadrao && memPadrao[chavePadrao] ? dpLerEscolhas(memPadrao[chavePadrao]) : null;
+  const preMarcar = () => aplicarEscolhas(JSON.parse(JSON.stringify(padraoDoEscritorio || DP_MEM_PADRAO[padraoAtual] || DP_MEM_PADRAO.Baixo)), DP_MEM.map((i) => i.k));
+  const [maisOpcoes, setMaisOpcoes] = useState({});
   const guardarPadrao = async () => {
-    const m = {}; P.memorial.forEach((x) => { const v = valorDe(x.id, x.id); if (dpTem(v)) m[x.id] = v; });
-    try { const r = await api.escritorio.memorialPadrao(m); setMemPadrao((r && (r.data || r).memorialPadrao) || m); setAviso("Memorial guardado como padrão do escritório."); }
+    // guarda as escolhas para o padrão de acabamento atual, mantendo as dos outros padrões
+    const m = {}; Object.entries(memPadrao || {}).forEach(([k, v]) => { if (/^md_/.test(k) && typeof v === "string") m[k] = v; });
+    m[chavePadrao] = JSON.stringify(esc);
+    try { const r = await api.escritorio.memorialPadrao(m); setMemPadrao((r && (r.data || r).memorialPadrao) || m); setAviso(`Escolhas guardadas como padrão do escritório (${padraoAtual || "Baixo"}).`); }
     catch (e) { setErro((e && e.message) || "Não consegui guardar o padrão."); }
   };
   const gravar = async () => {
@@ -81345,7 +81513,7 @@ function DadosParaPecas({ orc, item, doc, modeloId, cliente, escritorio, pode, i
   };
   const longo = (id) => /^(md_|descricao|partes_comuns|confrontacoes|historico|unidade_composicao|unidade_confrontacoes)/.test(id);
   const campoLivre = (k, id, unidade) => longo(id)
-    ? <textarea data-vk-dp-campo={k} rows={2} style={{ ...inp, height: "auto", padding: "6px 10px", lineHeight: 1.45, resize: "vertical" }} placeholder="Digite" value={valorDe(k, id, unidade)} disabled={!pode} onChange={(e) => muda(k, e.target.value)} />
+    ? <textarea data-vk-dp-campo={k} rows={Math.min(9, Math.max(2, Math.ceil(String(valorDe(k, id, unidade) || "").length / (isMobile ? 34 : 105))))} style={{ ...inp, height: "auto", padding: "6px 10px", lineHeight: 1.45, resize: "vertical" }} placeholder="Digite" value={valorDe(k, id, unidade)} disabled={!pode} onChange={(e) => muda(k, e.target.value)} />
     : <input data-vk-dp-campo={k} style={inp} placeholder="Digite" value={valorDe(k, id, unidade)} disabled={!pode} onChange={(e) => muda(k, e.target.value)} />;
   const secao = (titulo, sub) => <div style={{ fontSize: 12, fontWeight: 700, color: "#374151", marginTop: 10, textTransform: "uppercase", letterSpacing: 0.3 }}>{titulo}{sub ? <span style={{ fontWeight: 400, textTransform: "none", color: cinza }}> · {sub}</span> : null}</div>;
   const mudou = Object.keys(vals).some((k) => k !== "__carencia");
@@ -81388,18 +81556,68 @@ function DadosParaPecas({ orc, item, doc, modeloId, cliente, escritorio, pode, i
           {P.memorial.length > 0 && (
             <>
               {secao("Memorial descritivo de acabamentos", P.memorial.every((m) => m.ok) ? "completo" : `faltam ${P.memorial.filter((m) => !m.ok).length}`)}
+              <div style={{ fontSize: 12, color: cinza, margin: "2px 0 4px" }}>Escolha as opções de cada item; o VICKE escreve o texto, que você ainda pode ajustar.</div>
               {pode && (
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap", margin: "4px 0" }}>
-                  <button type="button" data-vk-dp-memorial-padrao="1" style={btn} onClick={usarMemorialPadrao}>{memPadrao ? "Usar o memorial padrão do escritório" : `Usar o memorial padrão (${padraoAtual || "Baixo"})`}</button>
+                  <button type="button" data-vk-dp-memorial-padrao="1" style={btn} onClick={preMarcar}>{padraoDoEscritorio ? `Marcar o padrão do escritório (${padraoAtual || "Baixo"})` : `Marcar o típico do padrão ${padraoAtual || "Baixo"}`}</button>
                   <button type="button" data-vk-dp-memorial-guardar="1" style={btn} onClick={guardarPadrao}>Guardar como padrão do escritório</button>
                 </div>
               )}
-              {P.memorial.map((m) => (
-                <div key={m.id} data-vk-dp-memorial={m.id} style={linha}>
-                  {rotulo(m.rotulo, m.ok || dpTem(vals[m.id]))}
-                  {campoLivre(m.id, m.id)}
-                </div>
-              ))}
+              {(() => {
+                const ids = new Set(P.memorial.map((m) => m.id));
+                const itens = DP_MEM.filter((it) => (!it.quando || it.quando(ctxMem)) && it.ids.some((id) => ids.has(id) || id === "md_fechamento"));
+                const cobertos = new Set(itens.flatMap((it) => it.ids));
+                const chip = (on, onClick, txt, key, extra) => <button key={key} type="button" {...extra} aria-pressed={on} disabled={!pode} onClick={onClick}
+                  style={{ ...btn, height: 28, padding: "0 10px", fontSize: 12, fontWeight: on ? 700 : 500, background: on ? "#0474f4" : "#fff", borderColor: on ? "#0474f4" : "rgba(38,36,33,0.18)", color: on ? "#fff" : "#111827" }}>{txt}</button>;
+                const nomeTexto = { md_fechamento: "Fechamento e paredes", md_laje_piso: "Laje de piso", md_escada: "Escada", md_estrutura: "Estrutura" };
+                return (
+                  <>
+                    {itens.map((it) => {
+                      const e = esc[it.k] || {};
+                      const visiveis = it.ids.filter((id) => ids.has(id) || (id === "md_fechamento" && (e.sistema === "concreto" || dpTem(valorDe(id, id)))));
+                      const ok = visiveis.every((id) => dpTem(valorDe(id, id)));
+                      const temRara = it.grupos.some((g) => g.op.some((o) => o[2]));
+                      return (
+                        <div key={it.k} data-vk-dp-mem={it.k} style={{ ...linha, alignItems: "start", borderTop: "1px solid rgba(4,116,244,0.12)", padding: "8px 0" }}>
+                          <div style={{ paddingTop: 4 }}>{rotulo(it.rotulo, ok)}
+                            {temRara && <button type="button" data-vk-dp-mem-mais={it.k} onClick={() => setMaisOpcoes((x) => ({ ...x, [it.k]: !x[it.k] }))}
+                              style={{ display: "block", background: "none", border: "none", padding: "2px 0 0 18px", color: "#0474f4", fontSize: 11.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>{maisOpcoes[it.k] ? "menos opções" : "mais opções"}</button>}
+                          </div>
+                          <div style={{ display: "grid", gap: 6, minWidth: 0 }}>
+                            {it.grupos.filter((g) => !g.quando || g.quando(e, ctxMem)).map((g) => {
+                              const ops = g.op.filter((o) => !o[2] || maisOpcoes[it.k] || (g.varios ? (e[g.k] || []).includes(o[0]) : e[g.k] === o[0] || (g.tipo === "excecao" && (e.excecao || {}).material === o[0])));
+                              return (
+                                <div key={g.k} data-vk-dp-mem-grupo={`${it.k}.${g.k}`} style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
+                                  {g.rotulo && <span style={{ fontSize: 12, color: cinza, minWidth: isMobile ? "100%" : 78 }}>{g.rotulo}</span>}
+                                  {g.tipo === "excecao" ? (
+                                    <>
+                                      <input data-vk-dp-mem-excecao={it.k} style={{ ...inp, height: 28, width: isMobile ? "100%" : 200 }} placeholder="Digite os ambientes" value={(e.excecao || {}).ambientes || ""} disabled={!pode}
+                                        onChange={(ev) => mudarExcecao(it.k, "ambientes", ev.target.value)} />
+                                      {ops.map(([v, r]) => chip((e.excecao || {}).material === v, () => mudarExcecao(it.k, "material", v), r, v, { "data-vk-dp-mem-op": `${it.k}.${g.k}=${v}` }))}
+                                    </>
+                                  ) : ops.map(([v, r]) => chip(g.varios ? (e[g.k] || []).includes(v) : e[g.k] === v, () => escolher(it.k, g.k, v, g.varios), r, v, { "data-vk-dp-mem-op": `${it.k}.${g.k}=${v}` }))}
+                                </div>
+                              );
+                            })}
+                            {visiveis.map((id) => (
+                              <div key={id} data-vk-dp-memorial={id}>
+                                {visiveis.length > 1 && <div style={{ fontSize: 11.5, color: cinza, margin: "2px 0" }}>{nomeTexto[id] || id}</div>}
+                                {campoLivre(id, id)}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                    {P.memorial.filter((m) => !cobertos.has(m.id)).map((m) => (
+                      <div key={m.id} data-vk-dp-memorial={m.id} style={linha}>
+                        {rotulo(m.rotulo, m.ok || dpTem(vals[m.id]))}
+                        {campoLivre(m.id, m.id)}
+                      </div>
+                    ))}
+                  </>
+                );
+              })()}
             </>
           )}
           {erro && <div style={{ fontSize: 12, color: "#b91c1c", marginTop: 6 }}>{erro}</div>}

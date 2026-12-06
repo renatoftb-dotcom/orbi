@@ -12,7 +12,7 @@ const F = new Function(
   + pedaco("ficha-condominio.jsx", "// ── Ficha: parte pura", "// ── Ficha: fim da parte pura")
   + pedaco("quadros-nbr.jsx", "// ── Quadros NBR: parte pura", "// ── Quadros NBR: fim da parte pura")
   + pedaco("dados-pecas.jsx", "// ── Dados para as peças: parte pura", "// ── Dados para as peças: fim da parte pura")
-  + "\nreturn { fcMontar, fcConferir, dpPerguntas, dpParaGravar, dpCategoriaDoCub, dpSugerirProjetoPadrao, dpMesParaData, dpMemorialIds, dpDuvidas, dpUf, DP_MEMORIAL_PADRAO, dpProjetoPadraoComPadrao };")();
+  + "\nreturn { fcMontar, fcConferir, dpPerguntas, dpParaGravar, dpCategoriaDoCub, dpSugerirProjetoPadrao, dpMesParaData, dpMemorialIds, dpDuvidas, dpUf, DP_MEMORIAL_PADRAO, dpProjetoPadraoComPadrao, dpMontarMemorial, DP_MEM, DP_MEM_PADRAO, dpLerEscolhas };")();
 
 const testes = []; let falhas = 0;
 const teste = (n, fn) => testes.push([n, fn]);
@@ -102,6 +102,28 @@ teste("o nome lido dos documentos ainda precisa ser confirmado (pode ser o lotea
   assert.strictEqual(P.decisoes.find((d) => d.id === "nome_empreendimento").ok, false);
   const m2 = cristiane({ nome_empreendimento: { valor: "Condomínio Exemplo", fonte: "voce" } });
   assert.strictEqual(F.dpPerguntas({ montado: m2, conf: F.fcConferir(m2, "incorporacao"), modeloId: "incorporacao", leitura: null }).decisoes.find((d) => d.id === "nome_empreendimento").ok, true);
+});
+
+teste("memorial por escolhas: o texto sai das opções, genérico e sem ponto final", () => {
+  const t = F.dpMontarMemorial(F.DP_MEM_PADRAO.Baixo, { pav: 1 });
+  for (const id of ["md_fundacoes", "md_impermeabilizacao", "md_estrutura", "md_acabamentos_internos", "md_piso", "md_forro", "md_cobertura", "md_eletrica", "md_hidraulica", "md_esquadrias", "md_pintura", "md_areas_externas"])
+    assert.ok(t[id] && !/[;.,]$/.test(t[id]) && /^[A-ZÁÉ]/.test(t[id]), id);
+  assert.ok(!("md_laje_piso" in t) && !("md_escada" in t));                       // térrea: sem laje de piso nem escada
+  assert.ok(/brocas/.test(t.md_fundacoes) && /conforme o projeto estrutural/.test(t.md_fundacoes));
+  assert.ok(/Vedação em alvenaria de blocos cerâmicos/.test(t.md_fechamento));
+  assert.ok(/capacidade conforme o projeto/.test(t.md_hidraulica) && /ligado à rede pública/.test(t.md_hidraulica));
+  assert.ok(/esmalte nas esquadrias metálicas/.test(t.md_pintura) && /verniz no madeiramento/.test(t.md_pintura));
+  // sobrado: laje de piso e escada; alvenaria estrutural não tem vedação; fossa no lugar da rede
+  const s = F.dpMontarMemorial({ ...F.DP_MEM_PADRAO.Baixo, estrutura: { sistema: "bloco_ceramico" }, hidraulica: { esgoto: "fossa" } }, { pav: 2 });
+  assert.ok(/treliçada/.test(s.md_laje_piso) && /Escada em concreto armado/.test(s.md_escada));
+  assert.strictEqual(s.md_fechamento, "");
+  assert.ok(/fossa séptica e sumidouro/.test(s.md_hidraulica) && !/rede pública/.test(s.md_hidraulica));
+  // piso com exceção por ambiente
+  const p = F.dpMontarMemorial({ pisos: { interno: "ceramico", excecao: { ambientes: "dormitórios", material: "laminado" } } }, { pav: 1 });
+  assert.strictEqual(p.md_piso, "Piso cerâmico em todos os ambientes internos, exceto dormitórios, em piso laminado");
+  // cada padrão cobre todos os itens e as escolhas guardadas voltam
+  for (const k of ["Baixo", "Normal", "Alto"]) assert.deepStrictEqual(F.DP_MEM.map((i) => i.k).filter((i) => !F.DP_MEM_PADRAO[k][i]), []);
+  assert.deepStrictEqual(F.dpLerEscolhas(JSON.stringify({ a: { b: 1 } })), { a: { b: 1 } }); assert.deepStrictEqual(F.dpLerEscolhas("lixo"), {});
 });
 
 teste("permuta com Sim só fica respondida com ao menos uma unidade escolhida", () => {
