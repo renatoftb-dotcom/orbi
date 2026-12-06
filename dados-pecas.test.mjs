@@ -109,7 +109,12 @@ teste("memorial por escolhas: o texto sai das opções, genérico e sem ponto fi
   for (const id of ["md_fundacoes", "md_impermeabilizacao", "md_estrutura", "md_acabamentos_internos", "md_piso", "md_forro", "md_cobertura", "md_eletrica", "md_hidraulica", "md_esquadrias", "md_pintura", "md_areas_externas"])
     assert.ok(t[id] && !/[;.,]$/.test(t[id]) && /^[A-ZÁÉ]/.test(t[id]), id);
   assert.ok(!("md_laje_piso" in t) && !("md_escada" in t));                       // térrea: sem laje de piso nem escada
-  assert.ok(/brocas/.test(t.md_fundacoes) && /conforme o projeto estrutural/.test(t.md_fundacoes));
+  assert.strictEqual(t.md_fundacoes, "Fundação em brocas de concreto armado, com dimensões e profundidade conforme o projeto estrutural, interligadas por vigas baldrame");
+  // radier é outro sistema: sem baldrame, e a impermeabilização fala do radier
+  const r = F.dpMontarMemorial({ fundacoes: { sistema: "radier", elementos: ["brocas"] }, impermeabilizacao: { baldrame: "argamassa" } }, { pav: 1 });
+  assert.ok(/^Fundação em radier/.test(r.md_fundacoes) && !/baldrame|brocas/.test(r.md_fundacoes) && /^Radier e primeiras fiadas/.test(r.md_impermeabilizacao));
+  assert.ok(/brocas e sapatas de concreto armado/.test(F.dpMontarMemorial({ fundacoes: { sistema: "baldrame", elementos: ["brocas", "sapatas"] } }, { pav: 1 }).md_fundacoes));
+  assert.ok(/^Fundação em radier/.test(F.dpMontarMemorial({ fundacoes: { tipo: ["brocas", "radier"] } }, { pav: 1 }).md_fundacoes));   // escolha antiga
   assert.ok(/Vedação em alvenaria de blocos cerâmicos/.test(t.md_fechamento));
   assert.ok(/capacidade conforme o projeto/.test(t.md_hidraulica) && /ligado à rede pública/.test(t.md_hidraulica));
   assert.ok(/esmalte nas esquadrias metálicas/.test(t.md_pintura) && /verniz no madeiramento/.test(t.md_pintura));

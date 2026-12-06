@@ -81128,9 +81128,10 @@ function dpParaGravar(vals, montado) {
 const DP_LAJE = [["trelicada", "Treliçada"], ["macica", "Maciça"], ["protendida", "Protendida", true]];
 const DP_MEM = [
   { k: "fundacoes", rotulo: "Fundações", ids: ["md_fundacoes"], grupos: [
-    { k: "tipo", varios: true, op: [["brocas", "Brocas + baldrame"], ["sapatas", "Sapatas + baldrame"], ["radier", "Radier"], ["estacas", "Estacas + blocos", true]] }] },
+    { k: "sistema", op: [["baldrame", "Vigas baldrame"], ["radier", "Radier"]] },
+    { k: "elementos", rotulo: "Apoiadas em", varios: true, quando: (e) => e.sistema === "baldrame", op: [["brocas", "Brocas"], ["sapatas", "Sapatas"], ["estacas", "Estacas", true]] }] },
   { k: "impermeabilizacao", rotulo: "Impermeabilização", ids: ["md_impermeabilizacao"], grupos: [
-    { k: "baldrame", rotulo: "Baldrame", op: [["argamassa", "Argamassa com aditivo"], ["betuminosa", "Tinta betuminosa"], ["manta", "Manta asfáltica"]] },
+    { k: "baldrame", rotulo: "Base das paredes", op: [["argamassa", "Argamassa com aditivo"], ["betuminosa", "Tinta betuminosa"], ["manta", "Manta asfáltica"]] },
     { k: "extras", rotulo: "Também", varios: true, op: [["molhadas", "Áreas molhadas"], ["lajes", "Lajes expostas"]] }] },
   { k: "estrutura", rotulo: "Estrutura", ids: ["md_estrutura", "md_fechamento"], grupos: [
     { k: "sistema", op: [["concreto", "Concreto armado convencional"], ["bloco_ceramico", "Bloco estrutural cerâmico"], ["bloco_concreto", "Bloco estrutural de concreto"], ["paredes_concreto", "Paredes de concreto", true]] },
@@ -81178,15 +81179,18 @@ const DP_LAJE_TXT = { trelicada: "treliçada pré-moldada", macica: "maciça de 
 function dpMontarMemorial(E, ctx) {
   const c = ctx || {}, e = (k) => (E && E[k]) || {}, arr = (v) => (Array.isArray(v) ? v : v ? [v] : []);
   const out = {};
-  const f = e("fundacoes");
-  if (arr(f.tipo).length) out.md_fundacoes = dpFrases(arr(f.tipo).map((t) => ({
-    brocas: "fundação em brocas de concreto armado, com diâmetro e profundidade conforme o projeto estrutural, interligadas por vigas baldrame",
-    sapatas: "fundação em sapatas de concreto armado, com dimensões conforme o projeto estrutural, interligadas por vigas baldrame",
-    radier: "fundação em radier de concreto armado, com dimensões e armaduras conforme o projeto estrutural",
-    estacas: "fundação em estacas de concreto armado, com tipo, diâmetro e profundidade conforme o projeto estrutural, com blocos de coroamento interligados por vigas baldrame" })[t]));
+  // escolhas antigas ({ tipo: [...] }) viram o sistema novo
+  const f0 = e("fundacoes"), f = f0.sistema || !f0.tipo ? f0 : arr(f0.tipo).includes("radier") ? { sistema: "radier" } : { sistema: "baldrame", elementos: arr(f0.tipo) };
+  if (f.sistema === "radier") out.md_fundacoes = "Fundação em radier de concreto armado, com dimensões e armaduras conforme o projeto estrutural";
+  if (f.sistema === "baldrame") {
+    const el = arr(f.elementos).filter((x) => ["brocas", "sapatas", "estacas"].includes(x));
+    out.md_fundacoes = el.length
+      ? `Fundação em ${dpLista(el)} de concreto armado, com dimensões e profundidade conforme o projeto estrutural${el.includes("estacas") ? ", com blocos de coroamento sobre as estacas" : ""}, interligadas por vigas baldrame`
+      : "Fundação em vigas baldrame de concreto armado, com elementos de apoio, dimensões e profundidade conforme o projeto estrutural";
+  }
   const im = e("impermeabilizacao");
   if (im.baldrame || arr(im.extras).length) out.md_impermeabilizacao = dpFrases([
-    im.baldrame && `vigas baldrame e primeiras fiadas impermeabilizadas com ${{ argamassa: "argamassa de cimento e areia com aditivo impermeabilizante", betuminosa: "tinta betuminosa", manta: "manta asfáltica" }[im.baldrame]}`,
+    im.baldrame && `${f.sistema === "radier" ? "radier e primeiras fiadas impermeabilizados" : "vigas baldrame e primeiras fiadas impermeabilizadas"} com ${{ argamassa: "argamassa de cimento e areia com aditivo impermeabilizante", betuminosa: "tinta betuminosa", manta: "manta asfáltica" }[im.baldrame]}`,
     arr(im.extras).includes("molhadas") && "áreas molhadas impermeabilizadas antes do assentamento do piso",
     arr(im.extras).includes("lajes") && "lajes expostas às intempéries impermeabilizadas com sistema adequado"]);
   const es = e("estrutura");
@@ -81247,15 +81251,15 @@ function dpMontarMemorial(E, ctx) {
 }
 // as escolhas típicas de cada padrão (pré-marcação; o escritório pode guardar as suas)
 const DP_MEM_PADRAO = {
-  Baixo: { fundacoes: { tipo: ["brocas"] }, impermeabilizacao: { baldrame: "argamassa" }, estrutura: { sistema: "concreto", vedacao: "ceramico" }, lajes: { piso: "trelicada", escada: "concreto" },
+  Baixo: { fundacoes: { sistema: "baldrame", elementos: ["brocas"] }, impermeabilizacao: { baldrame: "argamassa" }, estrutura: { sistema: "concreto", vedacao: "ceramico" }, lajes: { piso: "trelicada", escada: "concreto" },
     revestimento: { externo: "reboco", interno: "reboco", azulejo: "ceramica", onde: ["banheiros", "cozinha"], altura: "projeto" }, pisos: { interno: "ceramico", externo: ["cimentado"] },
     forro: { tipo: "laje", laje: "trelicada" }, cobertura: { estrutura: "madeira", telha: ["fibrocimento"], extras: ["calhas"] }, eletrica: { extras: ["chuveiro"] }, hidraulica: { esgoto: "rede" },
     esquadrias: { material: "aco", vidro: "comum" }, pintura: { interna: "pva", externa: "acrilica" }, areas: { infra: "nao" } },
-  Normal: { fundacoes: { tipo: ["brocas"] }, impermeabilizacao: { baldrame: "argamassa", extras: ["molhadas"] }, estrutura: { sistema: "concreto", vedacao: "ceramico" }, lajes: { piso: "trelicada", escada: "concreto" },
+  Normal: { fundacoes: { sistema: "baldrame", elementos: ["brocas"] }, impermeabilizacao: { baldrame: "argamassa", extras: ["molhadas"] }, estrutura: { sistema: "concreto", vedacao: "ceramico" }, lajes: { piso: "trelicada", escada: "concreto" },
     revestimento: { externo: "reboco", interno: "reboco", azulejo: "ceramica", onde: ["banheiros", "cozinha", "servico"], altura: "teto" }, pisos: { interno: "porcelanato", externo: ["cimentado"] },
     forro: { tipo: "gesso" }, cobertura: { estrutura: "madeira", telha: ["ceramica"], extras: ["calhas"] }, eletrica: { extras: ["chuveiro", "dados"] }, hidraulica: { esgoto: "rede" },
     esquadrias: { material: "aluminio", vidro: "comum" }, pintura: { interna: "acrilica", externa: "acrilica" }, areas: { infra: "nao" } },
-  Alto: { fundacoes: { tipo: ["sapatas"] }, impermeabilizacao: { baldrame: "manta", extras: ["molhadas", "lajes"] }, estrutura: { sistema: "concreto", vedacao: "ceramico" }, lajes: { piso: "trelicada", escada: "concreto" },
+  Alto: { fundacoes: { sistema: "baldrame", elementos: ["sapatas"] }, impermeabilizacao: { baldrame: "manta", extras: ["molhadas", "lajes"] }, estrutura: { sistema: "concreto", vedacao: "ceramico" }, lajes: { piso: "trelicada", escada: "concreto" },
     revestimento: { externo: "textura", interno: "gesso", azulejo: "porcelanato", onde: ["banheiros", "cozinha", "servico"], altura: "teto" }, pisos: { interno: "porcelanato", externo: ["porcelanato", "grama"] },
     forro: { tipo: "gesso" }, cobertura: { estrutura: "madeira", telha: ["ceramica"], extras: ["calhas"] }, eletrica: { extras: ["chuveiro", "ar", "dados"] }, hidraulica: { esgoto: "rede", extras: ["solar"] },
     esquadrias: { material: "aluminio", vidro: "temperado" }, pintura: { interna: "acrilica", externa: "textura" }, areas: { infra: "nao" } },
@@ -81316,7 +81320,10 @@ function DadosParaPecas({ orc, item, doc, modeloId, cliente, escritorio, pode, i
   const escSalvas = dpLerEscolhas(((((doc.fichas || {})[item.id]) || {}).campos || {}).memorial_escolhas);
   const esc = Object.prototype.hasOwnProperty.call(vals, "memorial_escolhas") ? dpLerEscolhas(vals.memorial_escolhas) : escSalvas;
   const ctxMem = { pav: Number(String(dpValor(C, "numero_pavimentos") || "").replace(",", ".")) || 1, escada: dpValor(C, "tem_escada") === "sim" };
-  const aplicarEscolhas = (novo, itens) => {
+  // textos que dependem de outro item: a impermeabilização segue a fundação; a pintura, as esquadrias e a cobertura
+  const DEPENDE = { fundacoes: ["impermeabilizacao"], esquadrias: ["pintura"], cobertura: ["pintura"] };
+  const aplicarEscolhas = (novo, itens0) => {
+    const itens = [...new Set([...itens0, ...itens0.flatMap((k) => (DEPENDE[k] || []).filter((d) => novo[d]))])];
     const txt = dpMontarMemorial(novo, ctxMem);
     setVals((x) => {
       const n = { ...x, memorial_escolhas: JSON.stringify(novo) };
