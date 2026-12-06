@@ -24,7 +24,8 @@ const bytes = (s) => Uint8Array.from(Buffer.from(s, "latin1"));
 teste("lista fechada de campos: o que se lê nos papéis, sem calculados nem derivados", () => {
   const ids = F.lcCamposParaLer("instituicao").map((c) => c.id);
   for (const k of ["area_terreno", "descricao_terreno", "matricula_numero", "alvara_numero", "alvara_data", "rt_registro", "area_comum_real", "construcao_averbada"]) assert.ok(ids.includes(k), k);
-  for (const k of ["eh_instituicao", "area_real_global", "nome_empreendimento", "data_assinatura", "tem_vagas", "unidade_composicao"]) assert.ok(!ids.includes(k), k);
+  assert.ok(ids.includes("nome_empreendimento"));   // o nome vem do carimbo ou do alvará
+  for (const k of ["eh_instituicao", "area_real_global", "data_assinatura", "tem_vagas", "unidade_composicao"]) assert.ok(!ids.includes(k), k);
   assert.ok(F.lcCamposParaLer("instituicao").every((c) => c.onde && c.rotulo));
   const u = F.lcCamposDaUnidade("instituicao").map((c) => c.id);
   assert.ok(u.includes("unidade_composicao") && u.includes("unidade_area_coberta_padrao") && u.includes("unidade_vaga_largura"));

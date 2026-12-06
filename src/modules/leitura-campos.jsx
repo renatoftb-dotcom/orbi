@@ -47,13 +47,14 @@ const LC_ONDE = {
   representante_nome: "contrato social (administrador) ou procuração: quem assina", representante_cpf: "RG/CPF/CNH de quem assina",
   representante_residencia: "documentos de quem assina: residência e domicílio", rt_endereco: "RRT/ART: endereço do profissional",
   proprietarios_quantidade: "matrícula: quantos titulares do domínio", cno_numero: "CNO da obra (Receita Federal)",
+  nome_empreendimento: "carimbo do projeto ou alvará: nome do condomínio/residencial/empreendimento, se constar (não invente)",
   area_comum_coberta: "quadro de áreas: área de uso comum COBERTA (construída); 0 se a área comum é só descoberta",
   area_coberta_terreo: "quadro de áreas: soma das áreas construídas do pavimento térreo de todas as unidades",
   area_coberta_superior: "quadro de áreas: soma das áreas construídas do pavimento superior de todas as unidades (vazio se térreas)",
   equipamentos_descricao: "memorial ou projeto: equipamentos (elevador, bombas, aquecimento); 'Não possui' se não houver",
 };
 // campos de documento do cliente que também se leem nos papéis
-const LC_EXTRAS = ["alvara_numero", "alvara_data", "habite_se_numero", "pessoa_nome", "pessoa_cpf_cnpj", "pessoa_tipo", "rt_nome", "rt_registro", "rt_rrt_art",
+const LC_EXTRAS = ["nome_empreendimento", "alvara_numero", "alvara_data", "habite_se_numero", "pessoa_nome", "pessoa_cpf_cnpj", "pessoa_tipo", "rt_nome", "rt_registro", "rt_rrt_art",
   // dos documentos do titular, de quem assina e do RRT (quando vierem)
   "pessoa_qualificacao", "pessoa_endereco", "pessoa_natureza_juridica", "pessoa_nacionalidade", "pessoa_estado_civil", "pessoa_regime_bens", "pessoa_profissao", "pessoa_rg",
   "pessoa_feminino", "conjuge_nome", "conjuge_cpf", "conjuge_rg", "conjuge_feminino", "representante_nome", "representante_cpf", "representante_residencia", "rt_endereco",
@@ -243,18 +244,23 @@ async function lcVisaoComGrade(fonte, W, H, rot, grade, lim) {
 // amplia o que precisa em rodadas) e grava a leitura no imóvel.
 // arquivos: { projeto: File, alvara?: File, matricula?: File }
 // aoEtapa(etapa, rodada): preparando · regioes · recortando · lendo · fila · gravando
-async function lcLerDocumentos({ orc, alvo, arquivos, modeloId, unidadesEsperadas, aoEtapa }) {
+// Como o agente do chat: os documentos inteiros (PDF) numa chamada só. A grade
+// com ampliações em rodadas fica para projeto grande demais para ir inteiro.
+const LC_MODO = "documentos";
+const LC_MAX_DOC = 9.5 * 1024 * 1024;
+async function lcLerDocumentos({ orc, alvo, arquivos, modeloId, unidadesEsperadas, aoEtapa, modo }) {
   const arq = arquivos || {};
   const etapa = (e, n) => { try { if (typeof aoEtapa === "function") aoEtapa(e, n); } catch (x) { /* só a tela */ } };
   if (!arq.projeto) throw new Error("Falta o projeto.");
   etapa("preparando");
   const p = arq.projeto;
+  const inteiro = (modo || LC_MODO) === "documentos" && p.size <= LC_MAX_DOC;
   let imagem = null;
-  if (p.type === "application/pdf" || /\.pdf$/i.test(p.name || "")) {
+  if (!inteiro && (p.type === "application/pdf" || /\.pdf$/i.test(p.name || ""))) {
     const bytes = new Uint8Array(await p.arrayBuffer());
     const jpg = lcJpegDoPdf(bytes);
     if (jpg) imagem = new Blob([jpg], { type: "image/jpeg" });
-  } else if (/^image\//.test(p.type)) imagem = p;
+  } else if (!inteiro && /^image\//.test(p.type)) imagem = p;
   const imagens = [];
   let visao = null;
   let regioes = [], rotacao = 0, observacao = "";

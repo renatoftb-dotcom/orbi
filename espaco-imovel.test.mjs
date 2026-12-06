@@ -14,7 +14,7 @@ const pedaco = (arq, ini, fim) => { const s = readFileSync(join(raiz, "src", "mo
 const F = new Function(
   pedaco("documentacao-modelos.jsx", "// ── Modelos da documentação: parte pura", "// ── Modelos da documentação: fim da parte pura")
   + pedaco("espaco-imovel.jsx", "// ── Espaço: parte pura", "// ── Espaço: fim da parte pura")
-  + "\nreturn { epClassificar, epIntencao, epArquivosParaLeitura, epResumo, epFaltam, epDuvidas, epNomeProvisorio, epNomeNovaPasta, epPedidoParaPecas, epTextoDoPedido, epTextoDoQueFalta, epOutrosParaLeitura };")();
+  + "\nreturn { epClassificar, epIntencao, epArquivosParaLeitura, epResumo, epFaltam, epDuvidas, epNomeProvisorio, epNomeNovaPasta, epPedidoParaPecas, epTextoDoPedido, epTextoDoQueFalta, epOutrosParaLeitura, epPrecisaLer, epSepararFaltas, DC_CAMPOS };")();
 const caminho = join(raiz, "..", "vicke-backend", "documentacao.js");
 const S = existsSync(caminho) ? createRequire(import.meta.url)(caminho) : null;
 
@@ -130,6 +130,16 @@ teste("leitura: os documentos das peças vão junto, com nome, até 8 e ~12 MB",
   const o = F.epOutrosParaLeitura(item);
   assert.deepStrictEqual(o.map((x) => x.rotulo), ["RRT", "TITULAR", "TITULAR2"]);   // a escritura passaria de 12 MB
   assert.ok(/ART ou RRT/.test(o[0].legenda) && /RRT PROJETO\.pdf/.test(o[0].legenda));
+});
+
+teste("peças e quadros: lê os documentos antes (sem leitura ou com arquivo novo); faltas separadas", () => {
+  const item = { entradas: [{ arquivos: [{ enviadoEm: "2026-12-06T10:00:00Z" }] }] };
+  assert.strictEqual(F.epPrecisaLer(item, null), true);
+  assert.strictEqual(F.epPrecisaLer(item, { em: "2026-12-06T11:00:00Z" }), false);
+  assert.strictEqual(F.epPrecisaLer(item, { em: "2026-12-06T09:00:00Z" }), true);
+  const s = F.epSepararFaltas([{ id: "cub_valor", rotulo: "Valor do CUB por m²" }, { id: "area_terreno", rotulo: "Área do terreno" },
+    { id: "unidade_composicao", rotulo: "Composição", unidade: "Casa 1" }, { id: "unidade_composicao", rotulo: "Composição", unidade: "Casa 2" }], F.DC_CAMPOS);
+  assert.deepStrictEqual(s, { resp: ["Valor do CUB por m²"], doc: ["Área do terreno", "Composição (Casa 1, Casa 2)"] });
 });
 
 const ctxE = { perfil: "escritorio", usuarioId: "u1", nome: "Escritório", arquivoDaEmpresa: (u) => u.includes("/vicke/emp1/"), agora: "2026-12-05T10:00:00Z" };

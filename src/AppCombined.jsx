@@ -77030,9 +77030,13 @@ function fcMontar({ ficha, sugestoes, modeloId }) {
   const num = (o, id) => { const v = val(o, id); return typeof v === "number" ? v : v == null ? null : fcLer(v); };
   const calc = (o, id, v) => { if (!o[id] && fcTem(v) && Number.isFinite(v)) o[id] = { valor: v, fonte: "calculado" }; };
   const terreno = num(conj, "area_terreno");
+  // cada unidade vem numa linha própria (1 idêntica); sem permuta, nenhuma é sub-rogada
+  const semPermuta = val(conj, "tem_permuta") === "nao";
   unidades.forEach((u, i) => {
     const U = u.campos;
     U.unidade_indice = { valor: i + 1, fonte: "calculado" };
+    calc(U, "unidade_quantidade_identicas", 1);
+    if (semPermuta && !U.unidade_sub_rogada) U.unidade_sub_rogada = { valor: "nao", fonte: "calculado" };
     const cob = num(U, "unidade_area_coberta_padrao");
     if (cob != null) calc(U, "unidade_area_privativa_total", fcR(cob + (num(U, "unidade_area_descoberta") || 0), 4));
     const lg = num(U, "unidade_vaga_largura"), cp = num(U, "unidade_vaga_comprimento");
@@ -77469,13 +77473,14 @@ const LC_ONDE = {
   representante_nome: "contrato social (administrador) ou procuração: quem assina", representante_cpf: "RG/CPF/CNH de quem assina",
   representante_residencia: "documentos de quem assina: residência e domicílio", rt_endereco: "RRT/ART: endereço do profissional",
   proprietarios_quantidade: "matrícula: quantos titulares do domínio", cno_numero: "CNO da obra (Receita Federal)",
+  nome_empreendimento: "carimbo do projeto ou alvará: nome do condomínio/residencial/empreendimento, se constar (não invente)",
   area_comum_coberta: "quadro de áreas: área de uso comum COBERTA (construída); 0 se a área comum é só descoberta",
   area_coberta_terreo: "quadro de áreas: soma das áreas construídas do pavimento térreo de todas as unidades",
   area_coberta_superior: "quadro de áreas: soma das áreas construídas do pavimento superior de todas as unidades (vazio se térreas)",
   equipamentos_descricao: "memorial ou projeto: equipamentos (elevador, bombas, aquecimento); 'Não possui' se não houver",
 };
 // campos de documento do cliente que também se leem nos papéis
-const LC_EXTRAS = ["alvara_numero", "alvara_data", "habite_se_numero", "pessoa_nome", "pessoa_cpf_cnpj", "pessoa_tipo", "rt_nome", "rt_registro", "rt_rrt_art",
+const LC_EXTRAS = ["nome_empreendimento", "alvara_numero", "alvara_data", "habite_se_numero", "pessoa_nome", "pessoa_cpf_cnpj", "pessoa_tipo", "rt_nome", "rt_registro", "rt_rrt_art",
   // dos documentos do titular, de quem assina e do RRT (quando vierem)
   "pessoa_qualificacao", "pessoa_endereco", "pessoa_natureza_juridica", "pessoa_nacionalidade", "pessoa_estado_civil", "pessoa_regime_bens", "pessoa_profissao", "pessoa_rg",
   "pessoa_feminino", "conjuge_nome", "conjuge_cpf", "conjuge_rg", "conjuge_feminino", "representante_nome", "representante_cpf", "representante_residencia", "rt_endereco",
@@ -77665,18 +77670,23 @@ async function lcVisaoComGrade(fonte, W, H, rot, grade, lim) {
 // amplia o que precisa em rodadas) e grava a leitura no imóvel.
 // arquivos: { projeto: File, alvara?: File, matricula?: File }
 // aoEtapa(etapa, rodada): preparando · regioes · recortando · lendo · fila · gravando
-async function lcLerDocumentos({ orc, alvo, arquivos, modeloId, unidadesEsperadas, aoEtapa }) {
+// Como o agente do chat: os documentos inteiros (PDF) numa chamada só. A grade
+// com ampliações em rodadas fica para projeto grande demais para ir inteiro.
+const LC_MODO = "documentos";
+const LC_MAX_DOC = 9.5 * 1024 * 1024;
+async function lcLerDocumentos({ orc, alvo, arquivos, modeloId, unidadesEsperadas, aoEtapa, modo }) {
   const arq = arquivos || {};
   const etapa = (e, n) => { try { if (typeof aoEtapa === "function") aoEtapa(e, n); } catch (x) { /* só a tela */ } };
   if (!arq.projeto) throw new Error("Falta o projeto.");
   etapa("preparando");
   const p = arq.projeto;
+  const inteiro = (modo || LC_MODO) === "documentos" && p.size <= LC_MAX_DOC;
   let imagem = null;
-  if (p.type === "application/pdf" || /\.pdf$/i.test(p.name || "")) {
+  if (!inteiro && (p.type === "application/pdf" || /\.pdf$/i.test(p.name || ""))) {
     const bytes = new Uint8Array(await p.arrayBuffer());
     const jpg = lcJpegDoPdf(bytes);
     if (jpg) imagem = new Blob([jpg], { type: "image/jpeg" });
-  } else if (/^image\//.test(p.type)) imagem = p;
+  } else if (!inteiro && /^image\//.test(p.type)) imagem = p;
   const imagens = [];
   let visao = null;
   let regioes = [], rotacao = 0, observacao = "";
@@ -79541,6 +79551,23 @@ function epOutrosParaLeitura(item, limiteBytes) {
   }
   return out;
 }
+// Precisa ler (de novo) os documentos? Sem leitura, ou com arquivo novo depois dela
+function epPrecisaLer(item, leitura) {
+  if (!leitura || !leitura.em) return true;
+  const em = String(leitura.em);
+  return ((item && item.entradas) || []).some((e) => (e.arquivos || []).some((a) => String(a.enviadoEm || "") > em));
+}
+// O que falta para as peças, separado: o que os documentos deveriam trazer e
+// as decisões do escritório (que não estão em documento nenhum)
+function epSepararFaltas(faltam, campos) {
+  const org = {}; (campos || []).forEach((c) => { org[c.id] = c.origem; });
+  const grupos = new Map();
+  (faltam || []).forEach((x) => { const g = grupos.get(x.id) || { id: x.id, rotulo: x.rotulo, unidades: [] }; if (x.unidade) g.unidades.push(x.unidade); grupos.set(x.id, g); });
+  const txt = (g) => (g.unidades.length ? `${g.rotulo} (${g.unidades.length > 3 ? `${g.unidades.length} unidades` : g.unidades.join(", ")})` : g.rotulo);
+  const doc = [], resp = [];
+  for (const g of grupos.values()) (org[g.id] === "escritorio" ? resp : doc).push(txt(g));
+  return { doc, resp };
+}
 // ── Espaço: fim da parte pura ──────────────────────────────────
 
 const EP_ETAPAS = { baixando: "Pegando os arquivos da pasta…", preparando: "Preparando a prancha…", regioes: "Achando o carimbo, os quadros e as plantas…",
@@ -79692,7 +79719,7 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
       };
       // tudo baixa ao mesmo tempo (o que acabou de ser mandado já está aqui)
       const [projeto, alvara, matricula, outros] = await Promise.all([pegar("projeto"), pegar("alvara"), pegar("matricula"),
-        Promise.all(epOutrosParaLeitura(it).map(async (o) => {
+        Promise.all(epOutrosParaLeitura(it, 6 * 1024 * 1024).map(async (o) => {
         try {
           let f = cacheRef.current.get(o.url);
           if (!f) {
@@ -79760,7 +79787,15 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
   };
 
   // ── peças: monta com o que a IA leu e o que foi confirmado na conversa
-  const abrirPecas = (id) => {
+  // antes das peças e dos quadros: lê os documentos se ainda não leu (ou se chegou arquivo novo)
+  const lerSePreciso = async (id, oque) => {
+    const it = itemDe(id);
+    if (!epPrecisaLer(it, ((docRef.current.leituras || {})[id]) || null)) return true;
+    postar(id, { autor: "ia", texto: `Antes de ${oque}, leio os documentos da pasta e preencho os dados sozinho.` });
+    await diagnosticar(id);
+    return !epPrecisaLer(itemDe(id), ((docRef.current.leituras || {})[id]) || null);
+  };
+  const abrirPecas = async (id, jaLeu) => {
     const it = itemDe(id);
     const modelo = it && typeof dcModeloDoItem === "function" ? dcModeloDoItem(it) : "";
     if (!modelo || typeof ModalPecasCondominio !== "function") {
@@ -79773,12 +79808,17 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
       setPedidoFechado((x) => ({ ...x, [id]: false }));
       return;
     }
+    if (!jaLeu && !(await lerSePreciso(id, "montar as peças"))) return;
     try {
       const montado = fcMontar({ ficha: ((docRef.current.fichas || {})[id]) || {}, sugestoes: fcSugestoes({ doc: docRef.current, alvo: id, modeloId: modelo, cliente: cliente || {}, escritorio: escritorio || {} }), modeloId: modelo });
       const conf = fcConferir(montado, modelo);
       const falta = conf.faltam || [];
       const bloq = (conf.regras || []).filter((x) => x.ok === false && x.gravidade === "bloqueia");
-      postar(id, { autor: "ia", texto: [falta.length ? `Abri as peças. Faltam ${falta.length} ${falta.length === 1 ? "dado" : "dados"} (aparecem marcados nas peças):\n• ${falta.slice(0, 15).map((x) => `${x.unidade ? `${x.unidade} — ` : ""}${x.rotulo}`).join("\n• ")}${falta.length > 15 ? `\n• e mais ${falta.length - 15}` : ""}\n\nMe diga os valores aqui que eu preencho.` : "Abri as peças com todos os dados obrigatórios preenchidos.",
+      const sep = epSepararFaltas(falta, typeof DC_CAMPOS !== "undefined" ? DC_CAMPOS : []);
+      const lista = (l) => `• ${l.slice(0, 20).join("\n• ")}${l.length > 20 ? `\n• e mais ${l.length - 20}` : ""}`;
+      postar(id, { autor: "ia", texto: [!falta.length ? "Abri as peças com todos os dados obrigatórios preenchidos." : "Abri as peças com o que os documentos trazem; o que falta sai marcado em amarelo.",
+        sep.resp.length ? `Para completar, me responda aqui — são decisões do escritório, não estão nos documentos:\n${lista(sep.resp)}` : "",
+        sep.doc.length ? `Não encontrei nos documentos (confira se estão legíveis, ou me diga aqui):\n${lista(sep.doc)}` : "",
         bloq.length ? `Antes de protocolar, corrija:\n• ${bloq.map((x) => x.texto).join("\n• ")}` : ""].filter(Boolean).join("\n\n") });
       setPecas({ montado, conf, modeloId: modelo });
     } catch (e) { postar(id, { autor: "ia", texto: (e && e.message) || "Não consegui montar as peças.", erro: true }); }
@@ -79799,13 +79839,7 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
       postar(id, { autor: "ia", texto: `Para montar o quadro de áreas, ainda preciso destes documentos (pode arrastar aqui):\n${faltam.map((x, i) => `${i + 1}. ${x.rotulo} — ${x.para}`).join("\n")}` });
       return;
     }
-    const leitura = ((docRef.current.leituras || {})[id]) || null;
-    if (!leitura && !jaLeu) {
-      postar(id, { autor: "ia", texto: "Primeiro leio os documentos (áreas de cada unidade, terreno, alvará, CUB e titular); em seguida monto os quadros." });
-      await diagnosticar(id);
-      if (((docRef.current.leituras || {})[id])) return abrirQuadros(id, true);
-      return;
-    }
+    if (!jaLeu && !(await lerSePreciso(id, "montar os quadros"))) return;
     try {
       const montado = fcMontar({ ficha: ((docRef.current.fichas || {})[id]) || {}, sugestoes: fcSugestoes({ doc: docRef.current, alvo: id, modeloId: modelo, cliente: cliente || {}, escritorio: escritorio || {} }), modeloId: modelo });
       const q = nbrCalcular(nbrDadosDoMontado(montado, modelo, fcLer));
@@ -79851,7 +79885,7 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
       trabalho(id, null);
       for (const a of especiais) {
         if (a.tipo === "checklist") await montarChecklist(id);
-        else if (a.tipo === "pecas") abrirPecas(id);
+        else if (a.tipo === "pecas") await abrirPecas(id);
         else if (a.tipo === "quadros") await abrirQuadros(id);
         else if (a.tipo === "diagnostico") await diagnosticar(id);
       }
@@ -79906,7 +79940,7 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
     if (intencao) guardarConversa(id);
     if (intencao === "diagnostico") await diagnosticar(id);
     else if (intencao === "checklist") await montarChecklist(id);
-    else if (intencao === "pecas") abrirPecas(id);
+    else if (intencao === "pecas") await abrirPecas(id);
     else if (intencao === "quadros") await abrirQuadros(id);
     else await conversar(id, t, historico);
   };

@@ -230,9 +230,13 @@ function fcMontar({ ficha, sugestoes, modeloId }) {
   const num = (o, id) => { const v = val(o, id); return typeof v === "number" ? v : v == null ? null : fcLer(v); };
   const calc = (o, id, v) => { if (!o[id] && fcTem(v) && Number.isFinite(v)) o[id] = { valor: v, fonte: "calculado" }; };
   const terreno = num(conj, "area_terreno");
+  // cada unidade vem numa linha própria (1 idêntica); sem permuta, nenhuma é sub-rogada
+  const semPermuta = val(conj, "tem_permuta") === "nao";
   unidades.forEach((u, i) => {
     const U = u.campos;
     U.unidade_indice = { valor: i + 1, fonte: "calculado" };
+    calc(U, "unidade_quantidade_identicas", 1);
+    if (semPermuta && !U.unidade_sub_rogada) U.unidade_sub_rogada = { valor: "nao", fonte: "calculado" };
     const cob = num(U, "unidade_area_coberta_padrao");
     if (cob != null) calc(U, "unidade_area_privativa_total", fcR(cob + (num(U, "unidade_area_descoberta") || 0), 4));
     const lg = num(U, "unidade_vaga_largura"), cp = num(U, "unidade_vaga_comprimento");
