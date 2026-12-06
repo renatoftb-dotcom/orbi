@@ -118,7 +118,9 @@ const EP_PEDIDO_DOCS = [
   { chave: "titular", ids: ["docs_titular_pj", "docs_titular_pf"], rotulo: "Documentos do titular e de quem assina", para: "qualificação nas peças",
     detalhe: "empresa: contrato social com a última alteração, cartão CNPJ atual e RG/CPF do administrador; pessoa física: RG/CPF e certidão de casamento" },
   { chave: "escritura", ids: ["titulo_aquisitivo"], rotulo: "Escritura de aquisição do terreno", para: "título de propriedade e histórico vintenário" },
-  { chave: "vintenaria", ids: ["certidao_filiacao_vintenaria"], rotulo: "Matrículas anteriores ou certidão vintenária", para: "histórico dos últimos 20 anos", opcional: "se a matrícula atual tiver menos de 20 anos" },
+  // a incorporação leva o histórico vintenário no pacote (peça 09): a certidão é necessária
+  { chave: "vintenaria", ids: ["certidao_filiacao_vintenaria"], rotulo: "Certidão de filiação vintenária", para: "histórico vintenário dos títulos de domínio", modelos: ["incorporacao"] },
+  { chave: "vintenaria", ids: ["certidao_filiacao_vintenaria"], rotulo: "Matrículas anteriores ou certidão vintenária", para: "histórico dos últimos 20 anos", opcional: "se a matrícula atual tiver menos de 20 anos", modelos: ["instituicao"] },
   { chave: "procuracao", ids: ["procuracao"], rotulo: "Procuração", para: "quando alguém assina por procuração", opcional: "se houver" },
 ];
 const EP_PERGUNTAS = {

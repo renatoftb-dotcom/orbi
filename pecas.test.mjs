@@ -11,8 +11,9 @@ const pedaco = (arq, ini, fim) => { const s = readFileSync(join(raiz, "src", "mo
 const F = new Function(
   pedaco("documentacao-modelos.jsx", "// ── Modelos da documentação: parte pura", "// ── Modelos da documentação: fim da parte pura")
   + pedaco("ficha-condominio.jsx", "// ── Ficha: parte pura", "// ── Ficha: fim da parte pura")
+  + pedaco("quadros-nbr.jsx", "// ── Quadros NBR: parte pura", "// ── Quadros NBR: fim da parte pura")
   + pedaco("pecas-condominio.jsx", "// ── Peças: parte pura", "// ── Peças: fim da parte pura")
-  + "\nreturn { fcSugestoes, fcMontar, pcRender, pcContexto, pcPacote, pcPendencias, pcBlocos, pcIndice, PC_MODELOS };")();
+  + "\nreturn { fcSugestoes, fcMontar, pcRender, pcContexto, pcPacote, pcPendencias, pcBlocos, pcIndice, pcExtenso, pcReaisPorExtenso, PC_MODELOS };")();
 
 const testes = []; let falhas = 0;
 const teste = (n, fn) => testes.push([n, fn]);
@@ -29,7 +30,7 @@ const completo = { nome_empreendimento: "Condomínio Exemplo", cartorio_ri: "Ofi
 teste("instituição: pacote na ordem, sem averbação quando a construção já está averbada", () => {
   const ctx = F.pcContexto(montar(completo), "instituicao");
   const p = F.pcPacote("instituicao", ctx);
-  assert.deepStrictEqual(p.map((x) => x.id.split(":")[0]), ["requerimento_registro_instituicao", "instrumento_instituicao", "convencao_condominio", "memorial_descritivo_geral",
+  assert.deepStrictEqual(p.map((x) => x.id.split(":")[0]), ["requerimento_registro_instituicao", "instrumento_instituicao", "convencao_instituicao", "memorial_descritivo_geral_instituicao",
     "memorial_descritivo_unidade", "memorial_descritivo_unidade", "memorial_descritivo_unidade", "memorial_descritivo_unidade"]);
   assert.deepStrictEqual(p.map((x) => x.numero).slice(0, 3), ["01", "02", "03"]);
   const p2 = F.pcPacote("instituicao", F.pcContexto(montar({ ...completo, construcao_averbada: "nao" }), "instituicao"));
@@ -41,7 +42,8 @@ teste("texto: rótulo no lugar do código, números pt-BR, frações, pessoa jur
   const inst = p.find((x) => x.id === "instrumento_instituicao").texto;
   assert.ok(inst.includes("Empresa Exemplo Ltda, sociedade empresária limitada, inscrita no CNPJ sob o nº 11.222.333/0001-44"));
   assert.ok(inst.includes("238,39 m²"));
-  assert.ok(inst.includes("fração ideal de 0,28881 (28,881%)") || inst.includes("fração ideal de 0,28881 ("), inst.slice(inst.indexOf("fração ideal"), inst.indexOf("fração ideal") + 60));
+  // coeficiente pela NBR (arredondado, com a sobra na unidade de maior coeficiente)
+  assert.ok(inst.includes("fração ideal de 0,28880 (28,88%)"), inst.slice(inst.indexOf("fração ideal"), inst.indexOf("fração ideal") + 60));
   assert.ok(inst.includes("68,85003 m² do terreno"));
   assert.ok(!/titular de 1 do domínio/.test(inst));
   assert.ok(!/vaga/.test(inst.split("CLÁUSULA QUINTA")[1].split("CLÁUSULA SEXTA")[0])); // sem vaga
@@ -59,7 +61,7 @@ teste("pessoa física: gênero, estado civil, regime de bens e cônjuge", () => 
   const p = F.pcPacote("instituicao", F.pcContexto(montar(pf), "instituicao"));
   const t = p.find((x) => x.id === "requerimento_registro_instituicao").texto;
   assert.ok(t.includes("Maria Exemplo, brasileira, casada, sob o regime de comunhão parcial de bens, empresária, portadora do RG"), t.slice(t.indexOf("Maria"), t.indexOf("Maria") + 200));
-  assert.ok(t.includes("residente e domiciliada em Rua A"));
+  assert.ok(t.includes("residente e domiciliada na Rua A"));
   assert.ok(t.includes("e seu cônjuge João Exemplo, portador do RG nº 7.654.321 SSP/SP e inscrito"));
   assert.ok(t.includes("Proprietária"));
   assert.deepStrictEqual(F.pcPendencias(p).codigos, []);
@@ -76,21 +78,64 @@ teste("o que falta sai marcado; fecho separado com as assinaturas", () => {
   assert.ok(F.pcIndice(p, F.pcContexto(montar(completo), "instituicao")).includes("01 Requerimento"));
 });
 
-teste("incorporação: peças novas com qualificação, vagas sempre declaradas e memorial único", () => {
-  const ctx = F.pcContexto(montar({ ...completo, tem_patrimonio_afetacao: "sim", tem_permuta: "nao" }), "incorporacao");
+teste("incorporação: pacote como o registrado (01 a 04, 05.n, 06 a 09, 10 quadros, 11 ata), sem as declarações avulsas", () => {
+  const ctx = F.pcContexto(montar({ ...completo, tem_patrimonio_afetacao: "sim", tem_permuta: "nao", endereco_imovel: "Rua Exemplo, nº 42", cidade_uf: "Cidade Exemplo/SP" }), "incorporacao");
   const p = F.pcPacote("incorporacao", ctx);
-  const ids = p.map((x) => x.id.split(":")[0]);
-  assert.deepStrictEqual(ids.filter((x) => x !== "memorial_descritivo_unidade"), ["requerimento_registro_incorporacao", "memorial_incorporacao", "convencao_condominio", "memorial_descritivo_geral",
-    "declaracao_carencia", "declaracao_proprietario_unico", "declaracao_parcela_preco_permuta", "declaracao_vagas_garagem", "requerimento_patrimonio_afetacao", "ata_comissao_representantes"]);
-  const vagas = p.find((x) => x.id === "declaracao_vagas_garagem").texto;
-  assert.ok(vagas.includes("não prevê vagas de garagem"));
-  assert.ok(vagas.includes("Empresa Exemplo Ltda, sociedade empresária limitada, inscrita no CNPJ"));
-  assert.ok(p.find((x) => x.id === "memorial_incorporacao").texto.includes("É incorporadora do empreendimento Empresa Exemplo Ltda"));
-  assert.ok(p.find((x) => x.id === "memorial_incorporacao").texto.includes("NÃO HÁ PERMUTA") || p.find((x) => x.id === "memorial_incorporacao").texto.includes("Não há permuta"));
+  assert.deepStrictEqual(p.map((x) => `${x.numero} ${x.id.split(":")[0]}`), ["01 requerimento_registro_incorporacao", "02 memorial_incorporacao", "03 convencao_condominio",
+    "04 memorial_descritivo_geral", "05.1 memorial_descritivo_unidade", "05.2 memorial_descritivo_unidade", "05.3 memorial_descritivo_unidade", "05.4 memorial_descritivo_unidade",
+    "06 declaracao_carencia", "07 declaracao_proprietario_unico", "08 requerimento_patrimonio_afetacao", "09 historico_vintenario", "10 quadros_nbr", "11 ata_comissao_representantes"]);
+  assert.ok(p.find((x) => x.id === "quadros_nbr").externo);
+  const mem = p.find((x) => x.id === "memorial_incorporacao").texto;
+  assert.ok(mem.startsWith('MEMORIAL DA INCORPORAÇÃO IMOBILIÁRIA DO CONDOMÍNIO DENOMINADO "CONDOMÍNIO EXEMPLO"') || mem.startsWith('MEMORIAL DA INCORPORAÇÃO IMOBILIÁRIA DO CONDOMÍNIO DENOMINADO "EXEMPLO"'), mem.slice(0, 120));
+  assert.ok(mem.includes("É incorporadora do empreendimento Empresa Exemplo Ltda, sociedade empresária limitada, inscrita no CNPJ sob o nº 11.222.333/0001-44, com sede na Rua da Sede"));
+  assert.ok(mem.includes("O empreendimento será erguido na Rua Exemplo, nº 42, Cidade Exemplo/SP"));
+  assert.ok(mem.includes("Não há permuta na aquisição do terreno"));
+  assert.ok(mem.includes("O empreendimento não prevê vagas de garagem."));
+  assert.ok(mem.includes("4 (quatro) unidades edificadas"));
+  assert.ok(F.pcIndice(p, ctx).includes("10 Quadros de áreas da ABNT NBR 12721"));
   const md = F.pcBlocos(p.find((x) => x.id === "memorial_descritivo_geral").texto);
-  assert.ok(md.blocos.some((b) => b.tipo === "secao" && b.texto === "1. FUNDAÇÕES"));
+  assert.ok(md.blocos.some((b) => b.tipo === "secao" && b.texto === "ESPECIFICAÇÕES DA OBRA"));
   assert.deepStrictEqual(F.pcPendencias(p).codigos, []);
-  assert.ok(!("memorial_descritivo_geral_galpao" in F.PC_MODELOS));
+});
+
+teste("incorporação: Residencial Salaro igual ao pacote registrado (unidade 4, vaga, valor por extenso, ata)", () => {
+  const areas = [71.73, 71.73, 71.73, 76.49, 71.73, 71.73, 73.38], larg = [3.15, 3.16, 3.14, 3, 3, 3.13, 2.5];
+  const campos = { ...completo, pessoa_tipo: "pessoa_juridica", pessoa_nome: "Empresa Exemplo Ltda", pessoa_cpf_cnpj: "11.222.333/0001-44", nome_empreendimento: "Residencial Salaro", tem_patrimonio_afetacao: "sim", tem_permuta: "nao", regime_construcao: "administracao", area_terreno: 579.2,
+    area_comum_real: 318.21, area_coberta_terreo: 256.85, area_coberta_superior: 251.67, cub_valor: 2123.23, custo_projeto_arquitetonico: 1500, custo_projeto_estrutural: 1500,
+    emolumentos_cartoriais: 2250, vagas_area_comum: 7, vagas_total: 7, destinacao_empreendimento: "residencial", data_assinatura: "09/09/2026", ata_hora: "14h00",
+    representante_nacionalidade: "brasileira", representante_cargo: "sócia única e administradora", representante_feminino: "sim", pessoa_registro_junta: "JUCESP sob o NIRE 00.000.000.000" };
+  const unidades = {};
+  areas.forEach((a, i) => { unidades[`residencia ${i + 1}`] = { unidade_designacao: `Residência ${i + 1}`, unidade_area_coberta_padrao: a, unidade_area_descoberta: 0, unidade_tem_vaga: "sim",
+    unidade_vaga_identificacao: `vaga ${i + 1}`, unidade_vaga_largura: larg[i], unidade_vaga_comprimento: 4.5, unidade_composicao: "pavimento térreo com sala", unidade_confrontacoes: "x" }; });
+  const m = F.fcMontar({ ficha: { campos, unidades }, sugestoes: { conj: {}, unidades: [] }, modeloId: "incorporacao" });
+  const ctx = F.pcContexto(m, "incorporacao");
+  const p = F.pcPacote("incorporacao", ctx);
+  const mem = p.find((x) => x.id === "memorial_incorporacao").texto;
+  [ "4.4 Um coeficiente de proporcionalidade de 0,15040 (conforme coluna 31 do quadro de áreas)",
+    "4.4.2 47,86 m² de área de divisão proporcional coberta de padrão diferente ou descoberta, área de uso comum, nela incluída a vaga de garagem de uso desta unidade, identificada no projeto como “vaga 4”, com 3,00 m de largura por 4,50 m de comprimento, correspondente a 13,50 m², conforme coluna 33 do quadro de áreas;",
+    "4.5 Uma área total de 124,35 m² de área da unidade, conforme coluna 37 do quadro de áreas",
+    "4.6 Vagas de garagem: 1 (uma), de uso exclusivo desta unidade, demarcada na área comum do condomínio, medindo 3,00 m de largura por 4,50 m de comprimento.",
+    "o valor total de R$ 1.118.736,57 (um milhão, cento e dezoito mil, setecentos e trinta e seis reais e cinquenta e sete centavos).",
+    "11.5 Quantidade total: 7 (sete) vagas, uma para cada unidade autônoma.", "7.8 Área comum do condomínio",
+    "neste ato representada por Fulano de Tal, brasileira, sócia única e administradora, inscrita no CPF/MF sob o nº 000.000.000-00, residente e domiciliada em Cidade/SP",
+  ].forEach((frase) => assert.ok(mem.includes(frase), frase));
+  const un = p.find((x) => x.id === "memorial_descritivo_unidade:3").texto;
+  assert.ok(un.startsWith("MEMORIAL DESCRITIVO — RESIDÊNCIA 4"));
+  assert.ok(un.includes("Fração ideal: 0,15040 (15,04%)"));
+  const ata = p.find((x) => x.id === "ata_comissao_representantes").texto;
+  assert.ok(ata.includes("Aos 09 (nove) dias do mês de setembro de 2026, às 14h00"));
+  assert.ok(ata.includes("registrada na JUCESP sob o NIRE 00.000.000.000, neste ato representada por sua sócia única e administradora FULANO DE TAL, brasileira"));
+  assert.ok(ata.includes("pelo regime de administração previsto no artigo 48 da mesma lei"));
+  assert.ok(F.pcBlocos(ata).assinaturas.data.includes("09 de setembro de 2026"));
+  assert.ok(F.pcBlocos(p[0].texto).assinaturas.blocos[0].includes("por Fulano de Tal — brasileira, sócia única e administradora"));
+});
+
+teste("por extenso: quantidades no feminino e valores em reais", () => {
+  assert.strictEqual(F.pcExtenso(7, true), "sete"); assert.strictEqual(F.pcExtenso(2, true), "duas"); assert.strictEqual(F.pcExtenso(21, true), "vinte e uma");
+  assert.strictEqual(F.pcExtenso(200, true), "duzentas"); assert.strictEqual(F.pcExtenso(1100), "mil e cem"); assert.strictEqual(F.pcExtenso(2001), "dois mil e um");
+  assert.strictEqual(F.pcReaisPorExtenso(307092.69), "R$ 307.092,69 (trezentos e sete mil e noventa e dois reais e sessenta e nove centavos)");
+  assert.strictEqual(F.pcReaisPorExtenso(2000000), "R$ 2.000.000,00 (dois milhões de reais)");
+  assert.strictEqual(F.pcReaisPorExtenso(1.01), "R$ 1,01 (um real e um centavo)");
 });
 
 teste("todas as peças compilam sem sobrar chave", () => {

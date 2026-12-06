@@ -105,7 +105,7 @@ teste("gerar peças: pede só os documentos que faltam (incorporação e institu
     { nome: "Outros documentos", modeloId: "", arquivos: arqs("9. MATRICULA RICARDO.PDF") }, { modeloId: "art_rrt", arquivos: [] } ] };
   const inc = F.epPedidoParaPecas(item, "incorporacao", {});
   assert.deepStrictEqual(inc.docs.filter((d) => d.ok).map((d) => d.chave), ["matricula", "projeto", "alvara"]);
-  assert.deepStrictEqual(inc.faltamDocs.map((d) => d.chave), ["rrt", "titular", "escritura"]);   // vintenária e procuração: se houver
+  assert.deepStrictEqual(inc.faltamDocs.map((d) => d.chave), ["rrt", "titular", "escritura", "vintenaria"]);   // procuração: se houver; vintenária: peça 09
   const ins = F.epPedidoParaPecas(item, "instituicao", {});
   assert.deepStrictEqual(ins.faltamDocs.map((d) => d.chave), ["habite", "cno", "rrt", "titular", "escritura"]);
   const t = F.epTextoDoPedido("Incorporação imobiliária", inc);
@@ -113,7 +113,7 @@ teste("gerar peças: pede só os documentos que faltam (incorporação e institu
   assert.ok(/1\. RRT ou ART/.test(t) && /contrato social/.test(t) && !/1\. Matrícula/.test(t) && /Já recebi: matrícula atualizada/.test(t));
   assert.ok(/Ainda faltam para as peças/.test(F.epTextoDoQueFalta(inc)));
   const cheio = { entradas: [...item.entradas, { modeloId: "art_rrt", arquivos: arqs("RRT.pdf") }, { modeloId: "docs_titular_pj", arquivos: arqs("CNPJ.pdf") },
-    { modeloId: "titulo_aquisitivo", arquivos: arqs("escritura.pdf") }] };
+    { modeloId: "titulo_aquisitivo", arquivos: arqs("escritura.pdf") }, { modeloId: "certidao_filiacao_vintenaria", arquivos: arqs("VINTENARIA.pdf") }] };
   const ok = F.epPedidoParaPecas(cheio, "incorporacao", { regime_construcao: { valor: "administracao" } });
   assert.strictEqual(ok.faltamDocs.length, 0);
   assert.ok(/Já tenho todos os documentos/.test(F.epTextoDoQueFalta(ok)));

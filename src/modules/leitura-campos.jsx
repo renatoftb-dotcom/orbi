@@ -47,6 +47,17 @@ const LC_ONDE = {
   representante_nome: "contrato social (administrador) ou procuração: quem assina", representante_cpf: "RG/CPF/CNH de quem assina",
   representante_residencia: "documentos de quem assina: residência e domicílio", rt_endereco: "RRT/ART: endereço do profissional",
   proprietarios_quantidade: "matrícula: quantos titulares do domínio", cno_numero: "CNO da obra (Receita Federal)",
+  representante_nacionalidade: "documentos de quem assina: nacionalidade no gênero da pessoa (brasileira, brasileiro)",
+  representante_cargo: "contrato social: cargo de quem assina, por extenso e em minúsculas (ex.: sócia única e administradora)",
+  representante_feminino: "documentos de quem assina: é mulher? sim ou nao", pessoa_registro_junta: "contrato social ou cartão CNPJ: junta e NIRE (ex.: JUCESP sob o NIRE 00.000.000.000)",
+  orgao_aprovador: "alvará: quem aprovou o projeto, por extenso (ex.: Prefeitura Municipal de Cidade)",
+  matricula_livro: "matrícula: número do livro (Registro Geral, em geral 2)",
+  registro_aquisicao: "matrícula: o registro (R.n/matrícula) que transmitiu o imóvel ao titular atual e a data por extenso (ex.: R.3/12.345, de 07 de dezembro de 2023)",
+  descricao_condominio: "projeto (implantação e plantas): um parágrafo que descreve o condomínio — quantas unidades e de que tipo, pavimentos de cada uma, os ambientes de cada pavimento (diga quais unidades diferem), as vagas e o acesso; frases completas, sem inventar",
+  partes_comuns: "implantação e quadro de áreas: o que é de uso comum, numa frase que completa 'PARTES COMUNS, que serão, além daquelas definidas no artigo 3º da Lei nº 4.591/64:' — acessos, a área comum com o piso e a metragem, as vagas nela demarcadas (se houver), a infraestrutura externa; termine com 'e ainda tudo o mais que por sua natureza ou destino seja de uso e propriedade comum.'",
+  md_laje_piso: "cortes e memorial: laje entre pavimentos, se houver", md_escada: "cortes e memorial: estrutura e revestimento da escada, se houver",
+  historico_vintenario_atos: "certidão vintenária e matrículas anteriores: um parágrafo por ato, em ordem cronológica, cobrindo pelo menos 20 anos, começando pela abertura da matrícula de origem; cada parágrafo começa 'Em DD.MM.AAAA, através do R.n/matrícula (ou Av.n/matrícula)' e resume o título, as partes com qualificação, o valor, guia, selo e protocolo, como na certidão; separe os parágrafos com uma linha em branco; não invente nada",
+  certidao_vintenaria_ref: "certidão vintenária: complete a frase 'conforme Certidão de Filiação Vintenária expedida em …' com a data por extenso, o cartório e os protocolos (ex.: 15 de setembro de 2026 pelo Cartório de Registro de Imóveis de Cidade/UF, protocolo nº 000.000)",
   nome_empreendimento: "carimbo do projeto ou alvará: nome do condomínio/residencial/empreendimento, se constar (não invente)",
   area_comum_coberta: "quadro de áreas: área de uso comum COBERTA (construída); 0 se a área comum é só descoberta",
   area_coberta_terreo: "quadro de áreas: soma das áreas construídas do pavimento térreo de todas as unidades",
@@ -58,7 +69,8 @@ const LC_EXTRAS = ["nome_empreendimento", "alvara_numero", "alvara_data", "habit
   // dos documentos do titular, de quem assina e do RRT (quando vierem)
   "pessoa_qualificacao", "pessoa_endereco", "pessoa_natureza_juridica", "pessoa_nacionalidade", "pessoa_estado_civil", "pessoa_regime_bens", "pessoa_profissao", "pessoa_rg",
   "pessoa_feminino", "conjuge_nome", "conjuge_cpf", "conjuge_rg", "conjuge_feminino", "representante_nome", "representante_cpf", "representante_residencia", "rt_endereco",
-  "proprietarios_quantidade", "cno_numero"];
+  "proprietarios_quantidade", "cno_numero", "representante_nacionalidade", "representante_cargo", "representante_feminino", "pessoa_registro_junta", "orgao_aprovador",
+  "historico_vintenario_atos", "certidao_vintenaria_ref"];
 const LC_PULA = ["eh_incorporacao", "eh_instituicao", "tem_vagas", "pessoa_pj", "pessoa_pf", "prazo_carencia_existe", "tipo_servico", "unidade_indice"];
 const lcDoc = (c) => ({ id: c.id, rotulo: c.rotulo, formato: c.formato, onde: LC_ONDE[c.id] || (c.origem === "matricula" ? "matrícula" : "prancha do projeto"),
   ...(Array.isArray(c.valores) ? { valores: c.valores } : {}) });
@@ -200,18 +212,20 @@ const LC_TIPOS_DOC = {
     "nome_empreendimento", "alvara_numero", "endereco_imovel", "cadastro_municipal", "area_terreno"], projeto: true, unidades: true },
   matricula: { rotulo: "certidão de matrícula do Registro de Imóveis", ids: ["pessoa_nome", "pessoa_cpf_cnpj", "pessoa_tipo", "proprietarios_quantidade", "pessoa_fracao_titularidade"], matricula: true },
   alvara: { rotulo: "alvará de construção (aprovação do projeto)", ids: ["alvara_numero", "alvara_data", "area_aprovada", "numero_unidades", "destinacao_empreendimento", "endereco_imovel", "cadastro_municipal",
-    "pessoa_nome", "rt_nome", "rt_registro", "numero_pavimentos", "nome_empreendimento"], rapido: true,
+    "pessoa_nome", "rt_nome", "rt_registro", "numero_pavimentos", "nome_empreendimento", "orgao_aprovador"], rapido: true,
     // o alvará costuma listar cada unidade com a área: serve quando a prancha não deixa ler
     unidadesIds: ["unidade_designacao", "unidade_area_coberta_padrao", "unidade_destinacao"] },
   rrt: { rotulo: "RRT/ART do responsável técnico", ids: ["rt_nome", "rt_registro", "rt_rrt_art", "rt_endereco"], rapido: true },
   titular: { rotulo: "documentos do titular e de quem assina (contrato social, cartão CNPJ, RG/CPF/CNH, certidão de casamento, procuração)", ids: ["pessoa_nome", "pessoa_cpf_cnpj", "pessoa_tipo",
     "pessoa_qualificacao", "pessoa_endereco", "pessoa_natureza_juridica", "pessoa_nacionalidade", "pessoa_estado_civil", "pessoa_regime_bens", "pessoa_profissao", "pessoa_rg", "pessoa_feminino",
-    "conjuge_nome", "conjuge_cpf", "conjuge_rg", "conjuge_feminino", "representante_nome", "representante_cpf", "representante_residencia"], rapido: true },
+    "conjuge_nome", "conjuge_cpf", "conjuge_rg", "conjuge_feminino", "representante_nome", "representante_cpf", "representante_residencia",
+    "representante_nacionalidade", "representante_cargo", "representante_feminino", "pessoa_registro_junta"], rapido: true },
   habite: { rotulo: "habite-se", ids: ["habite_se_numero", "area_aprovada", "endereco_imovel"], rapido: true },
   cno: { rotulo: "CNO / CND da obra", ids: ["cno_numero"], rapido: true },
-  // escritura e vintenária: só a nota para o diagnóstico (os nomes ali são de titulares anteriores)
+  // escritura: só a nota para o diagnóstico (os nomes ali são de titulares anteriores);
+  // a vintenária dá o histórico dos títulos (a narrativa da peça)
   escritura: { rotulo: "escritura de aquisição do terreno (titulares anteriores, cadeia dominial)", ids: [], rapido: true },
-  vintenaria: { rotulo: "certidão vintenária / matrículas anteriores (cadeia dominial)", ids: [], rapido: true },
+  vintenaria: { rotulo: "certidão vintenária / matrículas anteriores (cadeia dominial)", ids: ["historico_vintenario_atos", "certidao_vintenaria_ref"] },
 };
 // o documento do catálogo → o tipo da leitura
 const LC_TIPO_DO_CATALOGO = { projeto_aprovado: "projeto", matricula_atualizada: "matricula", alvara_construcao: "alvara", art_rrt: "rrt", docs_titular_pj: "titular",

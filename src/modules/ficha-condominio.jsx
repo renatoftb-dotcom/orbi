@@ -52,25 +52,26 @@ function fcCampoDaUnidadeAparece(id, valor) {
   return true;
 }
 const FC_SECOES = [
-  { k: "imovel", titulo: "Imóvel e registro", ids: ["nome_empreendimento", "cartorio_ri", "matricula_numero", "construcao_averbada", "endereco_imovel", "cep_imovel", "cidade_uf",
-    "cadastro_municipal", "area_terreno", "descricao_terreno", "confrontacoes_terreno"] },
-  { k: "obra", titulo: "Aprovação e edificação", ids: ["alvara_numero", "alvara_data", "area_aprovada", "habite_se_numero", "cno_numero", "numero_pavimentos", "numero_unidades",
-    "destinacao_empreendimento", "area_coberta_padrao", "area_coberta_terreo", "area_coberta_superior", "area_descoberta_privativa", "area_comum_real", "area_comum_coberta", "area_real_global", "vagas_total", "confrontacoes_area_comum"] },
+  { k: "imovel", titulo: "Imóvel e registro", ids: ["nome_empreendimento", "cartorio_ri", "matricula_numero", "matricula_livro", "registro_aquisicao", "construcao_averbada", "endereco_imovel", "cep_imovel", "cidade_uf",
+    "cadastro_municipal", "area_terreno", "descricao_terreno", "confrontacoes_terreno", "historico_vintenario_atos", "certidao_vintenaria_ref"] },
+  { k: "obra", titulo: "Aprovação e edificação", ids: ["alvara_numero", "alvara_data", "orgao_aprovador", "area_aprovada", "habite_se_numero", "cno_numero", "numero_pavimentos", "numero_unidades",
+    "destinacao_empreendimento", "area_coberta_padrao", "area_coberta_terreo", "area_coberta_superior", "area_descoberta_privativa", "area_comum_real", "area_comum_coberta", "area_real_global", "vagas_total", "confrontacoes_area_comum", "descricao_condominio", "partes_comuns"] },
   { k: "incorporacao", titulo: "Incorporação e custos", ids: ["regime_construcao", "prazo_carencia", "tem_permuta", "tem_patrimonio_afetacao", "padrao_acabamento", "projeto_padrao_nbr",
     "cub_sindicato", "cub_mes", "cub_valor", "cub_pct_materiais", "area_equivalente_global", "custo_basico_global", "custo_fundacoes", "custo_elevadores", "custo_outros_servicos",
     "emolumentos_cartoriais", "custo_projeto_arquitetonico", "custo_projeto_estrutural", "custo_projeto_instalacoes", "custo_projetos_especiais", "remuneracao_construtor", "remuneracao_incorporador",
     "custo_global", "custo_unitario", "vagas_area_comum", "vagas_acessorias_unidade"] },
   { k: "memorial", titulo: "Memorial descritivo da obra", ids: ["tem_escada", "tem_forro", "pe_direito_livre", "vao_livre_estrutura", "piso_capacidade_carga", "md_fundacoes",
-    "md_impermeabilizacao", "md_estrutura", "md_fechamento", "md_piso", "md_cobertura", "md_esquadrias", "md_acabamentos_internos", "md_forro", "md_eletrica",
+    "md_impermeabilizacao", "md_estrutura", "md_laje_piso", "md_escada", "md_fechamento", "md_piso", "md_cobertura", "md_esquadrias", "md_acabamentos_internos", "md_forro", "md_eletrica",
     "md_hidraulica", "md_incendio", "md_pintura", "md_areas_externas", "equipamentos_descricao"] },
-  { k: "titular", titulo: "Titular do imóvel", ids: ["proprietarios_quantidade", "pessoa_tipo", "pessoa_papel", "pessoa_nome", "pessoa_cpf_cnpj", "pessoa_natureza_juridica", "pessoa_feminino",
+  { k: "titular", titulo: "Titular do imóvel", ids: ["proprietarios_quantidade", "pessoa_tipo", "pessoa_papel", "pessoa_nome", "pessoa_cpf_cnpj", "pessoa_natureza_juridica", "pessoa_registro_junta", "pessoa_feminino",
     "pessoa_nacionalidade", "pessoa_estado_civil", "pessoa_regime_bens", "pessoa_profissao", "pessoa_rg", "pessoa_fracao_titularidade", "pessoa_qualificacao", "pessoa_endereco",
-    "representante_nome", "representante_cpf", "representante_residencia", "conjuge_nome", "conjuge_feminino", "conjuge_cpf", "conjuge_rg"] },
+    "representante_nome", "representante_cpf", "representante_residencia", "representante_nacionalidade", "representante_cargo", "representante_feminino", "conjuge_nome", "conjuge_feminino", "conjuge_cpf", "conjuge_rg"] },
   { k: "rt", titulo: "Responsável técnico", ids: ["rt_nome", "rt_registro", "rt_rrt_art", "rt_endereco"] },
-  { k: "pecas", titulo: "Peças e protocolo", ids: ["forma_instrumento", "cidade_assinatura", "data_assinatura", "total_folhas_nbr", "prenotacao_data", "prenotacao_prazo"] },
+  { k: "pecas", titulo: "Peças e protocolo", ids: ["forma_instrumento", "cidade_assinatura", "data_assinatura", "ata_hora", "total_folhas_nbr", "prenotacao_data", "prenotacao_prazo"] },
 ];
-const FC_TEXTO_LONGO = ["md_fundacoes", "md_impermeabilizacao", "md_estrutura", "md_fechamento", "md_piso", "md_cobertura", "md_esquadrias", "md_acabamentos_internos",
-  "md_forro", "md_eletrica", "md_hidraulica", "md_incendio", "md_pintura", "md_areas_externas", "descricao_terreno", "confrontacoes_terreno", "confrontacoes_area_comum", "pessoa_qualificacao", "unidade_composicao", "unidade_confrontacoes"];
+const FC_TEXTO_LONGO = ["md_fundacoes", "md_impermeabilizacao", "md_estrutura", "md_laje_piso", "md_escada", "md_fechamento", "md_piso", "md_cobertura", "md_esquadrias", "md_acabamentos_internos",
+  "md_forro", "md_eletrica", "md_hidraulica", "md_incendio", "md_pintura", "md_areas_externas", "descricao_terreno", "confrontacoes_terreno", "confrontacoes_area_comum", "pessoa_qualificacao", "unidade_composicao", "unidade_confrontacoes",
+  "descricao_condominio", "partes_comuns", "historico_vintenario_atos"];
 const FC_NUMERICOS = ["area_m2", "numero_br", "fracao", "fracao_m2", "percentual", "moeda"];
 const FC_FONTES = { voce: "", lido: "lido · confiança alta", lido_media: "lido · confiança média", projeto: "do projeto", cadastro: "do cadastro", escritorio: "do escritório", calculado: "calculado", modelo: "do serviço" };
 
@@ -354,7 +355,7 @@ function fcConferir(montado, modeloId) {
   regra("formato_data_brasileiro", "bloqueia", datas.length ? `Data fora do formato dd/mm/aaaa: ${datas.map((c) => c.rotulo).join(", ")}.` : "Datas no formato dd/mm/aaaa.", !datas.length);
   if (modeloId === "incorporacao") {
     const eq = n("area_equivalente_global"), cub = n("cub_valor"), cb = n("custo_basico_global");
-    if (eq && cub && cb) regra("custo_basico_pelo_cub", "bloqueia", "Custo básico global = área equivalente × CUB.", Math.abs(cb - fcR(eq * cub, 2)) <= 0.01);
+    if (eq && cub && cb) regra("custo_basico_pelo_cub", "bloqueia", "Custo básico global = área equivalente × CUB.", Math.abs(cb - fcR(eq * cub, 2)) <= fcR(0.005 * cub + 0.01, 2));   // a NBR usa a área equivalente sem arredondar
   }
   return { faltam, regras: R };
 }
