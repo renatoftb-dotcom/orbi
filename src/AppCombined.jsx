@@ -81134,6 +81134,44 @@ function dpOrigemQual(C, leitura, id) {
   const doc = (x && x.fonte) || "";
   return { origem: DP_ORIGEM[doc] || "lido nos documentos", doc, confirmar: DP_SEMPRE_CONFIRMA.includes(id) || (DP_MUDA.includes(id) && DP_DOC_ANTIGO.includes(doc)) };
 }
+// textos longos lidos do projeto/matrícula que vão para as peças: conferir antes de gerar
+const DP_TEXTOS = ["descricao_condominio", "partes_comuns", "descricao_terreno", "confrontacoes_terreno", "confrontacoes_area_comum", "historico_vintenario_atos"];
+const DP_TEXTOS_UNIDADE = ["unidade_composicao", "unidade_confrontacoes"];
+const DP_PACOTE = {
+  incorporacao: ["requerimento_registro_incorporacao", "memorial_incorporacao", "convencao_condominio", "memorial_descritivo_geral", "memorial_descritivo_unidade",
+    "declaracao_carencia", "declaracao_proprietario_unico", "requerimento_patrimonio_afetacao", "historico_vintenario", "ata_comissao_representantes"],
+  instituicao: ["requerimento_averbacao_construcao", "requerimento_registro_instituicao", "instrumento_instituicao", "convencao_instituicao", "memorial_descritivo_geral_instituicao",
+    "memorial_descritivo_unidade_instituicao", "historico_vintenario"],
+};
+const DP_NOME_PECA = { memorial_descritivo_unidade: "Memoriais das unidades", memorial_descritivo_unidade_instituicao: "Memoriais das unidades" };
+// em quais peças do pacote o campo aparece (direto ou por uma parcial)
+function dpPecasQueUsam(id, modeloId) {
+  const M = typeof PC_MODELOS !== "undefined" ? PC_MODELOS : null;
+  if (!M) return [];
+  const re = new RegExp(`\\{\\{[#^]?${id}\\}\\}`);
+  const usa = (k, vis) => {
+    const m = M[k]; if (!m || vis.has(k)) return false; vis.add(k);
+    const t = String(m.texto || "");
+    return re.test(t) || [...t.matchAll(/\{\{>\s*([a-z_]+)\s*\}\}/g)].some((x) => usa(`parcial_${x[1]}`, vis));
+  };
+  return (DP_PACOTE[modeloId] || []).filter((k) => usa(k, new Set())).map((k) => DP_NOME_PECA[k] || (M[k] && M[k].nome) || k);
+}
+// os textos lidos para conferir: { id, unidade?, rotulo, ok (confirmado), pecas }
+function dpTextosLidos(montado, modeloId, naDuvida) {
+  const C = (montado && montado.conj) || {}, lista = [];
+  const rot = (id) => (((typeof DC_CAMPOS !== "undefined" ? DC_CAMPOS : []).find((c) => c.id === id)) || {}).rotulo || id;
+  DP_TEXTOS.forEach((id) => {
+    const c = C[id]; if (!c || !dpTem(c.valor) || (naDuvida && naDuvida.has(`|${id}`))) return;
+    const pecas = dpPecasQueUsam(id, modeloId); if (typeof PC_MODELOS !== "undefined" && !pecas.length) return;
+    lista.push({ id, rotulo: rot(id), ok: c.fonte === "voce", fonte: c.fonte, pecas });
+  });
+  ((montado && montado.unidades) || []).forEach((u) => DP_TEXTOS_UNIDADE.forEach((id) => {
+    const c = u.campos && u.campos[id]; const nome = (u.campos && u.campos.unidade_designacao && u.campos.unidade_designacao.valor) || u.chave;
+    if (!c || !dpTem(c.valor) || (naDuvida && naDuvida.has(`${dpNorm(nome)}|${id}`))) return;
+    lista.push({ id, unidade: nome, rotulo: rot(id), ok: c.fonte === "voce", fonte: c.fonte, pecas: dpPecasQueUsam(id, modeloId) });
+  }));
+  return lista;
+}
 // a qualificação do titular pelo tipo de pessoa (casado/união estável: regime e cônjuge)
 function dpQualificacaoIds(C, estadoCivil) {
   const tipo = dpValor(C, "pessoa_tipo");
@@ -81170,7 +81208,9 @@ function dpPerguntas({ montado, conf, modeloId, leitura }) {
   const total = decisoes.length + (memorial.length ? 1 : 0);
   const prontos = decisoes.filter((d) => d.ok).length + (memorial.length && memorial.every((m) => m.ok) ? 1 : 0);
   const qualFaltam = qualificacao.filter((q) => !q.ok).length;
-  return { decisoes, faltam, memorial, qualificacao, qualFaltam, duvidas: duvidas.filter((x) => x.unidade || !deQualificacao.has(x.id)), total, prontos, completo: prontos === total && !faltam.length && !qualFaltam,
+  const textos = dpTextosLidos(montado, modeloId, naDuvida), textosFaltam = textos.filter((x) => !x.ok).length;
+  return { decisoes, faltam, memorial, qualificacao, qualFaltam, textos, textosFaltam, duvidas: duvidas.filter((x) => x.unidade || !deQualificacao.has(x.id)), total, prontos,
+    completo: prontos === total && !faltam.length && !qualFaltam && !textosFaltam,
     custoObra, decisoesOk: decisoes.filter((d) => d.ok).length, memorialOk: memorial.filter((m) => m.ok).length };
 }
 // a chave de cada campo no formulário (unidade:campo para os da unidade)
@@ -81644,6 +81684,7 @@ function DadosParaPecas({ orc, item, doc, modeloId, cliente, escritorio, pode, i
         <span style={{ fontSize: 13, fontWeight: 700, color: "#111827", whiteSpace: "nowrap" }}>Dados para as peças</span>
         <span data-vk-dp-contagem="1" style={{ fontSize: 12, color: P.completo ? "#047857" : "#6b7280", textAlign: "right" }}>{P.completo ? "Completo" : [`Decisões ${P.decisoesOk} de ${P.decisoes.length}`, P.memorial.length ? `Memorial ${P.memorialOk} de ${P.memorial.length}` : "",
           P.qualificacao.length ? `Qualificação ${P.qualificacao.length - P.qualFaltam} de ${P.qualificacao.length}` : "",
+          P.textos.length ? `Textos ${P.textos.length - P.textosFaltam} de ${P.textos.length}` : "",
           P.faltam.length ? `${P.faltam.length} ${P.faltam.length === 1 ? "dado" : "dados"} a completar` : "", P.duvidas.length ? `${P.duvidas.length} ${P.duvidas.length === 1 ? "dúvida" : "dúvidas"}` : ""].filter(Boolean).join(" · ")} {fechado ? "▸" : "▾"}</span>
       </button>
       {!fechado && (
@@ -81706,6 +81747,45 @@ function DadosParaPecas({ orc, item, doc, modeloId, cliente, escritorio, pode, i
                         <div style={{ flex: 1, minWidth: 0 }}>{campo(id)}</div>
                         {pedeConfirmar && <button type="button" data-vk-dp-confirmar={id} style={{ ...btn, height: 30, color: "#0474f4", borderColor: "#0474f4" }}
                           onClick={() => muda(id, id === "pessoa_estado_civil" ? ec : cru(id))}>Confirmar</button>}
+                      </div>
+                    </div>
+                  );
+                })}
+              </>
+            );
+          })()}
+          {P.textos.length > 0 && (() => {
+            // textos longos lidos: conferir, corrigir aqui (vale para todas as peças) e confirmar
+            const lidoDoTexto = (id, unidade) => {
+              const L = leitura || {};
+              if (!unidade) { const c = L.campos; const x = c ? (Array.isArray(c) ? c.find((y) => y && y.id === id) : c[id]) : null; return x && dpTem(x.valor) ? String(x.valor) : ""; }
+              const ch = (n) => (typeof fcChave === "function" ? fcChave(n) : dpNorm(n));
+              const u = (L.unidades || []).find((y) => ch(y.designacao) === ch(unidade)); const cs = u && u.campos;
+              const x = cs ? (Array.isArray(cs) ? cs.find((y) => y && y.id === id) : cs[id]) : null; return x && dpTem(x.valor) ? String(x.valor) : "";
+            };
+            const pend = P.textos.filter((t) => !t.ok && !Object.prototype.hasOwnProperty.call(vals, dpChave(t.id, t.unidade))).length;
+            return (
+              <>
+                {secao("Textos lidos dos documentos", pend ? `confira · faltam ${pend}` : "conferidos")}
+                <div style={{ fontSize: 11.5, color: cinza, margin: "2px 0 4px" }}>A correção feita aqui vale para todas as peças onde o texto aparece.</div>
+                {P.textos.map((t) => {
+                  const k = dpChave(t.id, t.unidade), tocado = Object.prototype.hasOwnProperty.call(vals, k), lido = lidoDoTexto(t.id, t.unidade);
+                  const atual = String(valorDe(k, t.id, t.unidade) || "");
+                  const docLido = !t.unidade && leitura && leitura.campos ? ((Array.isArray(leitura.campos) ? leitura.campos.find((y) => y && y.id === t.id) : leitura.campos[t.id]) || {}).fonte : (t.unidade ? "projeto" : "");
+                  const nota = [t.ok && !tocado ? "conferido" : DP_ORIGEM[docLido] || (t.fonte === "lido" || t.fonte === "lido_media" ? "lido dos documentos" : ""), t.pecas.length ? `usado em: ${t.pecas.join(", ")}` : ""].filter(Boolean).join(" · ");
+                  return (
+                    <div key={k} data-vk-dp-texto={k} style={{ ...linha, alignItems: "start" }}>
+                      <span style={{ paddingTop: 4 }}>{rotulo(`${t.unidade ? `${t.unidade} — ` : ""}${t.rotulo}`, t.ok || tocado)}
+                        {nota && <span style={{ display: "block", fontSize: 11, color: cinza, paddingLeft: 18 }}>{nota}</span>}</span>
+                      <div style={{ display: "grid", gap: 4, minWidth: 0 }}>
+                        {campoLivre(k, t.id, t.unidade)}
+                        {pode && (
+                          <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                            {!t.ok && !tocado && <button type="button" data-vk-dp-texto-confirmar={k} style={{ ...btn, height: 28, color: "#0474f4", borderColor: "#0474f4" }} onClick={() => muda(k, atual)}>Confirmar</button>}
+                            {lido && tocado && atual.trim() !== lido.trim() && <button type="button" data-vk-dp-texto-original={k} onClick={() => muda(k, lido)}
+                              style={{ background: "none", border: "none", padding: 0, color: "#0474f4", fontSize: 11.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>voltar ao texto lido</button>}
+                          </div>
+                        )}
                       </div>
                     </div>
                   );

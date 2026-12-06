@@ -12,7 +12,7 @@ const F = new Function(
   + pedaco("ficha-condominio.jsx", "// ── Ficha: parte pura", "// ── Ficha: fim da parte pura")
   + pedaco("quadros-nbr.jsx", "// ── Quadros NBR: parte pura", "// ── Quadros NBR: fim da parte pura")
   + pedaco("dados-pecas.jsx", "// ── Dados para as peças: parte pura", "// ── Dados para as peças: fim da parte pura")
-  + "\nreturn { fcMontar, fcConferir, dpPerguntas, dpParaGravar, dpCategoriaDoCub, dpSugerirProjetoPadrao, dpMesParaData, dpMemorialIds, dpDuvidas, dpUf, DP_MEMORIAL_PADRAO, dpProjetoPadraoComPadrao, dpMontarMemorial, DP_MEM, DP_MEM_PADRAO, dpLerEscolhas, dpTrocarMaterialEsquadria, dpEnderecoPartes, dpEnderecoTexto, dpCodigoEstadoCivil, dpOrigemQual };")();
+  + "\nreturn { fcMontar, fcConferir, dpPerguntas, dpParaGravar, dpCategoriaDoCub, dpSugerirProjetoPadrao, dpMesParaData, dpMemorialIds, dpDuvidas, dpUf, DP_MEMORIAL_PADRAO, dpProjetoPadraoComPadrao, dpMontarMemorial, DP_MEM, DP_MEM_PADRAO, dpLerEscolhas, dpTrocarMaterialEsquadria, dpEnderecoPartes, dpEnderecoTexto, dpCodigoEstadoCivil, dpOrigemQual, dpTextosLidos };")();
 
 const testes = []; let falhas = 0;
 const teste = (n, fn) => testes.push([n, fn]);
@@ -186,6 +186,16 @@ teste("qualificação: o que veio da matrícula espera confirmação; o gravado 
   assert.deepStrictEqual([q.pessoa_rg.ok, q.pessoa_nacionalidade.ok, q.pessoa_estado_civil.ok], [true, true, true]);   // RG não muda; o gravado vale
   // endereço de documento atual (comprovante, nos documentos do titular) não precisa confirmar
   assert.strictEqual(F.dpOrigemQual({ pessoa_endereco: { valor: "Rua B", fonte: "lido" } }, { campos: { pessoa_endereco: lido("Rua B", "titular") } }, "pessoa_endereco").confirmar, false);
+});
+
+teste("textos lidos do projeto: aparecem para conferir; o gravado conta como conferido", () => {
+  const m = cristiane({ partes_comuns: v("o acesso de pedestres e veículos"), descricao_condominio: { valor: "Condomínio de 2 casas", fonte: "voce" } });
+  m.unidades[0].campos.unidade_composicao = v("sala, cozinha");
+  const P = F.dpPerguntas({ montado: m, conf: F.fcConferir(m, "incorporacao"), modeloId: "incorporacao", leitura: null });
+  const t = Object.fromEntries(P.textos.map((x) => [`${x.unidade || ""}|${x.id}`, x.ok]));
+  assert.deepStrictEqual(t, { "|descricao_condominio": true, "|partes_comuns": false, "Casa 01|unidade_composicao": false });
+  assert.strictEqual(P.textosFaltam, 2);
+  assert.ok(!P.faltam.some((f) => f.id === "partes_comuns"));
 });
 
 teste("endereço em partes: lê da matrícula ou do documento e monta sempre igual", () => {
