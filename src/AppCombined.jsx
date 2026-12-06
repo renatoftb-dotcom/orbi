@@ -81150,10 +81150,11 @@ const DP_MEM = [
     { k: "excecao", rotulo: "Exceto em", tipo: "excecao", quando: (e) => !!e.interno, op: [["ceramico", "Cerâmico"], ["porcelanato", "Porcelanato"], ["vinilico", "Vinílico"], ["laminado", "Laminado"], ["concreto", "Concreto polido"]] },
     { k: "externo", rotulo: "Externo", varios: true, op: [["cimentado", "Cimentado"], ["ceramico", "Cerâmico"], ["porcelanato", "Porcelanato"], ["pedra", "Pedra"], ["intertravado", "Intertravado"], ["grama", "Grama"]] }] },
   { k: "forro", rotulo: "Forro", ids: ["md_forro"], grupos: [
-    { k: "tipo", op: [["laje", "Laje"], ["gesso", "Gesso"], ["pvc", "PVC"], ["madeira", "Madeira"], ["nenhum", "Sem forro (laje aparente)"]] },
-    { k: "laje", rotulo: "Tipo de laje", quando: (e) => e.tipo === "laje" || e.tipo === "nenhum", op: DP_LAJE }] },
+    { k: "laje", rotulo: "Laje de forro", op: [["sim", "Com laje"], ["nao", "Sem laje"]] },
+    { k: "tipoLaje", rotulo: "Tipo de laje", quando: (e) => e.laje === "sim", op: DP_LAJE },
+    { k: "acabamento", rotulo: "Forro", op: [["gesso", "Gesso"], ["pvc", "PVC"], ["madeira", "Madeira"], ["nenhum", "Nenhum (aparente)"]] }] },
   { k: "cobertura", rotulo: "Cobertura", ids: ["md_cobertura"], grupos: [
-    { k: "estrutura", rotulo: "Estrutura", op: [["madeira", "Madeira"], ["metalica", "Metálica"]] },
+    { k: "estrutura", rotulo: "Estrutura", varios: true, op: [["madeira", "Madeira"], ["metalica", "Metálica"]] },
     { k: "telha", rotulo: "Telhas", varios: true, op: [["fibrocimento", "Fibrocimento"], ["ceramica", "Cerâmica"], ["metalica", "Metálica/termoacústica"], ["concreto", "Concreto"]] },
     { k: "extras", rotulo: "Também", varios: true, op: [["calhas", "Calhas e rufos"], ["laje", "Trechos em laje impermeabilizada"]] }] },
   { k: "eletrica", rotulo: "Instalações elétricas", ids: ["md_eletrica"], base: true, grupos: [
@@ -81183,7 +81184,7 @@ function dpMontarMemorial(E, ctx) {
   const f0 = e("fundacoes"), f = f0.sistema || !f0.tipo ? f0 : arr(f0.tipo).includes("radier") ? { sistema: "radier" } : { sistema: "baldrame", elementos: arr(f0.tipo) };
   if (f.sistema === "radier") out.md_fundacoes = "Fundação em radier de concreto armado, com dimensões e armaduras conforme o projeto estrutural";
   if (f.sistema === "baldrame") {
-    const el = arr(f.elementos).filter((x) => ["brocas", "sapatas", "estacas"].includes(x));
+    const el = ["brocas", "sapatas", "estacas"].filter((x) => arr(f.elementos).includes(x));
     out.md_fundacoes = el.length
       ? `Fundação em ${dpLista(el)} de concreto armado, com dimensões e profundidade conforme o projeto estrutural${el.includes("estacas") ? ", com blocos de coroamento sobre as estacas" : ""}, interligadas por vigas baldrame`
       : "Fundação em vigas baldrame de concreto armado, com elementos de apoio, dimensões e profundidade conforme o projeto estrutural";
@@ -81219,15 +81220,27 @@ function dpMontarMemorial(E, ctx) {
   const EXT = { cimentado: "piso cimentado sobre contrapiso de concreto", ceramico: "piso cerâmico", porcelanato: "porcelanato", pedra: "pedra", intertravado: "piso intertravado", grama: "grama" };
   if (pi.interno || arr(pi.externo).length) out.md_piso = dpFrases([
     pi.interno && `${PISO[pi.interno]} em todos os ambientes internos${pi.excecao && dpTem(pi.excecao.ambientes) && pi.excecao.material ? `, exceto ${String(pi.excecao.ambientes).trim()}, em ${PISO[pi.excecao.material]}` : ""}`,
-    arr(pi.externo).length && `áreas externas em ${dpLista(arr(pi.externo).map((x) => EXT[x]))}, conforme o projeto arquitetônico`]);
-  const fo = e("forro");
-  if (fo.tipo) out.md_forro = { laje: `Laje de forro ${DP_LAJE_TXT[fo.laje] || "de concreto"} nos ambientes internos, conforme o projeto estrutural`,
-    gesso: "Forro de gesso nos ambientes internos, conforme o projeto arquitetônico", pvc: "Forro de PVC nos ambientes internos, conforme o projeto arquitetônico",
-    madeira: "Forro de madeira nos ambientes internos, conforme o projeto arquitetônico",
-    nenhum: `Ambientes sem forro, com a laje ${DP_LAJE_TXT[fo.laje] || "de cobertura"} aparente e pintada` }[fo.tipo];
-  const co = e("cobertura"), TEL = { fibrocimento: "de fibrocimento", ceramica: "cerâmicas", metalica: "metálicas termoacústicas", concreto: "de concreto" };
-  if (arr(co.telha).length || co.estrutura) out.md_cobertura = dpFrases([
-    `cobertura em telhas ${arr(co.telha).length ? dpLista(arr(co.telha).map((t) => TEL[t])) : "conforme o projeto"}${co.estrutura ? ` sobre estrutura ${co.estrutura === "metalica" ? "metálica" : "de madeira"}` : ""}, com inclinação conforme o projeto arquitetônico${arr(co.extras).includes("calhas") ? ", com calhas, rufos e condutores" : ""}`,
+    arr(pi.externo).length && `áreas externas em ${dpLista(Object.keys(EXT).filter((x) => arr(pi.externo).includes(x)).map((x) => EXT[x]))}, conforme o projeto arquitetônico`]);
+  // escolhas antigas ({ tipo: "laje" | "gesso" | …, laje: "trelicada" }) viram laje + acabamento
+  const fo0 = e("forro"), fo = fo0.tipo && !["sim", "nao"].includes(fo0.laje)
+    ? { laje: ["laje", "nenhum"].includes(fo0.tipo) ? "sim" : "", tipoLaje: fo0.laje, acabamento: fo0.tipo === "laje" ? "" : fo0.tipo } : fo0;
+  const FORRO = { gesso: "forro de gesso", pvc: "forro de PVC", madeira: "forro de madeira" };
+  if (fo.laje === "sim") {
+    const laje = `laje de forro ${DP_LAJE_TXT[fo.tipoLaje] || "de concreto"}`;
+    out.md_forro = dpMaiusc(FORRO[fo.acabamento] ? `${laje} conforme o projeto estrutural, com ${FORRO[fo.acabamento]} nos ambientes internos, conforme o projeto arquitetônico`
+      : fo.acabamento === "nenhum" ? `${laje} aparente, com acabamento em pintura, conforme o projeto estrutural` : `${laje} nos ambientes internos, conforme o projeto estrutural`);
+  } else if (fo.acabamento) {
+    out.md_forro = FORRO[fo.acabamento] ? dpMaiusc(`${FORRO[fo.acabamento]} nos ambientes internos, fixado na estrutura da cobertura, conforme o projeto arquitetônico`)
+      : "Ambientes sem forro, com a estrutura da cobertura aparente";
+  }
+  // mais de uma estrutura ou telha: "parte em … e parte em …", nas áreas indicadas no projeto
+  const co = e("cobertura"), TEL = { fibrocimento: "telhas de fibrocimento", ceramica: "telhas cerâmicas", metalica: "telhas metálicas termoacústicas", concreto: "telhas de concreto" };
+  const telhas = ["fibrocimento", "ceramica", "metalica", "concreto"].filter((t) => arr(co.telha).includes(t));
+  const estr = ["madeira", "metalica"].filter((t) => arr(co.estrutura).includes(t)), EST = { madeira: "de madeira", metalica: "metálica" };
+  const partes = (l) => (l.length > 1 ? dpLista(l.map((x) => `parte ${x}`)) : l.join(""));
+  if (telhas.length || estr.length) out.md_cobertura = dpFrases([
+    `cobertura ${telhas.length ? partes(telhas.map((t) => `em ${TEL[t]}`)) : "em telhas conforme o projeto"}${estr.length ? ` sobre estrutura ${partes(estr.map((x) => EST[x]))}` : ""}`
+      + `${telhas.length > 1 || estr.length > 1 ? ", nas áreas e com a inclinação indicadas no projeto arquitetônico" : ", com inclinação conforme o projeto arquitetônico"}${arr(co.extras).includes("calhas") ? ", com calhas, rufos e condutores" : ""}`,
     arr(co.extras).includes("laje") && "trechos em laje impermeabilizada, conforme o projeto"]);
   const el = e("eletrica");
   if (E && E.eletrica) out.md_eletrica = "Instalações elétricas conforme o projeto elétrico, a NBR 5410 e as exigências da concessionária de energia local, com medição individual por unidade, quadro de distribuição com disjuntores e dispositivo DR, circuitos independentes e quantidade de pontos conforme o projeto, condutores de cobre em eletrodutos embutidos e sistema de aterramento"
@@ -81243,7 +81256,7 @@ function dpMontarMemorial(E, ctx) {
     pt.interna && `paredes internas com tinta látex ${pt.interna === "pva" ? "PVA" : "acrílica"}`,
     pt.externa && (pt.externa === "textura" ? "paredes externas com textura já na cor" : "paredes externas com tinta látex acrílica"),
     eq.material === "aco" && "esmalte nas esquadrias metálicas", eq.material === "madeira" && "verniz ou esmalte nas esquadrias de madeira",
-    co.estrutura === "madeira" && "verniz no madeiramento"]);
+    arr(co.estrutura).includes("madeira") && "verniz no madeiramento"]);
   const ar = e("areas"), AR = { muro: "muro de divisa", portao: "portão", calcada: "calçada", pavimentacao: "pavimentação", paisagismo: "paisagismo" };
   if (ar.infra === "nao") out.md_areas_externas = "As obras de infraestrutura externa (muros, portões, pavimentação, paisagismo e iluminação das áreas comuns) não integram a presente incorporação";
   if (ar.infra === "sim") out.md_areas_externas = arr(ar.itens).length ? `Áreas comuns com ${dpLista(arr(ar.itens).map((x) => AR[x]))}, conforme o projeto arquitetônico` : "Áreas comuns conforme o projeto arquitetônico";
@@ -81253,15 +81266,15 @@ function dpMontarMemorial(E, ctx) {
 const DP_MEM_PADRAO = {
   Baixo: { fundacoes: { sistema: "baldrame", elementos: ["brocas"] }, impermeabilizacao: { baldrame: "argamassa" }, estrutura: { sistema: "concreto", vedacao: "ceramico" }, lajes: { piso: "trelicada", escada: "concreto" },
     revestimento: { externo: "reboco", interno: "reboco", azulejo: "ceramica", onde: ["banheiros", "cozinha"], altura: "projeto" }, pisos: { interno: "ceramico", externo: ["cimentado"] },
-    forro: { tipo: "laje", laje: "trelicada" }, cobertura: { estrutura: "madeira", telha: ["fibrocimento"], extras: ["calhas"] }, eletrica: { extras: ["chuveiro"] }, hidraulica: { esgoto: "rede" },
+    forro: { laje: "sim", tipoLaje: "trelicada" }, cobertura: { estrutura: ["madeira"], telha: ["fibrocimento"], extras: ["calhas"] }, eletrica: { extras: ["chuveiro"] }, hidraulica: { esgoto: "rede" },
     esquadrias: { material: "aco", vidro: "comum" }, pintura: { interna: "pva", externa: "acrilica" }, areas: { infra: "nao" } },
   Normal: { fundacoes: { sistema: "baldrame", elementos: ["brocas"] }, impermeabilizacao: { baldrame: "argamassa", extras: ["molhadas"] }, estrutura: { sistema: "concreto", vedacao: "ceramico" }, lajes: { piso: "trelicada", escada: "concreto" },
     revestimento: { externo: "reboco", interno: "reboco", azulejo: "ceramica", onde: ["banheiros", "cozinha", "servico"], altura: "teto" }, pisos: { interno: "porcelanato", externo: ["cimentado"] },
-    forro: { tipo: "gesso" }, cobertura: { estrutura: "madeira", telha: ["ceramica"], extras: ["calhas"] }, eletrica: { extras: ["chuveiro", "dados"] }, hidraulica: { esgoto: "rede" },
+    forro: { laje: "sim", tipoLaje: "trelicada", acabamento: "gesso" }, cobertura: { estrutura: ["madeira"], telha: ["ceramica"], extras: ["calhas"] }, eletrica: { extras: ["chuveiro", "dados"] }, hidraulica: { esgoto: "rede" },
     esquadrias: { material: "aluminio", vidro: "comum" }, pintura: { interna: "acrilica", externa: "acrilica" }, areas: { infra: "nao" } },
   Alto: { fundacoes: { sistema: "baldrame", elementos: ["sapatas"] }, impermeabilizacao: { baldrame: "manta", extras: ["molhadas", "lajes"] }, estrutura: { sistema: "concreto", vedacao: "ceramico" }, lajes: { piso: "trelicada", escada: "concreto" },
     revestimento: { externo: "textura", interno: "gesso", azulejo: "porcelanato", onde: ["banheiros", "cozinha", "servico"], altura: "teto" }, pisos: { interno: "porcelanato", externo: ["porcelanato", "grama"] },
-    forro: { tipo: "gesso" }, cobertura: { estrutura: "madeira", telha: ["ceramica"], extras: ["calhas"] }, eletrica: { extras: ["chuveiro", "ar", "dados"] }, hidraulica: { esgoto: "rede", extras: ["solar"] },
+    forro: { laje: "sim", tipoLaje: "trelicada", acabamento: "gesso" }, cobertura: { estrutura: ["madeira"], telha: ["ceramica"], extras: ["calhas"] }, eletrica: { extras: ["chuveiro", "ar", "dados"] }, hidraulica: { esgoto: "rede", extras: ["solar"] },
     esquadrias: { material: "aluminio", vidro: "temperado" }, pintura: { interna: "acrilica", externa: "textura" }, areas: { infra: "nao" } },
 };
 const dpLerEscolhas = (s) => { try { const o = typeof s === "string" ? JSON.parse(s) : s; return o && typeof o === "object" && !Array.isArray(o) ? o : {}; } catch (e) { return {}; } };
@@ -81337,7 +81350,7 @@ function DadosParaPecas({ orc, item, doc, modeloId, cliente, escritorio, pode, i
   };
   const escolher = (itemK, grupo, v, varios) => {
     const atual = esc[itemK] || {};
-    const l = Array.isArray(atual[grupo]) ? atual[grupo] : [];
+    const l = Array.isArray(atual[grupo]) ? atual[grupo] : atual[grupo] ? [atual[grupo]] : [];   // uma escolha antiga única vira lista
     const nv = varios ? (l.includes(v) ? l.filter((x) => x !== v) : [...l, v]) : (atual[grupo] === v ? "" : v);
     aplicarEscolhas({ ...esc, [itemK]: { ...atual, [grupo]: nv } }, [itemK]);
   };
@@ -81592,7 +81605,7 @@ function DadosParaPecas({ orc, item, doc, modeloId, cliente, escritorio, pode, i
                           </div>
                           <div style={{ display: "grid", gap: 6, minWidth: 0 }}>
                             {it.grupos.filter((g) => !g.quando || g.quando(e, ctxMem)).map((g) => {
-                              const ops = g.op.filter((o) => !o[2] || maisOpcoes[it.k] || (g.varios ? (e[g.k] || []).includes(o[0]) : e[g.k] === o[0] || (g.tipo === "excecao" && (e.excecao || {}).material === o[0])));
+                              const ops = g.op.filter((o) => !o[2] || maisOpcoes[it.k] || (g.varios ? [].concat(e[g.k] || []).includes(o[0]) : e[g.k] === o[0] || (g.tipo === "excecao" && (e.excecao || {}).material === o[0])));
                               return (
                                 <div key={g.k} data-vk-dp-mem-grupo={`${it.k}.${g.k}`} style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
                                   {g.rotulo && <span style={{ fontSize: 12, color: cinza, minWidth: isMobile ? "100%" : 78 }}>{g.rotulo}</span>}
@@ -81602,7 +81615,7 @@ function DadosParaPecas({ orc, item, doc, modeloId, cliente, escritorio, pode, i
                                         onChange={(ev) => mudarExcecao(it.k, "ambientes", ev.target.value)} />
                                       {ops.map(([v, r]) => chip((e.excecao || {}).material === v, () => mudarExcecao(it.k, "material", v), r, v, { "data-vk-dp-mem-op": `${it.k}.${g.k}=${v}` }))}
                                     </>
-                                  ) : ops.map(([v, r]) => chip(g.varios ? (e[g.k] || []).includes(v) : e[g.k] === v, () => escolher(it.k, g.k, v, g.varios), r, v, { "data-vk-dp-mem-op": `${it.k}.${g.k}=${v}` }))}
+                                  ) : ops.map(([v, r]) => chip(g.varios ? [].concat(e[g.k] || []).includes(v) : e[g.k] === v, () => escolher(it.k, g.k, v, g.varios), r, v, { "data-vk-dp-mem-op": `${it.k}.${g.k}=${v}` }))}
                                 </div>
                               );
                             })}

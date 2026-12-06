@@ -123,6 +123,18 @@ teste("memorial por escolhas: o texto sai das opções, genérico e sem ponto fi
   assert.ok(/treliçada/.test(s.md_laje_piso) && /Escada em concreto armado/.test(s.md_escada));
   assert.strictEqual(s.md_fechamento, "");
   assert.ok(/fossa séptica e sumidouro/.test(s.md_hidraulica) && !/rede pública/.test(s.md_hidraulica));
+  // forro: laje e acabamento juntos (laje + gesso), ou só um deles
+  const fr = (o) => F.dpMontarMemorial({ forro: o }, { pav: 1 }).md_forro;
+  assert.strictEqual(fr({ laje: "sim", tipoLaje: "trelicada", acabamento: "gesso" }), "Laje de forro treliçada pré-moldada conforme o projeto estrutural, com forro de gesso nos ambientes internos, conforme o projeto arquitetônico");
+  assert.strictEqual(fr({ laje: "sim", tipoLaje: "trelicada" }), "Laje de forro treliçada pré-moldada nos ambientes internos, conforme o projeto estrutural");
+  assert.ok(/^Forro de PVC .* estrutura da cobertura/.test(fr({ laje: "nao", acabamento: "pvc" })));
+  assert.ok(/aparente, com acabamento em pintura/.test(fr({ laje: "sim", tipoLaje: "macica", acabamento: "nenhum" })));
+  assert.strictEqual(fr({ tipo: "laje", laje: "trelicada" }), fr({ laje: "sim", tipoLaje: "trelicada" }));   // escolha antiga
+  // cobertura com mais de uma estrutura e telha: "parte em … e parte em …", na ordem das opções
+  const cb = F.dpMontarMemorial({ cobertura: { estrutura: ["metalica", "madeira"], telha: ["metalica", "fibrocimento"], extras: ["calhas"] } }, { pav: 1 }).md_cobertura;
+  assert.strictEqual(cb, "Cobertura parte em telhas de fibrocimento e parte em telhas metálicas termoacústicas sobre estrutura parte de madeira e parte metálica, nas áreas e com a inclinação indicadas no projeto arquitetônico, com calhas, rufos e condutores");
+  assert.strictEqual(F.dpMontarMemorial({ cobertura: { estrutura: "madeira", telha: ["fibrocimento"] } }, { pav: 1 }).md_cobertura,
+    "Cobertura em telhas de fibrocimento sobre estrutura de madeira, com inclinação conforme o projeto arquitetônico");   // escolha antiga (texto)
   // piso com exceção por ambiente
   const p = F.dpMontarMemorial({ pisos: { interno: "ceramico", excecao: { ambientes: "dormitórios", material: "laminado" } } }, { pav: 1 });
   assert.strictEqual(p.md_piso, "Piso cerâmico em todos os ambientes internos, exceto dormitórios, em piso laminado");
