@@ -111,15 +111,15 @@ const EP_PEDIDO_INI = "Para elaborar as peças";
 const EP_PEDIDO_DOCS = [
   { chave: "matricula", ids: ["matricula_atualizada"], rotulo: "Matrícula atualizada, com negativa de ônus", para: "descrição do terreno, titulares e área" },
   { chave: "projeto", ids: ["projeto_aprovado"], rotulo: "Projeto aprovado, com o carimbo da Prefeitura", para: "áreas, unidades, plantas e vagas" },
-  { chave: "alvara", ids: ["alvara_construcao"], rotulo: "Alvará de construção", para: "número, data e área aprovada" },
+  { chave: "alvara", ids: ["alvara_construcao"], rotulo: "Alvará de construção", para: "número, data e área aprovada", campos: ["alvara_numero", "alvara_data"] },
   { chave: "habite", ids: ["habite_se"], rotulo: "Habite-se", para: "averbação da construção", modelos: ["instituicao"] },
   { chave: "cno", ids: ["cnd_obra_rfb"], rotulo: "CNO e CND da obra", para: "averbação da construção", modelos: ["instituicao"] },
-  { chave: "rrt", ids: ["art_rrt"], rotulo: "RRT ou ART do responsável técnico", para: "nome, CAU/CREA e número do RRT nas peças" },
+  { chave: "rrt", ids: ["art_rrt"], rotulo: "RRT ou ART do responsável técnico", para: "nome, CAU/CREA e número do RRT nas peças", campos: ["rt_nome", "rt_registro", "rt_rrt_art"] },
   { chave: "titular", ids: ["docs_titular_pj", "docs_titular_pf"], rotulo: "Documentos do titular e de quem assina", para: "qualificação nas peças",
     detalhe: "empresa: contrato social com a última alteração, cartão CNPJ atual e RG/CPF do administrador; pessoa física: RG/CPF e certidão de casamento" },
-  { chave: "escritura", ids: ["titulo_aquisitivo"], rotulo: "Escritura de aquisição do terreno", para: "título de propriedade e histórico vintenário" },
+  { chave: "escritura", ids: ["titulo_aquisitivo"], rotulo: "Escritura de aquisição do terreno", para: "título de propriedade e histórico vintenário", campos: ["registro_aquisicao"] },
   // a incorporação leva o histórico vintenário no pacote (peça 09): a certidão é necessária
-  { chave: "vintenaria", ids: ["certidao_filiacao_vintenaria"], rotulo: "Certidão de filiação vintenária", para: "histórico vintenário dos títulos de domínio", modelos: ["incorporacao"] },
+  { chave: "vintenaria", ids: ["certidao_filiacao_vintenaria"], rotulo: "Certidão de filiação vintenária", para: "histórico vintenário dos títulos de domínio", modelos: ["incorporacao"], campos: ["historico_vintenario_atos", "certidao_vintenaria_ref"] },
   { chave: "vintenaria", ids: ["certidao_filiacao_vintenaria"], rotulo: "Matrículas anteriores ou certidão vintenária", para: "histórico dos últimos 20 anos", opcional: "se a matrícula atual tiver menos de 20 anos", modelos: ["instituicao"] },
   { chave: "procuracao", ids: ["procuracao"], rotulo: "Procuração", para: "quando alguém assina por procuração", opcional: "se houver" },
 ];
@@ -142,31 +142,39 @@ function epIdDoArquivo(e, a) {
   const pelo = epClassificar(a && a.nome).modeloId;
   return e && e.modeloId && e.modeloId !== "" ? e.modeloId : pelo;
 }
-// { docs: [{ ...slot, ok }], perguntas: [{ campo, texto, ok }], faltamDocs, faltamPerguntas }
+// { docs: [{ ...slot, ok, suprido }], perguntas: [{ campo, texto, ok }], faltamDocs, avisos, faltamPerguntas }
+// o que libera as peças é ter as informações: um documento que não veio, mas cujos dados (campos) já estão
+// na pasta (ex.: o registro de aquisição na matrícula), fica só como aviso — o cartório pode exigir no protocolo
 // conj: os valores da ficha montada ({ campo: { valor } } ou { campo: valor })
 function epPedidoParaPecas(item, modelo, conj) {
   const es = (item && item.entradas) || [];
   const recebidos = new Set();
   es.forEach((e) => (e.arquivos || []).forEach((a) => { recebidos.add(epIdDoArquivo(e, a)); recebidos.add(epClassificar(a.nome).modeloId); }));
-  const docs = EP_PEDIDO_DOCS.filter((d) => !d.modelos || d.modelos.includes(modelo)).map((d) => ({ ...d, ok: d.ids.some((id) => recebidos.has(id)) }));
   const C = conj || {};
   const valor = (k) => (C[k] && typeof C[k] === "object" && "valor" in C[k] ? C[k].valor : C[k]);
+  const docs = EP_PEDIDO_DOCS.filter((d) => !d.modelos || d.modelos.includes(modelo)).map((d) => {
+    const ok = d.ids.some((id) => recebidos.has(id));
+    return { ...d, ok, suprido: !ok && !!(d.campos && d.campos.length) && d.campos.every((k) => epTem(valor(k))) };
+  });
   const perguntas = (EP_PERGUNTAS[modelo] || []).map(([campo, texto]) => ({ campo, texto, ok: epTem(valor(campo)) }));
-  return { docs, perguntas, faltamDocs: docs.filter((d) => !d.ok && !d.opcional), faltamPerguntas: perguntas.filter((p) => !p.ok) };
+  return { docs, perguntas, faltamDocs: docs.filter((d) => !d.ok && !d.opcional && !d.suprido), avisos: docs.filter((d) => d.suprido), faltamPerguntas: perguntas.filter((p) => !p.ok) };
 }
 // "Gerar peças" com documento faltando: em vez de gerar, pede só os documentos que faltam
+const epTextoDosAvisos = (ped) => (ped && ped.avisos && ped.avisos.length
+  ? `Não recebi: ${ped.avisos.map((d) => d.rotulo.toLowerCase()).join("; ")}. Os dados já estão nos documentos da pasta, então não impede as peças — mas o cartório pode exigir no protocolo.` : "");
 function epTextoDoPedido(nomeServico, ped) {
-  const faltam = ped.docs.filter((d) => !d.ok);
+  const faltam = ped.docs.filter((d) => !d.ok && !d.suprido);
   const tem = ped.docs.filter((d) => d.ok);
   const linhas = faltam.map((d, i) => `${i + 1}. ${d.rotulo}${d.opcional ? ` (${d.opcional})` : ""} — ${d.para}${d.detalhe ? `. ${d.detalhe[0].toUpperCase()}${d.detalhe.slice(1)}` : ""}`);
   return [`${EP_PEDIDO_INI}${nomeServico ? ` da ${String(nomeServico).toLowerCase()}` : ""}, ainda preciso destes documentos. Pode arrastar todos de uma vez aqui, que eu coloco cada um no lugar:`,
     linhas.join("\n"),
     tem.length ? `Já recebi: ${tem.map((d) => d.rotulo.toLowerCase()).join("; ")}.` : "",
+    epTextoDosAvisos(ped),
     "Assim que chegarem os obrigatórios, eu gero as peças."].filter(Boolean).join("\n\n");
 }
 function epTextoDoQueFalta(ped) {
   if (!ped) return "";
-  if (!ped.faltamDocs.length) return "Já tenho todos os documentos para as peças. É só pedir para gerar.";
+  if (!ped.faltamDocs.length) return [(ped.avisos || []).length ? "Já tenho tudo o que preciso para as peças. É só pedir para gerar." : "Já tenho todos os documentos para as peças. É só pedir para gerar.", epTextoDosAvisos(ped)].filter(Boolean).join("\n\n");
   return `Ainda faltam para as peças:\n• ${ped.faltamDocs.map((d) => d.rotulo).join("\n• ")}`;
 }
 // os documentos extras para a leitura (RRT, titular, escritura…): os mais úteis primeiro, até 8 e ~12 MB
@@ -555,7 +563,8 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
       postar(id, { autor: "ia", texto: [!falta.length ? "Abri as peças com todos os dados obrigatórios preenchidos." : "Abri as peças com o que os documentos trazem; o que falta sai marcado em amarelo.",
         sep.resp.length ? `Para completar, me responda aqui — são decisões do escritório, não estão nos documentos:\n${lista(sep.resp)}` : "",
         sep.doc.length ? `Não encontrei nos documentos (confira se estão legíveis, ou me diga aqui):\n${lista(sep.doc)}` : "",
-        bloq.length ? `Antes de protocolar, corrija:\n• ${bloq.map((x) => x.texto).join("\n• ")}` : ""].filter(Boolean).join("\n\n") });
+        bloq.length ? `Antes de protocolar, corrija:\n• ${bloq.map((x) => x.texto).join("\n• ")}` : "",
+        epTextoDosAvisos(ped)].filter(Boolean).join("\n\n") });
       setPecas({ montado, conf, modeloId: modelo });
     } catch (e) { postar(id, { autor: "ia", texto: (e && e.message) || "Não consegui montar as peças.", erro: true }); }
   };
@@ -940,7 +949,7 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
           {(() => {
             const pedDoc = pedidoDa(aberta.id);
             const nOk = pedDoc ? pedDoc.docs.filter((d) => d.ok).length : res.arquivos;
-            const completo = pedDoc ? !pedDoc.faltamDocs.length : true;
+            const completo = pedDoc ? !pedDoc.faltamDocs.length && !pedDoc.avisos.length : true;
             const fechado = pedidoFechado[aberta.id] != null ? pedidoFechado[aberta.id] : completo;
             return (
               <div data-vk-espaco-pedido={aberta.id} style={{ border: `1px solid ${pedDoc ? (completo ? "#bbf7d0" : "#fde68a") : "#e5e7eb"}`, background: pedDoc ? (completo ? "#f0fdf4" : "#fffbeb") : "#fff", borderRadius: 10, padding: "8px 12px" }}>
@@ -954,11 +963,11 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
                     {pedDoc && (
                       <>
                     {pedDoc.docs.map((d, i) => (
-                          <div key={d.chave} data-vk-espaco-pedido-doc={d.chave} data-ok={d.ok ? "1" : "0"} style={{ display: "flex", gap: 8, alignItems: "baseline", padding: "4px 0", borderTop: i ? "1px solid rgba(0,0,0,0.05)" : "none", fontSize: 12.5 }}>
-                            <span style={{ color: d.ok ? "#047857" : "#9ca3af", fontWeight: 700, width: 14, flexShrink: 0 }}>{d.ok ? "✓" : "○"}</span>
+                          <div key={d.chave} data-vk-espaco-pedido-doc={d.chave} data-ok={d.ok ? "1" : d.suprido ? "aviso" : "0"} style={{ display: "flex", gap: 8, alignItems: "baseline", padding: "4px 0", borderTop: i ? "1px solid rgba(0,0,0,0.05)" : "none", fontSize: 12.5 }}>
+                            <span style={{ color: d.ok ? "#047857" : d.suprido ? "#b45309" : "#9ca3af", fontWeight: 700, width: 14, flexShrink: 0 }}>{d.ok ? "✓" : d.suprido ? "!" : "○"}</span>
                             <span style={{ flex: 1, minWidth: 0, color: "#111827" }}>
                               {d.rotulo}{d.opcional ? <span style={{ color: "#9ca3af" }}> ({d.opcional})</span> : null}
-                              <span style={{ display: "block", fontSize: 11.5, color: "#6b7280" }}>{d.detalhe || d.para}</span>
+                              <span style={{ display: "block", fontSize: 11.5, color: d.suprido ? "#92400e" : "#6b7280" }}>{d.suprido ? "os dados já estão na pasta: não impede as peças, mas o cartório pode exigir" : (d.detalhe || d.para)}</span>
                             </span>
                             {pode && <button type="button" data-vk-espaco-inserir={d.chave} disabled={ocupadaAberta} style={{ ...btnLink, fontSize: 12, whiteSpace: "nowrap" }}
                               onClick={() => { slotAlvo.current = d; if (slotRef.current) slotRef.current.click(); }}>{d.ok ? "mais um" : "inserir"}</button>}

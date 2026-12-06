@@ -118,6 +118,19 @@ teste("gerar peças: pede só os documentos que faltam (incorporação e institu
   assert.strictEqual(ok.faltamDocs.length, 0);
   assert.ok(/Já tenho todos os documentos/.test(F.epTextoDoQueFalta(ok)));
   assert.strictEqual(ok.perguntas.find((p) => p.campo === "regime_construcao").ok, true);
+  // sem a escritura, mas com o registro de aquisição lido da matrícula: libera as peças e só avisa
+  const semEscritura = { entradas: cheio.entradas.filter((e) => e.modeloId !== "titulo_aquisitivo") };
+  const bloq = F.epPedidoParaPecas(semEscritura, "incorporacao", {});
+  assert.deepStrictEqual(bloq.faltamDocs.map((d) => d.chave), ["escritura"]);
+  const lib = F.epPedidoParaPecas(semEscritura, "incorporacao", { registro_aquisicao: { valor: "R.5, de 10/01/2020" } });
+  assert.strictEqual(lib.faltamDocs.length, 0);
+  assert.deepStrictEqual(lib.avisos.map((d) => d.chave), ["escritura"]);
+  const tl = F.epTextoDoQueFalta(lib);
+  assert.ok(/Já tenho tudo o que preciso/.test(tl) && /escritura de aquisição do terreno/.test(tl) && /cartório pode exigir/.test(tl), tl);
+  // o pedido não numera o que já está suprido
+  const ped2 = F.epPedidoParaPecas({ entradas: semEscritura.entradas.filter((e) => e.modeloId !== "art_rrt") }, "incorporacao", { registro_aquisicao: { valor: "R.5" } });
+  const tp = F.epTextoDoPedido("Incorporação imobiliária", ped2);
+  assert.ok(/1\. RRT ou ART/.test(tp) && !/\d\. Escritura/.test(tp) && /cartório pode exigir/.test(tp), tp);
 });
 
 teste("leitura: os documentos das peças vão junto, com nome, até 8 e ~12 MB", () => {
