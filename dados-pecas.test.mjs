@@ -206,6 +206,7 @@ teste("tipo de edificação e usos: galpões sugerem comércio e armazenagem, pr
   assert.strictEqual(F.dpSugerirProjetoPadrao(galp.conj, galp.unidades, "Normal", "galpoes"), "GI");
   const P = F.dpPerguntas({ montado: galp, conf: F.fcConferir(galp, "incorporacao"), modeloId: "incorporacao", leitura: null });
   assert.ok(["conv_publico", "conv_carga", "conv_perigosos", "conv_comunicacao"].every((id) => P.decisoes.some((d) => d.id === id && d.ok)));
+  assert.ok(!P.decisoes.some((d) => d.id === "padrao_acabamento"));               // galpão: padrão único (sai Normal no quadro)
   const Pc = F.dpPerguntas({ montado: cristiane(), conf: F.fcConferir(cristiane(), "incorporacao"), modeloId: "incorporacao", leitura: null });
   assert.ok(!Pc.decisoes.some((d) => /^conv_/.test(d.id)));                       // casas: sem os filtros da convenção
   assert.deepStrictEqual([["residencial"], ["comercial", "armazenagem"], ["residencial", "comercial"], ["industrial"]].map(F.dpDestinacaoDosUsos), ["residencial", "comercial", "misto", "industrial"]);

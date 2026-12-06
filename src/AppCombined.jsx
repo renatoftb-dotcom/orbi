@@ -81042,7 +81042,7 @@ const DP_DECISOES = {
     { id: "tem_permuta", rotulo: "Unidade dada em pagamento do terreno (permuta)", opcoes: DP_SIM_NAO },
     { id: "prazo_carencia", rotulo: "Prazo de carência", tipo: "carencia",
       ajuda: "Prazo em que o incorporador ainda pode desistir do empreendimento (art. 34 da Lei 4.591/64). Não pode passar da validade do registro da incorporação.\n\nSe desistir dentro do prazo, comunica ao cartório e aos compradores e devolve o que recebeu deles (art. 36).\n\n\"Sem carência\" é o mais comum: a incorporação vale desde o registro, sem possibilidade de desistência. O pacote leva a declaração do prazo de carência nos dois casos." },
-    { id: "padrao_acabamento", rotulo: "Padrão de acabamento", opcoes: [["Baixo", "Baixo"], ["Normal", "Normal"], ["Alto", "Alto"]],
+    { id: "padrao_acabamento", rotulo: "Padrão de acabamento", opcoes: [["Baixo", "Baixo"], ["Normal", "Normal"], ["Alto", "Alto"]], soNaoGalpao: true,
       ajuda: "O nível de acabamento da obra pela NBR 12721. Baixo: acabamentos simples (piso cerâmico, pintura látex, esquadrias comuns). Normal: intermediário. Alto: materiais superiores.\n\nAo escolher, o VICKE junta o padrão com a tipologia lida no projeto, escolhe o projeto-padrão (ex.: casa térrea + baixo = R1-B) e busca o CUB do mês. O padrão precisa bater com o memorial descritivo: o cartório compara." },
     { id: "projeto_padrao_nbr", rotulo: "Projeto-padrão da NBR 12721", tipo: "projeto_padrao" },
     { id: "cub_valor", rotulo: "CUB do mês (R$/m²)", tipo: "cub" },
@@ -81200,7 +81200,7 @@ function dpSugerirProjetoPadrao(C, unidades, padrao, tipo) {
   if (tipo === "galpoes") return "GI";
   if (tipo === "salas_lojas") return pavT <= 8 ? "CSL-8" : "CSL-16";
   const dest = String(dpValor(C, "destinacao_empreendimento") || "residencial");
-  if (dest !== "residencial") return "";
+  if (dest !== "residencial" && tipo !== "casas" && tipo !== "apartamentos") return "";
   const pav = Number(String(dpValor(C, "numero_pavimentos") || "").replace(",", ".")) || 1;
   const nomes = (unidades || []).map((u) => String((u.campos && u.campos.unidade_designacao && u.campos.unidade_designacao.valor) || u.chave || "")).join(" ");
   const ap = /apart|apto/i.test(nomes);
@@ -81314,7 +81314,8 @@ function dpPerguntas({ montado, conf, modeloId, leitura }) {
   const custoObra = modeloId === "incorporacao" ? dpCustoDaObra(montado, modeloId) : 0;
   const algumaNaPermuta = ((montado && montado.unidades) || []).some((u) => u.campos && u.campos.unidade_sub_rogada && String(u.campos.unidade_sub_rogada.valor) === "sim");
   const usosSalvos = dpUsos((id) => dpValor(C, id), C, montado && montado.unidades), tipoSug = dpSugerirTipo(C, montado && montado.unidades);
-  const decisoes = (DP_DECISOES[modeloId] || []).filter((d) => !d.soNaoResidencial || !dpSoResidencial(usosSalvos)).map((d) => ({ ...d, ok: d.tipo === "carencia" || d.tipo === "data" || dpTem(d.padrao) || (d.pct && custoObra > 0)
+  const tipoSalvo = dpValor(C, "tipo_edificacao") || tipoSug;
+  const decisoes = (DP_DECISOES[modeloId] || []).filter((d) => (!d.soNaoResidencial || !dpSoResidencial(usosSalvos)) && !(d.soNaoGalpao && tipoSalvo === "galpoes")).map((d) => ({ ...d, ok: d.tipo === "carencia" || d.tipo === "data" || dpTem(d.padrao) || (d.pct && custoObra > 0)
     || (d.id === "tipo_edificacao" && dpTem(tipoSug)) || (d.id === "destinacao_usos" && (dpTem(dpValor(C, "tipo_edificacao")) || dpTem(tipoSug)))
     || (d.id === "nome_empreendimento" ? confirmado(d.id) : d.id === "tem_permuta" ? dpTem(dpValor(C, d.id)) && (dpValor(C, d.id) !== "sim" || algumaNaPermuta) : dpTem(dpValor(C, d.id))) }));
   const deDecisao = new Set((DP_DECISOES[modeloId] || []).flatMap((d) => [d.id, ...(DP_JUNTO[d.id] || [])]));
@@ -81687,7 +81688,7 @@ function DadosParaPecas({ orc, item, doc, modeloId, cliente, escritorio, pode, i
   const tipoSugerido = dpSugerirTipo(C, montado.unidades);
   const tipoAtual = vivo("tipo_edificacao") || tipoSugerido;
   const usosVivos = dpUsos(vivo, C, montado.unidades);
-  const decisoesVivas = (DP_DECISOES[modeloId] || []).filter((d) => !d.soNaoResidencial || !dpSoResidencial(usosVivos))
+  const decisoesVivas = (DP_DECISOES[modeloId] || []).filter((d) => (!d.soNaoResidencial || !dpSoResidencial(usosVivos)) && !(d.soNaoGalpao && tipoAtual === "galpoes"))
     .map((d) => P.decisoes.find((x) => x.id === d.id) || { ...d, ok: dpTem(d.padrao) });
   const ppSugerido = dpSugerirProjetoPadrao(C, montado.unidades, padraoAtual, tipoAtual);
 
@@ -81764,7 +81765,7 @@ function DadosParaPecas({ orc, item, doc, modeloId, cliente, escritorio, pode, i
     const tudo = {};
     decisoesVivas.forEach((d) => {
       if (d.id === "tipo_edificacao") { tudo[d.id] = tipoAtual; return; }
-      if (d.id === "destinacao_usos") { tudo[d.id] = usosVivos.join(","); tudo.destinacao_empreendimento = dpDestinacaoDosUsos(usosVivos); return; }
+      if (d.id === "destinacao_usos") { tudo[d.id] = usosVivos.join(","); tudo.destinacao_empreendimento = dpDestinacaoDosUsos(usosVivos); if (tipoAtual === "galpoes") tudo.padrao_acabamento = "Normal"; return; }
       if (d.tipo === "carencia") { if (Object.prototype.hasOwnProperty.call(vals, d.id)) tudo[d.id] = vals[d.id]; return; }
       if (d.id === "nome_empreendimento" && !d.ok && !Object.prototype.hasOwnProperty.call(vals, d.id)) return;
       const calc = d.pct ? calcDe(d.id) : null;
@@ -81850,7 +81851,12 @@ function DadosParaPecas({ orc, item, doc, modeloId, cliente, escritorio, pode, i
     });
     if (d.id === "tipo_edificacao") return (
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-        {opcoes(k, DP_TIPO_EDIF, tipoAtual)}
+        {opcoes(k, DP_TIPO_EDIF, tipoAtual, (v) => {
+          // trocar o tipo troca o projeto-padrão e já busca o CUB (galpão: GI, padrão único)
+          const pp = dpSugerirProjetoPadrao(C, montado.unidades, padraoAtual, v);
+          setVals((x) => ({ ...x, [k]: v, ...(pp ? { projeto_padrao_nbr: pp } : {}) })); setAviso("");
+          if (pp) buscarCub(pp);
+        })}
         {!dpTem(vivo(k)) && tipoSugerido && <span style={{ fontSize: 11.5, color: cinza }}>sugerido pelo projeto</span>}
       </div>
     );
