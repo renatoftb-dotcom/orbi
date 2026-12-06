@@ -787,6 +787,7 @@ function ModalQuadrosNBR({ orc, montado, doc, alvo, cliente, escritorio, modeloI
   const docRef = useRef(null);
   const areaRef = useRef(null);
   const [zoom, setZoom] = useState(1);
+  const [gerandoPdf, setGerandoPdf] = useState(false);
   useEffect(() => {
     const tag = document.createElement("style");
     tag.setAttribute("data-vk-nbr-css", "1");
@@ -822,24 +823,69 @@ function ModalQuadrosNBR({ orc, montado, doc, alvo, cliente, escritorio, modeloI
         : window.confirm("Gerar com dados faltando?");
       if (!ok) return;
     }
-    const antes = document.title;
-    try { document.title = `${orc && orc.id ? orc.id + " - " : ""}Quadros NBR 12721${nomePasta ? " - " + nomePasta : ""}`; window.print(); } catch (e) { /* sem impressão */ }
-    finally { setTimeout(() => { document.title = antes; }, 500); }
+    const nome = `${orc && orc.id ? orc.id + " - " : ""}Quadros NBR 12721${nomePasta ? " - " + nomePasta : ""}`;
+    const H2C = typeof window !== "undefined" ? window.html2canvas : null;
+    let JsPDF = null;
+    try { JsPDF = typeof carregarJsPDF === "function" ? await carregarJsPDF() : (window.jspdf && window.jspdf.jsPDF); } catch (e) { JsPDF = null; }
+    if (!H2C || !JsPDF || !docRef.current) {
+      const antes = document.title;
+      try { document.title = nome; window.print(); } catch (e) { /* sem impressão */ }
+      finally { setTimeout(() => { document.title = antes; }, 500); }
+      return;
+    }
+    setGerandoPdf(true);
+    try {
+      await new Promise((r) => setTimeout(r, 30));
+      const els = [...docRef.current.querySelectorAll("[data-vk-nbr-folha]")];
+      let pdf = null;
+      for (const el of els) {
+        const pais = el.classList.contains("paisagem");
+        const canvas = await H2C(el, { scale: 2.5, backgroundColor: "#ffffff", useCORS: true, logging: false,
+          onclone: (d) => {
+            // no clone: tamanho real (sem o zoom da tela), sem sombra e sem as marcas de edição
+            const doc = d.querySelector("[data-vk-nbr-doc]"); if (doc) { doc.style.zoom = "1"; d.body.appendChild(doc); }
+            const ov = d.querySelector("[data-vk-nbr]"); if (ov) ov.style.display = "none";
+            const st = d.createElement("style");
+            st.textContent = ".nbr-folha{box-shadow:none!important;margin:0!important}.nbr-folha .nbr-ed{border:none!important;background:none!important}.nbr-folha .nbr-ed.falta{background:#fef08a!important}";
+            d.head.appendChild(st);
+            // texto em pé (writing-mode) não sai na captura: vira um SVG com o texto girado, do mesmo tamanho
+            d.querySelectorAll(".vert").forEach((v) => {
+              const r = v.getBoundingClientRect(), cs = d.defaultView.getComputedStyle(v);
+              const w = Math.max(1, Math.round(r.width)), h = Math.max(1, Math.round(r.height)), fs = parseFloat(cs.fontSize) || 9;
+              const txt = String(v.textContent || "").replace(/[&<>]/g, (x) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[x]);
+              const peso = cs.fontWeight && Number(cs.fontWeight) >= 600 ? "bold" : "normal";
+              v.style.writingMode = "horizontal-tb"; v.style.transform = "none"; v.style.display = "inline-block"; v.style.width = `${w}px`; v.style.height = `${h}px`;
+              v.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><text x="0" y="0" transform="translate(${Math.round(w / 2 + fs * 0.35)},${h}) rotate(-90)" font-family="Arial, Helvetica, sans-serif" font-size="${fs}" font-weight="${peso}" fill="#000">${txt}</text></svg>`;
+            });
+          } });
+        const W = pais ? 297 : 210, Hp = pais ? 210 : 297;
+        if (!pdf) pdf = new JsPDF({ unit: "mm", format: "a4", orientation: pais ? "landscape" : "portrait", compress: true });
+        else pdf.addPage("a4", pais ? "landscape" : "portrait");
+        // a folha ocupa a página; se o conteúdo passar da altura, reduz para caber
+        let w = W, h = (canvas.height / canvas.width) * W;
+        if (h > Hp) { w = (canvas.width / canvas.height) * Hp; h = Hp; }
+        pdf.addImage(canvas.toDataURL("image/jpeg", 0.92), "JPEG", (W - w) / 2, 0, w, h, undefined, "FAST");
+      }
+      if (pdf) pdf.save(`${nome}.pdf`);
+    } catch (e) {
+      if (typeof dialogo !== "undefined" && dialogo.alertar) dialogo.alertar({ titulo: "Não foi possível gerar o PDF", mensagem: String((e && e.message) || e), tipo: "erro" });
+    } finally { setGerandoPdf(false); }
   };
   const btn = { background: "#fff", color: "#111827", border: "1px solid rgba(38,36,33,0.18)", borderRadius: 8, height: 32, padding: "0 12px", fontSize: 13, fontWeight: 600, cursor: "pointer", fontFamily: "'Inter', system-ui, sans-serif", whiteSpace: "nowrap" };
   const btnP = { ...btn, background: "#111827", color: "#fff", border: "none" };
   const ruins = c.conf.filter((x) => !x.ok);
   return (
-    <div data-vk-nbr="1" style={{ position: "fixed", inset: 0, zIndex: 9999, background: "rgba(17,24,39,0.45)", display: "flex", alignItems: "stretch", justifyContent: "center", padding: isMobile ? 0 : "20px 16px", overflowY: "auto" }}>
-      <div style={{ background: "#f3f4f6", width: "100%", maxWidth: 1180, borderRadius: isMobile ? 0 : 14, boxShadow: "0 20px 50px rgba(0,0,0,0.2)", fontFamily: "'Inter', system-ui, sans-serif", minHeight: "100%", height: "fit-content" }}>
-        <div data-vk-noprint="1" style={{ position: "sticky", top: 0, zIndex: 2, background: "#fff", borderBottom: "1px solid #e5e7eb", padding: isMobile ? "12px 16px" : "14px 20px", borderRadius: isMobile ? 0 : "14px 14px 0 0", display: "grid", gap: 8 }}>
+    <div data-vk-nbr="1" style={{ position: "fixed", inset: 0, zIndex: 9999, background: "rgba(17,24,39,0.45)", display: "flex", alignItems: isMobile ? "stretch" : "flex-start", justifyContent: "center", padding: isMobile ? 0 : "20px 16px", overflow: "hidden" }}>
+      <div style={{ background: "#f3f4f6", width: "100%", maxWidth: 1180, borderRadius: isMobile ? 0 : 14, boxShadow: "0 20px 50px rgba(0,0,0,0.2)", fontFamily: "'Inter', system-ui, sans-serif",
+        display: "flex", flexDirection: "column", overflow: "hidden", ...(isMobile ? { height: "100%" } : { maxHeight: "calc(100vh - 40px)" }) }}>
+        <div data-vk-noprint="1" data-vk-nbr-topo="1" style={{ flex: "none", background: "#fff", borderBottom: "1px solid #e5e7eb", padding: isMobile ? "12px 16px" : "14px 20px", display: "grid", gap: 8 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <div style={{ flex: isMobile ? "1 1 100%" : "1 1 200px", minWidth: 0 }}>
               <div style={{ fontSize: 14, fontWeight: 700, color: "#111827" }}>Quadros da NBR 12721</div>
               <div style={{ fontSize: 11.5, color: "#6b7280" }}>{folhas.length} folhas numeradas · {c.T2.qtd} {c.T2.qtd === 1 ? "unidade" : "unidades"} · assinatura só na folha 1{ed.pode ? " · clique nos campos azuis para digitar" : ""}</div>
               {(gravando || erroEd) && <div data-vk-nbr-gravando="1" style={{ fontSize: 11.5, color: erroEd ? "#b91c1c" : "#1d4ed8" }}>{erroEd || "Gravando e refazendo as contas…"}</div>}
             </div>
-            <button type="button" data-vk-nbr-pdf="1" style={btnP} onClick={pdf}>Gerar PDF</button>
+            <button type="button" data-vk-nbr-pdf="1" style={btnP} disabled={gerandoPdf} onClick={pdf}>{gerandoPdf ? "Gerando PDF…" : "Gerar PDF"}</button>
             <button type="button" data-vk-nbr-fechar="1" style={btn} onClick={onClose}>Fechar</button>
           </div>
           <div data-vk-nbr-conferencia="1" style={{ fontSize: 12, lineHeight: 1.5, display: "grid", gap: 2 }}>
@@ -849,7 +895,7 @@ function ModalQuadrosNBR({ orc, montado, doc, alvo, cliente, escritorio, modeloI
             {!ruins.length && !c.faltas.length && <div style={{ color: "#047857" }}>Pronto para assinar e protocolar.</div>}
           </div>
         </div>
-        <div ref={areaRef} style={{ padding: isMobile ? "12px 4px 24px" : "18px 16px 28px", overflowX: "hidden" }}>
+        <div ref={areaRef} data-vk-nbr-rolagem="1" style={{ flex: "1 1 auto", minHeight: 0, overflowY: "auto", overflowX: "hidden", padding: isMobile ? "12px 4px 24px" : "18px 16px 28px" }}>
           <div ref={docRef} data-vk-nbr-doc="1" className="nbr-doc" style={{ zoom }}>
             {folhas.map((f) => <NbrFolha key={f.folha} f={f} c={c} d={d} papel={papel} modeloId={modeloId} ed={ed} />)}
           </div>
