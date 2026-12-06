@@ -77507,10 +77507,10 @@ const LC_ONDE = {
   unidade_vaga_identificacao: "implantação: só o rótulo da vaga escrito na planta (ex.: VAGA 01), sem descrição nem medidas", unidade_vaga_largura: "implantação: largura da vaga (m)",
   unidade_vaga_comprimento: "implantação: comprimento da vaga (m)",
   pessoa_qualificacao: "contrato social, cartão CNPJ ou RG/CPF e certidão de casamento: a qualificação completa, como nas peças",
-  pessoa_endereco: "cartão CNPJ (sede) ou comprovante/RG (residência)", pessoa_natureza_juridica: "contrato social ou cartão CNPJ",
-  pessoa_nacionalidade: "documentos do titular pessoa física", pessoa_estado_civil: "certidão de casamento ou RG", pessoa_regime_bens: "certidão de casamento",
-  pessoa_profissao: "documentos do titular pessoa física", pessoa_rg: "RG ou CNH do titular", pessoa_feminino: "documentos do titular: é mulher? sim ou nao",
-  conjuge_nome: "certidão de casamento", conjuge_cpf: "documentos do cônjuge", conjuge_rg: "documentos do cônjuge", conjuge_feminino: "certidão de casamento: o cônjuge é mulher? sim ou nao",
+  pessoa_endereco: "cartão CNPJ (sede), comprovante/RG (residência) ou matrícula (a qualificação do adquirente no último registro de aquisição, ex.: R.10) ou escritura (a qualificação do comprador): o endereço completo, com rua, número, bairro, cidade/UF e CEP", pessoa_natureza_juridica: "contrato social, cartão CNPJ ou matrícula (a qualificação do adquirente no último registro de aquisição, ex.: R.10) ou escritura (a qualificação do comprador)",
+  pessoa_nacionalidade: "documentos do titular pessoa física ou matrícula (a qualificação do adquirente no último registro de aquisição, ex.: R.10) ou escritura (a qualificação do comprador)", pessoa_estado_civil: "certidão de casamento, RG ou matrícula (a qualificação do adquirente no último registro de aquisição, ex.: R.10) ou escritura (a qualificação do comprador); com o regime e o cônjuge se casado", pessoa_regime_bens: "certidão de casamento ou matrícula (a qualificação do adquirente no último registro de aquisição, ex.: R.10) ou escritura (a qualificação do comprador)",
+  pessoa_profissao: "documentos do titular pessoa física ou matrícula (a qualificação do adquirente no último registro de aquisição, ex.: R.10) ou escritura (a qualificação do comprador)", pessoa_rg: "RG ou CNH do titular, ou matrícula (a qualificação do adquirente no último registro de aquisição, ex.: R.10) ou escritura (a qualificação do comprador): número e órgão expedidor", pessoa_feminino: "documentos do titular ou matrícula (a qualificação do adquirente no último registro de aquisição, ex.: R.10) ou escritura (a qualificação do comprador): é mulher? sim ou nao (pelo nome e pelas concordâncias, ex.: brasileira, solteira)",
+  conjuge_nome: "certidão de casamento ou matrícula (a qualificação do adquirente no último registro de aquisição, ex.: R.10) ou escritura (a qualificação do comprador)", conjuge_cpf: "documentos do cônjuge ou matrícula (a qualificação do adquirente no último registro de aquisição, ex.: R.10) ou escritura (a qualificação do comprador)", conjuge_rg: "documentos do cônjuge", conjuge_feminino: "certidão de casamento: o cônjuge é mulher? sim ou nao",
   representante_nome: "contrato social (administrador) ou procuração: quem assina", representante_cpf: "RG/CPF/CNH de quem assina",
   representante_residencia: "documentos de quem assina: residência e domicílio", rt_endereco: "RRT/ART: endereço do profissional",
   proprietarios_quantidade: "matrícula: quantos titulares do domínio", cno_numero: "CNO da obra (Receita Federal)",
@@ -77677,7 +77677,9 @@ function lcResumo(leitura) {
 const LC_TIPOS_DOC = {
   projeto: { rotulo: "projeto aprovado (prancha com carimbo, quadro de áreas, plantas, implantação, cortes)", ids: ["pessoa_nome", "pessoa_cpf_cnpj", "pessoa_tipo", "rt_nome", "rt_registro", "rt_rrt_art",
     "nome_empreendimento", "alvara_numero", "endereco_imovel", "cadastro_municipal", "area_terreno"], projeto: true, unidades: true },
-  matricula: { rotulo: "certidão de matrícula do Registro de Imóveis", ids: ["pessoa_nome", "pessoa_cpf_cnpj", "pessoa_tipo", "proprietarios_quantidade", "pessoa_fracao_titularidade"], matricula: true },
+  // a matrícula qualifica o titular atual no último registro de aquisição (estado civil, profissão, endereço da época)
+  matricula: { rotulo: "certidão de matrícula do Registro de Imóveis", ids: ["pessoa_nome", "pessoa_cpf_cnpj", "pessoa_tipo", "proprietarios_quantidade", "pessoa_fracao_titularidade",
+    "pessoa_qualificacao", "pessoa_endereco", "pessoa_natureza_juridica", "pessoa_nacionalidade", "pessoa_estado_civil", "pessoa_regime_bens", "pessoa_profissao", "pessoa_rg", "pessoa_feminino", "conjuge_nome", "conjuge_cpf"], matricula: true },
   alvara: { rotulo: "alvará de construção (aprovação do projeto)", ids: ["alvara_numero", "alvara_data", "area_aprovada", "numero_unidades", "destinacao_empreendimento", "endereco_imovel", "cadastro_municipal",
     "pessoa_nome", "rt_nome", "rt_registro", "numero_pavimentos", "nome_empreendimento", "orgao_aprovador"], rapido: true,
     // o alvará costuma listar cada unidade com a área: serve quando a prancha não deixa ler
@@ -77691,7 +77693,8 @@ const LC_TIPOS_DOC = {
   cno: { rotulo: "CNO / CND da obra", ids: ["cno_numero"], rapido: true },
   // escritura: só a nota para o diagnóstico (os nomes ali são de titulares anteriores);
   // a vintenária dá o histórico dos títulos (a narrativa da peça)
-  escritura: { rotulo: "escritura de aquisição do terreno (titulares anteriores, cadeia dominial)", ids: [], rapido: true },
+  // da escritura vale só a qualificação do comprador (o titular atual); os vendedores são titulares anteriores
+  escritura: { rotulo: "escritura de aquisição do terreno (titulares anteriores, cadeia dominial; o comprador é o titular atual)", ids: ["pessoa_qualificacao", "pessoa_endereco", "pessoa_natureza_juridica", "pessoa_nacionalidade", "pessoa_estado_civil", "pessoa_regime_bens", "pessoa_profissao", "pessoa_rg", "pessoa_feminino", "conjuge_nome", "conjuge_cpf"], rapido: true },
   vintenaria: { rotulo: "certidão vintenária / matrículas anteriores (cadeia dominial)", ids: ["historico_vintenario_atos", "certidao_vintenaria_ref"] },
 };
 // o documento do catálogo → o tipo da leitura
@@ -81003,9 +81006,48 @@ const DP_MEMORIAL_PADRAO = {
 };
 // o que a qualificação nas peças usa, por tipo de pessoa
 const DP_TITULAR = {
-  pessoa_fisica: ["pessoa_nacionalidade", "pessoa_estado_civil", "pessoa_profissao", "pessoa_rg", "pessoa_endereco"],
-  pessoa_juridica: ["pessoa_natureza_juridica", "pessoa_endereco", "representante_nome", "representante_cpf", "representante_nacionalidade", "representante_cargo", "representante_residencia"],
+  pessoa_fisica: ["pessoa_cpf_cnpj", "pessoa_feminino", "pessoa_nacionalidade", "pessoa_estado_civil", "pessoa_profissao", "pessoa_rg", "pessoa_endereco"],
+  pessoa_juridica: ["pessoa_cpf_cnpj", "pessoa_natureza_juridica", "pessoa_endereco", "representante_nome", "representante_cpf", "representante_nacionalidade", "representante_cargo", "representante_residencia"],
 };
+const DP_ESTADO_CIVIL = [["solteiro", "Solteiro(a)"], ["casado", "Casado(a)"], ["uniao_estavel", "União estável"], ["divorciado", "Divorciado(a)"], ["separado", "Separado(a)"], ["viuvo", "Viúvo(a)"]];
+const DP_REGIME_BENS = [["comunhao_parcial", "Comunhão parcial"], ["comunhao_universal", "Comunhão universal"], ["separacao_convencional", "Separação convencional"],
+  ["separacao_obrigatoria", "Separação obrigatória"], ["participacao_aquestos", "Participação final nos aquestos"]];
+// endereço em partes: lê o texto (da matrícula, do documento ou digitado) e monta sempre no mesmo formato
+function dpEnderecoPartes(texto) {
+  const p = { logradouro: "", numero: "", bairro: "", cidade: "", cep: "" };
+  let s = String(texto || "").replace(/\s+/g, " ").trim().replace(/[.;]+$/, "");
+  if (!s) return p;
+  const cep = /CEP\s*:?\s*(\d{2}\.?\d{3}-?\d{3})|\b(\d{2}\.\d{3}-\d{3}|\d{5}-\d{3})\b/i.exec(s);
+  if (cep) { p.cep = cep[1] || cep[2]; s = s.replace(cep[0], ""); }
+  const segs = s.split(",").map((x) => x.trim().replace(/^(residente e domiciliad[oa]\s+|com sede\s+|na |no |em )/i, "").trim()).filter(Boolean);
+  const resto = [];
+  segs.forEach((g) => {
+    let m;
+    if (!p.numero && (m = /^(?:n[º°o.]|número)\s*:?\s*(.+)$/i.exec(g))) { p.numero = m[1].trim(); return; }
+    if (!p.numero && p.logradouro && /^\d+[A-Za-z]?$/.test(g)) { p.numero = g; return; }
+    if (!p.cidade && (m = /^(.+?)\s*(?:\/|-|\s)\s*([A-Z]{2})$/.exec(g)) && !/^(rua|r\.|avenida|av\.?|alameda|travessa|estrada|rodovia|praça)\b/i.test(g)) { p.cidade = `${m[1].trim()}/${m[2]}`; return; }
+    if (!p.logradouro && /^(rua|r\.|avenida|av\.?|alameda|al\.|travessa|tv\.|estrada|rodovia|rod\.|praça|largo|via)\b/i.test(g)) {
+      const n = /^(.+?)[,\s]+(?:n[º°o.]\s*)?(\d+[A-Za-z]?)$/.exec(g);
+      if (n && !p.numero && (/n[º°o.]/i.test(g) || n[1].trim().split(" ").length >= 3)) { p.logradouro = n[1].trim(); p.numero = n[2]; } else p.logradouro = g;
+      return;
+    }
+    resto.push(g);
+  });
+  if (!p.logradouro && resto.length) p.logradouro = resto.shift();
+  p.bairro = resto.join(", ");
+  return p;
+}
+function dpEnderecoTexto(p) {
+  const x = p || {};
+  return [x.logradouro, dpTem(x.numero) && `nº ${String(x.numero).trim()}`, x.bairro, x.cidade, dpTem(x.cep) && `CEP ${String(x.cep).trim()}`].filter((v) => v && dpTem(v)).map((v) => String(v).trim()).join(", ");
+}
+// o estado civil lido em texto ("solteira", "casada") → o código da ficha
+function dpCodigoEstadoCivil(v) {
+  const t = String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  if (/solteir/.test(t)) return "solteiro"; if (/uniao|convivente/.test(t)) return "uniao_estavel"; if (/casad/.test(t)) return "casado";
+  if (/divorc/.test(t)) return "divorciado"; if (/separad/.test(t)) return "separado"; if (/viuv/.test(t)) return "viuvo";
+  return t;
+}
 const dpNorm = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\d+/g, (d) => String(parseInt(d, 10))).replace(/\s+/g, " ").trim();
 const dpTem = (v) => v !== undefined && v !== null && String(v).trim() !== "";
 const dpValor = (C, id) => (C && C[id] && dpTem(C[id].valor) ? C[id].valor : null);
@@ -81074,6 +81116,14 @@ function dpDuvidas(leitura) {
   (L.unidades || []).forEach((u) => arr(u.campos).forEach((x) => { if (x && x.confianca === "baixa" && dpTem(x.valor)) lista.push({ id: x.id, unidade: u.designacao, valor: String(x.valor), obs: x.observacao || "" }); }));
   return lista;
 }
+// a qualificação do titular pelo tipo de pessoa (casado/união estável: regime e cônjuge)
+function dpQualificacaoIds(C, estadoCivil) {
+  const tipo = dpValor(C, "pessoa_tipo");
+  const ids = [...(DP_TITULAR[tipo] || [])];
+  const ec = estadoCivil != null ? estadoCivil : dpValor(C, "pessoa_estado_civil");
+  if (tipo === "pessoa_fisica" && /casad|uniao/.test(String(ec || ""))) ids.push("pessoa_regime_bens", "conjuge_nome", "conjuge_cpf");
+  return ids;
+}
 // O que o bloco pergunta: decisões, o que falta (fora as decisões e o memorial),
 // o memorial e as dúvidas — e quantas já estão respondidas
 function dpPerguntas({ montado, conf, modeloId, leitura }) {
@@ -81091,16 +81141,17 @@ function dpPerguntas({ montado, conf, modeloId, leitura }) {
   // o que foi lido com dúvida aparece só uma vez (na lista de dúvidas)
   const calculado = new Set((typeof DC_CAMPOS !== "undefined" ? DC_CAMPOS : []).filter((c) => c.origem === "calculado").map((c) => c.id));
   const rotuloDe = (id) => (((typeof DC_CAMPOS !== "undefined" ? DC_CAMPOS : []).find((c) => c.id === id)) || {}).rotulo || id;
-  const titular = (DP_TITULAR[dpValor(C, "pessoa_tipo")] || []).filter((id) => !dpTem(dpValor(C, id))).map((id) => ({ id, rotulo: rotuloDe(id) }));
-  const casado = dpValor(C, "pessoa_tipo") === "pessoa_fisica" && /casad|uniao/.test(String(dpValor(C, "pessoa_estado_civil") || ""));
-  if (casado) ["pessoa_regime_bens", "conjuge_nome", "conjuge_cpf"].forEach((id) => { if (!dpTem(dpValor(C, id))) titular.push({ id, rotulo: rotuloDe(id) }); });
-  const faltam = [...((conf && conf.faltam) || []), ...titular].filter((f, i, a) => a.findIndex((g) => g.id === f.id && g.unidade === f.unidade) === i)
-    .filter((f) => !deDecisao.has(f.id) && !deMemorial.has(f.id) && !calculado.has(f.id) && !naDuvida.has(`${dpNorm(f.unidade)}|${f.id}`));
+  const qualIds = dpQualificacaoIds(C);
+  const qualificacao = qualIds.map((id) => ({ id, rotulo: rotuloDe(id), ok: dpTem(dpValor(C, id)), duvida: naDuvida.has(`|${id}`) }));
+  const deQualificacao = new Set([...Object.values(DP_TITULAR).flat(), "pessoa_regime_bens", "conjuge_nome", "conjuge_cpf"]);
+  const faltam = ((conf && conf.faltam) || []).filter((f, i, a) => a.findIndex((g) => g.id === f.id && g.unidade === f.unidade) === i)
+    .filter((f) => !deDecisao.has(f.id) && !deMemorial.has(f.id) && !calculado.has(f.id) && !deQualificacao.has(f.id) && !naDuvida.has(`${dpNorm(f.unidade)}|${f.id}`));
   const memorial = memIds.map(([id, rotulo]) => ({ id, rotulo, ok: dpTem(dpValor(C, id)) }));
   // o contador é das perguntas do escritório; o que falta dos documentos vem à parte
   const total = decisoes.length + (memorial.length ? 1 : 0);
   const prontos = decisoes.filter((d) => d.ok).length + (memorial.length && memorial.every((m) => m.ok) ? 1 : 0);
-  return { decisoes, faltam, memorial, duvidas, total, prontos, completo: prontos === total && !faltam.length,
+  const qualFaltam = qualificacao.filter((q) => !q.ok).length;
+  return { decisoes, faltam, memorial, qualificacao, qualFaltam, duvidas: duvidas.filter((x) => x.unidade || !deQualificacao.has(x.id)), total, prontos, completo: prontos === total && !faltam.length && !qualFaltam,
     custoObra, decisoesOk: decisoes.filter((d) => d.ok).length, memorialOk: memorial.filter((m) => m.ok).length };
 }
 // a chave de cada campo no formulário (unidade:campo para os da unidade)
@@ -81573,6 +81624,7 @@ function DadosParaPecas({ orc, item, doc, modeloId, cliente, escritorio, pode, i
         style={{ background: "none", border: "none", padding: 0, width: "100%", display: "flex", justifyContent: "space-between", gap: 8, cursor: "pointer", fontFamily: "inherit", textAlign: "left" }}>
         <span style={{ fontSize: 13, fontWeight: 700, color: "#111827", whiteSpace: "nowrap" }}>Dados para as peças</span>
         <span data-vk-dp-contagem="1" style={{ fontSize: 12, color: P.completo ? "#047857" : "#6b7280", textAlign: "right" }}>{P.completo ? "Completo" : [`Decisões ${P.decisoesOk} de ${P.decisoes.length}`, P.memorial.length ? `Memorial ${P.memorialOk} de ${P.memorial.length}` : "",
+          P.qualificacao.length ? `Qualificação ${P.qualificacao.length - P.qualFaltam} de ${P.qualificacao.length}` : "",
           P.faltam.length ? `${P.faltam.length} ${P.faltam.length === 1 ? "dado" : "dados"} a completar` : "", P.duvidas.length ? `${P.duvidas.length} ${P.duvidas.length === 1 ? "dúvida" : "dúvidas"}` : ""].filter(Boolean).join(" · ")} {fechado ? "▸" : "▾"}</span>
       </button>
       {!fechado && (
@@ -81586,6 +81638,50 @@ function DadosParaPecas({ orc, item, doc, modeloId, cliente, escritorio, pode, i
               {campoDecisao(d)}
             </div>
           ))}
+          {P.qualificacao.length > 0 && (() => {
+            // qualificação do incorporador: vem da matrícula e dos documentos pessoais, para conferir e completar
+            const tipo = dpValor(C, "pessoa_tipo"), pj = tipo === "pessoa_juridica";
+            const cru = (id) => (Object.prototype.hasOwnProperty.call(vals, id) ? vals[id] : dpValor(C, id));
+            const ec = dpCodigoEstadoCivil(cru("pessoa_estado_civil"));
+            const ids = dpQualificacaoIds(C, ec);
+            const okQ = (id) => dpTem(cru(id));
+            const pend = ids.filter((id) => !okQ(id)).length;
+            const rotQ = { pessoa_cpf_cnpj: pj ? "CNPJ" : "CPF", pessoa_feminino: "Gênero (concordância nas peças)", pessoa_endereco: pj ? "Endereço da sede" : "Endereço residencial", pessoa_rg: "RG e órgão expedidor" };
+            const endereco = () => {
+              const k = "pessoa_endereco", p = vals.__end || dpEnderecoPartes(valorDe(k, k));
+              const poe = (c, v) => { const np = { ...p, [c]: v }; setVals((x) => ({ ...x, __end: np, [k]: dpEnderecoTexto(np) })); setAviso(""); };
+              return (
+                <div data-vk-dp-endereco="1" style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 84px" : "2fr 70px 1.2fr 1.7fr 112px", gap: 6 }}>
+                  {[["logradouro", "Rua / avenida"], ["numero", "Nº"], ["bairro", "Bairro"], ["cidade", "Cidade/UF"], ["cep", "CEP"]].map(([c, ph]) => (
+                    <input key={c} data-vk-dp-end={c} style={{ ...inp, ...(isMobile && c === "bairro" ? { gridColumn: "1 / -1" } : {}) }} placeholder={ph} value={p[c] || ""} disabled={!pode} onChange={(e) => poe(c, e.target.value)} />
+                  ))}
+                </div>
+              );
+            };
+            const campo = (id) => {
+              if (id === "pessoa_feminino") return opcoes(id, [["sim", "Feminino"], ["nao", "Masculino"]], cru(id) === true ? "sim" : String(cru(id) || ""));
+              if (id === "pessoa_estado_civil") return opcoes(id, DP_ESTADO_CIVIL, ec);
+              if (id === "pessoa_regime_bens") return opcoes(id, DP_REGIME_BENS, String(cru(id) || ""));
+              if (id === "pessoa_endereco") return endereco();
+              return campoLivre(id, id);
+            };
+            return (
+              <>
+                {secao(pj ? "Qualificação da incorporadora" : "Qualificação do incorporador", pend ? `faltam ${pend}` : "completa")}
+                <div style={{ fontSize: 12.5, color: "#111827", margin: "4px 0 0" }}><b>{dpValor(C, "pessoa_nome") || "Titular"}</b> · {pj ? "pessoa jurídica" : "pessoa física"}</div>
+                <div style={{ fontSize: 11.5, color: cinza, margin: "2px 0 4px" }}>Vem da matrícula (como estava na data da aquisição) e dos documentos {pj ? "da empresa" : "pessoais"}: confira se {pj ? "a sede e o representante" : "o endereço, o estado civil e a profissão"} ainda valem.</div>
+                {ids.map((id) => {
+                  const q = P.qualificacao.find((x) => x.id === id);
+                  return (
+                    <div key={id} data-vk-dp-qual={id} style={linha}>
+                      <span>{rotulo(rotQ[id] || rot[id] || id, okQ(id))}{q && q.duvida && <span style={{ display: "block", fontSize: 11, color: cinza, paddingLeft: 18 }}>li com dúvida: confira</span>}</span>
+                      {campo(id)}
+                    </div>
+                  );
+                })}
+              </>
+            );
+          })()}
           {P.faltam.length > 0 && secao("Não encontrei nos documentos", "digite ou envie o documento que traz")}
           {P.faltam.map((f) => { const k = dpChave(f.id, f.unidade); return (
             <div key={k} data-vk-dp-falta={k} style={linha}>

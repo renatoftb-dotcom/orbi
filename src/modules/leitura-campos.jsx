@@ -40,10 +40,10 @@ const LC_ONDE = {
   unidade_vaga_identificacao: "implantação: só o rótulo da vaga escrito na planta (ex.: VAGA 01), sem descrição nem medidas", unidade_vaga_largura: "implantação: largura da vaga (m)",
   unidade_vaga_comprimento: "implantação: comprimento da vaga (m)",
   pessoa_qualificacao: "contrato social, cartão CNPJ ou RG/CPF e certidão de casamento: a qualificação completa, como nas peças",
-  pessoa_endereco: "cartão CNPJ (sede) ou comprovante/RG (residência)", pessoa_natureza_juridica: "contrato social ou cartão CNPJ",
-  pessoa_nacionalidade: "documentos do titular pessoa física", pessoa_estado_civil: "certidão de casamento ou RG", pessoa_regime_bens: "certidão de casamento",
-  pessoa_profissao: "documentos do titular pessoa física", pessoa_rg: "RG ou CNH do titular", pessoa_feminino: "documentos do titular: é mulher? sim ou nao",
-  conjuge_nome: "certidão de casamento", conjuge_cpf: "documentos do cônjuge", conjuge_rg: "documentos do cônjuge", conjuge_feminino: "certidão de casamento: o cônjuge é mulher? sim ou nao",
+  pessoa_endereco: "cartão CNPJ (sede), comprovante/RG (residência) ou matrícula (a qualificação do adquirente no último registro de aquisição, ex.: R.10) ou escritura (a qualificação do comprador): o endereço completo, com rua, número, bairro, cidade/UF e CEP", pessoa_natureza_juridica: "contrato social, cartão CNPJ ou matrícula (a qualificação do adquirente no último registro de aquisição, ex.: R.10) ou escritura (a qualificação do comprador)",
+  pessoa_nacionalidade: "documentos do titular pessoa física ou matrícula (a qualificação do adquirente no último registro de aquisição, ex.: R.10) ou escritura (a qualificação do comprador)", pessoa_estado_civil: "certidão de casamento, RG ou matrícula (a qualificação do adquirente no último registro de aquisição, ex.: R.10) ou escritura (a qualificação do comprador); com o regime e o cônjuge se casado", pessoa_regime_bens: "certidão de casamento ou matrícula (a qualificação do adquirente no último registro de aquisição, ex.: R.10) ou escritura (a qualificação do comprador)",
+  pessoa_profissao: "documentos do titular pessoa física ou matrícula (a qualificação do adquirente no último registro de aquisição, ex.: R.10) ou escritura (a qualificação do comprador)", pessoa_rg: "RG ou CNH do titular, ou matrícula (a qualificação do adquirente no último registro de aquisição, ex.: R.10) ou escritura (a qualificação do comprador): número e órgão expedidor", pessoa_feminino: "documentos do titular ou matrícula (a qualificação do adquirente no último registro de aquisição, ex.: R.10) ou escritura (a qualificação do comprador): é mulher? sim ou nao (pelo nome e pelas concordâncias, ex.: brasileira, solteira)",
+  conjuge_nome: "certidão de casamento ou matrícula (a qualificação do adquirente no último registro de aquisição, ex.: R.10) ou escritura (a qualificação do comprador)", conjuge_cpf: "documentos do cônjuge ou matrícula (a qualificação do adquirente no último registro de aquisição, ex.: R.10) ou escritura (a qualificação do comprador)", conjuge_rg: "documentos do cônjuge", conjuge_feminino: "certidão de casamento: o cônjuge é mulher? sim ou nao",
   representante_nome: "contrato social (administrador) ou procuração: quem assina", representante_cpf: "RG/CPF/CNH de quem assina",
   representante_residencia: "documentos de quem assina: residência e domicílio", rt_endereco: "RRT/ART: endereço do profissional",
   proprietarios_quantidade: "matrícula: quantos titulares do domínio", cno_numero: "CNO da obra (Receita Federal)",
@@ -210,7 +210,9 @@ function lcResumo(leitura) {
 const LC_TIPOS_DOC = {
   projeto: { rotulo: "projeto aprovado (prancha com carimbo, quadro de áreas, plantas, implantação, cortes)", ids: ["pessoa_nome", "pessoa_cpf_cnpj", "pessoa_tipo", "rt_nome", "rt_registro", "rt_rrt_art",
     "nome_empreendimento", "alvara_numero", "endereco_imovel", "cadastro_municipal", "area_terreno"], projeto: true, unidades: true },
-  matricula: { rotulo: "certidão de matrícula do Registro de Imóveis", ids: ["pessoa_nome", "pessoa_cpf_cnpj", "pessoa_tipo", "proprietarios_quantidade", "pessoa_fracao_titularidade"], matricula: true },
+  // a matrícula qualifica o titular atual no último registro de aquisição (estado civil, profissão, endereço da época)
+  matricula: { rotulo: "certidão de matrícula do Registro de Imóveis", ids: ["pessoa_nome", "pessoa_cpf_cnpj", "pessoa_tipo", "proprietarios_quantidade", "pessoa_fracao_titularidade",
+    "pessoa_qualificacao", "pessoa_endereco", "pessoa_natureza_juridica", "pessoa_nacionalidade", "pessoa_estado_civil", "pessoa_regime_bens", "pessoa_profissao", "pessoa_rg", "pessoa_feminino", "conjuge_nome", "conjuge_cpf"], matricula: true },
   alvara: { rotulo: "alvará de construção (aprovação do projeto)", ids: ["alvara_numero", "alvara_data", "area_aprovada", "numero_unidades", "destinacao_empreendimento", "endereco_imovel", "cadastro_municipal",
     "pessoa_nome", "rt_nome", "rt_registro", "numero_pavimentos", "nome_empreendimento", "orgao_aprovador"], rapido: true,
     // o alvará costuma listar cada unidade com a área: serve quando a prancha não deixa ler
@@ -224,7 +226,8 @@ const LC_TIPOS_DOC = {
   cno: { rotulo: "CNO / CND da obra", ids: ["cno_numero"], rapido: true },
   // escritura: só a nota para o diagnóstico (os nomes ali são de titulares anteriores);
   // a vintenária dá o histórico dos títulos (a narrativa da peça)
-  escritura: { rotulo: "escritura de aquisição do terreno (titulares anteriores, cadeia dominial)", ids: [], rapido: true },
+  // da escritura vale só a qualificação do comprador (o titular atual); os vendedores são titulares anteriores
+  escritura: { rotulo: "escritura de aquisição do terreno (titulares anteriores, cadeia dominial; o comprador é o titular atual)", ids: ["pessoa_qualificacao", "pessoa_endereco", "pessoa_natureza_juridica", "pessoa_nacionalidade", "pessoa_estado_civil", "pessoa_regime_bens", "pessoa_profissao", "pessoa_rg", "pessoa_feminino", "conjuge_nome", "conjuge_cpf"], rapido: true },
   vintenaria: { rotulo: "certidão vintenária / matrículas anteriores (cadeia dominial)", ids: ["historico_vintenario_atos", "certidao_vintenaria_ref"] },
 };
 // o documento do catálogo → o tipo da leitura

@@ -12,7 +12,7 @@ const F = new Function(
   + pedaco("ficha-condominio.jsx", "// ── Ficha: parte pura", "// ── Ficha: fim da parte pura")
   + pedaco("quadros-nbr.jsx", "// ── Quadros NBR: parte pura", "// ── Quadros NBR: fim da parte pura")
   + pedaco("dados-pecas.jsx", "// ── Dados para as peças: parte pura", "// ── Dados para as peças: fim da parte pura")
-  + "\nreturn { fcMontar, fcConferir, dpPerguntas, dpParaGravar, dpCategoriaDoCub, dpSugerirProjetoPadrao, dpMesParaData, dpMemorialIds, dpDuvidas, dpUf, DP_MEMORIAL_PADRAO, dpProjetoPadraoComPadrao, dpMontarMemorial, DP_MEM, DP_MEM_PADRAO, dpLerEscolhas, dpTrocarMaterialEsquadria };")();
+  + "\nreturn { fcMontar, fcConferir, dpPerguntas, dpParaGravar, dpCategoriaDoCub, dpSugerirProjetoPadrao, dpMesParaData, dpMemorialIds, dpDuvidas, dpUf, DP_MEMORIAL_PADRAO, dpProjetoPadraoComPadrao, dpMontarMemorial, DP_MEM, DP_MEM_PADRAO, dpLerEscolhas, dpTrocarMaterialEsquadria, dpEnderecoPartes, dpEnderecoTexto, dpCodigoEstadoCivil };")();
 
 const testes = []; let falhas = 0;
 const teste = (n, fn) => testes.push([n, fn]);
@@ -36,7 +36,9 @@ teste("pergunta só as decisões, o que falta dos documentos e o memorial; conta
     "projeto_padrao_nbr", "cub_valor", "custo_projeto_arquitetonico", "custo_projeto_estrutural", "emolumentos_cartoriais", "cidade_assinatura"]);   // a data vem sugerida (hoje); projetos e impostos esperam o CUB
   // o que falta dos documentos não repete decisão nem memorial
   assert.ok(!P.faltam.some((f) => /^(cub_|md_|regime|padrao_acabamento|projeto_padrao)/.test(f.id)), P.faltam.map((f) => f.id).join(","));
-  assert.ok(P.faltam.some((f) => f.id === "pessoa_estado_civil" || f.id === "pessoa_endereco"));
+  // a qualificação do titular tem a sua lista (não aparece em "não encontrei")
+  assert.ok(P.qualificacao.some((q) => q.id === "pessoa_estado_civil" && !q.ok), P.qualificacao.map((q) => q.id).join(","));
+  assert.ok(!P.faltam.some((f) => /^pessoa_(?!papel)|^conjuge_/.test(f.id)), P.faltam.map((f) => f.id).join(","));
   // térrea sem escada: o memorial não pergunta escada nem laje entre pavimentos
   assert.ok(!P.memorial.some((x) => x.id === "md_escada" || x.id === "md_laje_piso") && P.memorial.some((x) => x.id === "md_forro"));
   assert.strictEqual(P.completo, false);
@@ -46,7 +48,9 @@ teste("o que foi lido com dúvida aparece uma vez, na lista de dúvidas", () => 
   const m = cristiane();
   const leitura = { campos: { pessoa_estado_civil: { valor: "solteiro", confianca: "baixa", observacao: "RG" } }, unidades: [{ designacao: "CASA 01", campos: { unidade_composicao: { valor: "sala", confianca: "baixa" } } }] };
   const P = F.dpPerguntas({ montado: m, conf: F.fcConferir(m, "incorporacao"), modeloId: "incorporacao", leitura });
-  assert.deepStrictEqual(P.duvidas.map((x) => `${x.unidade || ""}|${x.id}`), ["|pessoa_estado_civil", "CASA 01|unidade_composicao"]);
+  // a dúvida do titular fica na qualificação (marcada), a da unidade na lista de dúvidas
+  assert.deepStrictEqual(P.duvidas.map((x) => `${x.unidade || ""}|${x.id}`), ["CASA 01|unidade_composicao"]);
+  assert.strictEqual(P.qualificacao.find((q) => q.id === "pessoa_estado_civil").duvida, true);
   assert.ok(!P.faltam.some((f) => f.id === "pessoa_estado_civil"));
   assert.ok(!P.faltam.some((f) => f.id === "unidade_composicao" && /01/.test(f.unidade)));
 });
@@ -88,7 +92,7 @@ teste("memorial padrão para cada padrão de acabamento cobre os itens do memori
 teste("com tudo respondido o bloco fica completo", () => {
   const extra = { nome_empreendimento: { valor: "Cristiane", fonte: "voce" }, regime_construcao: v("administracao"), tem_patrimonio_afetacao: v("sim"), tem_permuta: v("nao"), padrao_acabamento: v("Baixo"),
     projeto_padrao_nbr: v("R1-B"), cub_valor: v(2123.23), cub_sindicato: v("Sinduscon-SP"), cub_mes: v("01/08/2026"), cidade_assinatura: v("Ourinhos/SP"), data_assinatura: v("17/09/2026"),
-    pessoa_estado_civil: v("solteiro"), pessoa_endereco: v("Rua Exemplo, 1"), pessoa_nacionalidade: v("brasileira"), pessoa_profissao: v("comerciante"), pessoa_rg: v("1"), pessoa_cpf_cnpj: v("000.000.000-00") };
+    pessoa_estado_civil: v("solteiro"), pessoa_endereco: v("Rua Exemplo, 1"), pessoa_nacionalidade: v("brasileira"), pessoa_profissao: v("comerciante"), pessoa_rg: v("1"), pessoa_cpf_cnpj: v("000.000.000-00"), pessoa_feminino: v("sim") };
   Object.entries(F.DP_MEMORIAL_PADRAO.Baixo).forEach(([k, t]) => { extra[k] = v(t); });
   const m = cristiane(extra);
   const P = F.dpPerguntas({ montado: m, conf: F.fcConferir(m, "incorporacao"), modeloId: "incorporacao", leitura: null });
@@ -159,14 +163,28 @@ teste("permuta com Sim só fica respondida com ao menos uma unidade escolhida", 
 });
 
 teste("a qualificação do titular é pedida pelo tipo de pessoa", () => {
-  const ids = (extra) => { const m = cristiane(extra); return F.dpPerguntas({ montado: m, conf: F.fcConferir(m, "incorporacao"), modeloId: "incorporacao", leitura: null }).faltam.map((f) => f.id); };
+  const ids = (extra) => { const m = cristiane(extra); return F.dpPerguntas({ montado: m, conf: F.fcConferir(m, "incorporacao"), modeloId: "incorporacao", leitura: null }).qualificacao.map((f) => f.id); };
   const pf = ids({ pessoa_estado_civil: v("casado") });
+  assert.ok(pf.includes("pessoa_feminino") && pf.includes("pessoa_estado_civil"));
   for (const id of ["pessoa_nacionalidade", "pessoa_profissao", "pessoa_rg", "pessoa_regime_bens", "conjuge_nome", "conjuge_cpf"]) assert.ok(pf.includes(id), id);
   assert.ok(!ids({ pessoa_estado_civil: v("solteiro") }).includes("conjuge_nome"));
   const pj = ids({ pessoa_tipo: v("pessoa_juridica") });
   for (const id of ["pessoa_natureza_juridica", "representante_nome", "representante_cpf", "representante_cargo", "representante_residencia"]) assert.ok(pj.includes(id), id);
   assert.ok(!pj.includes("pessoa_rg"));
-  assert.strictEqual(pf.filter((id) => id === "pessoa_endereco").length <= 1, true);
+  assert.strictEqual(pf.filter((id) => id === "pessoa_endereco").length, 1);
+});
+
+teste("endereço em partes: lê da matrícula ou do documento e monta sempre igual", () => {
+  const m = F.dpEnderecoPartes("Santo Antonio da Platina/PR, na Rua 1007, nº 101, Aparecidinho 2");
+  assert.deepStrictEqual(m, { logradouro: "Rua 1007", numero: "101", bairro: "Aparecidinho 2", cidade: "Santo Antonio da Platina/PR", cep: "" });
+  assert.strictEqual(F.dpEnderecoTexto(m), "Rua 1007, nº 101, Aparecidinho 2, Santo Antonio da Platina/PR");
+  const o = F.dpEnderecoPartes("Rua Sidney Benedito de Oliveira 149, Jardim Estoril, Ourinhos SP, CEP 19.903-176");
+  assert.deepStrictEqual(o, { logradouro: "Rua Sidney Benedito de Oliveira", numero: "149", bairro: "Jardim Estoril", cidade: "Ourinhos/SP", cep: "19.903-176" });
+  // ida e volta não muda
+  const t = F.dpEnderecoTexto(o); assert.strictEqual(F.dpEnderecoTexto(F.dpEnderecoPartes(t)), t);
+  assert.strictEqual(t, "Rua Sidney Benedito de Oliveira, nº 149, Jardim Estoril, Ourinhos/SP, CEP 19.903-176");
+  assert.strictEqual(F.dpEnderecoPartes("Avenida Brasil, 500, Centro, Ourinhos/SP").logradouro, "Avenida Brasil");
+  assert.deepStrictEqual(["solteira", "Casada", "convivente em união estável", "viúva"].map(F.dpCodigoEstadoCivil), ["solteiro", "casado", "uniao_estavel", "viuvo"]);
 });
 
 for (const [n, fn] of testes) { try { await fn(); console.log("  ok   " + n); } catch (e) { falhas++; console.log("  FALHOU " + n + "\n         " + e.message); } }

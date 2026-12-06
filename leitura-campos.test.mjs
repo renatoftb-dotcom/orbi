@@ -56,7 +56,11 @@ teste("leitura por documento: cada tipo lê os seus campos; juntar escolhe a fon
   assert.ok(J2.unidades[0].campos.some((x) => x.id === "unidade_composicao"));
   const soAlvara = F.lcJuntarLeituras([{ tipo: "projeto", leitura: { campos: [], unidades: [] } }, { tipo: "alvara", leitura: { campos: [], unidades: [{ designacao: "Casa 1", campos: [c("unidade_area_coberta_padrao", "50")] }] } }]);
   assert.strictEqual(soAlvara.unidades.length, 1);
-  assert.deepStrictEqual(F.lcCamposDoTipo("escritura", "incorporacao").campos, []);
+  // da escritura e da matrícula vem a qualificação do titular atual (o comprador / adquirente); nada do imóvel pela escritura
+  const esc = F.lcCamposDoTipo("escritura", "incorporacao").campos.map((x) => x.id);
+  assert.ok(esc.length > 0 && esc.every((id) => /^(pessoa_|conjuge_)/.test(id)) && esc.includes("pessoa_estado_civil") && esc.includes("pessoa_endereco"));
+  const mat = F.lcCamposDoTipo("matricula", "incorporacao").campos.map((x) => x.id);
+  assert.ok(["pessoa_estado_civil", "pessoa_profissao", "pessoa_endereco", "pessoa_rg"].every((id) => mat.includes(id)));
   assert.deepStrictEqual(F.lcCamposDoTipo("alvara", "incorporacao").camposDaUnidade.map((x) => x.id).sort(), ["unidade_area_coberta_padrao", "unidade_designacao", "unidade_destinacao"]);
 });
 
