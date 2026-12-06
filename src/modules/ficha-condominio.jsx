@@ -55,13 +55,14 @@ const FC_SECOES = [
   { k: "imovel", titulo: "Imóvel e registro", ids: ["nome_empreendimento", "cartorio_ri", "matricula_numero", "construcao_averbada", "endereco_imovel", "cep_imovel", "cidade_uf",
     "cadastro_municipal", "area_terreno", "descricao_terreno", "confrontacoes_terreno"] },
   { k: "obra", titulo: "Aprovação e edificação", ids: ["alvara_numero", "alvara_data", "area_aprovada", "habite_se_numero", "cno_numero", "numero_pavimentos", "numero_unidades",
-    "destinacao_empreendimento", "area_coberta_padrao", "area_descoberta_privativa", "area_comum_real", "area_real_global", "vagas_total", "confrontacoes_area_comum"] },
+    "destinacao_empreendimento", "area_coberta_padrao", "area_coberta_terreo", "area_coberta_superior", "area_descoberta_privativa", "area_comum_real", "area_comum_coberta", "area_real_global", "vagas_total", "confrontacoes_area_comum"] },
   { k: "incorporacao", titulo: "Incorporação e custos", ids: ["regime_construcao", "prazo_carencia", "tem_permuta", "tem_patrimonio_afetacao", "padrao_acabamento", "projeto_padrao_nbr",
-    "cub_sindicato", "cub_mes", "cub_valor", "area_equivalente_global", "custo_basico_global", "emolumentos_cartoriais", "custo_projeto_arquitetonico", "custo_projeto_estrutural",
+    "cub_sindicato", "cub_mes", "cub_valor", "cub_pct_materiais", "area_equivalente_global", "custo_basico_global", "custo_fundacoes", "custo_elevadores", "custo_outros_servicos",
+    "emolumentos_cartoriais", "custo_projeto_arquitetonico", "custo_projeto_estrutural", "custo_projeto_instalacoes", "custo_projetos_especiais", "remuneracao_construtor", "remuneracao_incorporador",
     "custo_global", "custo_unitario", "vagas_area_comum", "vagas_acessorias_unidade"] },
   { k: "memorial", titulo: "Memorial descritivo da obra", ids: ["tem_escada", "tem_forro", "pe_direito_livre", "vao_livre_estrutura", "piso_capacidade_carga", "md_fundacoes",
     "md_impermeabilizacao", "md_estrutura", "md_fechamento", "md_piso", "md_cobertura", "md_esquadrias", "md_acabamentos_internos", "md_forro", "md_eletrica",
-    "md_hidraulica", "md_incendio", "md_pintura", "md_areas_externas"] },
+    "md_hidraulica", "md_incendio", "md_pintura", "md_areas_externas", "equipamentos_descricao"] },
   { k: "titular", titulo: "Titular do imóvel", ids: ["proprietarios_quantidade", "pessoa_tipo", "pessoa_papel", "pessoa_nome", "pessoa_cpf_cnpj", "pessoa_natureza_juridica", "pessoa_feminino",
     "pessoa_nacionalidade", "pessoa_estado_civil", "pessoa_regime_bens", "pessoa_profissao", "pessoa_rg", "pessoa_fracao_titularidade", "pessoa_qualificacao", "pessoa_endereco",
     "representante_nome", "representante_cpf", "representante_residencia", "conjuge_nome", "conjuge_feminino", "conjuge_cpf", "conjuge_rg"] },
@@ -237,6 +238,24 @@ function fcMontar({ ficha, sugestoes, modeloId }) {
     const lg = num(U, "unidade_vaga_largura"), cp = num(U, "unidade_vaga_comprimento");
     if (lg && cp) calc(U, "unidade_vaga_area", fcR(lg * cp, 2));
   });
+  // as contas da NBR 12721 (as mesmas dos quadros): coeficiente, área comum
+  // rateada, área total, equivalente e custo de cada unidade, e os globais
+  if (typeof nbrCalcular === "function" && typeof nbrDadosDoMontado === "function" && unidades.length && unidades.every((u) => num(u.campos, "unidade_area_coberta_padrao") > 0)) {
+    try {
+      const q = nbrCalcular(nbrDadosDoMontado({ conj, unidades }, modeloId, fcLer));
+      q.q2.forEach((r, i) => {
+        const U = unidades[i].campos;
+        calc(U, "unidade_coeficiente", r.c31); calc(U, "unidade_area_comum_rateada", r.c35); calc(U, "unidade_area_total", r.c37);
+        if (modeloId === "incorporacao") { calc(U, "unidade_area_equivalente", r.c38); if (q.q3.cub) calc(U, "unidade_custo", q.q4[i].c41); }
+      });
+      if (num(conj, "area_comum_real") != null) calc(conj, "area_real_global", q.T2.c37);
+      if (modeloId === "incorporacao") {
+        calc(conj, "area_equivalente_global", q.T1.c18);
+        if (q.q3.cub) { calc(conj, "custo_basico_global", q.q3.basico); calc(conj, "custo_global", q.q3.global); calc(conj, "custo_unitario", q.q3.unitario); }
+      }
+      if (typeof nbrFolhas === "function") calc(conj, "total_folhas_nbr", nbrFolhas(q, undefined, modeloId).length);
+    } catch (e) { /* sem os quadros, ficam as contas abaixo */ }
+  }
   // coeficiente: pela fração em m² do projeto ou, sem ela, pela área privativa
   if (unidades.length && unidades.every((u) => !u.campos.unidade_coeficiente)) {
     const porM2 = terreno && unidades.every((u) => num(u.campos, "unidade_fracao_m2"));

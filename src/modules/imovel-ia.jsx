@@ -82,7 +82,7 @@ function iaAcoesParaDocumentacao(acoes, itemId, formatos) {
 }
 const IA_ROTULO_ACAO = { addDocumento: "Documento novo", removerDocumento: "Tirar documento", renomearDocumento: "Renomear documento", marcarDocumento: "Marcar concluído",
   desmarcarDocumento: "Desmarcar", emissaoDocumento: "Data de emissão", servico: "Serviço", fichaCampo: "Ficha", fichaUnidade: "Ficha da unidade", renomearImovel: "Renomear imóvel",
-  diagnostico: "Diagnóstico", checklist: "Checklist", pecas: "Peças" };
+  diagnostico: "Diagnóstico", checklist: "Checklist", pecas: "Peças", quadros: "Quadros NBR" };
 // ── Assistente do imóvel: fim da parte pura ────────────────────
 
 function AssistenteDoImovel({ orc, doc, item, agir, servicoDaProposta, isMobile, onFechar }) {

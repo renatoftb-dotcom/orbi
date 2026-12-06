@@ -47,6 +47,10 @@ const LC_ONDE = {
   representante_nome: "contrato social (administrador) ou procuração: quem assina", representante_cpf: "RG/CPF/CNH de quem assina",
   representante_residencia: "documentos de quem assina: residência e domicílio", rt_endereco: "RRT/ART: endereço do profissional",
   proprietarios_quantidade: "matrícula: quantos titulares do domínio", cno_numero: "CNO da obra (Receita Federal)",
+  area_comum_coberta: "quadro de áreas: área de uso comum COBERTA (construída); 0 se a área comum é só descoberta",
+  area_coberta_terreo: "quadro de áreas: soma das áreas construídas do pavimento térreo de todas as unidades",
+  area_coberta_superior: "quadro de áreas: soma das áreas construídas do pavimento superior de todas as unidades (vazio se térreas)",
+  equipamentos_descricao: "memorial ou projeto: equipamentos (elevador, bombas, aquecimento); 'Não possui' se não houver",
 };
 // campos de documento do cliente que também se leem nos papéis
 const LC_EXTRAS = ["alvara_numero", "alvara_data", "habite_se_numero", "pessoa_nome", "pessoa_cpf_cnpj", "pessoa_tipo", "rt_nome", "rt_registro", "rt_rrt_art",

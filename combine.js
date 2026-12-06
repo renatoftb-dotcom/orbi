@@ -95,6 +95,9 @@ const ORDER = [
   // pecas-condominio.jsx: gera as peças (requerimentos, instrumento, convenção,
   // memoriais) a partir da ficha, em PDF e Word
   "pecas-condominio.jsx",
+  // quadros-nbr.jsx: os quadros da ABNT NBR 12721 (Informações Preliminares e
+  // Quadros I a VIII) com todas as contas; a ficha usa as mesmas contas
+  "quadros-nbr.jsx",
   // imovel-ia.jsx: o assistente (conversa com a IA) dentro de cada imóvel
   "imovel-ia.jsx",
   // espaco-imovel.jsx: a aba Imóveis — pastas, arrastar documentos, conversa,

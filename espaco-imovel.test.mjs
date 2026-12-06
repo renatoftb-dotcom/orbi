@@ -49,6 +49,8 @@ teste("o pedido: diagnóstico, checklist, peças ou conversa", () => {
   assert.strictEqual(F.epIntencao("Monte o checklist"), "checklist");
   assert.strictEqual(F.epIntencao("quais documentos preciso pedir?"), "checklist");
   assert.strictEqual(F.epIntencao("Gere as peças"), "pecas");
+  assert.strictEqual(F.epIntencao("Monte o quadro de áreas da NBR"), "quadros");
+  assert.strictEqual(F.epIntencao("preciso dos quadros da NBR 12721"), "quadros");
   assert.strictEqual(F.epIntencao("O que falta para protocolar?"), "");
   assert.strictEqual(F.epIntencao("a unidade 7 não tem suíte"), "");
   assert.strictEqual(F.epIntencao(""), "");

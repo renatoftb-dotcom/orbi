@@ -51,6 +51,7 @@ function epIntencao(texto) {
   if (!t.trim()) return "";
   if (/diagnost|analis|analise|\bleia\b|\bler\b.*(doc|projeto|prancha)|confer.*(projeto|document)/.test(t)) return "diagnostico";
   if (/check ?-?list|lista de doc|quais (os )?doc|montar (a )?lista/.test(t)) return "checklist";
+  if (/quadros?( de areas?)?( da)? nbr|\bnbr\b|quadros? de areas?|planilha de areas?|12721|12\.721/.test(t)) return "quadros";
   if (/\bpecas\b|\bminutas?\b|gerar (os )?(documentos|requerimentos)/.test(t)) return "pecas";
   return "";
 }
@@ -205,6 +206,7 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
   const [verDocs, setVerDocs] = useState(false);
   const [renomeando, setRenomeando] = useState(null);
   const [pecas, setPecas] = useState(null);       // { montado, conf, modeloId }
+  const [quadros, setQuadros] = useState(null);   // { montado, modeloId, nome }
   const [pedidoFechado, setPedidoFechado] = useState({}); // itemId → true/false (o cartão "Para elaborar as peças")
   const slotRef = useRef(null);
   const slotAlvo = useRef(null);
@@ -428,8 +430,44 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
     } catch (e) { postar(id, { autor: "ia", texto: (e && e.message) || "Não consegui montar as peças.", erro: true }); }
   };
 
+  // ── quadros da NBR 12721: lê os documentos se ainda não leu, faz as contas e abre as folhas
+  const DOCS_DO_QUADRO = ["projeto", "alvara", "matricula", "rrt"];
+  const abrirQuadros = async (id, jaLeu) => {
+    const it = itemDe(id);
+    const modelo = it && typeof dcModeloDoItem === "function" ? dcModeloDoItem(it) : "";
+    if (!modelo || typeof ModalQuadrosNBR !== "function") {
+      postar(id, { autor: "ia", texto: "O quadro de áreas da NBR 12721 sai para incorporação e instituição de condomínio. Escolha o serviço da pasta acima." });
+      return;
+    }
+    const ped = pedidoDa(id);
+    const faltam = ped ? ped.docs.filter((x) => DOCS_DO_QUADRO.includes(x.chave) && !x.ok) : [];
+    if (faltam.length) {
+      postar(id, { autor: "ia", texto: `Para montar o quadro de áreas, ainda preciso destes documentos (pode arrastar aqui):\n${faltam.map((x, i) => `${i + 1}. ${x.rotulo} — ${x.para}`).join("\n")}` });
+      return;
+    }
+    const leitura = ((docRef.current.leituras || {})[id]) || null;
+    if (!leitura && !jaLeu) {
+      postar(id, { autor: "ia", texto: "Primeiro leio os documentos (áreas de cada unidade, terreno, alvará, CUB e titular); em seguida monto os quadros." });
+      await diagnosticar(id);
+      if (((docRef.current.leituras || {})[id])) return abrirQuadros(id, true);
+      return;
+    }
+    try {
+      const montado = fcMontar({ ficha: ((docRef.current.fichas || {})[id]) || {}, sugestoes: fcSugestoes({ doc: docRef.current, alvo: id, modeloId: modelo, cliente: cliente || {}, escritorio: escritorio || {} }), modeloId: modelo });
+      const q = nbrCalcular(nbrDadosDoMontado(montado, modelo, fcLer));
+      const folhas = nbrFolhas(q, undefined, modelo).length;
+      const ruins = q.conf.filter((x) => !x.ok);
+      postar(id, { autor: "ia", texto: [`Montei os quadros da NBR 12721: ${folhas} folhas numeradas, com assinatura só na folha 1.`,
+        `Área real global ${nbrN(q.T2.c37)} m² · área equivalente ${nbrN(q.T1.c18)} m² · coeficientes somam ${nbrN(q.T2.c31, 5)}${modelo === "incorporacao" && q.q3.cub ? ` · custo global R$ ${nbrN(q.q3.global)}` : ""}.`,
+        ruins.length ? `Confira:\n• ${ruins.map((x) => x.texto).join("\n• ")}` : "",
+        q.avisos.length ? `• ${q.avisos.join("\n• ")}` : "",
+        q.faltas.length ? `Faltam estes dados (saem em amarelo) — me diga aqui que eu preencho:\n• ${q.faltas.join("\n• ")}` : ""].filter(Boolean).join("\n\n") });
+      setQuadros({ montado, modeloId: modelo, nome: (it && it.nome) || "" });
+    } catch (e) { postar(id, { autor: "ia", texto: (e && e.message) || "Não consegui montar os quadros.", erro: true }); }
+  };
+
   // ── conversa com a IA; o que ela decide fazer já é feito (tirar documento pede confirmação)
-  const ESPECIAIS = ["diagnostico", "checklist", "pecas"];
+  const ESPECIAIS = ["diagnostico", "checklist", "pecas", "quadros"];
   const executarAcoes = async (id, acoes) => {
     const formatos = {}; (typeof DC_CAMPOS !== "undefined" ? DC_CAMPOS : []).forEach((c) => { formatos[c.id] = c.formato; });
     const lista = iaAcoesParaDocumentacao(acoes, id, formatos);
@@ -460,6 +498,7 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
       for (const a of especiais) {
         if (a.tipo === "checklist") await montarChecklist(id);
         else if (a.tipo === "pecas") abrirPecas(id);
+        else if (a.tipo === "quadros") await abrirQuadros(id);
         else if (a.tipo === "diagnostico") await diagnosticar(id);
       }
     } catch (e) {
@@ -514,6 +553,7 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
     if (intencao === "diagnostico") await diagnosticar(id);
     else if (intencao === "checklist") await montarChecklist(id);
     else if (intencao === "pecas") abrirPecas(id);
+    else if (intencao === "quadros") await abrirQuadros(id);
     else await conversar(id, t, historico);
   };
 
@@ -646,8 +686,8 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
     </div>
   );
 
-  const ATALHOS = [["diagnostico", "Fazer diagnóstico"], ["checklist", "Montar checklist"], ["falta", "O que falta?"], ["pecas", "Gerar peças"]];
-  const TEXTO_ATALHO = { diagnostico: "Faça o diagnóstico", checklist: "Monte o checklist", falta: "O que falta para protocolar?", pecas: "Gere as peças" };
+  const ATALHOS = [["diagnostico", "Fazer diagnóstico"], ["checklist", "Montar checklist"], ["quadros", "Quadro de áreas"], ["falta", "O que falta?"], ["pecas", "Gerar peças"]];
+  const TEXTO_ATALHO = { diagnostico: "Faça o diagnóstico", checklist: "Monte o checklist", quadros: "Monte o quadro de áreas da NBR", falta: "O que falta para protocolar?", pecas: "Gere as peças" };
   const compositor = (
     <div data-vk-espaco-compositor="1" style={{ display: "grid", gap: 8 }}>
       {anexos.length > 0 && (
@@ -806,6 +846,9 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
           {pode && compositor}
           <div style={{ fontSize: 11, color: "#9ca3af" }}>A IA pode errar: confira o diagnóstico e as peças antes de protocolar.</div>
         </div>
+      )}
+      {quadros && typeof ModalQuadrosNBR === "function" && (
+        <ModalQuadrosNBR orc={orc} montado={quadros.montado} modeloId={quadros.modeloId} nomePasta={quadros.nome} isMobile={isMobile} onClose={() => setQuadros(null)} />
       )}
       {pecas && typeof ModalPecasCondominio === "function" && (
         <ModalPecasCondominio orc={orc} montado={pecas.montado} conf={pecas.conf} modeloId={pecas.modeloId} isMobile={isMobile} onClose={() => setPecas(null)} />
