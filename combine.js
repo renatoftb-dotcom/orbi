@@ -132,6 +132,9 @@ const ORDER = [
   // estrutural.jsx: motor da estrutura (lançamento e verificações da NBR 6118)
   // usado pelo Projetar. JS puro; vem antes de teste-projeto.jsx.
   "estrutural.jsx",
+  // ifc-import.jsx: leitor de arquivo IFC (Revit, ArchiCAD…) para começar um
+  // projeto do Projetar. JS puro; vem antes de teste-projeto.jsx.
+  "ifc-import.jsx",
   // teste-projeto.jsx: protótipo isolado de traço de parede (planta + 3D +
   // quantitativo). Só no menu da Padovan. Antes de app.jsx, que monta a aba.
   "teste-projeto.jsx",

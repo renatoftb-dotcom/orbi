@@ -7907,6 +7907,69 @@ function TpEstadoServidor() {
   );
 }
 
+// ---------- importar IFC (ifc-import.jsx) ----------
+// o resultado do leitor vira o desenho do projeto: térreo em paredes/areas,
+// os outros em pavimentos; os IfcSpace viram ambientes (contorno detectado
+// pelas paredes, como no clique da ferramenta Ambiente)
+function tpProjetoDoIfc(res) {
+  const pavs = (res && res.pavimentos) || [];
+  const comAmb = pavs.map((p) => {
+    const ambs = [];
+    const area = (pts) => { let A = 0; for (let i = 0; i < pts.length; i++) { const q = pts[i], r = pts[(i + 1) % pts.length]; A += q.x * r.y - r.x * q.y; } return Math.abs(A) / 2; };
+    for (const e of p.espacos || []) {
+      // contorno do próprio IfcSpace (ambientes integrados ficam separados, como no arquivo);
+      // sem ele, o contorno pelas paredes (como o clique da ferramenta Ambiente)
+      if (e.pts && e.pts.length >= 3 && area(e.pts) > 0.5) { ambs.push({ tipo: "ambiente", id: tpNovoIdAmb(), nome: e.nome, ponto: e.ponto, pts: e.pts }); continue; }
+      if (ambs.some((a) => tpDentroPoli(e.ponto, a.pts))) continue;
+      let r = null; try { r = tpDetectarAmbiente(p.paredes, e.ponto, (p.areas || []).filter((x) => x.tipo === "separador" && x.pts && x.pts.length >= 2).map((x) => ({ a: x.pts[0], b: x.pts[1] }))); } catch (err) { r = null; }
+      if (!r || r.aberto || !r.pts || r.pts.length < 3) continue;
+      ambs.push({ tipo: "ambiente", id: tpNovoIdAmb(), nome: e.nome, ponto: e.ponto, pts: r.pts });
+    }
+    return { id: p.id, nome: p.nome, nivel: p.nivel, paredes: p.paredes, areas: [...(p.areas || []), ...ambs] };
+  });
+  if (!comAmb.length) return {};
+  const t = comAmb[0];
+  return comAmb.length > 1 ? { paredes: t.paredes, areas: t.areas, pavimentos: comAmb } : { paredes: t.paredes, areas: t.areas };
+}
+// campo "Começar de um arquivo IFC": lê, mostra o que achou; onLido(res | null, nomeArquivo)
+function TpCampoIfc({ res, onLido }) {
+  const [lendo, setLendo] = useState(false), [erro, setErro] = useState("");
+  const ler = (file) => {
+    if (!file) return; setErro(""); setLendo(true);
+    const fr = new FileReader();
+    fr.onerror = () => { setLendo(false); setErro("Não consegui abrir o arquivo."); };
+    fr.onload = () => {
+      // deixa a tela mostrar "Lendo…" antes do trabalho pesado
+      setTimeout(() => {
+        let r = null; try { r = tpLerIfc(String(fr.result || "")); } catch (err) { r = { erro: "O arquivo não pôde ser lido como IFC." }; }
+        setLendo(false);
+        if (!r || r.erro) { setErro((r && r.erro) || "O arquivo não pôde ser lido como IFC."); onLido(null); return; }
+        onLido(r, file.name.replace(/\.ifc$/i, ""));
+      }, 30);
+    };
+    fr.readAsText(file, "ISO-8859-1");
+  };
+  const R = res && res.resumo, plur = (n, um, v) => `${n} ${n === 1 ? um : v}`;
+  return (
+    <div>
+      <div style={{ fontSize: 12, fontWeight: 600, color: "#374151", marginBottom: 4 }}>Começar de um arquivo IFC <span style={{ fontWeight: 400, color: "#6b7280" }}>(opcional)</span></div>
+      <label style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, minHeight: 40, border: "1px dashed #c3c9d2", borderRadius: 8, fontSize: 13, color: lendo ? "#6b7280" : TP_AZUL, cursor: lendo ? "wait" : "pointer", background: "#fafbfc" }}>
+        <input type="file" accept=".ifc,.IFC" style={{ display: "none" }} disabled={lendo} onChange={(e) => { ler(e.target.files && e.target.files[0]); e.target.value = ""; }} />
+        {lendo ? "Lendo o arquivo…" : R ? "Trocar o arquivo IFC" : "Escolher arquivo .ifc (Revit, ArchiCAD…)"}
+      </label>
+      {erro && <div style={{ fontSize: 12, color: "#b91c1c", marginTop: 6 }}>{erro}</div>}
+      {R && (
+        <div style={{ marginTop: 8, background: "#f6f9ff", border: "1px solid #dbe7ff", borderRadius: 8, padding: "8px 10px", fontSize: 12.5, color: "#1f2937", lineHeight: 1.5 }}>
+          <div style={{ fontWeight: 600 }}>{R.schema}{R.programa ? ` · ${R.programa.split(" - ")[0].slice(0, 40)}` : ""}</div>
+          <div>{plur(R.pavimentos, "pavimento", "pavimentos")} · {plur(R.paredes, "parede", "paredes")} · {plur(R.portas, "porta", "portas")} · {plur(R.janelas, "janela", "janelas")}{R.vaos ? ` · ${plur(R.vaos, "vão", "vãos")}` : ""} · {plur(R.lajes, "laje", "lajes")} · {plur(R.ambientes, "ambiente", "ambientes")}</div>
+          {(res.avisos || []).length > 0 && <ul style={{ margin: "4px 0 0", paddingLeft: 16, color: "#6b7280", fontSize: 12 }}>{res.avisos.map((a, i) => <li key={i}>{a}</li>)}</ul>}
+          <button type="button" onClick={() => onLido(null)} style={{ marginTop: 6, background: "none", border: "none", padding: 0, color: "#b91c1c", fontSize: 12, cursor: "pointer" }}>Não usar o arquivo</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function TesteProjeto({ data, usuario, save }) {
   const empresaId = usuario?.empresa_id;
   const [projetos, setProjetos] = useState(() => tpLer(empresaId));
@@ -7932,7 +7995,7 @@ function TesteProjeto({ data, usuario, save }) {
     const nome = String(novo.nome || "").trim();
     if (!nome || !novo.clienteId) return;
     const agora = new Date().toISOString();
-    const p = { id: "tp_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), nome, clienteId: novo.clienteId, paredes: [], criadoEm: agora, atualizadoEm: agora };
+    const p = { id: "tp_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), nome, clienteId: novo.clienteId, paredes: [], criadoEm: agora, atualizadoEm: agora, ...(novo.ifc ? tpProjetoDoIfc(novo.ifc) : {}) };
     if (novo.criarObra !== false && data && save) {
       const obra = tpObraDoProjeto(p); p.obraId = obra.id;
       save({ ...data, obras: [...(data.obras || []), obra] });
@@ -7954,7 +8017,7 @@ function TesteProjeto({ data, usuario, save }) {
   const lbl = { display: "block", fontSize: 12, fontWeight: 600, color: "#374151", marginBottom: 4 };
   const inp = { width: "100%", boxSizing: "border-box", padding: "9px 10px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 14, background: "#fff" };
   const fundo = { position: "fixed", inset: 0, background: "rgba(0,0,0,0.45)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 };
-  const caixa = { background: "#fff", borderRadius: 12, padding: 20, width: "100%", maxWidth: 440, boxShadow: "0 10px 30px rgba(0,0,0,0.2)" };
+  const caixa = { background: "#fff", borderRadius: 12, padding: 20, width: "100%", maxWidth: 440, maxHeight: "calc(100vh - 32px)", overflowY: "auto", boxSizing: "border-box", boxShadow: "0 10px 30px rgba(0,0,0,0.2)" };
 
   return (
     <div style={{ maxWidth: 1000, margin: "0 auto", display: "flex", flexDirection: "column", gap: 14 }}>
@@ -8012,6 +8075,7 @@ function TesteProjeto({ data, usuario, save }) {
                 </select>
                 {clientes.length === 0 && <div style={{ fontSize: 12, color: "#6b7280", marginTop: 4 }}>Nenhum cliente cadastrado. Cadastre em Clientes primeiro.</div>}
               </div>
+              <TpCampoIfc res={novo.ifc} onLido={(r, nomeArq) => setNovo((n) => ({ ...n, ifc: r || null, nome: r && !String(n.nome || "").trim() && nomeArq ? nomeArq : n.nome }))} />
               <label style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13, color: "#374151", cursor: "pointer", lineHeight: 1.4 }}>
                 <input type="checkbox" id="tp-novo-obra" checked={novo.criarObra !== false} onChange={(e) => setNovo({ ...novo, criarObra: e.target.checked })} style={{ marginTop: 2 }} />
                 <span>Criar também a obra <strong>{String(novo.nome || "").trim() || "com o nome do projeto"}</strong> nas Obras do cliente, para o orçamento de obra</span>
@@ -8058,6 +8122,7 @@ function TpProjetosDoCliente({ cliente, data, save }) {
   const [abertoId, setAbertoId] = useState(null);
   const [novoNome, setNovoNome] = useState(null);  // string enquanto a janela está aberta
   const [criarObra, setCriarObra] = useState(true);
+  const [ifcNovo, setIfcNovo] = useState(null); // resultado do IFC escolhido na janela de novo projeto
   const [excluir, setExcluir] = useState(null);
   useEffect(() => { if (empresaId !== TP_EMPRESA_PILOTO) return; let vivo = true; tpSincronizar(empresaId).then((l) => { if (vivo) setTodos(l); }); return () => { vivo = false; }; }, [empresaId]);
   if (empresaId !== TP_EMPRESA_PILOTO || !cliente) return null;
@@ -8068,7 +8133,7 @@ function TpProjetosDoCliente({ cliente, data, save }) {
   const btn = { padding: "8px 14px", borderRadius: 8, border: "1px solid #d1d5db", background: "#fff", color: "#111827", fontSize: 14, fontWeight: 500, cursor: "pointer", minHeight: 38, fontFamily: "inherit" };
   const btnAzul = { ...btn, background: TP_AZUL, borderColor: TP_AZUL, color: "#fff" };
   const fundo = { position: "fixed", inset: 0, background: "rgba(0,0,0,0.45)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 };
-  const caixa = { background: "#fff", borderRadius: 12, padding: 20, width: "100%", maxWidth: 440, boxShadow: "0 10px 30px rgba(0,0,0,0.2)" };
+  const caixa = { background: "#fff", borderRadius: 12, padding: 20, width: "100%", maxWidth: 440, maxHeight: "calc(100vh - 32px)", overflowY: "auto", boxSizing: "border-box", boxShadow: "0 10px 30px rgba(0,0,0,0.2)" };
   const dataBR = (iso) => { try { return new Date(iso).toLocaleDateString("pt-BR"); } catch { return ""; } };
 
   if (aberto) {
@@ -8082,13 +8147,13 @@ function TpProjetosDoCliente({ cliente, data, save }) {
   const criar = () => {
     const nome = String(novoNome || "").trim(); if (!nome) return;
     const agora = new Date().toISOString();
-    const p = { id: "tp_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), nome, clienteId: cliente.id, paredes: [], criadoEm: agora, atualizadoEm: agora };
+    const p = { id: "tp_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), nome, clienteId: cliente.id, paredes: [], criadoEm: agora, atualizadoEm: agora, ...(ifcNovo ? tpProjetoDoIfc(ifcNovo) : {}) };
     if (criarObra && data && save) {
       const obra = tpObraDoProjeto(p); p.obraId = obra.id;
       save({ ...data, obras: [...(data.obras || []), obra] });
     }
     setTodos(tpSalvarProjeto(empresaId, p, 0));
-    setNovoNome(null); setAbertoId(p.id);
+    setNovoNome(null); setIfcNovo(null); setAbertoId(p.id);
   };
 
   return (
@@ -8120,12 +8185,13 @@ function TpProjetosDoCliente({ cliente, data, save }) {
             <input id="tp-cli-nome" autoFocus value={novoNome} onChange={(e) => setNovoNome(e.target.value)} placeholder="Ex.: Residência Silva"
               onKeyDown={(e) => { if (e.key === "Enter") criar(); }}
               style={{ width: "100%", boxSizing: "border-box", padding: "9px 10px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 14 }} />
+            <div style={{ marginTop: 12 }}><TpCampoIfc res={ifcNovo} onLido={(r, nomeArq) => { setIfcNovo(r || null); if (r && !String(novoNome || "").trim() && nomeArq) setNovoNome(nomeArq); }} /></div>
             <label style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13, color: "#374151", cursor: "pointer", lineHeight: 1.4, marginTop: 12 }}>
               <input type="checkbox" id="tp-cli-obra" checked={criarObra} onChange={(e) => setCriarObra(e.target.checked)} style={{ marginTop: 2 }} />
               <span>Criar também a obra <strong>{String(novoNome || "").trim() || "com o nome do projeto"}</strong> nas Obras deste cliente, para o orçamento de obra</span>
             </label>
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 18 }}>
-              <button style={btn} onClick={() => setNovoNome(null)}>Cancelar</button>
+              <button style={btn} onClick={() => { setNovoNome(null); setIfcNovo(null); }}>Cancelar</button>
               <button style={{ ...btnAzul, opacity: String(novoNome).trim() ? 1 : 0.5 }} disabled={!String(novoNome).trim()} onClick={criar}>Criar e projetar</button>
             </div>
           </div>
