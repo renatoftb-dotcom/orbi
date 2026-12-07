@@ -37733,6 +37733,8 @@ function sincronizarContasDoContrato(contas, contrato) {
       // a linha digitável do boleto anexado (o cliente copia por ela)
       ...(anterior.boletoDados ? { boletoDados: anterior.boletoDados } : {}),
       ...(anterior.comprovante ? { comprovante: anterior.comprovante } : {}),
+      // o "já paguei" do cliente, à espera da baixa do escritório
+      ...(anterior.pagamentoInformado ? { pagamentoInformado: anterior.pagamentoInformado } : {}),
       ...(anterior.doc ? { doc: anterior.doc } : {}),
       ...(anterior.chaveNota ? { chaveNota: anterior.chaveNota } : {}),
       ...(anterior.idTransacao ? { idTransacao: anterior.idTransacao } : {}) };
@@ -39139,6 +39141,8 @@ const CP_ATOS = {
   entrega: "Entrega conferida (foto anexada)",
   comprovanteRemovido: "Comprovante removido",
   recalibrada: "Datas recalibradas",
+  informado: "Pagamento informado pelo cliente",
+  informeRetirado: "Aviso de pagamento retirado",
 };
 // Teto por conta: o histórico é para consultar, não para virar arquivo. O
 // que se corta é o começo, porque o que interessa é sempre o que houve por
@@ -39219,6 +39223,29 @@ function contaPaga(conta, dados, quem, agoraIso) {
   if (mudouAnexo && depois) nova = registrarAto(nova, depois.tipo === "nota" ? "nota" : "comprovante", quem, agora, depois.nome || "");
   if (mudouAnexo && !depois && antes) nova = registrarAto(nova, "comprovanteRemovido", quem, agora);
   return nova;
+}
+
+// O cliente informa que pagou a parcela do escritório (PIX ou boleto), com o
+// comprovante. Não é baixa: a conta segue em aberto até o escritório
+// conferir o recebimento e registrar o pagamento. O comprovante vai também
+// para a conta, para já aparecer no "Registrar pagamento" do escritório.
+function contaComPagamentoInformado(conta, dados, quem, agoraIso) {
+  const c = conta || {};
+  const d = dados || {};
+  const agora = agoraIso || new Date().toISOString();
+  const comprovante = d.comprovante || null;
+  const nova = { ...c, pagamentoInformado: { data: d.data || "", valor: Math.round((Number(d.valor) || Number(c.valor) || 0) * 100) / 100,
+    por: String(quem || "").trim(), em: agora, ...(comprovante ? { comprovante } : {}) },
+    ...(comprovante ? { comprovante } : {}) };
+  return registrarAto(nova, "informado", quem, agora, comprovante ? comprovante.nome || "" : "");
+}
+function contaSemPagamentoInformado(conta, quem, agoraIso) {
+  const { pagamentoInformado, ...c } = conta || {};
+  if (!pagamentoInformado) return c;
+  // o comprovante que veio com o aviso sai junto (a conta continua em aberto)
+  const ci = pagamentoInformado.comprovante;
+  if (ci && c.comprovante && (c.comprovante.url === ci.url)) delete c.comprovante;
+  return registrarAto(c, "informeRetirado", quem, agoraIso || new Date().toISOString());
 }
 
 // Desfazer. O comprovante fica: ele é do pagamento que houve, e apagá-lo
@@ -62136,14 +62163,11 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
     if (!perm.isCliente) return false;
     // a parcela da gestão é paga AO escritório: o cliente paga pelo PIX ou
     // pelo boleto da parcela, e quem dá a baixa é o escritório, ao receber
+    // O cliente informa que pagou, com o comprovante; a baixa continua do escritório.
     if (conta && conta.origem === "contrato" && conta.prestadorId === "__escritorio__") {
-      dialogo.alertar({ titulo: "Pagamento ao escritório", tipo: "aviso",
-        mensagem: (conta.meio === "pix" && conta.pixChave
-          ? `Pague por PIX, na chave ${conta.pixChave}: abra a parcela (▸) para copiar a chave.`
-          : conta.boletoDados && conta.boletoDados.linhaDigitavel
-            ? "Pague pelo boleto: abra a parcela (▸) para copiar a linha digitável ou baixar o boleto."
-            : "Pague pelo boleto que o escritório anexa na parcela: abra a parcela (▸) para baixar.")
-          + " Quem dá a baixa é o escritório, quando receber." });
+      const inf = conta.pagamentoInformado || null;
+      setFormPagamento({ conta, informar: true, dataContab: (inf && inf.data) || hojeIso,
+        valorPago: (inf && inf.valor) || Number(conta.valor) || 0, comprovante: (inf && inf.comprovante) || null, erroAnexo: "" });
       return true;
     }
     if (obraAtual && obraAtual.clientePagaDireto) return false;
@@ -62229,8 +62253,10 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
       return;
     }
     if (clienteNaoMexeNoPago([conta], "pagar")) return;
-    setFormPagamento({ conta, dataContab: conta.vencimento && conta.vencimento <= hojeIso ? conta.vencimento : hojeIso,
-      valorPago: Number(conta.valor) || 0, comprovante: conta.comprovante || null, erroAnexo: "" });
+    // o cliente já informou o pagamento: data, valor e comprovante dele vêm preenchidos
+    const inf = conta.pagamentoInformado || null;
+    setFormPagamento({ conta, dataContab: (inf && inf.data) || (conta.vencimento && conta.vencimento <= hojeIso ? conta.vencimento : hojeIso),
+      valorPago: (inf && inf.valor) || Number(conta.valor) || 0, comprovante: conta.comprovante || (inf && inf.comprovante) || null, erroAnexo: "" });
   };
   // A loja cobra o pedido, não o saco de cimento: a baixa é de uma vez só,
   // todos os itens na mesma data, e o boleto vale como comprovante de todos.
@@ -62420,6 +62446,16 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
   // escolhida (`pagoEm`); `contabilizadoEm` guarda o dia em que se registrou.
   const confirmarPagamento = () => {
     const f = formPagamento; if (!f) return;
+    // o cliente informa (não baixa): a conta segue em aberto até o escritório conferir
+    if (f.informar && f.conta) {
+      if (!f.dataContab) { dialogo.alertar({ titulo: "Informe a data do pagamento", tipo: "aviso" }); return; }
+      if (!f.comprovante) { dialogo.alertar({ titulo: "Anexe o comprovante", mensagem: "O escritório confere o recebimento por ele.", tipo: "aviso" }); return; }
+      const valorInf = numeroDeCampo(f.valorPago) || Number(f.conta.valor) || 0;
+      const atualizada = contaComPagamentoInformado(f.conta, { data: f.dataContab, valor: valorInf, comprovante: f.comprovante }, quemSou());
+      gravarContas(contasDaObra.map(c => c.id === f.conta.id ? atualizada : c), f.conta.obraId);
+      setFormPagamento(null);
+      return;
+    }
     if (!f.dataContab) { dialogo.alertar({ titulo: "Informe a data de contabilização", tipo: "aviso" }); return; }
     // O pedido baixa inteiro, item a item, pelo valor de cada um: é a soma
     // deles que tem que bater com a linha do extrato.
@@ -64531,7 +64567,7 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
           <div style={{ position: "fixed", inset: 0, background: "rgba(17,24,39,0.35)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 60, padding: 16 }}>
             <div data-vk-ui="1" onClick={e => e.stopPropagation()}
               style={{ background: "#fff", border: "1px solid rgba(38,36,33,0.14)", borderRadius: 16, padding: 18, width: "100%", maxWidth: 460, maxHeight: "88vh", overflowY: "auto", boxShadow: "0 20px 60px -20px rgba(17,24,39,0.45)" }}>
-              <div style={{ fontSize: 14, fontWeight: 700, color: "#111827" }}>Registrar pagamento</div>
+              <div style={{ fontSize: 14, fontWeight: 700, color: "#111827" }}>{formPagamento.informar ? "Informar pagamento" : "Registrar pagamento"}</div>
               <div style={{ fontSize: 12.5, color: "#4b5563", marginTop: 4, marginBottom: 14 }}>
                 {formPagamento.pedido
                   ? `${rotuloDoPedido(formPagamento.pedido).trim()} · ${formPagamento.pedido.favorecido || "Fornecedor"} · ${formPagamento.pedido.contas.length} itens`
@@ -64544,8 +64580,8 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
               )}
               <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr", gap: 12 }}>
                 <div>
-                  <label style={C.label}>Data de contabilização</label>
-                  <input style={C.input} type="date" value={formPagamento.dataContab}
+                  <label style={C.label}>{formPagamento.informar ? "Data do pagamento" : "Data de contabilização"}</label>
+                  <input style={C.input} type="date" data-vk-pagamento-data="1" value={formPagamento.dataContab}
                     onChange={e => setFormPagamento({ ...formPagamento, dataContab: e.target.value })} />
                 </div>
                 <div>
@@ -64575,7 +64611,12 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
                   cliente, com o cartão do cliente — cadastrado aqui mesmo,
                   na primeira vez. Cartão do escritório nunca aparece em
                   obra de cliente. */}
-              {(() => {
+              {formPagamento.informar && (
+                <div data-vk-informar-nota="1" style={{ fontSize: 12, color: "#4b5563", marginTop: 10, lineHeight: 1.5 }}>
+                  Anexe o comprovante do PIX ou do boleto. O escritório confere o recebimento e dá a baixa na parcela.
+                </div>
+              )}
+              {!formPagamento.informar && (() => {
                 const cartoesAqui = cartoesDaObra(data, obraAtual);
                 const doCliente = !!obraAtual && !obraEhDoEscritorio(data, obraAtual);
                 const total = formPagamento.pedido
@@ -64622,17 +64663,17 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
                 );
               })()}
 
-              <BotaoCopiarPix pix={pixDoPagamento(
+              {!(formPagamento.conta && temComoPagar(formPagamento.conta)) && <BotaoCopiarPix pix={pixDoPagamento(
                 formPagamento.pedido || formPagamento.conta,
-                prestadores.find(x => x.id === ((formPagamento.pedido || formPagamento.conta) || {}).prestadorId))} />
-              <div style={{ fontSize: 11.5, color: "#4b5563", marginTop: 8 }}>
+                prestadores.find(x => x.id === ((formPagamento.pedido || formPagamento.conta) || {}).prestadorId))} />}
+              {!formPagamento.informar && <div style={{ fontSize: 11.5, color: "#4b5563", marginTop: 8 }}>
                 A despesa entra no extrato da obra no mês desta data. O dia de hoje ({new Date(hojeIso + "T12:00:00").toLocaleDateString("pt-BR")}) fica registrado como a data em que foi contabilizada.
-              </div>
+              </div>}
               {/* O comprovante fica junto da baixa, e não numa pasta à parte:
                   é aqui que ele existe, e é daqui que sai a folha por
                   fornecedor. */}
               <div style={{ marginTop: 14 }}>
-                <label style={C.label}>Comprovante (opcional)</label>
+                <label style={C.label}>{formPagamento.informar ? "Comprovante" : "Comprovante (opcional)"}</label>
                 <CampoAnexoProposta
                   anexo={formPagamento.comprovante}
                   categoria="comprovante_pagamento"
@@ -64647,8 +64688,15 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
                 )}
               </div>
               <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 16 }}>
+                {formPagamento.informar && formPagamento.conta && formPagamento.conta.pagamentoInformado && (
+                  <button type="button" data-vk-informe-retirar="1" style={{ ...C.btnGhost, color: "#b91c1c", marginRight: "auto" }} onClick={() => {
+                    const c0 = formPagamento.conta;
+                    gravarContas(contasDaObra.map(c => c.id === c0.id ? contaSemPagamentoInformado(c, quemSou()) : c), c0.obraId);
+                    setFormPagamento(null);
+                  }}>Retirar aviso</button>
+                )}
                 <button type="button" style={C.btnSec} onClick={() => setFormPagamento(null)}>Cancelar</button>
-                <button type="button" style={C.btn} onClick={confirmarPagamento}>Registrar pagamento</button>
+                <button type="button" data-vk-pagamento-confirmar="1" style={C.btn} onClick={confirmarPagamento}>{formPagamento.informar ? "Informar pagamento" : "Registrar pagamento"}</button>
               </div>
             </div>
           </div>
@@ -65222,11 +65270,21 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
                                 <div data-vk-mantem-mes="1" onClick={e => e.stopPropagation()} style={{ display: "flex", gap: 6, justifyContent: isMobile ? "flex-start" : "flex-end" }}>
                                   {parcCartao
                                     ? <span title="Fica paga quando a fatura do cartão é fechada no Fechamento do escritório" style={{ fontSize: 11.5, color: "#6b7280", whiteSpace: "nowrap" }}>pela fatura</span>
-                                    : <button onClick={() => alternarPagamento(c)} style={isMobile ? C.btnLinhaToque : C.btnLinha}>{c.pago ? "Desfazer" : "Pagar"}</button>}
+                                    : <button data-vk-conta-pagar="1" onClick={() => alternarPagamento(c)} style={isMobile ? C.btnLinhaToque : C.btnLinha}>{c.pago ? "Desfazer"
+                                      : perm.isCliente && c.origem === "contrato" && c.prestadorId === "__escritorio__" ? (c.pagamentoInformado ? "Informado" : "Já paguei") : "Pagar"}</button>}
                                 </div>
                               ) : <div />}
                               {/* como pagar a parcela, à vista na linha (gestão: 1ª no PIX,
                                   demais por boleto) — o cliente copia sem abrir o detalhe */}
+                              {/* o cliente informou que pagou: aviso discreto, só para o
+                                  escritório, até ele conferir e baixar (o cliente vê "Informado" no botão) */}
+                              {!c.pago && c.pagamentoInformado && !perm.isCliente && (
+                                <div data-vk-mantem-mes="1" data-vk-pagamento-informado="1" onClick={e => e.stopPropagation()}
+                                  style={{ gridColumn: "1 / -1", minWidth: 0, marginTop: -4, fontSize: 11.5, color: "#047857", display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                                  <span>Cliente informou o pagamento{c.pagamentoInformado.data ? ` de ${dataBR(c.pagamentoInformado.data)}` : ""}{Number(c.pagamentoInformado.valor) ? ` · ${fmtMoedaCtr(c.pagamentoInformado.valor)}` : ""} — confira e dê a baixa</span>
+                                  {c.pagamentoInformado.comprovante && c.pagamentoInformado.comprovante.url && <LinksDeAnexo transacao={{ anexos: [{ ...c.pagamentoInformado.comprovante, tipo: c.pagamentoInformado.comprovante.tipo || "comprovante" }] }} compacto />}
+                                </div>
+                              )}
                               {!c.pago && temComoPagar(c) && (
                                 <div data-vk-mantem-mes="1" onClick={e => e.stopPropagation()} style={{ gridColumn: "1 / -1", minWidth: 0, marginTop: -4, marginRight: isMobile ? -29 : 0 }}>
                                   <ComoPagarParcela conta={c} isMobile={isMobile} />

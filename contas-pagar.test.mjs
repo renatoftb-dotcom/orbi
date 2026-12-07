@@ -55,7 +55,7 @@ const modulo = new Function(`
            contratoPorItem, recalibrarItens, datasDosItens, previaEntreContratos,
            tituloCurtoConta, apoioCurtoConta, tituloConta, detalheConta,
            proximoNumeroContrato, servicoDoContrato, fluxoMensal,
-           registrarAto, registrosDaConta, textoDoAto, ultimoAto, contaPaga, contaEmAberto, CP_ATOS, contasDaEntrada, pedidoDaEntrada, comPadraoDaConta, trocarContaComPadrao, padraoDaContaObra, CONTA_POR_TIPO, papelJaLancado, gruposDeContasPorRef, casarPapelComContas, distribuirPapeisDoLote, ligacaoDoCsv, numeroDoArquivo, buscarContas, temPapel, FILTROS_PAPEL, pedidoEhNotaPaga, rotuloDoPedido, pedidoEhServico, palavraDoPedido, prestacaoDeContas, fisicoFinanceiroDaPrestacao, conferenciaDaPrestacao, fluxoDeRecebimento, custosMensais, recebimentosMensais, fluxoDeCaixaDaObra, obraDoEmpreendimento, resumoPorModulo, CP_COLUNAS_POR_MODULO, CP_FAIXAS_RECEB, prestacaoMensalDosModulos, cpDatasDosModulos, cpPercentualRealizado, contratosFirmes, cpPeriodoDireto, cpMarcosDoRecebimento, cpLinhasDosMarcos, cpMarcosManuais, cpMudarMarco, cpMoverMarco, contaNoRealizado, cpMarcosColidem, linhasDaBase, filtrarBase, tabelaDaBase, planilhaDaBase, proximoNumeroDePapel, numerarPapeisDasPagas, completarBase, linhasDaPlanilhaDaObra, cpDiaDoIdImportado, cpCarimboDeEntrada, resumoDaPrestacaoParaInvestidor, cpNotasParaInvestidor, textoDaCelula, alinhamentoDaCelula, filtrarPorColunas, valoresDaColuna, linhasDoEscritorio, linhasParaExportar, BASE_COLUNAS_ESCRITORIO, BASE_RELATORIO_ESCRITORIO,
+           registrarAto, registrosDaConta, textoDoAto, ultimoAto, contaPaga, contaEmAberto, contaComPagamentoInformado, contaSemPagamentoInformado, CP_ATOS, contasDaEntrada, pedidoDaEntrada, comPadraoDaConta, trocarContaComPadrao, padraoDaContaObra, CONTA_POR_TIPO, papelJaLancado, gruposDeContasPorRef, casarPapelComContas, distribuirPapeisDoLote, ligacaoDoCsv, numeroDoArquivo, buscarContas, temPapel, FILTROS_PAPEL, pedidoEhNotaPaga, rotuloDoPedido, pedidoEhServico, palavraDoPedido, prestacaoDeContas, fisicoFinanceiroDaPrestacao, conferenciaDaPrestacao, fluxoDeRecebimento, custosMensais, recebimentosMensais, fluxoDeCaixaDaObra, obraDoEmpreendimento, resumoPorModulo, CP_COLUNAS_POR_MODULO, CP_FAIXAS_RECEB, prestacaoMensalDosModulos, cpDatasDosModulos, cpPercentualRealizado, contratosFirmes, cpPeriodoDireto, cpMarcosDoRecebimento, cpLinhasDosMarcos, cpMarcosManuais, cpMudarMarco, cpMoverMarco, contaNoRealizado, cpMarcosColidem, linhasDaBase, filtrarBase, tabelaDaBase, planilhaDaBase, proximoNumeroDePapel, numerarPapeisDasPagas, completarBase, linhasDaPlanilhaDaObra, cpDiaDoIdImportado, cpCarimboDeEntrada, resumoDaPrestacaoParaInvestidor, cpNotasParaInvestidor, textoDaCelula, alinhamentoDaCelula, filtrarPorColunas, valoresDaColuna, linhasDoEscritorio, linhasParaExportar, BASE_COLUNAS_ESCRITORIO, BASE_RELATORIO_ESCRITORIO,
            CP_MAX_REGISTROS,
            recalibrarContasDoPedido, previaDatasDoPedido, numerarPedidosAntigos, numerarContas, proximaReferencia, cpMedicaoEmUmaData,
            ajustarValores, ajustesDeValorDoContrato, totalDaRecalibragem, conciliarValorDaConta,
@@ -4043,6 +4043,27 @@ teste("gestão de obra: data do 1º pagamento escolhida; demais todo dia 05 ou a
   assert.deepStrictEqual(v({ ...c, ajustesVencimento: undefined, diaVencimento: "", primeiraParcelaEm: "2026-12-31" }), ["2026-12-31", "2027-01-31", "2027-02-28", "2027-03-31", "2027-04-30"]);
   // 1º pagamento no dia da assinatura: "PIX na assinatura"
   assert.ok(/PIX na assinatura$/.test(modulo.contasDoContrato({ ...c, ajustesVencimento: undefined, primeiraParcelaEm: "2026-12-07" })[0].descricao));
+});
+
+teste("cliente informa o pagamento da parcela do escritório: não é baixa, fica na regravação, e o escritório baixa depois", () => {
+  const c = { ...modulo.contratoVazio("gerenciamentoObra", "c1", "o1", "gestaoObra"), id: "ct1", valor: 32500, parcelas: 5, periodicidade: "mensais", diaVencimento: 5,
+    dataAssinatura: "2026-12-07", meioPrimeiraParcela: "pix", primeiraNaAssinatura: true, meioPagamento: "boleto", prestadorId: "__escritorio__", obraId: "o1" };
+  const contas = modulo.contasDoContrato(c);
+  const comp = { url: "https://x/c.pdf", nome: "comprovante.pdf" };
+  const inf = modulo.contaComPagamentoInformado(contas[0], { data: "2026-12-07", valor: 6500, comprovante: comp }, "Cliente", "2026-12-07T15:00:00.000Z");
+  assert.strictEqual(inf.pago, contas[0].pago);
+  assert.deepStrictEqual([inf.pagamentoInformado.data, inf.pagamentoInformado.valor, inf.pagamentoInformado.por, inf.comprovante.nome], ["2026-12-07", 6500, "Cliente", "comprovante.pdf"]);
+  assert.strictEqual(modulo.registrosDaConta(inf).slice(-1)[0].ato, "informado");
+  // o contrato regravado não leva o aviso embora
+  const re = modulo.sincronizarContasDoContrato([inf, ...contas.slice(1)], c);
+  const p1 = re.find((x) => x.id === inf.id);
+  assert.ok(p1.pagamentoInformado && p1.comprovante && !p1.pago);
+  // retirar o aviso
+  const sem = modulo.contaSemPagamentoInformado(inf, "Cliente", "2026-12-07T16:00:00.000Z");
+  assert.ok(!sem.pagamentoInformado && !sem.comprovante && modulo.registrosDaConta(sem).slice(-1)[0].ato === "informeRetirado");
+  // o escritório baixa: fica paga, com o comprovante do cliente
+  const paga = modulo.contaPaga(inf, { pagoEm: "2026-12-07", valorPago: 6500, comprovante: inf.comprovante }, "Escritório", "2026-12-08T10:00:00.000Z");
+  assert.ok(paga.pago && paga.comprovante.nome === "comprovante.pdf");
 });
 
 teste("boletos lidos casam com as parcelas pelo valor e pelo vencimento", () => {

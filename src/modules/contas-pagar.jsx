@@ -541,6 +541,8 @@ function sincronizarContasDoContrato(contas, contrato) {
       // a linha digitável do boleto anexado (o cliente copia por ela)
       ...(anterior.boletoDados ? { boletoDados: anterior.boletoDados } : {}),
       ...(anterior.comprovante ? { comprovante: anterior.comprovante } : {}),
+      // o "já paguei" do cliente, à espera da baixa do escritório
+      ...(anterior.pagamentoInformado ? { pagamentoInformado: anterior.pagamentoInformado } : {}),
       ...(anterior.doc ? { doc: anterior.doc } : {}),
       ...(anterior.chaveNota ? { chaveNota: anterior.chaveNota } : {}),
       ...(anterior.idTransacao ? { idTransacao: anterior.idTransacao } : {}) };
@@ -1947,6 +1949,8 @@ const CP_ATOS = {
   entrega: "Entrega conferida (foto anexada)",
   comprovanteRemovido: "Comprovante removido",
   recalibrada: "Datas recalibradas",
+  informado: "Pagamento informado pelo cliente",
+  informeRetirado: "Aviso de pagamento retirado",
 };
 // Teto por conta: o histórico é para consultar, não para virar arquivo. O
 // que se corta é o começo, porque o que interessa é sempre o que houve por
@@ -2027,6 +2031,29 @@ function contaPaga(conta, dados, quem, agoraIso) {
   if (mudouAnexo && depois) nova = registrarAto(nova, depois.tipo === "nota" ? "nota" : "comprovante", quem, agora, depois.nome || "");
   if (mudouAnexo && !depois && antes) nova = registrarAto(nova, "comprovanteRemovido", quem, agora);
   return nova;
+}
+
+// O cliente informa que pagou a parcela do escritório (PIX ou boleto), com o
+// comprovante. Não é baixa: a conta segue em aberto até o escritório
+// conferir o recebimento e registrar o pagamento. O comprovante vai também
+// para a conta, para já aparecer no "Registrar pagamento" do escritório.
+function contaComPagamentoInformado(conta, dados, quem, agoraIso) {
+  const c = conta || {};
+  const d = dados || {};
+  const agora = agoraIso || new Date().toISOString();
+  const comprovante = d.comprovante || null;
+  const nova = { ...c, pagamentoInformado: { data: d.data || "", valor: Math.round((Number(d.valor) || Number(c.valor) || 0) * 100) / 100,
+    por: String(quem || "").trim(), em: agora, ...(comprovante ? { comprovante } : {}) },
+    ...(comprovante ? { comprovante } : {}) };
+  return registrarAto(nova, "informado", quem, agora, comprovante ? comprovante.nome || "" : "");
+}
+function contaSemPagamentoInformado(conta, quem, agoraIso) {
+  const { pagamentoInformado, ...c } = conta || {};
+  if (!pagamentoInformado) return c;
+  // o comprovante que veio com o aviso sai junto (a conta continua em aberto)
+  const ci = pagamentoInformado.comprovante;
+  if (ci && c.comprovante && (c.comprovante.url === ci.url)) delete c.comprovante;
+  return registrarAto(c, "informeRetirado", quem, agoraIso || new Date().toISOString());
 }
 
 // Desfazer. O comprovante fica: ele é do pagamento que houve, e apagá-lo
