@@ -60488,9 +60488,54 @@ function PrestadoresPLView({ itens, contasPagar, isMobile, fmtBRL }) {
 // O caminho real de pagar é copiar a chave aqui e colar no aplicativo do
 // banco. Um clique, e a confirmação some sozinha — se ficasse, o próximo
 // pagamento começaria dizendo "copiado" sem ninguém ter copiado nada.
+// Uma linha só, para a parcela em aberto: "PIX · CNPJ 00.000…  [Copiar]" ou
+// "Boleto 40390.00007 …  [Copiar] [PDF]". Fica abaixo da parcela sem abrir o
+// detalhe e sem ocupar o espaço de um cartão.
+function LinhaParaPagar({ rotulo, valor, anexo, isMobile }) {
+  const [copiado, setCopiado] = useState(false);
+  const [erro, setErro] = useState("");
+  const copiar = (e) => {
+    e.stopPropagation(); setErro("");
+    if (typeof navigator !== "undefined" && navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(valor).then(() => { setCopiado(true); setTimeout(() => setCopiado(false), 2200); }, () => setErro("O navegador não deixou copiar."));
+    } else setErro("O navegador não deixou copiar.");
+  };
+  const mini = { display: "inline-flex", alignItems: "center", gap: 4, background: "#fff", border: "1px solid rgba(38,36,33,0.16)", borderRadius: 7,
+    padding: isMobile ? "5px 9px" : "3px 8px", cursor: "pointer", fontFamily: "inherit", fontSize: 11.5, color: "#111827", fontWeight: 600, whiteSpace: "nowrap" };
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 12, color: "#111827", minWidth: 0 }}>
+      <span style={{ fontSize: 10.5, color: "#6b7280", fontWeight: 600, textTransform: "uppercase", letterSpacing: 0.4, whiteSpace: "nowrap" }}>{rotulo}</span>
+      {valor ? <span data-vk-linha-valor="1" style={{ minWidth: 0, wordBreak: "break-all", fontVariantNumeric: "tabular-nums" }}>{valor}</span> : null}
+      <span style={{ display: "inline-flex", gap: 6 }}>
+        {valor ? <button type="button" onClick={copiar} style={{ ...mini, color: copiado ? "#15803d" : "#111827" }}>{copiado ? "Copiado" : "Copiar"}</button> : null}
+        {anexo ? <BotaoBaixarBoleto anexo={anexo} compacto estilo={mini} /> : null}
+      </span>
+      {erro && <span style={{ fontSize: 11, color: "#dc2626" }}>{erro}</span>}
+    </div>
+  );
+}
+// PIX (chave) e boleto (linha digitável + PDF) da parcela: na linha das
+// contas e no "Registrar pagamento"
+function dadosParaPagar(c) {
+  const pix = c && c.meio === "pix" && c.pixChave && typeof pixDoPagamento === "function" ? pixDoPagamento(c, null) : null;
+  const linha = c && c.boletoDados && c.boletoDados.linhaDigitavel ? c.boletoDados.linhaDigitavel : "";
+  const pdf = c ? anexosDaTransacao(c).filter((a) => a && a.tipo === "boleto" && a.url).pop() : null;
+  return { pix: pix && pix.tem ? pix : null, linha, pdf: pdf || null };
+}
+function temComoPagar(c) { const d = dadosParaPagar(c); return !!(d.pix || d.linha || d.pdf); }
+function ComoPagarParcela({ conta, isMobile }) {
+  const d = dadosParaPagar(conta);
+  if (!d.pix && !d.linha && !d.pdf) return null;
+  return (
+    <div style={{ display: "grid", gap: 4, minWidth: 0 }}>
+      {d.pix && <div data-vk-conta-pix="1"><LinhaParaPagar rotulo={d.pix.rotulo || "PIX"} valor={d.pix.valor} isMobile={isMobile} /></div>}
+      {(d.linha || d.pdf) && <div data-vk-conta-boleto="1"><LinhaParaPagar rotulo="Boleto" valor={d.linha} anexo={d.pdf} isMobile={isMobile} /></div>}
+    </div>
+  );
+}
 // O PDF do boleto anexado à parcela, para quem não consegue pagar pela linha
 // copiada: abre no visor do VICKE, que baixa com o nome certo.
-function BotaoBaixarBoleto({ anexo }) {
+function BotaoBaixarBoleto({ anexo, compacto, estilo }) {
   const [vendo, setVendo] = useState(false);
   if (!anexo || !anexo.url) return null;
   return (
@@ -60498,12 +60543,13 @@ function BotaoBaixarBoleto({ anexo }) {
       {vendo && typeof VisorProposta === "function" && <VisorProposta anexo={anexo} aoFechar={() => setVendo(false)} />}
       <button type="button" data-vk-conta-boleto-pdf="1"
         onClick={(e) => { e.stopPropagation(); if (typeof VisorProposta === "function") setVendo(true); else window.open(anexo.url, "_blank", "noopener"); }}
-        style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "#fff", border: "1.5px solid rgba(38,36,33,0.16)", borderRadius: 10,
+        title="Baixar PDF do boleto"
+        style={compacto && estilo ? estilo : { display: "inline-flex", alignItems: "center", gap: 6, background: "#fff", border: "1.5px solid rgba(38,36,33,0.16)", borderRadius: 10,
           padding: "7px 12px", cursor: "pointer", fontFamily: "inherit", fontSize: 12.5, color: "#111827", fontWeight: 600, marginTop: 6 }}>
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" />
         </svg>
-        Baixar PDF do boleto
+        {compacto ? "PDF" : "Baixar PDF do boleto"}
       </button>
     </>
   );
@@ -64491,6 +64537,11 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
                   ? `${rotuloDoPedido(formPagamento.pedido).trim()} · ${formPagamento.pedido.favorecido || "Fornecedor"} · ${formPagamento.pedido.contas.length} itens`
                   : tituloConta(formPagamento.conta)}
               </div>
+              {formPagamento.conta && temComoPagar(formPagamento.conta) && (
+                <div data-vk-pagamento-como="1" style={{ marginTop: -4, marginBottom: 14, padding: "8px 10px", background: "#fafafa", border: "1px solid rgba(38,36,33,0.10)", borderRadius: 10 }}>
+                  <ComoPagarParcela conta={formPagamento.conta} isMobile={isMobile} />
+                </div>
+              )}
               <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr", gap: 12 }}>
                 <div>
                   <label style={C.label}>Data de contabilização</label>
@@ -65176,19 +65227,9 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
                               ) : <div />}
                               {/* como pagar a parcela, à vista na linha (gestão: 1ª no PIX,
                                   demais por boleto) — o cliente copia sem abrir o detalhe */}
-                              {!c.pago && ((c.meio === "pix" && c.pixChave && typeof pixDoPagamento === "function") || (c.boletoDados && c.boletoDados.linhaDigitavel)
-                                || anexosDaTransacao(c).some(a => a && a.tipo === "boleto" && a.url)) && (
-                                <div data-vk-mantem-mes="1" onClick={e => e.stopPropagation()} style={{ gridColumn: "1 / -1", minWidth: 0, maxWidth: 620, marginRight: isMobile ? -29 : 0 }}>
-                                  {c.meio === "pix" && c.pixChave && typeof pixDoPagamento === "function" && (
-                                    <div data-vk-conta-pix="1"><BotaoCopiarPix semMargem pix={pixDoPagamento(c, null)} /></div>
-                                  )}
-                                  {c.boletoDados && c.boletoDados.linhaDigitavel && (
-                                    <div data-vk-conta-boleto="1">
-                                      <BotaoCopiarPix semMargem pix={{ tem: true, inteiro: true, valor: c.boletoDados.linhaDigitavel, rotulo: "Boleto · linha digitável",
-                                        beneficiario: [c.boletoDados.valor ? fmtMoedaCtr(c.boletoDados.valor) : "", c.boletoDados.vencimento ? `vence ${dataBR(c.boletoDados.vencimento)}` : ""].filter(Boolean).join(" · ") }} />
-                                    </div>
-                                  )}
-                                  {(() => { const pdf = anexosDaTransacao(c).filter(a => a && a.tipo === "boleto" && a.url).pop(); return pdf ? <BotaoBaixarBoleto anexo={pdf} /> : null; })()}
+                              {!c.pago && temComoPagar(c) && (
+                                <div data-vk-mantem-mes="1" onClick={e => e.stopPropagation()} style={{ gridColumn: "1 / -1", minWidth: 0, marginTop: -4, marginRight: isMobile ? -29 : 0 }}>
+                                  <ComoPagarParcela conta={c} isMobile={isMobile} />
                                 </div>
                               )}
                             </div>
