@@ -11,6 +11,8 @@ const SP_ABAS = [
   { k: "orcamento", rotulo: "Orçamento" },
   { k: "imoveis", rotulo: "Imóveis" },
   { k: "contrato", rotulo: "Contrato" },
+  // os desenhos do Projetar ligados a este serviço (teste-projeto.jsx)
+  { k: "desenho", rotulo: "Desenho" },
 ];
 
 // ── Módulo do serviço: parte pura ──────────────────────────────
@@ -70,6 +72,8 @@ function ServicoDoProjeto({ orc, cliente, data, save, isMobile, onVoltar, onAbri
     || ((docAtual && docAtual.itens) || []).some((i) => i && (i.servico || i.modelo))
     || (typeof dcModeloSugerido === "function" && typeof dcTextosDoServico === "function" && dcModeloSugerido(dcTextosDoServico(orc))));
   const temEspaco = typeof EspacoDosImoveis === "function" || typeof DocumentacaoDoServico === "function";
+  // o Projetar só aparece para a empresa piloto (TpProjetosDoCliente devolve nada nas outras)
+  const temDesenho = typeof TpProjetosDoCliente === "function" && typeof tpEmpresaAtual === "function" && typeof TP_EMPRESA_PILOTO !== "undefined" && tpEmpresaAtual() === TP_EMPRESA_PILOTO;
   const ct = orc.contrato || null;
   const esc = (data && data.escritorio) || {};
   const quemAssina = ct && typeof assinanteDoEscritorio === "function" ? assinanteDoEscritorio(esc, ct.assinante) : null;
@@ -123,7 +127,7 @@ function ServicoDoProjeto({ orc, cliente, data, save, isMobile, onVoltar, onAbri
 
         {/* abas do serviço (novas partes entram em SP_ABAS) */}
         <div role="tablist" style={{ display: "flex", gap: 6, borderBottom: "1px solid #e5e7eb", overflowX: "auto" }}>
-          {SP_ABAS.filter((a) => a.k !== "imoveis" || temEspaco).map((a) => (
+          {SP_ABAS.filter((a) => (a.k !== "imoveis" || temEspaco) && (a.k !== "desenho" || temDesenho)).map((a) => (
             <button key={a.k} role="tab" aria-selected={aba === a.k} data-vk-servico-aba={a.k} onClick={() => setAba(a.k)}
               style={{ background: "none", border: "none", borderBottom: `2px solid ${aba === a.k ? azul : "transparent"}`, color: aba === a.k ? azul : "#4b5563",
                 fontWeight: aba === a.k ? 700 : 500, fontSize: isMobile ? 13 : 13.5, padding: isMobile ? "8px 8px" : "8px 12px", cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap", marginBottom: -1 }}>
@@ -198,6 +202,10 @@ function ServicoDoProjeto({ orc, cliente, data, save, isMobile, onVoltar, onAbri
           <button type="button" data-vk-servico-detalhado="1" onClick={() => { if (detalhado) setVersaoEspaco((v) => v + 1); setDetalhado((v) => !v); }}
             style={{ background: "none", border: "none", padding: 0, color: "#6b7280", fontSize: 12, cursor: "pointer", fontFamily: "inherit", textDecoration: "underline", justifySelf: "start" }}>
             {detalhado ? "Voltar ao espaço simplificado" : "Abrir checklist e ficha completos"}</button>
+        )}
+
+        {aba === "desenho" && temDesenho && cliente && (
+          <div data-vk-servico-desenho="1"><TpProjetosDoCliente key={orc.id} cliente={cliente} data={data} save={save} servico={orc} /></div>
         )}
 
         {aba === "contrato" && (
