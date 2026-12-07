@@ -7150,9 +7150,12 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
                       {contrato.numeroContrato ? <span style={{ color: "#4b5563", fontWeight: 500 }}>{`Contrato ${contrato.numeroContrato} · `}</span> : null}
                       {contrato.nomeContratado}
                     </div>
-                    <div style={{ fontSize: 11, color: "#4b5563", marginTop: 4, display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <div style={{ fontSize: 11, color: "#4b5563", marginTop: 6, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                      {/* o tipo do contrato em destaque — a gestão de obra, do escritório, em azul */}
+                      {ehGestao(contrato)
+                        ? <span data-vk-contrato-tipo="gestao" style={{ fontSize: 11.5, fontWeight: 700, color: AZUL_VK, background: "#eef5ff", border: "1px solid rgba(4,116,244,0.30)", borderRadius: 999, padding: "2px 10px", letterSpacing: 0.2 }}>Gestão de Obra</span>
+                        : tipoProfissional(contrato.tipoProfissional) && <span data-vk-contrato-tipo="1" style={{ fontSize: 11.5, fontWeight: 600, color: "#374151", background: "#f3f4f6", border: "1px solid rgba(38,36,33,0.12)", borderRadius: 999, padding: "2px 10px" }}>{tipoProfissional(contrato.tipoProfissional).nome}</span>}
                       <span style={{ fontSize: 12, color: "#111827", fontWeight: 600 }}>{sts.label}</span>
-                      {tipoProfissional(contrato.tipoProfissional) && <span>{tipoProfissional(contrato.tipoProfissional).nome}</span>}
                       {contrato.valor && <span>R$ {parseFloat(contrato.valor).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>}
                       {contrato.dataVencimento && <span>Vence: {new Date(contrato.dataVencimento).toLocaleDateString("pt-BR")}</span>}
                     </div>
@@ -7196,7 +7199,7 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
                             }}>{existente ? "Ver cotação" : "Abrir cotação"}</button>
                         );
                       })()}
-                      {podeContratar && <button onClick={() => { if (contrato.gerado) { setContratoSalvoEm(0); setContratoGerando(contrato); setView("gerarContrato"); } else setFormContrato(contrato); }} style={{ ...C.btnSec, fontSize: 12, padding: "6px 12px" }}>Editar</button>}
+                      {podeContratar && !(ehGestao(contrato) && !perm.podeGerenciarObra) && <button onClick={() => { if (contrato.gerado) { setContratoSalvoEm(0); setContratoGerando(contrato); setView("gerarContrato"); } else setFormContrato(contrato); }} style={{ ...C.btnSec, fontSize: 12, padding: "6px 12px" }}>Editar</button>}
                       {perm.podeGerenciarObra && <button onClick={() => { dialogo.confirmar({ titulo: "Remover contrato?", mensagem: "Esta ação não pode ser desfeita.", confirmar: "Remover", destrutivo: true }).then(ok => { if (ok) {
                         const restantes = contratos.filter(c => c.id !== contrato.id);
                         save({ ...data,
@@ -7215,12 +7218,13 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
 
         {gestaoAberta && typeof ModalContratoDeGestao === "function" && (
           <ModalContratoDeGestao contrato={gestaoAberta} obra={obraAtual || obraSelecionada} data={data} isMobile={isMobile}
-            aoGravarContrato={gravarContratoDeGestao} onClose={() => setGestaoAberta(null)} />
+            aoGravarContrato={gravarContratoDeGestao} onClose={() => setGestaoAberta(null)} somenteLeitura={!perm.podeGerenciarObra} />
         )}
         {podeContratar && (
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 12 }}>
-            <button data-vk-gestao-obra="1" style={{ ...C.btn, flex: 1, minWidth: 200, background: AZUL_VK }} onClick={abrirGestao}>
-              {contratosDaObra.some(ehGestao) ? "Gestão de Obra · abrir o contrato" : "Gestão de Obra"}</button>
+            {/* o contrato de gestão é do escritório: o cliente só abre e imprime (em "Abrir") */}
+            {perm.podeGerenciarObra && <button data-vk-gestao-obra="1" style={{ ...C.btn, flex: 1, minWidth: 200, background: AZUL_VK }} onClick={abrirGestao}>
+              {contratosDaObra.some(ehGestao) ? "Gestão de Obra · abrir o contrato" : "Gestão de Obra"}</button>}
             <button style={{ ...C.btn, flex: 1, minWidth: 200 }} onClick={() => { setContratoSalvoEm(0); setContratoGerando(contratoVazio("empreitadaMaoDeObra", cliente.id, obraSelecionada.id, "")); setView("gerarContrato"); }}>📄 Gerar contrato</button>
             <button style={{ ...C.btnSec, flex: 1, minWidth: 160 }} onClick={() => { setFormContrato({ id: uid(), clienteId: cliente.id, obraId: obraSelecionada.id, nomeContratado: "", descricaoServico: "", valor: "", dataAssinatura: "", dataVencimento: "", status: "ativo", observacoes: "" }); setView("formContrato"); }}>+ Só registrar contrato</button>
           </div>

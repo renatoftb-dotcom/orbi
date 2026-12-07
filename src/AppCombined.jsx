@@ -65746,9 +65746,12 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
                       {contrato.numeroContrato ? <span style={{ color: "#4b5563", fontWeight: 500 }}>{`Contrato ${contrato.numeroContrato} · `}</span> : null}
                       {contrato.nomeContratado}
                     </div>
-                    <div style={{ fontSize: 11, color: "#4b5563", marginTop: 4, display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <div style={{ fontSize: 11, color: "#4b5563", marginTop: 6, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                      {/* o tipo do contrato em destaque — a gestão de obra, do escritório, em azul */}
+                      {ehGestao(contrato)
+                        ? <span data-vk-contrato-tipo="gestao" style={{ fontSize: 11.5, fontWeight: 700, color: AZUL_VK, background: "#eef5ff", border: "1px solid rgba(4,116,244,0.30)", borderRadius: 999, padding: "2px 10px", letterSpacing: 0.2 }}>Gestão de Obra</span>
+                        : tipoProfissional(contrato.tipoProfissional) && <span data-vk-contrato-tipo="1" style={{ fontSize: 11.5, fontWeight: 600, color: "#374151", background: "#f3f4f6", border: "1px solid rgba(38,36,33,0.12)", borderRadius: 999, padding: "2px 10px" }}>{tipoProfissional(contrato.tipoProfissional).nome}</span>}
                       <span style={{ fontSize: 12, color: "#111827", fontWeight: 600 }}>{sts.label}</span>
-                      {tipoProfissional(contrato.tipoProfissional) && <span>{tipoProfissional(contrato.tipoProfissional).nome}</span>}
                       {contrato.valor && <span>R$ {parseFloat(contrato.valor).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>}
                       {contrato.dataVencimento && <span>Vence: {new Date(contrato.dataVencimento).toLocaleDateString("pt-BR")}</span>}
                     </div>
@@ -65792,7 +65795,7 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
                             }}>{existente ? "Ver cotação" : "Abrir cotação"}</button>
                         );
                       })()}
-                      {podeContratar && <button onClick={() => { if (contrato.gerado) { setContratoSalvoEm(0); setContratoGerando(contrato); setView("gerarContrato"); } else setFormContrato(contrato); }} style={{ ...C.btnSec, fontSize: 12, padding: "6px 12px" }}>Editar</button>}
+                      {podeContratar && !(ehGestao(contrato) && !perm.podeGerenciarObra) && <button onClick={() => { if (contrato.gerado) { setContratoSalvoEm(0); setContratoGerando(contrato); setView("gerarContrato"); } else setFormContrato(contrato); }} style={{ ...C.btnSec, fontSize: 12, padding: "6px 12px" }}>Editar</button>}
                       {perm.podeGerenciarObra && <button onClick={() => { dialogo.confirmar({ titulo: "Remover contrato?", mensagem: "Esta ação não pode ser desfeita.", confirmar: "Remover", destrutivo: true }).then(ok => { if (ok) {
                         const restantes = contratos.filter(c => c.id !== contrato.id);
                         save({ ...data,
@@ -65811,12 +65814,13 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
 
         {gestaoAberta && typeof ModalContratoDeGestao === "function" && (
           <ModalContratoDeGestao contrato={gestaoAberta} obra={obraAtual || obraSelecionada} data={data} isMobile={isMobile}
-            aoGravarContrato={gravarContratoDeGestao} onClose={() => setGestaoAberta(null)} />
+            aoGravarContrato={gravarContratoDeGestao} onClose={() => setGestaoAberta(null)} somenteLeitura={!perm.podeGerenciarObra} />
         )}
         {podeContratar && (
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 12 }}>
-            <button data-vk-gestao-obra="1" style={{ ...C.btn, flex: 1, minWidth: 200, background: AZUL_VK }} onClick={abrirGestao}>
-              {contratosDaObra.some(ehGestao) ? "Gestão de Obra · abrir o contrato" : "Gestão de Obra"}</button>
+            {/* o contrato de gestão é do escritório: o cliente só abre e imprime (em "Abrir") */}
+            {perm.podeGerenciarObra && <button data-vk-gestao-obra="1" style={{ ...C.btn, flex: 1, minWidth: 200, background: AZUL_VK }} onClick={abrirGestao}>
+              {contratosDaObra.some(ehGestao) ? "Gestão de Obra · abrir o contrato" : "Gestão de Obra"}</button>}
             <button style={{ ...C.btn, flex: 1, minWidth: 200 }} onClick={() => { setContratoSalvoEm(0); setContratoGerando(contratoVazio("empreitadaMaoDeObra", cliente.id, obraSelecionada.id, "")); setView("gerarContrato"); }}>📄 Gerar contrato</button>
             <button style={{ ...C.btnSec, flex: 1, minWidth: 160 }} onClick={() => { setFormContrato({ id: uid(), clienteId: cliente.id, obraId: obraSelecionada.id, nomeContratado: "", descricaoServico: "", valor: "", dataAssinatura: "", dataVencimento: "", status: "ativo", observacoes: "" }); setView("formContrato"); }}>+ Só registrar contrato</button>
           </div>
@@ -76174,7 +76178,7 @@ function cpHojeIso() {
 // do contrato no orçamento (para reabrir igual); sem ele, só mostra.
 // montar/titulo/opcoesExtras: o mesmo painel (condições com a IA, versões,
 // PDF e Word) serve a outros contratos — o de gestão de obra, por exemplo
-function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile, iniciarAlteracao, montar, titulo, opcoesExtras, avisos, abrirAjustes }) {
+function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile, iniciarAlteracao, montar, titulo, opcoesExtras, avisos, abrirAjustes, somenteLeitura }) {
   const cliente = ((data && data.clientes) || []).find((c) => c && c.id === (orc && orc.clienteId)) || null;
   const escritorio = (data && data.escritorio) || {};
   const [dataAss, setDataAss] = useState(() => cpTexto(orc && orc.contrato && orc.contrato.data) || cpHojeIso());
@@ -76193,9 +76197,11 @@ function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile, inici
   const podeAlterar = typeof aoGuardar === "function" && !!ctAtual.geradoEm;
   const [alterando, setAlterando] = useState(() => !!iniciarAlteracao && typeof aoGuardar === "function" && !!(orc && orc.contrato && orc.contrato.geradoEm));
   const versionadoRef = useRef(false);
-  const [verVersao, setVerVersao] = useState(0);   // 0 = a atual
+  // só leitura (o cliente): vê a versão que recebeu — com a atual ainda em
+  // alteração no escritório, é a anterior, a que foi gerada
+  const [verVersao, setVerVersao] = useState(() => (somenteLeitura && ctAtual.pendenteGerar && versoes.length ? versoes[versoes.length - 1].versao : 0));   // 0 = a atual
   const [editando, setEditando] = useState(null);  // { id, texto }
-  const [painel, setPainel] = useState(() => !!iniciarAlteracao || !!abrirAjustes);
+  const [painel, setPainel] = useState(() => !somenteLeitura && (!!iniciarAlteracao || !!abrirAjustes));
   // conversa com a IA: [{ autor: "voce", texto } | { autor: "ia", mensagem, observacoes, propostas } | { autor: "ia", erro }]
   const [conversa, setConversa] = useState([]);
   const [entrada, setEntrada] = useState("");
@@ -76259,7 +76265,7 @@ function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile, inici
     const atual = { data: dataAss, assinante: cpTexto(assinante), testemunhas };
     const antes = escolhasRef.current;
     escolhasRef.current = atual;
-    if (!antes || typeof aoGuardar !== "function" || !orcRef.current) return;
+    if (!antes || somenteLeitura || typeof aoGuardar !== "function" || !orcRef.current) return;
     if (antes.data === atual.data && antes.assinante === atual.assinante && antes.testemunhas === atual.testemunhas) return;
     const o = orcRef.current;
     aoGuardar({ ...o, contrato: { ...(o.contrato || {}), data: atual.data, assinante: atual.assinante || (o.contrato && o.contrato.assinante) || "", testemunhas: atual.testemunhas } });
@@ -76283,7 +76289,7 @@ function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile, inici
   }, []);
   // a data escolhida fica no orçamento (e a primeira geração também)
   const guardar = (extra) => {
-    if (typeof aoGuardar !== "function" || !orc) return;
+    if (somenteLeitura || typeof aoGuardar !== "function" || !orc) return;
     const atual = orc.contrato || {};
     // gerado de novo depois de revisar o fechamento: deixa de estar desatualizado
     const novo = { ...atual, numero: dBase.numeroContrato, data: dataAss, assinante: d.assinanteId || "", testemunhas,
@@ -76329,11 +76335,11 @@ function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile, inici
               <div style={{ fontSize: 11.5, color: "#6b7280", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                 {[orc && orc.id, cliente && cliente.nome].filter(Boolean).join(" · ")}</div>
             </div>
-            <button type="button" data-vk-contrato-pdf="1" style={btnP} onClick={gerarPdf}>Gerar PDF</button>
+            <button type="button" data-vk-contrato-pdf="1" style={btnP} onClick={gerarPdf}>{somenteLeitura ? "PDF / Imprimir" : "Gerar PDF"}</button>
             <button type="button" data-vk-contrato-word="1" style={btn} disabled={gerandoWord} onClick={gerarWord}>{gerandoWord ? "Gerando…" : "Word"}</button>
             <button type="button" data-vk-contrato-fechar="1" style={btn} onClick={fechar}>Fechar</button>
           </div>
-          <div data-vk-contrato-opcoes="1" style={{ display: "flex", alignItems: "center", gap: isMobile ? 10 : 16, flexWrap: "wrap", marginTop: 8, fontSize: 12, color: "#4b5563" }}>
+          {!somenteLeitura && <div data-vk-contrato-opcoes="1" style={{ display: "flex", alignItems: "center", gap: isMobile ? 10 : 16, flexWrap: "wrap", marginTop: 8, fontSize: 12, color: "#4b5563" }}>
             {assinantes.length > 0 && (
               <label style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, maxWidth: "100%" }}>
                 <span style={{ whiteSpace: "nowrap" }}>Assina</span>
@@ -76379,25 +76385,25 @@ function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile, inici
                 style={{ background: "none", border: "none", padding: 0, color: "#0474f4", fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>
                 {painel ? "Fechar ajustes" : `Ajustar com a IA${condicoes.length ? ` (${condicoes.length})` : ""}`}</button>
             )}
-          </div>
-          {antiga && (
+          </div>}
+          {antiga && !somenteLeitura && (
             <div data-vk-contrato-vendo-versao="1" style={{ fontSize: 12, color: "#1e40af", background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 8, padding: "7px 10px", marginTop: 10, lineHeight: 1.5 }}>
               Você está vendo a versão {antiga.versao}, como foi gerada{antiga.geradoEm ? ` em ${cpDataBR(String(antiga.geradoEm).slice(0, 10))}` : ""}. Foi substituída em {cpDataBR(String(antiga.substituidaEm || "").slice(0, 10))}{antiga.motivo ? ` — pedido: “${antiga.motivo}”` : ""}.{" "}
               <button type="button" onClick={() => setVerVersao(0)} style={{ ...LINK_CT, fontSize: 12 }}>Voltar para a atual</button>
             </div>
           )}
-          {!antiga && ctAtual.pendenteGerar && (
+          {!antiga && !somenteLeitura && ctAtual.pendenteGerar && (
             <div data-vk-contrato-pendente="1" style={{ fontSize: 12, color: "#4b5563", marginTop: 8 }}>
               Versão {versaoAtual} alterada — gere o PDF ou o Word para enviar ao cliente.</div>
           )}
-          {!antiga && avisos}
-          {!antiga && faltas.length > 0 && (
+          {!antiga && !somenteLeitura && avisos}
+          {!antiga && !somenteLeitura && faltas.length > 0 && (
             <div data-vk-contrato-faltas="1" style={{ fontSize: 12, color: "#b45309", marginTop: 10, lineHeight: 1.5 }}>
               Para o contrato sair completo, falta preencher — {faltas.join(" · ")}. Os espaços ficam em branco no documento.
             </div>
           )}
         </div>
-        {painel && !antiga && (
+        {painel && !antiga && !somenteLeitura && (
           <div data-vk-noprint="1" data-vk-contrato-condicoes="1" style={{ margin: isMobile ? "12px 16px 0" : "16px 20px 0", border: "1px solid #e5e7eb", borderRadius: 12, padding: 12, background: "#f8fafc", display: "grid", gap: 10 }}>
             {alterando && (
               <div data-vk-contrato-alteracao="1" style={{ display: "flex", gap: 10, alignItems: "flex-start", flexWrap: "wrap", fontSize: 12.5, color: "#1e3a8a", background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 8, padding: "8px 10px", lineHeight: 1.5 }}>
@@ -76522,13 +76528,14 @@ function cgDoRegistro(ct, r) {
     dataAssinatura: x.data || ct.dataAssinatura, assinanteId: x.assinante || "", testemunhas: x.testemunhas !== false,
     pendenteGerar: !!x.pendenteGerar, alteradoEm: x.alteradoEm, motivo: x.motivo };
 }
-function ModalContratoDeGestao({ contrato, obra, data, aoGravarContrato, onClose, isMobile }) {
+function ModalContratoDeGestao({ contrato, obra, data, aoGravarContrato, onClose, isMobile, somenteLeitura }) {
   const [ct, setCt] = useState(contrato);
   const [valor, setValor] = useState(() => (Number(contrato.valor) > 0 ? cpMoeda(contrato.valor) : ""));
   const [parcelas, setParcelas] = useState(() => String(contrato.parcelas || ""));
   const [dia, setDia] = useState(() => String(contrato.diaVencimento || ""));
   const ctRef = useRef(ct); ctRef.current = ct;
-  const gravar = (novo) => { const salvo = aoGravarContrato(novo) || novo; setCt(salvo); return salvo; };
+  // só leitura (o cliente): nada grava
+  const gravar = (novo) => { if (somenteLeitura) return novo; const salvo = aoGravarContrato(novo) || novo; setCt(salvo); return salvo; };
   // mudou o calendário: as datas ajustadas à mão nas parcelas deste contrato saem
   const semAjustes = (c) => {
     const aj = { ...(c.ajustesVencimento || {}) };
@@ -76616,9 +76623,9 @@ function ModalContratoDeGestao({ contrato, obra, data, aoGravarContrato, onClose
     <div data-vk-gestao-sem-valor="1" style={{ fontSize: 12, color: "#b45309", marginTop: 8 }}>Informe o valor da gestão e o número de parcelas: o contrato sai com eles na cláusula de pagamento.</div>
   ) : null;
   return (
-    <ModalContratoDoProjeto orc={orc} data={data} isMobile={isMobile} onClose={onClose} titulo="Contrato de gestão de obra" abrirAjustes={!(contrato.condicoes || []).length}
-      montar={montar} opcoesExtras={opcoes} avisos={avisos}
-      aoGuardar={(o) => gravar(cgDoRegistro(ctRef.current, o && o.contrato))} />
+    <ModalContratoDoProjeto orc={orc} data={data} isMobile={isMobile} onClose={onClose} titulo="Contrato de gestão de obra" abrirAjustes={!somenteLeitura && !(contrato.condicoes || []).length}
+      montar={montar} opcoesExtras={somenteLeitura ? null : opcoes} avisos={somenteLeitura ? null : avisos} somenteLeitura={!!somenteLeitura}
+      aoGuardar={somenteLeitura ? undefined : (o) => gravar(cgDoRegistro(ctRef.current, o && o.contrato))} />
   );
 }
 
