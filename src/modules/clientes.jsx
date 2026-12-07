@@ -6648,7 +6648,7 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
                                   {parcCartao
                                     ? <span title="Fica paga quando a fatura do cartão é fechada no Fechamento do escritório" style={{ fontSize: 11.5, color: "#6b7280", whiteSpace: "nowrap" }}>pela fatura</span>
                                     : <button data-vk-conta-pagar="1" onClick={() => alternarPagamento(c)} style={isMobile ? C.btnLinhaToque : C.btnLinha}>{c.pago ? "Desfazer"
-                                      : perm.isCliente && c.origem === "contrato" && c.prestadorId === "__escritorio__" ? (c.pagamentoInformado ? "Informado" : "Já paguei") : "Pagar"}</button>}
+                                      : perm.isCliente && c.origem === "contrato" && c.prestadorId === "__escritorio__" ? (c.pagamentoInformado ? "Informado" : "Pagar") : "Pagar"}</button>}
                                 </div>
                               ) : <div />}
                               {/* como pagar a parcela, à vista na linha (gestão: 1ª no PIX,
