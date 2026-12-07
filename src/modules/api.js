@@ -341,6 +341,14 @@ const api = {
       return api.ia._ler("/api/ia/ler-cadastro", fd, "dos documentos", aoProgresso);
     },
 
+    // Boletos das parcelas: até 12 arquivos; a IA separa cada boleto e lê a
+    // linha digitável (o servidor confere os dígitos). Volta { boletos: [...] }.
+    lerBoletos: async ({ arquivos }, aoProgresso) => {
+      const fd = new FormData();
+      for (const a of arquivos || []) fd.append("arquivos", a, a.name || "boleto");
+      return api.ia._ler("/api/ia/ler-boletos", fd, "dos boletos", aoProgresso);
+    },
+
     // Papéis da obra (projeto, alvará, memorial, ART/RRT, contrato, print):
     // até 6 arquivos e o texto colado. Volta { obra: {...} } para a tela conferir.
     lerObra: async ({ arquivos, texto }, aoProgresso) => {

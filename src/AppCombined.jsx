@@ -3477,6 +3477,14 @@ const api = {
       return api.ia._ler("/api/ia/ler-cadastro", fd, "dos documentos", aoProgresso);
     },
 
+    // Boletos das parcelas: até 12 arquivos; a IA separa cada boleto e lê a
+    // linha digitável (o servidor confere os dígitos). Volta { boletos: [...] }.
+    lerBoletos: async ({ arquivos }, aoProgresso) => {
+      const fd = new FormData();
+      for (const a of arquivos || []) fd.append("arquivos", a, a.name || "boleto");
+      return api.ia._ler("/api/ia/ler-boletos", fd, "dos boletos", aoProgresso);
+    },
+
     // Papéis da obra (projeto, alvará, memorial, ART/RRT, contrato, print):
     // até 6 arquivos e o texto colado. Volta { obra: {...} } para a tela conferir.
     lerObra: async ({ arquivos, texto }, aoProgresso) => {
@@ -37596,6 +37604,23 @@ function limparAjustes(contrato) {
   return c;
 }
 
+// Boletos lidos (valor, vencimento) → as parcelas em aberto: mesmo valor e
+// vencimento mais próximo (até 20 dias); cada parcela recebe um boleto só.
+// contas: as candidatas (em aberto). Devolve [{ boleto, contaId }].
+function cpCasarBoletos(boletos, contas) {
+  const abertas = (contas || []).filter((c) => c && !c.pago);
+  const usadas = new Set();
+  const dias = (a, b) => (a && b ? Math.abs((Date.parse(a + "T12:00:00Z") - Date.parse(b + "T12:00:00Z")) / 86400000) : 999);
+  const mesmoValor = (a, b) => Math.abs((Number(a) || 0) - (Number(b) || 0)) < 0.01;
+  return (boletos || []).map((b) => {
+    const cands = abertas.filter((c) => !usadas.has(c.id) && mesmoValor(c.valor, b.valor))
+      .map((c) => ({ c, d: dias(c.vencimento, b.vencimento) })).filter((x) => x.d <= 20).sort((x, y) => x.d - y.d);
+    const escolhida = cands[0] ? cands[0].c : null;
+    if (escolhida) usadas.add(escolhida.id);
+    return { boleto: b, contaId: escolhida ? escolhida.id : "" };
+  });
+}
+
 function contasDoContrato(contrato) {
   const c = contrato || {};
   const servico = typeof servicoDoContrato === "function" ? servicoDoContrato(c) : "Serviços";
@@ -37689,6 +37714,8 @@ function sincronizarContasDoContrato(contas, contrato) {
       // do papel) sumiam na primeira regravação — bastava prorrogar outra
       // parcela do mesmo contrato.
       ...(anterior.anexos ? { anexos: anterior.anexos } : {}),
+      // a linha digitável do boleto anexado (o cliente copia por ela)
+      ...(anterior.boletoDados ? { boletoDados: anterior.boletoDados } : {}),
       ...(anterior.comprovante ? { comprovante: anterior.comprovante } : {}),
       ...(anterior.doc ? { doc: anterior.doc } : {}),
       ...(anterior.chaveNota ? { chaveNota: anterior.chaveNota } : {}),
@@ -44735,6 +44762,164 @@ function BaseDeDados({ obras, clientes, prestadores, insumos, lancamentos, isMob
           </button>
         </div>
       )}
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════
+// Boletos com IA — o escritório solta todos os boletos das parcelas (um PDF
+// com vários, ou vários arquivos); a IA separa cada um e lê a linha
+// digitável; o VICKE casa cada boleto com a parcela (valor e vencimento),
+// anexa só a página daquele boleto e grava a linha digitável na parcela —
+// é ela que o cliente copia para pagar.
+// ═══════════════════════════════════════════════════════════════
+async function cpPaginaDoPdfComoArquivo(file, pagina, nome) {
+  if (typeof window === "undefined" || !window.pdfjsLib) return file;
+  const JsPDF = typeof carregarJsPDF === "function" ? await carregarJsPDF() : (window.jspdf && window.jspdf.jsPDF);
+  if (!JsPDF) return file;
+  const pdf = await window.pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+  if (pdf.numPages <= 1) return file;
+  const pg = await pdf.getPage(Math.min(Math.max(1, pagina || 1), pdf.numPages));
+  const v1 = pg.getViewport({ scale: 1 });
+  const esc = Math.min(4, 2200 / Math.max(v1.width, v1.height));
+  const v = pg.getViewport({ scale: esc });
+  const cv = document.createElement("canvas"); cv.width = Math.round(v.width); cv.height = Math.round(v.height);
+  const ctx = cv.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, cv.width, cv.height);
+  await pg.render({ canvasContext: ctx, viewport: v }).promise;
+  const jpg = await new Promise((ok) => cv.toBlob((b) => ok(b), "image/jpeg", 0.88));
+  const doc = new JsPDF({ unit: "pt", format: [v1.width, v1.height], orientation: v1.width > v1.height ? "l" : "p", compress: true });
+  doc.addImage(new Uint8Array(await jpg.arrayBuffer()), "JPEG", 0, 0, v1.width, v1.height);
+  cv.width = 0; cv.height = 0;
+  return new File([doc.output("blob")], nome || file.name, { type: "application/pdf" });
+}
+function BoletosComIA({ contas, isMobile, aoAplicar, aoFechar }) {
+  const [arquivos, setArquivos] = useState([]);
+  const [lendo, setLendo] = useState(null);
+  const [itens, setItens] = useState(null);   // [{ boleto, contaId }]
+  const [erro, setErro] = useState("");
+  const [gravando, setGravando] = useState("");
+  const [arrastando, setArrastando] = useState(false);
+  const inputRef = useRef(null);
+  const abertas = (contas || []).filter((c) => c && !c.pago).sort((a, b) => String(a.vencimento || "").localeCompare(String(b.vencimento || "")));
+  const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const br = (iso) => (/^\d{4}-\d{2}-\d{2}$/.test(iso || "") ? iso.split("-").reverse().join("/") : "—");
+  const rotuloConta = (c) => `${typeof tituloCurtoConta === "function" ? tituloCurtoConta(c) : c.descricao} · ${br(c.vencimento)} · ${brl(c.valor)}`;
+  const juntar = async (lista) => {
+    let novos = Array.from(lista || []).filter(Boolean);
+    if (!novos.length) return;
+    setErro(""); setItens(null);
+    const ehPdf = (f) => /pdf$/i.test(f.type || "") || /\.pdf$/i.test(f.name || "");
+    const saida = [];
+    for (const f of novos) {
+      let r = f;
+      if (f.size > 10 * 1024 * 1024 && typeof epReduzirArquivo === "function") { try { r = await epReduzirArquivo(f, true); } catch (e) { r = f; } }
+      if (ehPdf(r) && r.type !== "application/pdf") r = new File([r], r.name, { type: "application/pdf" });
+      saida.push(r);
+    }
+    const ruins = saida.filter((f) => !(/^(application\/pdf|image\/(jpeg|png|webp))$/.test(f.type)) || f.size > 10 * 1024 * 1024);
+    if (ruins.length) setErro(`Não entrou: ${ruins.map((f) => f.name).join(", ")}. Use PDF ou imagem de até 10 MB.`);
+    setArquivos((a) => a.concat(saida.filter((f) => ruins.indexOf(f) < 0)).slice(0, 12));
+  };
+  const ler = async () => {
+    if (!arquivos.length || lendo) return;
+    setErro(""); setLendo({ etapa: "ligando" });
+    try {
+      const r = await api.ia.lerBoletos({ arquivos }, (p) => setLendo((x) => (x ? { ...x, etapa: (p && p.etapa) || x.etapa } : x)));
+      const bs = (r && r.boletos) || [];
+      if (!bs.length) setErro("Não achei boleto nos arquivos.");
+      setItens(cpCasarBoletos(bs, abertas));
+    } catch (e) { setErro((e && e.message) || "Não consegui ler os boletos."); }
+    finally { setLendo(null); }
+  };
+  const aplicar = async () => {
+    // o boleto que a parcela já tem (mesma linha) não sobe de novo
+    const jaTem = (x) => { const c = abertas.find((y) => y.id === x.contaId); return !!(c && c.boletoDados && c.boletoDados.linhaDigitavel === x.boleto.linhaDigitavel); };
+    const escolhidos = (itens || []).filter((x) => x.contaId && !jaTem(x));
+    if (!escolhidos.length && (itens || []).some((x) => x.contaId)) { aoFechar(); return; }
+    if (!escolhidos.length || gravando) return;
+    setGravando("Preparando os boletos…"); setErro("");
+    try {
+      const prontos = [];
+      for (let i = 0; i < escolhidos.length; i++) {
+        const { boleto: b, contaId } = escolhidos[i];
+        setGravando(`Anexando ${i + 1} de ${escolhidos.length}…`);
+        const origem = arquivos[(b.arquivo || 1) - 1];
+        if (!origem) continue;
+        const conta = abertas.find((c) => c.id === contaId);
+        const nome = `Boleto ${conta && conta.parcela ? `parcela ${conta.parcela}` : ""} ${br(b.vencimento).replace(/\//g, "-")}.pdf`.replace(/\s+/g, " ");
+        const peca = /pdf$/i.test(origem.type) ? await cpPaginaDoPdfComoArquivo(origem, b.pagina, nome) : origem;
+        const up = await enviarAnexo(peca, "comprovante_pagamento");
+        prontos.push({ contaId, anexo: { ...up, nome: up.nome || nome, tipo: "boleto" },
+          boletoDados: { linhaDigitavel: b.linhaDigitavel, codigoBarras: b.codigoBarras || "", valor: b.valor, vencimento: b.vencimento, confere: !!b.confere, beneficiario: b.beneficiario || "" } });
+      }
+      const r = aoAplicar(prontos);
+      if (r && r.erro) { setErro(r.erro); return; }
+      aoFechar();
+    } catch (e) { setErro((e && e.message) || "Os boletos não subiram. Tente de novo."); }
+    finally { setGravando(""); }
+  };
+  const btn = { background: "#fff", color: "#111827", border: "1px solid rgba(38,36,33,0.18)", borderRadius: 8, height: 34, padding: "0 12px", fontSize: 13, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" };
+  const btnP = { ...btn, background: "#0474f4", color: "#fff", border: "none" };
+  const nCasados = (itens || []).filter((x) => x.contaId).length;
+  return (
+    <div data-vk-boletos-ia="1" style={{ position: "fixed", inset: 0, zIndex: 9999, background: "rgba(17,24,39,0.45)", display: "flex", justifyContent: "center", alignItems: isMobile ? "stretch" : "flex-start", padding: isMobile ? 0 : "24px 16px", overflowY: "auto" }}>
+      <div style={{ background: "#fff", width: "100%", maxWidth: 760, borderRadius: isMobile ? 0 : 14, padding: isMobile ? 16 : 20, fontFamily: "'Inter', system-ui, sans-serif", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 12, alignContent: "start", boxSizing: "border-box", minWidth: 0 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 14, fontWeight: 700, color: "#111827" }}>Boletos das parcelas</div>
+            <div style={{ fontSize: 12, color: "#4b5563", lineHeight: 1.5 }}>Solte aqui todos os boletos (um PDF com vários ou um arquivo por boleto). A IA separa cada um, lê a linha digitável e casa com a parcela pelo valor e pelo vencimento. Você confere antes de anexar.</div>
+          </div>
+          <button type="button" style={btn} onClick={aoFechar} data-vk-boletos-fechar="1">Fechar</button>
+        </div>
+        {!itens && (
+          <div onDragOver={(e) => { e.preventDefault(); setArrastando(true); }} onDragLeave={() => setArrastando(false)}
+            onDrop={(e) => { e.preventDefault(); setArrastando(false); juntar(e.dataTransfer && e.dataTransfer.files); }}
+            onPaste={(e) => { const fs = Array.from((e.clipboardData && e.clipboardData.items) || []).filter((i) => i.kind === "file").map((i) => i.getAsFile()).filter(Boolean); if (fs.length) { e.preventDefault(); juntar(fs); } }}
+            style={{ border: `1.5px dashed ${arrastando ? "#0474f4" : "rgba(38,36,33,0.22)"}`, background: arrastando ? "#eef5ff" : "#fafafb", borderRadius: 12, padding: 16, display: "grid", gap: 10 }}>
+            <input ref={inputRef} type="file" multiple accept="application/pdf,image/jpeg,image/png,image/webp" style={{ display: "none" }} data-vk-boletos-input="1"
+              onChange={(e) => { juntar(e.target.files); e.target.value = ""; }} />
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+              <button type="button" style={btn} disabled={!!lendo} onClick={() => inputRef.current && inputRef.current.click()}>Anexar boletos</button>
+              {!isMobile && <span style={{ fontSize: 12, color: "#6b7280" }}>ou arraste os arquivos para cá</span>}
+            </div>
+            {arquivos.length > 0 && <div style={{ fontSize: 12.5, color: "#111827" }} data-vk-boletos-arquivos="1">{arquivos.map((f) => f.name).join(" · ")}</div>}
+            {arquivos.length > 0 && (
+              <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                <button type="button" data-vk-boletos-ler="1" style={{ ...btnP, opacity: lendo ? 0.7 : 1 }} disabled={!!lendo} onClick={ler}>{lendo ? "Lendo…" : "Ler os boletos"}</button>
+                {lendo && <span style={{ fontSize: 12, color: "#4b5563" }}>A IA está separando os boletos…</span>}
+              </div>
+            )}
+          </div>
+        )}
+        {itens && (
+          <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 8 }} data-vk-boletos-lista="1">
+            <div style={{ fontSize: 12.5, color: "#111827", fontWeight: 600 }}>{itens.length} {itens.length === 1 ? "boleto lido" : "boletos lidos"} · {nCasados} com parcela</div>
+            {itens.map((x, i) => (
+              <div key={i} data-vk-boleto-item={i} style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 10, display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 6, minWidth: 0 }}>
+                <div style={{ display: "flex", gap: 10, flexWrap: "wrap", fontSize: 13, color: "#111827" }}>
+                  <b style={{ fontWeight: 700 }}>{brl(x.boleto.valor)}</b><span>vence {br(x.boleto.vencimento)}</span>
+                  <span style={{ color: x.boleto.confere ? "#047857" : "#b45309", fontSize: 12 }}>{x.boleto.confere ? "linha digitável conferida" : "confira a linha digitável"}</span>
+                </div>
+                <div style={{ fontSize: 12, color: "#4b5563", fontFamily: "ui-monospace, monospace", wordBreak: "break-all" }}>{x.boleto.linhaDigitavel || "linha digitável não lida"}</div>
+                <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12, color: "#4b5563", flexWrap: "wrap" }}>
+                  <span>Parcela</span>
+                  <select data-vk-boleto-parcela={i} value={x.contaId} onChange={(e) => setItens((l) => l.map((y, k) => (k === i ? { ...y, contaId: e.target.value } : y)))}
+                    style={{ height: 30, border: "1px solid rgba(38,36,33,0.18)", borderRadius: 7, padding: "0 6px", fontFamily: "inherit", fontSize: 12.5, maxWidth: "100%", minWidth: 0, width: isMobile ? "100%" : "auto", textOverflow: "ellipsis" }}>
+                    <option value="">— não anexar —</option>
+                    {abertas.map((c) => <option key={c.id} value={c.id}>{rotuloConta(c)}</option>)}
+                  </select>
+                </label>
+              </div>
+            ))}
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+              <button type="button" data-vk-boletos-aplicar="1" style={{ ...btnP, opacity: nCasados && !gravando ? 1 : 0.6 }} disabled={!nCasados || !!gravando} onClick={aplicar}>
+                {gravando || (nCasados === 1 ? "Anexar 1 boleto" : `Anexar ${nCasados} boletos`)}</button>
+              <button type="button" style={btn} disabled={!!gravando} onClick={() => setItens(null)}>Voltar</button>
+            </div>
+          </div>
+        )}
+        {erro && <div style={{ fontSize: 12.5, color: "#b91c1c" }}>{erro}</div>}
+      </div>
     </div>
   );
 }
@@ -60329,7 +60514,7 @@ function BotaoCopiarPix({ pix, compacto }) {
             {pix.rotulo}
           </div>
           <div style={{ fontSize: 12.5, color: "#111827", marginTop: 2, wordBreak: "break-all" }}>
-            {pixResumido(pix.valor, 44)}
+            {pix.inteiro ? pix.valor : pixResumido(pix.valor, 44)}
           </div>
           {pix.beneficiario && (
             <div style={{ fontSize: 11.5, color: "#4b5563", marginTop: 1 }}>{pix.beneficiario}</div>
@@ -61264,6 +61449,7 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
   // Contas a pagar: formulário da conta avulsa em edição.
   const [formConta, setFormConta] = useState(null);
   const [loteDePapeis, setLoteDePapeis] = useState(false);
+  const [boletosIA, setBoletosIA] = useState(false);
   const [buscaContas, setBuscaContas] = useState("");
   const [papelContas, setPapelContas] = useState("todos");
   const [contaFiltro, setContaFiltro] = useState("");
@@ -61872,7 +62058,9 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
       dialogo.alertar({ titulo: "Pagamento ao escritório", tipo: "aviso",
         mensagem: (conta.meio === "pix" && conta.pixChave
           ? `Pague por PIX, na chave ${conta.pixChave}: abra a parcela (▸) para copiar a chave.`
-          : "Pague pelo boleto que o escritório anexa na parcela: abra a parcela (▸) para baixar.")
+          : conta.boletoDados && conta.boletoDados.linhaDigitavel
+            ? "Pague pelo boleto: abra a parcela (▸) para copiar a linha digitável ou baixar o boleto."
+            : "Pague pelo boleto que o escritório anexa na parcela: abra a parcela (▸) para baixar.")
           + " Quem dá a baixa é o escritório, quando receber." });
       return true;
     }
@@ -64458,6 +64646,9 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
             {perm.podeGerenciarObra && (
               <button style={C.btnSec} onClick={() => setLoteDePapeis(true)}>Papéis em lote</button>
             )}
+            {perm.podeGerenciarObra && typeof BoletosComIA === "function" && (
+              <button data-vk-boletos-abrir="1" style={{ ...C.btnSec, color: AZUL_VK, borderColor: AZUL_VK }} onClick={() => setBoletosIA(true)}>Boletos com IA</button>
+            )}
             {alvosRecalibraveis.length > 0 && (
               <button style={C.btnSec} onClick={() => abrirRecalibragem(alvosRecalibraveis[0].id)}>Recalibrar</button>
             )}
@@ -64467,6 +64658,10 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
         {loteDePapeis && obraAtual && (
           <PapeisEmLote obra={obraAtual} prestadores={prestadores} isMobile={isMobile}
             aoAnexar={anexarPapeisEmLote} aoFechar={() => setLoteDePapeis(false)} />
+        )}
+        {boletosIA && obraAtual && (
+          <BoletosComIA contas={(obraAtual.contasPagar || []).filter(c => c && c.origem === "contrato" && c.meio !== "pix")} isMobile={isMobile}
+            aoAplicar={aplicarBoletos} aoFechar={() => setBoletosIA(false)} />
         )}
 
         {/* Recalibragem: a obra não começou na data registrada no contrato —
@@ -64897,7 +65092,13 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
                                         <BotaoCopiarPix pix={pixDoPagamento(c, null)} />
                                       </div>
                                     )}
-                                    {!c.pago && c.meio === "boleto" && c.prestadorId === "__escritorio__" && !anexosDaTransacao(c).some(a => a && a.tipo === "boleto") && (
+                                    {!c.pago && c.boletoDados && c.boletoDados.linhaDigitavel && (
+                                      <div data-vk-conta-boleto="1" style={{ maxWidth: 520 }} onClick={e => e.stopPropagation()}>
+                                        <BotaoCopiarPix pix={{ tem: true, inteiro: true, valor: c.boletoDados.linhaDigitavel, rotulo: "Boleto · linha digitável",
+                                          beneficiario: [c.boletoDados.valor ? fmtMoedaCtr(c.boletoDados.valor) : "", c.boletoDados.vencimento ? `vence ${dataBR(c.boletoDados.vencimento)}` : ""].filter(Boolean).join(" · "), copiaECola: false }} />
+                                      </div>
+                                    )}
+                                    {!c.pago && c.meio === "boleto" && c.prestadorId === "__escritorio__" && !(c.boletoDados && c.boletoDados.linhaDigitavel) && !anexosDaTransacao(c).some(a => a && a.tipo === "boleto") && (
                                       <div data-vk-conta-boleto-pendente="1" style={{ fontSize: 11.5, color: "#6b7280", marginTop: 2 }}>
                                         Boleto: {perm.isCliente ? "o escritório anexa aqui antes do vencimento." : "anexe em ＋ papel → boleto; o cliente baixa por aqui."}
                                       </div>
@@ -65246,6 +65447,25 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
         if (p.idTransacao && !n.idTransacao) n = { ...n, idTransacao: p.idTransacao };
       }
       return comAnexos(n, lista);
+    });
+    gravarContas(novas, obraAtual.id);
+    return { gravado: true };
+  }
+
+  // Boletos com IA: cada boleto já subiu (só a página dele); aqui ele entra
+  // na parcela com a linha digitável, que é o que o cliente copia para pagar
+  function aplicarBoletos(prontos) {
+    if (!obraAtual) return { erro: "Obra não encontrada." };
+    if (!perm.podeGerenciarObra) return { erro: "Sem permissão para anexar nesta obra." };
+    const quem = quemSou();
+    const porConta = new Map((prontos || []).map((p) => [p.contaId, p]));
+    const novas = (obraAtual.contasPagar || []).map((c) => {
+      const p = c && porConta.get(c.id);
+      if (!p) return c;
+      // o mesmo boleto de novo não duplica; um boleto novo troca o anterior
+      if (c.boletoDados && c.boletoDados.linhaDigitavel && c.boletoDados.linhaDigitavel === p.boletoDados.linhaDigitavel) return c;
+      const lista = anexosDaTransacao(c).filter((a) => !(a && a.tipo === "boleto" && c.boletoDados)).concat([p.anexo]);
+      return { ...comAnexos(registrarAto(c, "boleto", quem, undefined, p.anexo.nome || ""), lista), boletoDados: p.boletoDados };
     });
     gravarContas(novas, obraAtual.id);
     return { gravado: true };
@@ -76259,7 +76479,12 @@ function ModalContratoDeGestao({ contrato, obra, data, aoGravarContrato, onClose
         <span>1ª parcela</span>
         <span data-vk-gestao-primeira="1" style={{ display: "inline-block", minWidth: 0 }}>
         <Selecao value={ct.meioPrimeiraParcela === "pix" ? (ct.primeiraNaAssinatura ? "pixAssinatura" : "pix") : "igual"}
-          onChange={(e) => { const v = e.target.value; gravar({ ...ctRef.current, meioPrimeiraParcela: v === "igual" ? "" : "pix", primeiraNaAssinatura: v === "pixAssinatura" }); }}
+          onChange={(e) => {
+            const v = e.target.value, c = ctRef.current;
+            // na assinatura, a data da 1ª é a da assinatura: um ajuste antigo dela sai
+            const aj = { ...(c.ajustesVencimento || {}) }; if (v === "pixAssinatura") delete aj[`${c.id}:1`];
+            gravar({ ...c, meioPrimeiraParcela: v === "igual" ? "" : "pix", primeiraNaAssinatura: v === "pixAssinatura", ajustesVencimento: Object.keys(aj).length ? aj : undefined });
+          }}
           style={{ ...campo, background: "#fff" }}>
           <option value="pixAssinatura">PIX na assinatura</option>
           <option value="pix">PIX no vencimento</option>

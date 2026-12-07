@@ -109,6 +109,23 @@ if (IA) teste("servidor: a resposta da obra sai limpa", () => {
   assert.ok(IA.SCHEMA_OBRA.required.length === Object.keys(IA.SCHEMA_OBRA.properties).length);
 });
 
+if (IA) teste("servidor: boleto — confere a linha digitável e tira dela valor e vencimento", () => {
+  const mod10 = (n) => { let t = 0, p = 2; for (let i = n.length - 1; i >= 0; i--) { let x = Number(n[i]) * p; if (x > 9) x = Math.floor(x / 10) + (x % 10); t += x; p = p === 2 ? 1 : 2; } const r = t % 10; return r ? 10 - r : 0; };
+  const mod11 = (n) => { let t = 0, p = 2; for (let i = n.length - 1; i >= 0; i--) { t += Number(n[i]) * p; p = p === 9 ? 2 : p + 1; } const d = 11 - (t % 11); return d === 0 || d === 10 || d === 11 ? 1 : d; };
+  const livre = "1234567890123456789012345", fator = String(1000 + Math.round((Date.UTC(2027, 0, 5) - Date.UTC(2025, 1, 22)) / 864e5)), valor = "0000650000";
+  const dv = mod11("0019" + fator + valor + livre);
+  const c1 = "0019" + livre.slice(0, 5), c2 = livre.slice(5, 15), c3 = livre.slice(15, 25);
+  const linha = c1 + mod10(c1) + c2 + mod10(c2) + c3 + mod10(c3) + dv + fator + valor;
+  const ok = IA.conferirLinhaDigitavel(linha);
+  assert.deepStrictEqual([ok.confere, ok.valor, ok.vencimento, ok.codigoBarras.length], [true, 6500, "2027-01-05", 44]);
+  assert.strictEqual(IA.conferirLinhaDigitavel(linha.slice(0, 46) + ((Number(linha[46]) + 1) % 10)).confere, false);
+  const [b] = IA.sanearBoletos({ boletos: [{ arquivo: 3, pagina: 2, linhaDigitavel: linha, valor: 6000, vencimento: "2027-01-09", beneficiario: "X", pagador: "Y", numeroDocumento: "" }] }, 1);
+  assert.deepStrictEqual([b.arquivo, b.pagina, b.valor, b.vencimento, b.confere], [1, 2, 6500, "2027-01-05", true]);
+  // linha que não confere: fica o que a IA leu, marcada para conferir
+  const [m] = IA.sanearBoletos({ boletos: [{ arquivo: 1, pagina: 1, linhaDigitavel: "123", valor: 10, vencimento: "2027-01-09", beneficiario: "", pagador: "", numeroDocumento: "" }] }, 1);
+  assert.deepStrictEqual([m.confere, m.valor, m.vencimento], [false, 10, "2027-01-09"]);
+});
+
 for (const [nome, fn] of testes) {
   try { await fn(); console.log("  ok   " + nome); }
   catch (e) { falhas++; console.log("  FALHOU " + nome + "\n         " + e.message); }

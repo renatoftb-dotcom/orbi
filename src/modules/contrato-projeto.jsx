@@ -772,7 +772,12 @@ function ModalContratoDeGestao({ contrato, obra, data, aoGravarContrato, onClose
         <span>1ª parcela</span>
         <span data-vk-gestao-primeira="1" style={{ display: "inline-block", minWidth: 0 }}>
         <Selecao value={ct.meioPrimeiraParcela === "pix" ? (ct.primeiraNaAssinatura ? "pixAssinatura" : "pix") : "igual"}
-          onChange={(e) => { const v = e.target.value; gravar({ ...ctRef.current, meioPrimeiraParcela: v === "igual" ? "" : "pix", primeiraNaAssinatura: v === "pixAssinatura" }); }}
+          onChange={(e) => {
+            const v = e.target.value, c = ctRef.current;
+            // na assinatura, a data da 1ª é a da assinatura: um ajuste antigo dela sai
+            const aj = { ...(c.ajustesVencimento || {}) }; if (v === "pixAssinatura") delete aj[`${c.id}:1`];
+            gravar({ ...c, meioPrimeiraParcela: v === "igual" ? "" : "pix", primeiraNaAssinatura: v === "pixAssinatura", ajustesVencimento: Object.keys(aj).length ? aj : undefined });
+          }}
           style={{ ...campo, background: "#fff" }}>
           <option value="pixAssinatura">PIX na assinatura</option>
           <option value="pix">PIX no vencimento</option>

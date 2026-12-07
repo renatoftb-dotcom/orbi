@@ -1934,7 +1934,7 @@ function BotaoCopiarPix({ pix, compacto }) {
             {pix.rotulo}
           </div>
           <div style={{ fontSize: 12.5, color: "#111827", marginTop: 2, wordBreak: "break-all" }}>
-            {pixResumido(pix.valor, 44)}
+            {pix.inteiro ? pix.valor : pixResumido(pix.valor, 44)}
           </div>
           {pix.beneficiario && (
             <div style={{ fontSize: 11.5, color: "#4b5563", marginTop: 1 }}>{pix.beneficiario}</div>
@@ -2869,6 +2869,7 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
   // Contas a pagar: formulário da conta avulsa em edição.
   const [formConta, setFormConta] = useState(null);
   const [loteDePapeis, setLoteDePapeis] = useState(false);
+  const [boletosIA, setBoletosIA] = useState(false);
   const [buscaContas, setBuscaContas] = useState("");
   const [papelContas, setPapelContas] = useState("todos");
   const [contaFiltro, setContaFiltro] = useState("");
@@ -3477,7 +3478,9 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
       dialogo.alertar({ titulo: "Pagamento ao escritório", tipo: "aviso",
         mensagem: (conta.meio === "pix" && conta.pixChave
           ? `Pague por PIX, na chave ${conta.pixChave}: abra a parcela (▸) para copiar a chave.`
-          : "Pague pelo boleto que o escritório anexa na parcela: abra a parcela (▸) para baixar.")
+          : conta.boletoDados && conta.boletoDados.linhaDigitavel
+            ? "Pague pelo boleto: abra a parcela (▸) para copiar a linha digitável ou baixar o boleto."
+            : "Pague pelo boleto que o escritório anexa na parcela: abra a parcela (▸) para baixar.")
           + " Quem dá a baixa é o escritório, quando receber." });
       return true;
     }
@@ -6063,6 +6066,9 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
             {perm.podeGerenciarObra && (
               <button style={C.btnSec} onClick={() => setLoteDePapeis(true)}>Papéis em lote</button>
             )}
+            {perm.podeGerenciarObra && typeof BoletosComIA === "function" && (
+              <button data-vk-boletos-abrir="1" style={{ ...C.btnSec, color: AZUL_VK, borderColor: AZUL_VK }} onClick={() => setBoletosIA(true)}>Boletos com IA</button>
+            )}
             {alvosRecalibraveis.length > 0 && (
               <button style={C.btnSec} onClick={() => abrirRecalibragem(alvosRecalibraveis[0].id)}>Recalibrar</button>
             )}
@@ -6072,6 +6078,10 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
         {loteDePapeis && obraAtual && (
           <PapeisEmLote obra={obraAtual} prestadores={prestadores} isMobile={isMobile}
             aoAnexar={anexarPapeisEmLote} aoFechar={() => setLoteDePapeis(false)} />
+        )}
+        {boletosIA && obraAtual && (
+          <BoletosComIA contas={(obraAtual.contasPagar || []).filter(c => c && c.origem === "contrato" && c.meio !== "pix")} isMobile={isMobile}
+            aoAplicar={aplicarBoletos} aoFechar={() => setBoletosIA(false)} />
         )}
 
         {/* Recalibragem: a obra não começou na data registrada no contrato —
@@ -6502,7 +6512,13 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
                                         <BotaoCopiarPix pix={pixDoPagamento(c, null)} />
                                       </div>
                                     )}
-                                    {!c.pago && c.meio === "boleto" && c.prestadorId === "__escritorio__" && !anexosDaTransacao(c).some(a => a && a.tipo === "boleto") && (
+                                    {!c.pago && c.boletoDados && c.boletoDados.linhaDigitavel && (
+                                      <div data-vk-conta-boleto="1" style={{ maxWidth: 520 }} onClick={e => e.stopPropagation()}>
+                                        <BotaoCopiarPix pix={{ tem: true, inteiro: true, valor: c.boletoDados.linhaDigitavel, rotulo: "Boleto · linha digitável",
+                                          beneficiario: [c.boletoDados.valor ? fmtMoedaCtr(c.boletoDados.valor) : "", c.boletoDados.vencimento ? `vence ${dataBR(c.boletoDados.vencimento)}` : ""].filter(Boolean).join(" · "), copiaECola: false }} />
+                                      </div>
+                                    )}
+                                    {!c.pago && c.meio === "boleto" && c.prestadorId === "__escritorio__" && !(c.boletoDados && c.boletoDados.linhaDigitavel) && !anexosDaTransacao(c).some(a => a && a.tipo === "boleto") && (
                                       <div data-vk-conta-boleto-pendente="1" style={{ fontSize: 11.5, color: "#6b7280", marginTop: 2 }}>
                                         Boleto: {perm.isCliente ? "o escritório anexa aqui antes do vencimento." : "anexe em ＋ papel → boleto; o cliente baixa por aqui."}
                                       </div>
@@ -6851,6 +6867,25 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
         if (p.idTransacao && !n.idTransacao) n = { ...n, idTransacao: p.idTransacao };
       }
       return comAnexos(n, lista);
+    });
+    gravarContas(novas, obraAtual.id);
+    return { gravado: true };
+  }
+
+  // Boletos com IA: cada boleto já subiu (só a página dele); aqui ele entra
+  // na parcela com a linha digitável, que é o que o cliente copia para pagar
+  function aplicarBoletos(prontos) {
+    if (!obraAtual) return { erro: "Obra não encontrada." };
+    if (!perm.podeGerenciarObra) return { erro: "Sem permissão para anexar nesta obra." };
+    const quem = quemSou();
+    const porConta = new Map((prontos || []).map((p) => [p.contaId, p]));
+    const novas = (obraAtual.contasPagar || []).map((c) => {
+      const p = c && porConta.get(c.id);
+      if (!p) return c;
+      // o mesmo boleto de novo não duplica; um boleto novo troca o anterior
+      if (c.boletoDados && c.boletoDados.linhaDigitavel && c.boletoDados.linhaDigitavel === p.boletoDados.linhaDigitavel) return c;
+      const lista = anexosDaTransacao(c).filter((a) => !(a && a.tipo === "boleto" && c.boletoDados)).concat([p.anexo]);
+      return { ...comAnexos(registrarAto(c, "boleto", quem, undefined, p.anexo.nome || ""), lista), boletoDados: p.boletoDados };
     });
     gravarContas(novas, obraAtual.id);
     return { gravado: true };

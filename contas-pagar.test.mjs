@@ -30,7 +30,7 @@ const modulo = new Function(`
            itensRateados, contasDoPedidoDaLoja, descontoDasContas, validarPedido, chaveDoDocumento, pedidosPendentes, baixarPedidos,
            podeMexerNoPedido, removerContasDoPedido, linhasDePedido, linhasDeLoja,
            contasDoPedidoDeConta, unitarioDaConta, apagarPedidoInteiro, resumoDoQueSai, comVencimentoNovo, cotacoesComVencimento,
-           pixDoPagamento, pixResumido, TIPOS_PIX, nomeDoTipoPix,
+           pixDoPagamento, pixResumido, TIPOS_PIX, nomeDoTipoPix, cpCasarBoletos,
            MODOS_LANCAMENTO, modoLancamento,
            contasDaCotacao, contasDeCotacao,
            PLANO_CONTAS, contratoVazio, valorContrato,
@@ -4029,6 +4029,18 @@ teste("gestão de obra: 1ª parcela no PIX na assinatura (com a chave), as demai
   // sem a escolha, nada muda: todas pelo meio do contrato, descrição de sempre
   const sem = modulo.contasDoContrato({ ...c, meioPrimeiraParcela: "", primeiraNaAssinatura: false });
   assert.ok(sem.every((x) => x.meio === "boleto" && !/—/.test(x.descricao)) && sem[0].vencimento === "2027-01-05");
+});
+
+teste("boletos lidos casam com as parcelas pelo valor e pelo vencimento", () => {
+  const contas = [
+    { id: "p1", valor: 6500, vencimento: "2026-12-07", pago: true },
+    { id: "p2", valor: 6500, vencimento: "2027-01-05" }, { id: "p3", valor: 6500, vencimento: "2027-02-05" },
+    { id: "p4", valor: 6500, vencimento: "2027-03-05" }, { id: "x", valor: 999, vencimento: "2027-01-05" },
+  ];
+  const r = modulo.cpCasarBoletos([
+    { valor: 6500, vencimento: "2027-02-05" }, { valor: 6500, vencimento: "2027-01-06" }, { valor: 6500, vencimento: "2027-03-05" }, { valor: 6500, vencimento: "2027-03-05" }, { valor: 1234, vencimento: "2027-01-05" },
+  ], contas);
+  assert.deepStrictEqual(r.map((x) => x.contaId), ["p3", "p2", "p4", "", ""]);
 });
 
 console.log(`\n${passou} passou, ${falhou} falhou`);
