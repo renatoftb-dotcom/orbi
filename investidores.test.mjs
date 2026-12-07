@@ -124,6 +124,11 @@ teste("procurador da mutuária: representa e assina o contrato e a nota", () => 
   assert.ok(texto(M.documentoDaNota(inv, cfg)).includes("PROCURADOR EXEMPLO — Procurador — CPF 111.111.111-11"));
   assert.ok(!M.mutuoPendencias(inv, { ...cfg, administradorCpf: "" }).includes("CPF do sócio administrador"));
   assert.ok(M.mutuoPendencias(inv, { ...cfg, procuradorCpf: "" }).includes("CPF do procurador"));
+  // a escolha de quem assina: representante legal mesmo com procurador cadastrado
+  const tAdm = texto(M.documentoDoContrato(inv, { ...cfg, assinaPor: "administrador", administradorRg: "00.000.000-0" }));
+  assert.ok(tAdm.includes("representada por seu sócio administrador, LEONARDO DIBA GONÇALVES PADOVAN") && !tAdm.includes("PROCURADOR EXEMPLO"));
+  assert.ok(texto(M.documentoDaNota(inv, { ...cfg, assinaPor: "administrador" })).includes("LEONARDO DIBA GONÇALVES PADOVAN — Sócio Administrador — CPF 000.000.000-00"));
+  assert.ok(M.mutuoPendencias(inv, { sedeEndereco: "x", assinaPor: "procurador" }).includes("nome do procurador"));
   // sem procurador, continua o sócio administrador
   assert.ok(texto(M.documentoDoContrato(inv, { administradorCpf: "000.000.000-00" })).includes("representada por seu sócio administrador"));
 });

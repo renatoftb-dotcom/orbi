@@ -35,6 +35,9 @@ const MUTUO_CONFIG_PADRAO = {
   administradorCpf: "",
   // Procurador da mutuária: com nome, é ele quem representa e assina o
   // contrato e a nota (procuração outorgada pelo sócio administrador)
+  // quem assina: "administrador" (representante legal) ou "procurador";
+  // sem escolha gravada, o procurador se houver nome (como era antes)
+  assinaPor: "",
   procuradorNome: "",
   procuradorCpf: "",
   procuradorRg: "",
@@ -253,16 +256,22 @@ function mtDataLinha(iso, cidade) {
   return `${cidade}, ${d ? dataPorExtenso(d) : "____ de ______________ de ______"}.`;
 }
 // Quem representa e assina pela mutuária: o procurador, se houver
-function mtTemProcurador(c) { return !!String((c && c.procuradorNome) || "").trim(); }
+function mtAssinaPor(c) {
+  const x = c || {};
+  if (x.assinaPor === "administrador" || x.assinaPor === "procurador") return x.assinaPor;
+  return String(x.procuradorNome || "").trim() ? "procurador" : "administrador";
+}
+function mtTemProcurador(c) { return mtAssinaPor(c) === "procurador"; }
+function mtNomeProcurador(c) { return mtCampo(String((c && c.procuradorNome) || "").trim().toUpperCase(), null, "nome do procurador"); }
 function mtRepresentacao(c) {
   if (mtTemProcurador(c)) {
-    return `neste ato representada por seu procurador, ${String(c.procuradorNome).trim().toUpperCase()}${String(c.procuradorRg || "").trim() ? `, portador do RG nº ${String(c.procuradorRg).trim()}` : ""} e inscrito no CPF sob o nº ${mtCampo(c.procuradorCpf, null, "CPF do procurador")}, nos termos da procuração outorgada por seu sócio administrador, ${c.administradorNome}`;
+    return `neste ato representada por seu procurador, ${mtNomeProcurador(c)}${String(c.procuradorRg || "").trim() ? `, portador do RG nº ${String(c.procuradorRg).trim()}` : ""} e inscrito no CPF sob o nº ${mtCampo(c.procuradorCpf, null, "CPF do procurador")}, nos termos da procuração outorgada por seu sócio administrador, ${c.administradorNome}`;
   }
   return `neste ato representada por seu sócio administrador, ${c.administradorNome}, portador do RG nº ${mtCampo(c.administradorRg, null, "RG do sócio administrador")} e inscrito no CPF sob o nº ${mtCampo(c.administradorCpf, null, "CPF do sócio administrador")}`;
 }
 function mtQuemAssina(c) {
   return mtTemProcurador(c)
-    ? `${String(c.procuradorNome).trim().toUpperCase()} — Procurador — CPF ${mtCampo(c.procuradorCpf, null, "CPF do procurador")}`
+    ? `${mtNomeProcurador(c)} — Procurador — CPF ${mtCampo(c.procuradorCpf, null, "CPF do procurador")}`
     : `${c.administradorNome} — Sócio Administrador — CPF ${mtCampo(c.administradorCpf, null, "CPF do sócio administrador")}`;
 }
 function mtRuns(...partes) {
@@ -367,7 +376,7 @@ function mutuoPendencias(inv, cfg) {
   if (!(mtValor(i.valor) > 0)) f.push("valor");
   if (vazio((i.contaDevolucao || {}).conta)) f.push("conta do investidor para a devolução");
   if (vazio(c.sedeEndereco)) f.push("endereço da sede");
-  if (mtTemProcurador(c)) { if (vazio(c.procuradorCpf)) f.push("CPF do procurador"); }
+  if (mtTemProcurador(c)) { if (vazio(c.procuradorNome)) f.push("nome do procurador"); if (vazio(c.procuradorCpf)) f.push("CPF do procurador"); }
   else { if (vazio(c.administradorCpf)) f.push("CPF do sócio administrador"); if (vazio(c.administradorRg)) f.push("RG do sócio administrador"); }
   if (vazio(c.matricula)) f.push("matrícula");
   if (vazio(c.registroIncorporacao)) f.push("registro da incorporação (R.)");
@@ -981,22 +990,32 @@ function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar
             <div style={{ fontSize: 12, color: pendCfg.length ? "#b45309" : "#047857", marginTop: 2 }}>
               {pendCfg.length ? `Falta preencher: ${pendCfg.join(", ")}. Sem isso o contrato sai com linha em branco.` : "Incorporadora, matrícula, registro e conta do patrimônio de afetação preenchidos."}
             </div>
-            <div data-vk-mutuo-assina="1" style={{ fontSize: 12, color: "#4b5563", marginTop: 2 }}>Assina pela incorporadora: {mtQuemAssina(cfg)}</div>
+            <div data-vk-mutuo-assina="1" style={{ fontSize: 12, color: "#4b5563", marginTop: 2 }}>Assina pela incorporadora: <MtTexto t={mtQuemAssina(cfg)} /></div>
           </div>
           {podeEditar && !cfgForm && <button data-vk-mutuo-config-editar="1" style={btn} onClick={() => setCfgForm({ ...cfg })}>Editar</button>}
         </div>
         {cfgForm && (
           <div style={{ ...caixa, marginTop: 10 }}>
-            <div style={grid("2fr 1fr 1fr")}>
+            <div style={grid("1fr 2fr")}>
+              <label style={{ display: "grid", gap: 4, minWidth: 0 }}><span style={rot}>Quem assina pela incorporadora</span>
+                <select data-vk-mutuo-assina-por="1" style={inp} value={mtAssinaPor(cfgForm)} onChange={(e) => setCfgForm({ ...cfgForm, assinaPor: e.target.value })}>
+                  <option value="administrador">Representante legal (sócio administrador)</option>
+                  <option value="procurador">Procurador</option>
+                </select></label>
               {campo("Endereço da sede", cfgForm.sedeEndereco, (v) => setCfgForm({ ...cfgForm, sedeEndereco: v }), { placeholder: "Digite o endereço completo" })}
-              {campo("RG do sócio administrador", cfgForm.administradorRg, (v) => setCfgForm({ ...cfgForm, administradorRg: v }), { placeholder: "Digite o RG" })}
-              {campo("CPF do sócio administrador", cfgForm.administradorCpf, (v) => setCfgForm({ ...cfgForm, administradorCpf: v }), { placeholder: "Digite o CPF" })}
             </div>
             <div style={grid("2fr 1fr 1fr")}>
-              {campo("Procurador (assina pela incorporadora)", cfgForm.procuradorNome, (v) => setCfgForm({ ...cfgForm, procuradorNome: v }), { placeholder: "Digite o nome completo, ou deixe em branco" })}
-              {campo("RG do procurador", cfgForm.procuradorRg, (v) => setCfgForm({ ...cfgForm, procuradorRg: v }), { placeholder: "Digite o RG" })}
-              {campo("CPF do procurador", cfgForm.procuradorCpf, (v) => setCfgForm({ ...cfgForm, procuradorCpf: v }), { placeholder: "Digite o CPF" })}
+              {campo("Representante legal (sócio administrador)", cfgForm.administradorNome, (v) => setCfgForm({ ...cfgForm, administradorNome: v }), { placeholder: "Digite o nome completo" })}
+              {campo("RG do representante legal", cfgForm.administradorRg, (v) => setCfgForm({ ...cfgForm, administradorRg: v }), { placeholder: "Digite o RG" })}
+              {campo("CPF do representante legal", cfgForm.administradorCpf, (v) => setCfgForm({ ...cfgForm, administradorCpf: v }), { placeholder: "Digite o CPF" })}
             </div>
+            {mtTemProcurador(cfgForm) && (
+              <div style={grid("2fr 1fr 1fr")}>
+                {campo("Procurador", cfgForm.procuradorNome, (v) => setCfgForm({ ...cfgForm, procuradorNome: v }), { placeholder: "Digite o nome completo" })}
+                {campo("RG do procurador", cfgForm.procuradorRg, (v) => setCfgForm({ ...cfgForm, procuradorRg: v }), { placeholder: "Digite o RG" })}
+                {campo("CPF do procurador", cfgForm.procuradorCpf, (v) => setCfgForm({ ...cfgForm, procuradorCpf: v }), { placeholder: "Digite o CPF" })}
+              </div>
+            )}
             <div style={grid("1fr 1fr 1fr 1fr")}>
               {campo("Matrícula", cfgForm.matricula, (v) => setCfgForm({ ...cfgForm, matricula: v }), { placeholder: "Digite o número" })}
               {campo("Registro da incorporação (R.)", cfgForm.registroIncorporacao, (v) => setCfgForm({ ...cfgForm, registroIncorporacao: v }), { placeholder: "Digite o número" })}
@@ -1013,7 +1032,7 @@ function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar
               <textarea rows={2} style={{ ...inp, resize: "vertical", fontFamily: "inherit" }} value={cfgForm.descricaoEmpreendimento} placeholder="Digite a descrição do empreendimento"
                 onChange={(e) => setCfgForm({ ...cfgForm, descricaoEmpreendimento: e.target.value })} /></label>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <button data-vk-mutuo-config-salvar="1" style={btnP} onClick={() => { gravar({ ...cliente, mutuoConfig: cfgForm }); setCfgForm(null); }}>Salvar</button>
+              <button data-vk-mutuo-config-salvar="1" style={btnP} onClick={() => { gravar({ ...cliente, mutuoConfig: { ...cfgForm, assinaPor: mtAssinaPor(cfgForm) } }); setCfgForm(null); }}>Salvar</button>
               <button style={{ ...btn, padding: "7px 14px" }} onClick={() => setCfgForm(null)}>Cancelar</button>
             </div>
           </div>
