@@ -1892,7 +1892,27 @@ function PrestadoresPLView({ itens, contasPagar, isMobile, fmtBRL }) {
 // O caminho real de pagar é copiar a chave aqui e colar no aplicativo do
 // banco. Um clique, e a confirmação some sozinha — se ficasse, o próximo
 // pagamento começaria dizendo "copiado" sem ninguém ter copiado nada.
-function BotaoCopiarPix({ pix, compacto }) {
+// O PDF do boleto anexado à parcela, para quem não consegue pagar pela linha
+// copiada: abre no visor do VICKE, que baixa com o nome certo.
+function BotaoBaixarBoleto({ anexo }) {
+  const [vendo, setVendo] = useState(false);
+  if (!anexo || !anexo.url) return null;
+  return (
+    <>
+      {vendo && typeof VisorProposta === "function" && <VisorProposta anexo={anexo} aoFechar={() => setVendo(false)} />}
+      <button type="button" data-vk-conta-boleto-pdf="1"
+        onClick={(e) => { e.stopPropagation(); if (typeof VisorProposta === "function") setVendo(true); else window.open(anexo.url, "_blank", "noopener"); }}
+        style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "#fff", border: "1.5px solid rgba(38,36,33,0.16)", borderRadius: 10,
+          padding: "7px 12px", cursor: "pointer", fontFamily: "inherit", fontSize: 12.5, color: "#111827", fontWeight: 600, marginTop: 6 }}>
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" />
+        </svg>
+        Baixar PDF do boleto
+      </button>
+    </>
+  );
+}
+function BotaoCopiarPix({ pix, compacto, semMargem }) {
   const [copiado, setCopiado] = useState(false);
   const [erro, setErro] = useState("");
   if (!pix || !pix.tem) return null;
@@ -1926,7 +1946,7 @@ function BotaoCopiarPix({ pix, compacto }) {
     );
   }
   return (
-    <div style={{ marginTop: 12, padding: "9px 11px", border: "1px solid rgba(38,36,33,0.12)",
+    <div style={{ marginTop: semMargem ? 0 : 12, padding: "9px 11px", border: "1px solid rgba(38,36,33,0.12)",
       borderRadius: 10, background: "#fafafa" }}>
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
         <div style={{ minWidth: 0, flex: 1 }}>
@@ -6506,18 +6526,6 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
                                           <span style={{ color: "#6b7280" }}>{rot}: </span><span style={{ color: "#111827" }}>{v}</span>
                                         </div>
                                       ))}
-                                    {/* como pagar a parcela (gestão: 1ª no PIX, demais por boleto) */}
-                                    {!c.pago && c.meio === "pix" && c.pixChave && typeof pixDoPagamento === "function" && (
-                                      <div data-vk-conta-pix="1" style={{ maxWidth: 420 }} onClick={e => e.stopPropagation()}>
-                                        <BotaoCopiarPix pix={pixDoPagamento(c, null)} />
-                                      </div>
-                                    )}
-                                    {!c.pago && c.boletoDados && c.boletoDados.linhaDigitavel && (
-                                      <div data-vk-conta-boleto="1" style={{ maxWidth: 520 }} onClick={e => e.stopPropagation()}>
-                                        <BotaoCopiarPix pix={{ tem: true, inteiro: true, valor: c.boletoDados.linhaDigitavel, rotulo: "Boleto · linha digitável",
-                                          beneficiario: [c.boletoDados.valor ? fmtMoedaCtr(c.boletoDados.valor) : "", c.boletoDados.vencimento ? `vence ${dataBR(c.boletoDados.vencimento)}` : ""].filter(Boolean).join(" · "), copiaECola: false }} />
-                                      </div>
-                                    )}
                                     {!c.pago && c.meio === "boleto" && c.prestadorId === "__escritorio__" && !(c.boletoDados && c.boletoDados.linhaDigitavel) && !anexosDaTransacao(c).some(a => a && a.tipo === "boleto") && (
                                       <div data-vk-conta-boleto-pendente="1" style={{ fontSize: 11.5, color: "#6b7280", marginTop: 2 }}>
                                         Boleto: {perm.isCliente ? "o escritório anexa aqui antes do vencimento." : "anexe em ＋ papel → boleto; o cliente baixa por aqui."}
@@ -6570,6 +6578,23 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
                                     : <button onClick={() => alternarPagamento(c)} style={isMobile ? C.btnLinhaToque : C.btnLinha}>{c.pago ? "Desfazer" : "Pagar"}</button>}
                                 </div>
                               ) : <div />}
+                              {/* como pagar a parcela, à vista na linha (gestão: 1ª no PIX,
+                                  demais por boleto) — o cliente copia sem abrir o detalhe */}
+                              {!c.pago && ((c.meio === "pix" && c.pixChave && typeof pixDoPagamento === "function") || (c.boletoDados && c.boletoDados.linhaDigitavel)
+                                || anexosDaTransacao(c).some(a => a && a.tipo === "boleto" && a.url)) && (
+                                <div data-vk-mantem-mes="1" onClick={e => e.stopPropagation()} style={{ gridColumn: "1 / -1", minWidth: 0, maxWidth: 620, marginRight: isMobile ? -29 : 0 }}>
+                                  {c.meio === "pix" && c.pixChave && typeof pixDoPagamento === "function" && (
+                                    <div data-vk-conta-pix="1"><BotaoCopiarPix semMargem pix={pixDoPagamento(c, null)} /></div>
+                                  )}
+                                  {c.boletoDados && c.boletoDados.linhaDigitavel && (
+                                    <div data-vk-conta-boleto="1">
+                                      <BotaoCopiarPix semMargem pix={{ tem: true, inteiro: true, valor: c.boletoDados.linhaDigitavel, rotulo: "Boleto · linha digitável",
+                                        beneficiario: [c.boletoDados.valor ? fmtMoedaCtr(c.boletoDados.valor) : "", c.boletoDados.vencimento ? `vence ${dataBR(c.boletoDados.vencimento)}` : ""].filter(Boolean).join(" · ") }} />
+                                    </div>
+                                  )}
+                                  {(() => { const pdf = anexosDaTransacao(c).filter(a => a && a.tipo === "boleto" && a.url).pop(); return pdf ? <BotaoBaixarBoleto anexo={pdf} /> : null; })()}
+                                </div>
+                              )}
                             </div>
                           );
                         })}
