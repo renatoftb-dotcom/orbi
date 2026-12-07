@@ -124,6 +124,12 @@ teste("procurador da mutuária: representa e assina o contrato e a nota", () => 
   assert.ok(texto(M.documentoDaNota(inv, cfg)).includes("PROCURADOR EXEMPLO — Procurador — CPF 111.111.111-11"));
   assert.ok(!M.mutuoPendencias(inv, { ...cfg, administradorCpf: "" }).includes("CPF do sócio administrador"));
   assert.ok(M.mutuoPendencias(inv, { ...cfg, procuradorCpf: "" }).includes("CPF do procurador"));
+  // foro e testemunhas (o escritório define)
+  assert.ok(t.includes("foro da Comarca de Jacarezinho/PR") && t.includes("1. Nome: ______") && t.includes("na presença de 2 (duas) testemunhas"));
+  const tF = texto(M.documentoDoContrato(inv, { ...cfg, foro: "Ourinhos/SP", testemunha1: { nome: "Testemunha Um", cpf: "333" } }));
+  assert.ok(tF.includes("foro da Comarca de Ourinhos/SP") && tF.includes("1. Nome: TESTEMUNHA UM") && tF.includes("CPF 333") && tF.includes("2. Nome: ______"));
+  const tS = texto(M.documentoDoContrato(inv, { ...cfg, testemunhas: "sem" }));
+  assert.ok(!tS.includes("Testemunhas") && !tS.includes("1. Nome") && tS.includes("art. 784, III e § 4º") && tS.includes("assinam este contrato eletronicamente."));
   // a escolha de quem assina: representante legal mesmo com procurador cadastrado
   const tAdm = texto(M.documentoDoContrato(inv, { ...cfg, assinaPor: "administrador", administradorRg: "00.000.000-0" }));
   assert.ok(tAdm.includes("representada por seu sócio administrador, LEONARDO DIBA GONÇALVES PADOVAN") && !tAdm.includes("PROCURADOR EXEMPLO"));
@@ -179,6 +185,10 @@ teste("sem o crédito informado, o prazo conta do lançamento no sistema; com el
   assert.strictEqual(M.mutuoResumo({ ...inv, dataCredito: "2026-12-10" }, "2026-12-05").situacao, "aguardando");
   assert.strictEqual(M.mutuoResumo({ ...inv, dataCredito: "2026-12-10" }, "2026-12-11").vencimento, "2027-06-10");
   assert.strictEqual(M.mutuoResumo({ valor: 1 }, "2026-12-01").situacao, "aguardando");
+  // com a data do contrato e sem o crédito: o resgate conta do contrato
+  assert.strictEqual(M.mutuoResumo({ ...inv, dataContrato: "2026-12-17" }, "2026-12-20").vencimento, "2027-06-17");
+  assert.strictEqual(M.mutuoResumo({ ...inv, dataContrato: "2026-12-17", dataCredito: "2026-12-20" }, "2026-12-21").vencimento, "2027-06-20");
+  assert.strictEqual(M.novoInvestidor("o1", () => "x").dataContrato.length, 10);
 });
 
 let ok = 0, falhou = 0;

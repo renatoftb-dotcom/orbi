@@ -67757,6 +67757,12 @@ const MUTUO_CONFIG_PADRAO = {
   contatoMutuaria: "",
   cidade: "Jacarezinho/PR",
   qtdUnidades: 3,
+  // só o escritório define (o investidor não edita): o foro, vazio = a cidade
+  // do empreendimento; testemunhas "com" (padrão) ou "sem" (assinatura eletrônica)
+  foro: "",
+  testemunhas: "",
+  testemunha1: { nome: "", cpf: "" },
+  testemunha2: { nome: "", cpf: "" },
 };
 
 function mtCent(n) { return Math.round((Number(n) || 0) * 100) / 100; }
@@ -67864,7 +67870,8 @@ function valorPorExtenso(valor) {
 // investimento foi lançado no VICKE.
 function mutuoInicio(inv) {
   const i = inv || {};
-  return mtIso(i.dataCredito) || (typeof cpDiaLocal === "function" ? cpDiaLocal(i.criadoEm || i.atualizadoEm || "") : mtIso(i.criadoEm || i.atualizadoEm));
+  // do crédito; sem ele, da data do contrato; sem as duas, do lançamento
+  return mtIso(i.dataCredito) || mtIso(i.dataContrato) || (typeof cpDiaLocal === "function" ? cpDiaLocal(i.criadoEm || i.atualizadoEm || "") : mtIso(i.criadoEm || i.atualizadoEm));
 }
 // O mútuo de um investidor: datas, valores e situação.
 function mutuoVencimento(inv) {
@@ -67948,11 +67955,15 @@ function mtFaltasDoDocumento(doc) {
 function mtCfg(cfg) {
   const c = { ...MUTUO_CONFIG_PADRAO, ...(cfg || {}) };
   c.contaAfetacao = { ...MUTUO_CONFIG_PADRAO.contaAfetacao, ...((cfg || {}).contaAfetacao || {}) };
+  c.testemunha1 = { nome: "", cpf: "", ...((cfg || {}).testemunha1 || {}) };
+  c.testemunha2 = { nome: "", cpf: "", ...((cfg || {}).testemunha2 || {}) };
   for (const k of ["titulo", "mutuariaNome", "mutuariaCnpj", "administradorNome", "descricaoEmpreendimento", "descricaoCurta", "cidade"]) {
     if (!String(c[k] || "").trim()) c[k] = MUTUO_CONFIG_PADRAO[k];
   }
   return c;
 }
+function mtForo(c) { return String((c && c.foro) || "").trim() || (c && c.cidade) || MUTUO_CONFIG_PADRAO.cidade; }
+function mtComTestemunhas(c) { return !(c && c.testemunhas === "sem"); }
 function mtConta(k, de) {
   const x = k || {}, d = de ? " " + de : "";
   return `banco ${mtCampo(x.banco, null, "banco" + d)}, agência ${mtCampo(x.agencia, null, "agência" + d)}, conta ${mtCampo(x.conta, null, "conta" + d)}`;
@@ -68020,19 +68031,29 @@ function documentoDoContrato(inv, cfg) {
   if (temGarantidor) blocos.push({ t: "li", n: n++, runs: mtRuns("o INTERVENIENTE GARANTIDOR presta fiança e se obriga como principal pagador, renunciando aos benefícios dos arts. 827 e 835 do Código Civil;") });
   if (unidade) blocos.push({ t: "li", n: n++, runs: mtRuns(`a MUTUÁRIA cede fiduciariamente ao MUTUANTE os recebíveis da venda da unidade ${unidade} do Empreendimento, até o valor devido. Essa garantia é admitida porque o crédito é integralmente destinado à obra (Lei 4.591/64, art. 31-A, § 3º).`) });
   cl("Cláusula 10ª — Tributos.", "Cada parte responde pelos tributos que a lei lhe atribui. Se a lei exigir que a MUTUÁRIA retenha imposto de renda na fonte sobre a remuneração, ela fará a retenção e entregará ao MUTUANTE o comprovante, pagando o valor líquido.");
-  cl("Cláusula 11ª — Título executivo.", "Este contrato, assinado pelas partes e por 2 (duas) testemunhas, é título executivo extrajudicial (CPC, art. 784, III).");
+  const comTestemunhas = mtComTestemunhas(c);
+  cl("Cláusula 11ª — Título executivo.", comTestemunhas
+    ? "Este contrato, assinado pelas partes e por 2 (duas) testemunhas, é título executivo extrajudicial (CPC, art. 784, III)."
+    : "Este contrato, assinado eletronicamente pelas partes com a integridade conferida por provedor de assinatura, é título executivo extrajudicial, dispensada a assinatura de testemunhas (CPC, art. 784, III e § 4º).");
   const contatoInv = [i.email, i.telefone].map((x) => String(x || "").trim()).filter(Boolean).join(", ");
   cl("Cláusula 12ª — Disposições gerais.", `Este contrato obriga as partes e seus sucessores. Nenhuma das partes pode ceder seus direitos sem a concordância escrita da outra. As comunicações entre as partes serão feitas por escrito, inclusive por e-mail ou aplicativo de mensagens, nos contatos: MUTUANTE ${mtCampo(contatoInv, null, "e-mail ou telefone do investidor")}; MUTUÁRIA ${mtCampo(c.contatoMutuaria, null, "contato da mutuária")}. As partes admitem a assinatura eletrônica deste contrato.`);
-  cl("Cláusula 13ª — Foro.", `Fica eleito o foro da Comarca de ${c.cidade} para resolver qualquer questão deste contrato.`);
+  cl("Cláusula 13ª — Foro.", `Fica eleito o foro da Comarca de ${mtForo(c)} para resolver qualquer questão deste contrato.`);
   blocos.push({ t: "secao", x: "Assinaturas" });
-  blocos.push({ t: "p", runs: mtRuns("E, por estarem de acordo, as partes assinam este contrato em 2 (duas) vias de igual teor, na presença de 2 (duas) testemunhas.") });
+  blocos.push({ t: "p", runs: mtRuns(comTestemunhas
+    ? "E, por estarem de acordo, as partes assinam este contrato em 2 (duas) vias de igual teor, na presença de 2 (duas) testemunhas."
+    : "E, por estarem de acordo, as partes assinam este contrato eletronicamente.") });
   blocos.push({ t: "p", runs: mtRuns(mtDataLinha(i.dataContrato, c.cidade)) });
   blocos.push({ t: "assin", linhas: [`MUTUANTE: ${mtCampo(i.nome && String(i.nome).toUpperCase(), null, "nome do investidor")}`, `CPF ${mtCampo(i.cpf, null, "CPF")}`] });
   blocos.push({ t: "assin", linhas: [`MUTUÁRIA: ${c.mutuariaNome} — CNPJ ${c.mutuariaCnpj}`, mtQuemAssina(c)] });
   if (temGarantidor) blocos.push({ t: "assin", linhas: [`INTERVENIENTE GARANTIDOR: ${String(i.garantidor.nome).toUpperCase()}`, `CPF ${mtCampo(i.garantidor.cpf, null, "CPF do fiador")}`] });
-  blocos.push({ t: "secao", x: "Testemunhas" });
-  blocos.push({ t: "assin", linhas: ["1. Nome: ______________________________", "CPF ____________"] });
-  blocos.push({ t: "assin", linhas: ["2. Nome: ______________________________", "CPF ____________"] });
+  if (comTestemunhas) {
+    blocos.push({ t: "secao", x: "Testemunhas" });
+    // com o nome: sai impresso; sem: linha para preencher à mão na assinatura
+    [c.testemunha1, c.testemunha2].forEach((t, k) => {
+      const nome = String((t && t.nome) || "").trim(), cpf = String((t && t.cpf) || "").trim();
+      blocos.push({ t: "assin", linhas: [`${k + 1}. Nome: ${nome ? nome.toUpperCase() : "______________________________"}`, `CPF ${cpf || "____________"}`] });
+    });
+  }
   return { titulo: c.titulo, arquivo: `Contrato de Mutuo - ${mtCampo(i.nome, "investidor")}.pdf`, blocos };
 }
 function documentoDaNota(inv, cfg) {
@@ -68213,7 +68234,7 @@ function novoInvestidor(obraId, novoId) {
   return {
     id: novoId ? novoId() : "inv" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
     obraId: obraId || "", nome: "", nacionalidade: "brasileiro(a)", estadoCivil: "", profissao: "", rg: "", cpf: "", endereco: "",
-    email: "", telefone: "", valor: "", dataContrato: "", dataCredito: "", prorrogacaoMeses: 0, numeroNota: "01/01",
+    email: "", telefone: "", valor: "", dataContrato: mtHoje(), dataCredito: "", prorrogacaoMeses: 0, numeroNota: "01/01",
     contaDevolucao: { banco: "", agencia: "", conta: "" }, garantidor: { nome: "", qualificacao: "", cpf: "" }, unidadeGarantia: "",
     avalista: { nome: "", cpf: "", endereco: "", conjugeNome: "", conjugeCpf: "" }, documentos: [], quitadoEm: "", valorQuitado: "",
   };
@@ -68697,6 +68718,7 @@ function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar
               {pendCfg.length ? `Falta preencher: ${pendCfg.join(", ")}. Sem isso o contrato sai com linha em branco.` : "Incorporadora, matrícula, registro e conta do patrimônio de afetação preenchidos."}
             </div>
             <div data-vk-mutuo-assina="1" style={{ fontSize: 12, color: "#4b5563", marginTop: 2 }}>Assina pela incorporadora: <MtTexto t={mtQuemAssina(cfg)} /></div>
+            <div data-vk-mutuo-foro="1" style={{ fontSize: 12, color: "#4b5563", marginTop: 2 }}>Foro: {mtForo(cfg)} · {mtComTestemunhas(cfg) ? "com 2 testemunhas" : "sem testemunhas (assinatura eletrônica)"}</div>
           </div>
           {podeEditar && !cfgForm && <button data-vk-mutuo-config-editar="1" style={btn} onClick={() => setCfgForm({ ...cfg })}>Editar</button>}
         </div>
@@ -68734,6 +68756,26 @@ function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar
               {campo("Conta", cfgForm.contaAfetacao.conta, (v) => setCfgForm({ ...cfgForm, contaAfetacao: { ...cfgForm.contaAfetacao, conta: v } }), { placeholder: "Digite a conta" })}
               {campo("Contato da incorporadora", cfgForm.contatoMutuaria, (v) => setCfgForm({ ...cfgForm, contatoMutuaria: v }), { placeholder: "Digite o e-mail ou telefone" })}
             </div>
+            <div style={grid("1fr 1fr")}>
+              {campo("Foro (comarca)", cfgForm.foro, (v) => setCfgForm({ ...cfgForm, foro: v }), { placeholder: `Em branco: ${mtCfg(cfgForm).cidade}` })}
+              <label style={{ display: "grid", gap: 4, minWidth: 0 }}><span style={rot}>Testemunhas</span>
+                <select data-vk-mutuo-testemunhas="1" style={inp} value={mtComTestemunhas(cfgForm) ? "com" : "sem"} onChange={(e) => setCfgForm({ ...cfgForm, testemunhas: e.target.value })}>
+                  <option value="com">Com 2 testemunhas</option>
+                  <option value="sem">Sem testemunhas (assinatura eletrônica)</option>
+                </select></label>
+            </div>
+            {mtComTestemunhas(cfgForm) && (() => {
+              const t1 = { nome: "", cpf: "", ...(cfgForm.testemunha1 || {}) }, t2 = { nome: "", cpf: "", ...(cfgForm.testemunha2 || {}) };
+              return (
+                <div style={grid("2fr 1fr 2fr 1fr")}>
+                  {campo("Testemunha 1", t1.nome, (v) => setCfgForm({ ...cfgForm, testemunha1: { ...t1, nome: v } }), { placeholder: "Em branco: preenche à mão" })}
+                  {campo("CPF da testemunha 1", t1.cpf, (v) => setCfgForm({ ...cfgForm, testemunha1: { ...t1, cpf: v } }), { placeholder: "Digite o CPF" })}
+                  {campo("Testemunha 2", t2.nome, (v) => setCfgForm({ ...cfgForm, testemunha2: { ...t2, nome: v } }), { placeholder: "Em branco: preenche à mão" })}
+                  {campo("CPF da testemunha 2", t2.cpf, (v) => setCfgForm({ ...cfgForm, testemunha2: { ...t2, cpf: v } }), { placeholder: "Digite o CPF" })}
+                </div>
+              );
+            })()}
+            {!mtComTestemunhas(cfgForm) && <div style={{ fontSize: 11.5, color: "#4b5563", lineHeight: 1.5 }}>Sem testemunhas, o contrato só vale como título executivo se for assinado eletronicamente por um provedor de assinatura (CPC, art. 784, § 4º). Assinado no papel, use as testemunhas.</div>}
             <label style={{ display: "grid", gap: 4 }}><span style={rot}>Descrição do empreendimento (no contrato)</span>
               <textarea rows={2} style={{ ...inp, resize: "vertical", fontFamily: "inherit" }} value={cfgForm.descricaoEmpreendimento} placeholder="Digite a descrição do empreendimento"
                 onChange={(e) => setCfgForm({ ...cfgForm, descricaoEmpreendimento: e.target.value })} /></label>
@@ -68764,7 +68806,7 @@ function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar
             {campo("E-mail", form.email, (v) => setForm({ ...form, email: v }), { placeholder: "Digite o e-mail", type: "email" })}
             {campo("Telefone", form.telefone, (v) => setForm({ ...form, telefone: v }), { placeholder: "Digite o telefone" })}
           </div>
-          <div style={grid("1fr 1fr 1fr 1fr")}>
+          <div style={grid("1fr 1fr 1fr 1fr 1fr")}>
             <label style={{ display: "grid", gap: 4 }}><span style={rot}>Valor do mútuo</span>{campoDinheiro(form.valor === "" ? "" : (typeof form.valor === "number" ? form.valor.toFixed(2).replace(".", ",") : form.valor), (v) => setForm({ ...form, valor: v }), "Em branco: o investidor informa")}</label>
             {campo("Data do contrato", form.dataContrato, (v) => setForm({ ...form, dataContrato: v }), { type: "date" })}
             {campo("Dia do crédito na conta", form.dataCredito, (v) => setForm({ ...form, dataCredito: v }), { type: "date" })}
@@ -68774,6 +68816,17 @@ function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar
                 <option value="1">+1 mês (7 meses)</option>
                 <option value="2">+2 meses (8 meses)</option>
               </select></label>
+            {(() => {
+              // o resgate: 6 meses (+ prorrogação) do crédito; sem o crédito, da data do contrato
+              const v = mutuoVencimento({ ...form, criadoEm: "" }).final;
+              return (
+                <div style={{ display: "grid", gap: 4 }} data-vk-inv-resgate="1"><span style={rot}>Resgate</span>
+                  <div style={{ ...inp, background: "#f3f4f6", color: "#111827", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                    <b style={{ fontWeight: 600 }}>{v ? mtDataBR(v) : "—"}</b>
+                    <span style={{ fontSize: 11.5, color: "#6b7280" }}>{` · ${MUTUO_PRAZO_MESES + (Number(form.prorrogacaoMeses) || 0)} meses ${mtIso(form.dataCredito) ? "do crédito" : "do contrato"}`}</span></div>
+                </div>
+              );
+            })()}
           </div>
           <div style={grid("1fr 1fr 1fr")}>
             {campo("Banco para a devolução", form.contaDevolucao.banco, (v) => setForm({ ...form, contaDevolucao: { ...form.contaDevolucao, banco: v } }), { placeholder: "Digite o banco" })}
@@ -68838,7 +68891,7 @@ function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                 <button data-vk-inv-contrato="1" style={{ ...btn, color: MT_AZUL, borderColor: MT_AZUL }} onClick={() => setVendoDocs(inv)}>Contrato e nota promissória</button>
                 {podeAdministrar && <button data-vk-inv-ver-portal="1" style={{ ...btn, color: MT_AZUL, borderColor: MT_AZUL }} onClick={() => setVendoPortal(inv)}>Ver o portal dele</button>}
-                {podeEditar && <button style={btn} onClick={() => { setErro(""); setForm({ ...novoInvestidor(inv.obraId), ...inv, valor: inv.valor ? Number(inv.valor).toFixed(2).replace(".", ",") : "",
+                {podeEditar && <button style={btn} onClick={() => { setErro(""); setForm({ ...novoInvestidor(inv.obraId), ...inv, dataContrato: mtIso(inv.dataContrato) || mtHoje(), valor: inv.valor ? Number(inv.valor).toFixed(2).replace(".", ",") : "",
                   contaDevolucao: { ...novoInvestidor().contaDevolucao, ...(inv.contaDevolucao || {}) }, garantidor: { ...novoInvestidor().garantidor, ...(inv.garantidor || {}) },
                   avalista: { ...novoInvestidor().avalista, ...(inv.avalista || {}) } }); }}>Editar</button>}
                 {podeEditar && <button style={{ ...btn, color: "#b91c1c" }} onClick={() => excluirInvestidor(inv)}>Excluir</button>}
@@ -69907,7 +69960,7 @@ function PortalInvestidor({ usuario, onLogout, isMobile, carregar, visualizacao 
               <div style={{ fontSize: 12.5, color: "#374151", marginTop: 10, lineHeight: 1.55 }}>
                 Remuneração fixa de 15% sobre o valor, sem juros sobre juros, paga junto com o principal no resgate: 6 meses contados do crédito,
                 prorrogáveis uma única vez por até 2 meses, sem acréscimo{r.prorrogado ? ` (este mútuo foi prorrogado: o resgate original era ${mtDataBR(r.vencimentoOriginal)})` : ""}.
-                {r.inicio && !r.inicioPeloCredito ? ` Enquanto o crédito não é confirmado, o prazo conta do lançamento do investimento, em ${mtDataBR(r.inicio)}.` : ""}{" "}
+                {r.inicio && !r.inicioPeloCredito ? ` Enquanto o crédito não é confirmado, o prazo conta ${mtIso(inv.dataContrato) ? "da data do contrato" : "do lançamento do investimento"}, em ${mtDataBR(r.inicio)}.` : ""}{" "}
                 O saldo até hoje é o que você receberia se a incorporadora quitasse hoje: a remuneração proporcional aos dias, 15% em 180 dias.
               </div>
             </div>
