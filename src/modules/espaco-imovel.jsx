@@ -319,10 +319,11 @@ async function epImagemReduzida(file, lado, qualidade, colorido) {
   } finally { URL.revokeObjectURL(url); }
 }
 // Devolve o arquivo que cabe (o mesmo, se já cabia ou se não deu para reduzir)
-async function epReduzirArquivo(file) {
+// comoProjeto: reduz com a resolução das pranchas (o carimbo e os quadros legíveis)
+async function epReduzirArquivo(file, comoProjeto) {
   if (!epPrecisaReduzir(file)) return file;
   const ehPdf = /pdf$/i.test(file.type || "") || /\.pdf$/i.test(file.name || "");
-  const ehProjeto = epClassificar(file.name).modeloId === "projeto_aprovado";
+  const ehProjeto = !!comoProjeto || epClassificar(file.name).modeloId === "projeto_aprovado";
   for (const [lado, q, cor] of epPassosDeReducao(ehProjeto)) {
     const blob = ehPdf ? await epPdfReduzido(file, lado, q, cor) : await epImagemReduzida(file, lado, q, cor);
     if (blob && blob.size <= EP_ALVO_ARQUIVO) {

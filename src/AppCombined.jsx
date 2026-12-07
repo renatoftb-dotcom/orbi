@@ -58193,12 +58193,30 @@ function LeitorDeCadastro({ form, setForm, isMobile, modo, cliente }) {
   const [lidos, setLidos] = useState([]);         // o que a IA disse que cada papel é
   const [aplicado, setAplicado] = useState("");
   const [arrastando, setArrastando] = useState(false);
+  const [reduzindo, setReduzindo] = useState("");
   const inputRef = useRef(null);
 
-  const juntar = (lista) => {
-    const novos = Array.from(lista || []).filter(Boolean);
+  const juntar = async (lista) => {
+    let novos = Array.from(lista || []).filter(Boolean);
     if (!novos.length) return;
     setErro(""); setAplicado("");
+    // acima de 10 MB: uma cópia menor, feita aqui no navegador, vai só para a
+    // leitura (o arquivo original não sai do computador nem é guardado)
+    const ehPdf = (f) => /pdf$/i.test(f.type || "") || /\.pdf$/i.test(f.name || "");
+    const grandes = novos.filter((f) => f.size > CI_MAX_BYTES && (ehPdf(f) || /^image\/(jpeg|png|webp)$/.test(f.type)));
+    if (grandes.length && typeof epReduzirArquivo === "function") {
+      const mb = (b) => `${(b / (1024 * 1024)).toFixed(1).replace(".", ",")} MB`;
+      setReduzindo(grandes.map((f) => `${f.name} (${mb(f.size)})`).join(", "));
+      const saida = [];
+      for (const f of novos) {
+        if (grandes.indexOf(f) < 0) { saida.push(f); continue; }
+        let r = f;
+        try { r = await epReduzirArquivo(f, obra); } catch (e) { r = f; }
+        saida.push(r && ehPdf(f) && !r.type ? new File([r], f.name, { type: "application/pdf" }) : r);
+      }
+      novos = saida.map((f) => (ehPdf(f) && f.type !== "application/pdf" ? new File([f], f.name, { type: "application/pdf" }) : f));
+      setReduzindo("");
+    }
     const recusados = novos.filter((f) => !/^(application\/pdf|image\/(jpeg|png|webp))$/.test(f.type) || f.size > CI_MAX_BYTES);
     const bons = novos.filter((f) => recusados.indexOf(f) < 0);
     setArquivos((atual) => {
@@ -58207,7 +58225,12 @@ function LeitorDeCadastro({ form, setForm, isMobile, modo, cliente }) {
       if (todos.length > CI_MAX_ARQUIVOS) setErro(`Até ${CI_MAX_ARQUIVOS} arquivos por leitura: fiquei com os ${CI_MAX_ARQUIVOS} primeiros.`);
       return todos.slice(0, CI_MAX_ARQUIVOS);
     });
-    if (recusados.length) setErro(`Não entrou: ${recusados.map((f) => f.name || "arquivo").join(", ")}. Use PDF, JPG, PNG ou WEBP de até 10 MB.`);
+    if (recusados.length) {
+      const grande = recusados.filter((f) => f.size > CI_MAX_BYTES);
+      setErro(grande.length === recusados.length
+        ? `Não consegui deixar ${grande.map((f) => f.name || "o arquivo").join(", ")} com menos de 10 MB para a leitura. Separe as pranchas principais (a do carimbo e a do quadro de áreas) em um PDF menor.`
+        : `Não entrou: ${recusados.map((f) => f.name || "arquivo").join(", ")}. Use PDF, JPG, PNG ou WEBP.`);
+    }
   };
   const colar = (e) => {
     const itens = Array.from((e.clipboardData && e.clipboardData.items) || []);
@@ -58265,10 +58288,11 @@ function LeitorDeCadastro({ form, setForm, isMobile, modo, cliente }) {
           <input ref={inputRef} type="file" multiple accept={CI_ACEITA} style={{ display: "none" }} data-vk-cadastro-ia-input="1"
             onChange={(e) => { juntar(e.target.files); e.target.value = ""; }} />
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-            <button type="button" style={btn} disabled={!!lendo || !ia} onClick={() => inputRef.current && inputRef.current.click()}>{obra ? "Anexar arquivos" : "Anexar documentos"}</button>
+            <button type="button" style={btn} disabled={!!lendo || !!reduzindo || !ia} onClick={() => inputRef.current && inputRef.current.click()}>{obra ? "Anexar arquivos" : "Anexar documentos"}</button>
             <button type="button" style={{ ...btn, border: "none", background: "none", color: azul, padding: "0 6px" }} disabled={!!lendo}
               onClick={() => setComTexto((v) => !v)}>{comTexto ? "Sem texto colado" : "Colar texto da conversa"}</button>
           </div>
+          {reduzindo && <div data-vk-cadastro-ia-reduzindo="1" style={{ fontSize: 12, color: "#4b5563", marginTop: 10 }}>Preparando uma cópia menor para a leitura: {reduzindo}… O arquivo original fica no seu computador.</div>}
           {arquivos.length > 0 && (
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 10 }} data-vk-cadastro-ia-arquivos="1">
               {arquivos.map((a) => (
@@ -58289,7 +58313,7 @@ function LeitorDeCadastro({ form, setForm, isMobile, modo, cliente }) {
           )}
           {(arquivos.length > 0 || (comTexto && texto.trim())) && (
             <div style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 12, flexWrap: "wrap" }}>
-              <button type="button" data-vk-cadastro-ia-ler="1" style={{ ...btnP, opacity: lendo ? 0.7 : 1 }} disabled={!!lendo} onClick={ler}>
+              <button type="button" data-vk-cadastro-ia-ler="1" style={{ ...btnP, opacity: lendo || reduzindo ? 0.7 : 1 }} disabled={!!lendo || !!reduzindo} onClick={ler}>
                 {lendo ? "Lendo…" : "Ler e preencher"}</button>
               {lendo && <span style={{ fontSize: 12, color: "#4b5563" }}>{CI_ETAPAS[lendo.etapa] || "Lendo os documentos…"}</span>}
             </div>
@@ -80635,10 +80659,11 @@ async function epImagemReduzida(file, lado, qualidade, colorido) {
   } finally { URL.revokeObjectURL(url); }
 }
 // Devolve o arquivo que cabe (o mesmo, se já cabia ou se não deu para reduzir)
-async function epReduzirArquivo(file) {
+// comoProjeto: reduz com a resolução das pranchas (o carimbo e os quadros legíveis)
+async function epReduzirArquivo(file, comoProjeto) {
   if (!epPrecisaReduzir(file)) return file;
   const ehPdf = /pdf$/i.test(file.type || "") || /\.pdf$/i.test(file.name || "");
-  const ehProjeto = epClassificar(file.name).modeloId === "projeto_aprovado";
+  const ehProjeto = !!comoProjeto || epClassificar(file.name).modeloId === "projeto_aprovado";
   for (const [lado, q, cor] of epPassosDeReducao(ehProjeto)) {
     const blob = ehPdf ? await epPdfReduzido(file, lado, q, cor) : await epImagemReduzida(file, lado, q, cor);
     if (blob && blob.size <= EP_ALVO_ARQUIVO) {
