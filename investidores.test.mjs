@@ -11,7 +11,7 @@ const a = src.indexOf("// ── Investidores: parte pura"), b = src.indexOf("//
 if (a < 0 || b < 0) throw new Error("marcadores da parte pura não encontrados");
 const M = new Function(src.slice(a, b) + `
   return { valorPorExtenso, dataPorExtenso, mtSomarMeses, mtDias, mutuoVencimento, mutuoQuitacaoEm, mutuoResumo, mutuoTotais,
-    documentoDoContrato, documentoDaNota, mutuoPendencias, novoInvestidor, clienteComInvestidor, clienteSemInvestidor, mtValor, curvaDoMutuo, resumoDaPrestacaoDoInvestidor, mutuoInicio };`)();
+    documentoDoContrato, documentoDaNota, mutuoPendencias, mtDocSemMarcas, mtFaltasDoDocumento, novoInvestidor, clienteComInvestidor, clienteSemInvestidor, mtValor, curvaDoMutuo, resumoDaPrestacaoDoInvestidor, mutuoInicio };`)();
 
 // o painel do portal: a escolha do módulo e o link de baixar
 const fatia = (de, ate) => { const i = src.indexOf(de), j = src.indexOf(ate, i); if (i < 0 || j < 0) throw new Error("trecho não encontrado: " + de); return src.slice(i, j); };
@@ -83,7 +83,7 @@ teste("totais do empreendimento", () => {
 });
 
 teste("contrato preenchido: partes, valor, conta, data; sem fiador não sai a cláusula do fiador", () => {
-  const cfg = { sedeEndereco: "Rua Exemplo, 100, Cidade/UF", administradorCpf: "000.000.000-00", matricula: "1234", registroIncorporacao: "5", averbacaoAfetacao: "6",
+  const cfg = { sedeEndereco: "Rua Exemplo, 100, Cidade/UF", administradorCpf: "000.000.000-00", administradorRg: "00.000.000-0", matricula: "1234", registroIncorporacao: "5", averbacaoAfetacao: "6",
     cnpjAfetacao: "00.000.000/0001-00", contaAfetacao: { banco: "Banco Exemplo", agencia: "0001", conta: "12345-6" }, contatoMutuaria: "contato@exemplo.com" };
   const inv = { nome: "Fulano de Tal", nacionalidade: "brasileiro", estadoCivil: "casado", profissao: "engenheiro", rg: "11.111.111-1", cpf: "111.111.111-11",
     endereco: "Rua Teste, 1", email: "fulano@exemplo.com", valor: 100000, dataContrato: "2026-12-01", contaDevolucao: { banco: "Banco B", agencia: "2", conta: "3" } };
@@ -103,9 +103,15 @@ teste("contrato preenchido: partes, valor, conta, data; sem fiador não sai a cl
   const lis = doc2.blocos.filter((x) => x.t === "li").map((x) => x.n);
   assert.deepStrictEqual(lis, [1, 2, 3]);
   assert.ok(texto(doc2).includes("INTERVENIENTE GARANTIDOR: BELTRANO"));
-  // em branco: linha para preencher à mão, e a lista do que falta
-  const vazio = texto(M.documentoDoContrato({ nome: "X", valor: 0 }, {}));
-  assert.ok(vazio.includes("R$ ____________"));
+  // em branco: na tela, marcado com o nome do campo (amarelo); no PDF/Word, linha para preencher à mão
+  const docVazio = M.documentoDoContrato({ nome: "X", valor: 0 }, {});
+  assert.ok(texto(docVazio).includes("R$ \u0001valor do investimento\u0002, em dinheiro"));
+  assert.ok(texto(M.mtDocSemMarcas(docVazio)).includes("R$ ____________, em dinheiro") && !/\u0001/.test(texto(M.mtDocSemMarcas(docVazio))));
+  const faltas = M.mtFaltasDoDocumento(docVazio);
+  assert.ok(["valor do investimento", "RG", "CPF", "endereço", "banco do investidor", "conta do investidor", "endereço da sede"].every((x) => faltas.includes(x)), faltas.join(" | "));
+  assert.deepStrictEqual(M.mtFaltasDoDocumento(M.documentoDoContrato(inv, cfg)), []);
+  // a nota sem valor: marcado; com valor, o total com 15% por extenso
+  assert.ok(M.mtFaltasDoDocumento(M.documentoDaNota({ nome: "X" }, {})).includes("valor do investimento"));
   assert.ok(M.mutuoPendencias({ nome: "X" }, {}).includes("CPF do investidor"));
 });
 
@@ -268,6 +274,11 @@ teste("escritório: o que o investidor gravou no portal entra no cadastro da tel
 teste("portal: o link curto do papel baixa com &baixar=1", () => {
   assert.strictEqual(P.mtLinkParaBaixar("https://api.x/api/arquivos/abrir?t=abc"), "https://api.x/api/arquivos/abrir?t=abc&baixar=1");
   assert.strictEqual(P.mtLinkParaBaixar("https://res.cloudinary.com/x.pdf"), "https://res.cloudinary.com/x.pdf");
+});
+
+teste("portal: o valor que o investidor informa entra no cadastro do escritório", () => {
+  const r = P.mtComDadosDoPortal({ id: "i1", nome: "Fulano", valor: 0, dadosDoInvestidorEm: "" }, { valor: 50000, valorPeloInvestidorEm: "2026-12-07T10:00:00Z", dadosDoInvestidorEm: "2026-12-07T10:00:00Z" });
+  assert.deepStrictEqual([r.valor, r.valorPeloInvestidorEm, r.nome], [50000, "2026-12-07T10:00:00Z", "Fulano"]);
 });
 
 for (const [nome, fn] of testes) {

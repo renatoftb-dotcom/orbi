@@ -185,7 +185,8 @@ function mutuoResumo(inv, hoje) {
   const quitado = !!mtIso(i.quitadoEm);
   // contrato assinado com o crédito marcado para depois de hoje: ainda aguarda
   const inicio = mutuoInicio(i);
-  const situacao = quitado ? "quitado" : !venc.final || h < inicio ? "aguardando" : h > venc.final ? "vencido" : "ativo";
+  // sem valor (o investidor ainda vai informar no portal): aguarda
+  const situacao = quitado ? "quitado" : !venc.final || h < inicio || !(valor > 0) ? "aguardando" : h > venc.final ? "vencido" : "ativo";
   return {
     valor, remuneracao, total: mtCent(valor + remuneracao),
     vencimentoOriginal: venc.original, vencimento: venc.final,
@@ -218,7 +219,23 @@ function mutuoTotais(investidores, hoje) {
 // parágrafo = runs [{ b: negrito, x: texto }]. Campo vazio sai como linha
 // em branco, para preencher à mão.
 const MT_VAZIO = "____________";
-function mtCampo(v, vazio) { const s = String(v == null ? "" : v).trim(); return s || (vazio || MT_VAZIO); }
+// O que falta sai marcado com o nome do campo: na tela, em amarelo (como nas
+// peças do condomínio); no PDF e no Word, linha em branco para preencher à mão
+function mtFalta(rot) { return `\u0001${rot}\u0002`; }
+function mtCampo(v, vazio, rot) { const s = String(v == null ? "" : v).trim(); return s || (rot ? mtFalta(rot) : (vazio || MT_VAZIO)); }
+function mtSemMarcas(t) { return String(t == null ? "" : t).replace(/\u0001[^\u0002]*\u0002/g, MT_VAZIO); }
+function mtDocSemMarcas(doc) {
+  return { ...doc, titulo: mtSemMarcas(doc.titulo), blocos: (doc.blocos || []).map((b) => ({ ...b,
+    ...(b.x != null ? { x: mtSemMarcas(b.x) } : {}),
+    ...(b.runs ? { runs: b.runs.map((r) => ({ ...r, x: mtSemMarcas(r.x) })) } : {}),
+    ...(b.linhas ? { linhas: b.linhas.map(mtSemMarcas) } : {}) })) };
+}
+function mtFaltasDoDocumento(doc) {
+  const out = [];
+  const ver = (t) => { for (const m of String(t || "").matchAll(/\u0001([^\u0002]*)\u0002/g)) { const n = m[1].replace(/ \+ 15%$/, ""); if (!out.includes(n)) out.push(n); } };
+  for (const b of (doc && doc.blocos) || []) { ver(b.x); (b.runs || []).forEach((r) => ver(r.x)); (b.linhas || []).forEach(ver); }
+  return out;
+}
 function mtCfg(cfg) {
   const c = { ...MUTUO_CONFIG_PADRAO, ...(cfg || {}) };
   c.contaAfetacao = { ...MUTUO_CONFIG_PADRAO.contaAfetacao, ...((cfg || {}).contaAfetacao || {}) };
@@ -227,9 +244,9 @@ function mtCfg(cfg) {
   }
   return c;
 }
-function mtConta(k) {
-  const x = k || {};
-  return `banco ${mtCampo(x.banco)}, agência ${mtCampo(x.agencia)}, conta ${mtCampo(x.conta)}`;
+function mtConta(k, de) {
+  const x = k || {}, d = de ? " " + de : "";
+  return `banco ${mtCampo(x.banco, null, "banco" + d)}, agência ${mtCampo(x.agencia, null, "agência" + d)}, conta ${mtCampo(x.conta, null, "conta" + d)}`;
 }
 function mtDataLinha(iso, cidade) {
   const d = mtIso(iso);
@@ -239,14 +256,14 @@ function mtDataLinha(iso, cidade) {
 function mtTemProcurador(c) { return !!String((c && c.procuradorNome) || "").trim(); }
 function mtRepresentacao(c) {
   if (mtTemProcurador(c)) {
-    return `neste ato representada por seu procurador, ${String(c.procuradorNome).trim().toUpperCase()}${String(c.procuradorRg || "").trim() ? `, portador do RG nº ${String(c.procuradorRg).trim()}` : ""} e inscrito no CPF sob o nº ${mtCampo(c.procuradorCpf)}, nos termos da procuração outorgada por seu sócio administrador, ${c.administradorNome}`;
+    return `neste ato representada por seu procurador, ${String(c.procuradorNome).trim().toUpperCase()}${String(c.procuradorRg || "").trim() ? `, portador do RG nº ${String(c.procuradorRg).trim()}` : ""} e inscrito no CPF sob o nº ${mtCampo(c.procuradorCpf, null, "CPF do procurador")}, nos termos da procuração outorgada por seu sócio administrador, ${c.administradorNome}`;
   }
-  return `neste ato representada por seu sócio administrador, ${c.administradorNome}, portador do RG nº ${mtCampo(c.administradorRg)} e inscrito no CPF sob o nº ${mtCampo(c.administradorCpf)}`;
+  return `neste ato representada por seu sócio administrador, ${c.administradorNome}, portador do RG nº ${mtCampo(c.administradorRg, null, "RG do sócio administrador")} e inscrito no CPF sob o nº ${mtCampo(c.administradorCpf, null, "CPF do sócio administrador")}`;
 }
 function mtQuemAssina(c) {
   return mtTemProcurador(c)
-    ? `${String(c.procuradorNome).trim().toUpperCase()} — Procurador — CPF ${mtCampo(c.procuradorCpf)}`
-    : `${c.administradorNome} — Sócio Administrador — CPF ${mtCampo(c.administradorCpf)}`;
+    ? `${String(c.procuradorNome).trim().toUpperCase()} — Procurador — CPF ${mtCampo(c.procuradorCpf, null, "CPF do procurador")}`
+    : `${c.administradorNome} — Sócio Administrador — CPF ${mtCampo(c.administradorCpf, null, "CPF do sócio administrador")}`;
 }
 function mtRuns(...partes) {
   return partes.map((p) => (typeof p === "string" ? { x: p } : p));
@@ -263,41 +280,41 @@ function documentoDoContrato(inv, cfg) {
   blocos.push({ t: "titulo", x: c.titulo });
   blocos.push({ t: "secao", x: "Partes" });
   blocos.push({ t: "p", runs: mtRuns("Pelo presente instrumento particular, as partes abaixo qualificadas celebram este Contrato de Mútuo, que se regerá pelos arts. 586 a 592 do Código Civil e pelas cláusulas seguintes.") });
-  blocos.push({ t: "p", runs: mtRuns(B("MUTUANTE: "), `${mtCampo(i.nome && String(i.nome).toUpperCase())}, ${mtCampo(i.nacionalidade)}, ${mtCampo(i.estadoCivil)}, ${mtCampo(i.profissao)}, portador(a) do RG nº ${mtCampo(i.rg)} e inscrito(a) no CPF sob o nº ${mtCampo(i.cpf)}, residente e domiciliado(a) em ${mtCampo(i.endereco)}.`) });
-  blocos.push({ t: "p", runs: mtRuns(B("MUTUÁRIA: "), `${c.mutuariaNome}, pessoa jurídica de direito privado inscrita no CNPJ sob o nº ${c.mutuariaCnpj}, com sede em ${mtCampo(c.sedeEndereco)}, ${mtRepresentacao(c)}, na qualidade de incorporadora do empreendimento descrito abaixo.`) });
+  blocos.push({ t: "p", runs: mtRuns(B("MUTUANTE: "), `${mtCampo(i.nome && String(i.nome).toUpperCase(), null, "nome do investidor")}, ${mtCampo(i.nacionalidade, null, "nacionalidade")}, ${mtCampo(i.estadoCivil, null, "estado civil")}, ${mtCampo(i.profissao, null, "profissão")}, portador(a) do RG nº ${mtCampo(i.rg, null, "RG")} e inscrito(a) no CPF sob o nº ${mtCampo(i.cpf, null, "CPF")}, residente e domiciliado(a) em ${mtCampo(i.endereco, null, "endereço")}.`) });
+  blocos.push({ t: "p", runs: mtRuns(B("MUTUÁRIA: "), `${c.mutuariaNome}, pessoa jurídica de direito privado inscrita no CNPJ sob o nº ${c.mutuariaCnpj}, com sede em ${mtCampo(c.sedeEndereco, null, "endereço da sede")}, ${mtRepresentacao(c)}, na qualidade de incorporadora do empreendimento descrito abaixo.`) });
   if (temGarantidor) {
     const g = i.garantidor || {};
-    blocos.push({ t: "p", runs: mtRuns(B("INTERVENIENTE GARANTIDOR: "), `${String(g.nome).toUpperCase()}, ${mtCampo(g.qualificacao)}, inscrito(a) no CPF sob o nº ${mtCampo(g.cpf)}, que assina este contrato como fiador e principal pagador das obrigações da MUTUÁRIA.`) });
+    blocos.push({ t: "p", runs: mtRuns(B("INTERVENIENTE GARANTIDOR: "), `${String(g.nome).toUpperCase()}, ${mtCampo(g.qualificacao, null, "qualificação do fiador")}, inscrito(a) no CPF sob o nº ${mtCampo(g.cpf, null, "CPF do fiador")}, que assina este contrato como fiador e principal pagador das obrigações da MUTUÁRIA.`) });
   }
-  blocos.push({ t: "p", runs: mtRuns(B("EMPREENDIMENTO: "), `${c.descricaoEmpreendimento}, objeto da matrícula nº ${mtCampo(c.matricula)} do Registro de Imóveis de ${c.cidade}, com incorporação registrada sob o R.${mtCampo(c.registroIncorporacao)} e patrimônio de afetação averbado sob a AV.${mtCampo(c.averbacaoAfetacao)}, inscrito no CNPJ sob o nº ${mtCampo(c.cnpjAfetacao)} ("Empreendimento").`) });
+  blocos.push({ t: "p", runs: mtRuns(B("EMPREENDIMENTO: "), `${c.descricaoEmpreendimento}, objeto da matrícula nº ${mtCampo(c.matricula, null, "matrícula")} do Registro de Imóveis de ${c.cidade}, com incorporação registrada sob o R.${mtCampo(c.registroIncorporacao, null, "registro da incorporação")} e patrimônio de afetação averbado sob a AV.${mtCampo(c.averbacaoAfetacao, null, "averbação da afetação")}, inscrito no CNPJ sob o nº ${mtCampo(c.cnpjAfetacao, null, "CNPJ do patrimônio de afetação")} ("Empreendimento").`) });
   blocos.push({ t: "secao", x: "Cláusulas" });
   const cl = (rot, texto) => blocos.push({ t: "p", runs: mtRuns(B(rot + " "), texto) });
-  cl("Cláusula 1ª — Objeto.", `O MUTUANTE empresta à MUTUÁRIA a quantia de ${valor > 0 ? mtBRL(valor) : "R$ " + MT_VAZIO} (${valor > 0 ? valorPorExtenso(valor) : MT_VAZIO}), em dinheiro, por transferência bancária para a conta corrente vinculada ao patrimônio de afetação do Empreendimento: ${mtConta(c.contaAfetacao)}, de titularidade da MUTUÁRIA. O comprovante da transferência vale como recibo.`);
+  cl("Cláusula 1ª — Objeto.", `O MUTUANTE empresta à MUTUÁRIA a quantia de ${valor > 0 ? `${mtBRL(valor)} (${valorPorExtenso(valor)})` : "R$ " + mtFalta("valor do investimento")}, em dinheiro, por transferência bancária para a conta corrente vinculada ao patrimônio de afetação do Empreendimento: ${mtConta(c.contaAfetacao, "da afetação")}, de titularidade da MUTUÁRIA. O comprovante da transferência vale como recibo.`);
   cl("Cláusula 2ª — Destinação.", "O valor emprestado será aplicado integral e exclusivamente na construção do Empreendimento e passa a integrar o seu patrimônio de afetação (Lei 4.591/64, arts. 31-A a 31-F). A MUTUÁRIA enviará ao MUTUANTE, a cada 30 (trinta) dias, um relatório resumido do andamento da obra e da aplicação dos recursos, e prestará contas sempre que ele pedir por escrito.");
   cl("Cláusula 3ª — Prazo.", "O prazo do mútuo é de 6 (seis) meses, contados da data em que o valor for creditado na conta indicada na Cláusula 1ª.");
   cl("Parágrafo único.", "A MUTUÁRIA poderá prorrogar o prazo uma única vez, por até 2 (dois) meses, totalizando no máximo 8 (oito) meses. Para isso, deve avisar o MUTUANTE por escrito com pelo menos 15 (quinze) dias de antecedência do vencimento original. A prorrogação não gera remuneração adicional.");
   cl("Cláusula 4ª — Remuneração.", "Pelo empréstimo, a MUTUÁRIA pagará ao MUTUANTE remuneração fixa de 15% (quinze por cento) sobre o valor emprestado, sem capitalização. Ela é a mesma no prazo de 6 (seis) meses e no prazo prorrogado de até 8 (oito) meses.");
   cl("Parágrafo único — Pagamento antecipado.", "A MUTUÁRIA pode quitar o mútuo antes do vencimento, a qualquer tempo. Nesse caso, a remuneração será proporcional aos dias decorridos desde o crédito do valor, tomando-se como base 15% (quinze por cento) para 180 (cento e oitenta) dias. Exemplo: quitação em 90 (noventa) dias gera remuneração de 7,5% (sete e meio por cento).");
   cl("Cláusula 5ª — Adequação ao limite legal.", "As partes reconhecem que os juros deste contrato estão sujeitos ao limite do Decreto 22.626/33 (dobro da taxa legal do art. 406 do Código Civil). Se a remuneração da Cláusula 4ª ultrapassar esse limite no período do contrato, ela fica automaticamente reduzida ao máximo legalmente permitido, sem prejuízo das demais cláusulas.");
-  cl("Cláusula 6ª — Forma de pagamento.", `O principal e a remuneração serão pagos de uma só vez, no vencimento, por transferência para a conta do MUTUANTE: ${mtConta(i.contaDevolucao)}. O comprovante de transferência vale como quitação.`);
+  cl("Cláusula 6ª — Forma de pagamento.", `O principal e a remuneração serão pagos de uma só vez, no vencimento, por transferência para a conta do MUTUANTE: ${mtConta(i.contaDevolucao, "do investidor")}. O comprovante de transferência vale como quitação.`);
   cl("Cláusula 7ª — Mora.", "Se a MUTUÁRIA atrasar o pagamento, o valor devido será corrigido pelo IPCA e terá juros de mora pela taxa legal (Código Civil, arts. 389 e 406), além de multa de 2% (dois por cento).");
   cl("Cláusula 8ª — Vencimento antecipado.", `O MUTUANTE poderá exigir o pagamento imediato de todo o saldo se a MUTUÁRIA: (a) usar os recursos fora da destinação da Cláusula 2ª; (b) tiver falência ou recuperação judicial requerida ou decretada; (c) paralisar a obra por mais de 60 (sessenta) dias sem motivo justificado; ou (d) receber todo o valor das vendas das ${c.qtdUnidades === 3 ? "3 (três)" : String(c.qtdUnidades)} unidades e não quitar este mútuo em até 15 (quinze) dias.`);
   blocos.push({ t: "p", runs: mtRuns(B("Cláusula 9ª — Garantias. "), "Em garantia deste contrato:") });
   let n = 1;
-  blocos.push({ t: "li", n: n++, runs: mtRuns(`a MUTUÁRIA emite, nesta data, nota promissória no valor de ${valor > 0 ? mtBRL(total) : "R$ " + MT_VAZIO} (principal mais remuneração), vinculada a este contrato e com vencimento na data do pagamento, que será devolvida quando o mútuo for quitado;`) });
+  blocos.push({ t: "li", n: n++, runs: mtRuns(`a MUTUÁRIA emite, nesta data, nota promissória no valor de ${valor > 0 ? mtBRL(total) : "R$ " + mtFalta("valor do investimento + 15%")} (principal mais remuneração), vinculada a este contrato e com vencimento na data do pagamento, que será devolvida quando o mútuo for quitado;`) });
   if (temGarantidor) blocos.push({ t: "li", n: n++, runs: mtRuns("o INTERVENIENTE GARANTIDOR presta fiança e se obriga como principal pagador, renunciando aos benefícios dos arts. 827 e 835 do Código Civil;") });
   if (unidade) blocos.push({ t: "li", n: n++, runs: mtRuns(`a MUTUÁRIA cede fiduciariamente ao MUTUANTE os recebíveis da venda da unidade ${unidade} do Empreendimento, até o valor devido. Essa garantia é admitida porque o crédito é integralmente destinado à obra (Lei 4.591/64, art. 31-A, § 3º).`) });
   cl("Cláusula 10ª — Tributos.", "Cada parte responde pelos tributos que a lei lhe atribui. Se a lei exigir que a MUTUÁRIA retenha imposto de renda na fonte sobre a remuneração, ela fará a retenção e entregará ao MUTUANTE o comprovante, pagando o valor líquido.");
   cl("Cláusula 11ª — Título executivo.", "Este contrato, assinado pelas partes e por 2 (duas) testemunhas, é título executivo extrajudicial (CPC, art. 784, III).");
   const contatoInv = [i.email, i.telefone].map((x) => String(x || "").trim()).filter(Boolean).join(", ");
-  cl("Cláusula 12ª — Disposições gerais.", `Este contrato obriga as partes e seus sucessores. Nenhuma das partes pode ceder seus direitos sem a concordância escrita da outra. As comunicações entre as partes serão feitas por escrito, inclusive por e-mail ou aplicativo de mensagens, nos contatos: MUTUANTE ${mtCampo(contatoInv)}; MUTUÁRIA ${mtCampo(c.contatoMutuaria)}. As partes admitem a assinatura eletrônica deste contrato.`);
+  cl("Cláusula 12ª — Disposições gerais.", `Este contrato obriga as partes e seus sucessores. Nenhuma das partes pode ceder seus direitos sem a concordância escrita da outra. As comunicações entre as partes serão feitas por escrito, inclusive por e-mail ou aplicativo de mensagens, nos contatos: MUTUANTE ${mtCampo(contatoInv, null, "e-mail ou telefone do investidor")}; MUTUÁRIA ${mtCampo(c.contatoMutuaria, null, "contato da mutuária")}. As partes admitem a assinatura eletrônica deste contrato.`);
   cl("Cláusula 13ª — Foro.", `Fica eleito o foro da Comarca de ${c.cidade} para resolver qualquer questão deste contrato.`);
   blocos.push({ t: "secao", x: "Assinaturas" });
   blocos.push({ t: "p", runs: mtRuns("E, por estarem de acordo, as partes assinam este contrato em 2 (duas) vias de igual teor, na presença de 2 (duas) testemunhas.") });
   blocos.push({ t: "p", runs: mtRuns(mtDataLinha(i.dataContrato, c.cidade)) });
-  blocos.push({ t: "assin", linhas: [`MUTUANTE: ${mtCampo(i.nome && String(i.nome).toUpperCase())}`, `CPF ${mtCampo(i.cpf)}`] });
+  blocos.push({ t: "assin", linhas: [`MUTUANTE: ${mtCampo(i.nome && String(i.nome).toUpperCase(), null, "nome do investidor")}`, `CPF ${mtCampo(i.cpf, null, "CPF")}`] });
   blocos.push({ t: "assin", linhas: [`MUTUÁRIA: ${c.mutuariaNome} — CNPJ ${c.mutuariaCnpj}`, mtQuemAssina(c)] });
-  if (temGarantidor) blocos.push({ t: "assin", linhas: [`INTERVENIENTE GARANTIDOR: ${String(i.garantidor.nome).toUpperCase()}`, `CPF ${mtCampo(i.garantidor.cpf)}`] });
+  if (temGarantidor) blocos.push({ t: "assin", linhas: [`INTERVENIENTE GARANTIDOR: ${String(i.garantidor.nome).toUpperCase()}`, `CPF ${mtCampo(i.garantidor.cpf, null, "CPF do fiador")}`] });
   blocos.push({ t: "secao", x: "Testemunhas" });
   blocos.push({ t: "assin", linhas: ["1. Nome: ______________________________", "CPF ____________"] });
   blocos.push({ t: "assin", linhas: ["2. Nome: ______________________________", "CPF ____________"] });
@@ -315,22 +332,22 @@ function documentoDaNota(inv, cfg) {
   blocos.push({ t: "titulo", x: "Nota Promissória — Mútuo Empreendimento Jacarezinho" });
   blocos.push({ t: "p", runs: mtRuns(B("Nº " + mtCampo(i.numeroNota, "01/01"))) });
   blocos.push({ t: "p", runs: mtRuns(B("Vencimento: "), vencTxt) });
-  blocos.push({ t: "p", runs: mtRuns(B("Valor: "), valor > 0 ? mtBRL(total) : "R$ " + MT_VAZIO) });
+  blocos.push({ t: "p", runs: mtRuns(B("Valor: "), valor > 0 ? mtBRL(total) : "R$ " + mtFalta("valor do investimento + 15%")) });
   blocos.push({ t: "p", runs: mtRuns(`No dia ${vencTxt}, pagarei por esta única via de `, B("NOTA PROMISSÓRIA"),
-    ` a ${mtCampo(i.nome && String(i.nome).toUpperCase())}, inscrito(a) no CPF sob o nº ${mtCampo(i.cpf)}, ou à sua ordem, a quantia de `,
-    B(`${valor > 0 ? mtBRL(total) : "R$ " + MT_VAZIO} (${valor > 0 ? valorPorExtenso(total) : MT_VAZIO})`), ", em moeda corrente nacional.") });
+    ` a ${mtCampo(i.nome && String(i.nome).toUpperCase(), null, "nome do investidor")}, inscrito(a) no CPF sob o nº ${mtCampo(i.cpf, null, "CPF")}, ou à sua ordem, a quantia de `,
+    B(valor > 0 ? `${mtBRL(total)} (${valorPorExtenso(total)})` : "R$ " + mtFalta("valor do investimento + 15%")), ", em moeda corrente nacional.") });
   blocos.push({ t: "p", runs: mtRuns(B("Lugar de pagamento: "), c.cidade + ".") });
   blocos.push({ t: "p", runs: mtRuns(`Esta nota promissória é emitida em garantia do Contrato de Mútuo celebrado em ${mtIso(i.dataContrato) ? mtDataBR(i.dataContrato) : MT_VAZIO} entre o beneficiário e a emitente, referente ao ${c.descricaoCurta}. Quitado o contrato, a nota será devolvida à emitente.`) });
   blocos.push({ t: "p", runs: mtRuns(B("Emitente: "), `${c.mutuariaNome} — CNPJ ${c.mutuariaCnpj}`) });
-  blocos.push({ t: "p", runs: mtRuns(B("Endereço: "), mtCampo(c.sedeEndereco)) });
+  blocos.push({ t: "p", runs: mtRuns(B("Endereço: "), mtCampo(c.sedeEndereco, null, "endereço da sede")) });
   blocos.push({ t: "p", runs: mtRuns(B("Local e data de emissão: "), mtDataLinha(i.dataContrato, c.cidade)) });
   blocos.push({ t: "assin", linhas: [c.mutuariaNome, mtQuemAssina(c)] });
   const av = i.avalista || {};
   if (String(av.nome || "").trim()) {
     blocos.push({ t: "secao", x: "Aval" });
     blocos.push({ t: "p", runs: mtRuns("Por aval à emitente.") });
-    blocos.push({ t: "assin", linhas: [`Avalista: ${String(av.nome).toUpperCase()} — CPF ${mtCampo(av.cpf)}`, `Endereço: ${mtCampo(av.endereco)}`] });
-    if (String(av.conjugeNome || "").trim()) blocos.push({ t: "assin", linhas: [`Cônjuge do avalista (autorização): ${String(av.conjugeNome).toUpperCase()}`, `CPF ${mtCampo(av.conjugeCpf)}`] });
+    blocos.push({ t: "assin", linhas: [`Avalista: ${String(av.nome).toUpperCase()} — CPF ${mtCampo(av.cpf, null, "CPF do avalista")}`, `Endereço: ${mtCampo(av.endereco, null, "endereço do avalista")}`] });
+    if (String(av.conjugeNome || "").trim()) blocos.push({ t: "assin", linhas: [`Cônjuge do avalista (autorização): ${String(av.conjugeNome).toUpperCase()}`, `CPF ${mtCampo(av.conjugeCpf, null, "CPF do cônjuge do avalista")}`] });
   }
   return { titulo: "Nota Promissória", arquivo: `Nota Promissoria - ${mtCampo(i.nome, "investidor")}.pdf`, blocos };
 }
@@ -351,7 +368,7 @@ function mutuoPendencias(inv, cfg) {
   if (vazio((i.contaDevolucao || {}).conta)) f.push("conta do investidor para a devolução");
   if (vazio(c.sedeEndereco)) f.push("endereço da sede");
   if (mtTemProcurador(c)) { if (vazio(c.procuradorCpf)) f.push("CPF do procurador"); }
-  else if (vazio(c.administradorCpf)) f.push("CPF do sócio administrador");
+  else { if (vazio(c.administradorCpf)) f.push("CPF do sócio administrador"); if (vazio(c.administradorRg)) f.push("RG do sócio administrador"); }
   if (vazio(c.matricula)) f.push("matrícula");
   if (vazio(c.registroIncorporacao)) f.push("registro da incorporação (R.)");
   if (vazio(c.averbacaoAfetacao)) f.push("averbação do patrimônio de afetação (AV.)");
@@ -361,7 +378,8 @@ function mutuoPendencias(inv, cfg) {
 }
 
 // O PDF de um documento (contrato ou nota): A4, Helvetica, negrito em linha.
-function pdfDoDocumento(JsPDF, doc) {
+function pdfDoDocumento(JsPDF, doc0) {
+  const doc = mtDocSemMarcas(doc0);
   const pdf = new JsPDF({ unit: "mm", format: "a4" });
   const ML = 22, MR = 22, LARG = 210 - ML - MR, TOPO = 22, FIM = 275;
   let y = TOPO;
@@ -381,7 +399,7 @@ function pdfDoDocumento(JsPDF, doc) {
     const linhas = [[]];
     let w = 0;
     for (const p of palavras) {
-      pdf.setFont("helvetica", p.b ? "bold" : "normal");
+      pdf.setFont("times", p.b ? "bold" : "normal");
       const pw = largura(p.x);
       const branco = /^\s+$/.test(p.x);
       if (!branco && w + pw > larg && linhas[linhas.length - 1].length) {
@@ -402,7 +420,7 @@ function pdfDoDocumento(JsPDF, doc) {
       // diferente da Helvetica da conta)
       let x = x0;
       for (const p of l) {
-        if (!/^\s+$/.test(p.x)) { pdf.setFont("helvetica", p.b ? "bold" : "normal"); pdf.text(p.x, x, y); }
+        if (!/^\s+$/.test(p.x)) { pdf.setFont("times", p.b ? "bold" : "normal"); pdf.text(p.x, x, y); }
         x += p.w;
       }
       y += alt;
@@ -411,26 +429,26 @@ function pdfDoDocumento(JsPDF, doc) {
   pdf.setTextColor(17, 24, 39);
   for (const b of doc.blocos || []) {
     if (b.t === "titulo") {
-      pdf.setFont("helvetica", "bold"); pdf.setFontSize(14);
+      pdf.setFont("times", "bold"); pdf.setFontSize(14);
       const ls = pdf.splitTextToSize(b.x, LARG);
       for (const l of ls) { cabe(7); pdf.text(l, 105, y, { align: "center" }); y += 7; }
       y += 4;
     } else if (b.t === "secao") {
       cabe(12); y += 3;
-      pdf.setFont("helvetica", "bold"); pdf.setFontSize(11.5);
+      pdf.setFont("times", "bold"); pdf.setFontSize(11.5);
       pdf.text(b.x, ML, y); y += 6.5;
     } else if (b.t === "p") {
       escrever(b.runs, ML, LARG, 10.5, 1.45); y += 2.6;
     } else if (b.t === "li") {
       cabe(6);
-      pdf.setFont("helvetica", "normal"); pdf.setFontSize(10.5);
+      pdf.setFont("times", "normal"); pdf.setFontSize(10.5);
       pdf.text(b.n + ".", ML + 2, y);
       escrever(b.runs, ML + 8, LARG - 8, 10.5, 1.45); y += 1.8;
     } else if (b.t === "assin") {
       cabe(26); y += 12;
       pdf.setDrawColor(80, 80, 80); pdf.line(ML, y, ML + 110, y); y += 4.8;
       (b.linhas || []).forEach((l, k) => {
-        pdf.setFont("helvetica", k === 0 ? "bold" : "normal"); pdf.setFontSize(9.5);
+        pdf.setFont("times", k === 0 ? "bold" : "normal"); pdf.setFontSize(9.5);
         for (const s of pdf.splitTextToSize(l, LARG)) { pdf.text(s, ML, y); y += 4.4; }
       });
       y += 2;
@@ -439,7 +457,7 @@ function pdfDoDocumento(JsPDF, doc) {
   const n = pdf.getNumberOfPages();
   for (let p = 1; p <= n; p++) {
     pdf.setPage(p);
-    pdf.setFont("helvetica", "normal"); pdf.setFontSize(8); pdf.setTextColor(120, 120, 120);
+    pdf.setFont("times", "normal"); pdf.setFontSize(8); pdf.setTextColor(120, 120, 120);
     pdf.text(`${doc.titulo || ""} — página ${p} de ${n}`, 105, 290, { align: "center" });
   }
   return pdf;
@@ -538,6 +556,99 @@ async function baixarDocumentoDoMutuo(qual, inv, cfg) {
   pdfDoDocumento(JsPDF, doc).save(doc.arquivo);
 }
 
+// ── O contrato e a nota na tela (como as peças do condomínio) ──
+// O que falta sai em amarelo com o nome do campo; o PDF e o Word saem com a
+// linha em branco no lugar, para preencher à mão.
+const MT_DOC_S = {
+  doc: { background: "#fff", color: "#111827", fontFamily: "'Times New Roman', Georgia, serif", fontSize: 13, lineHeight: 1.6 },
+  titulo: { textAlign: "center", fontWeight: 700, fontSize: 14, margin: "0 0 18px" },
+  secao: { fontWeight: 700, margin: "16px 0 8px" },
+  p: { textAlign: "justify", margin: "0 0 10px" },
+};
+function MtTexto({ t, limpo }) {
+  const partes = String(t == null ? "" : t).split(/(\u0001[^\u0002]*\u0002)/);
+  return partes.map((p, k) => (/^\u0001/.test(p)
+    ? (limpo ? <Fragment key={k}>{MT_VAZIO}</Fragment> : <mark key={k} data-vk-mt-falta="1" style={{ background: "#fef08a", padding: "0 2px" }}>[{p.slice(1, -1)}]</mark>)
+    : <Fragment key={k}>{p}</Fragment>));
+}
+function MtDocumentoNaTela({ doc, limpo, isMobile }) {
+  const S = isMobile ? { ...MT_DOC_S, p: { ...MT_DOC_S.p, textAlign: "left" } } : MT_DOC_S;
+  const runs = (rs) => (rs || []).map((r, k) => (r.b ? <b key={k}><MtTexto t={r.x} limpo={limpo} /></b> : <MtTexto key={k} t={r.x} limpo={limpo} />));
+  return (
+    <div style={S.doc}>
+      {(doc.blocos || []).map((b, k) => {
+        if (b.t === "titulo") return <p key={k} style={S.titulo}><MtTexto t={b.x} limpo={limpo} /></p>;
+        if (b.t === "secao") return <p key={k} style={S.secao}>{b.x}</p>;
+        if (b.t === "p") return <p key={k} style={S.p}>{runs(b.runs)}</p>;
+        if (b.t === "li") return <p key={k} style={{ ...S.p, paddingLeft: 22 }}>{b.n}. {runs(b.runs)}</p>;
+        if (b.t === "assin") return (
+          <div key={k} style={{ breakInside: "avoid", pageBreakInside: "avoid", textAlign: "center", margin: "34px auto 0", maxWidth: 380 }}>
+            <div style={{ borderTop: "1px solid #111827", margin: "0 auto 4px" }} />
+            {(b.linhas || []).map((l, j) => <div key={j} style={{ fontSize: 12.5, lineHeight: 1.4, fontWeight: j === 0 ? 700 : 400 }}><MtTexto t={l} limpo={limpo} /></div>)}
+          </div>
+        );
+        return <div key={k} style={{ height: 10 }} />;
+      })}
+    </div>
+  );
+}
+// O contrato e a nota de um investidor, com PDF e Word. `inv` pode ser o que
+// está sendo digitado: a tela acompanha.
+function DocumentosDoMutuo({ inv, cfg, isMobile, altura, aviso }) {
+  const [qual, setQual] = useState("contrato");
+  const [gerando, setGerando] = useState("");
+  const [limpo, setLimpo] = useState(false);
+  const ref = useRef(null);
+  const doc = qual === "nota" ? documentoDaNota(inv, cfg) : documentoDoContrato(inv, cfg);
+  const faltas = mtFaltasDoDocumento(doc);
+  const alertar = (titulo, e) => { if (typeof dialogo !== "undefined" && dialogo.alertar) dialogo.alertar({ titulo, mensagem: (e && e.message) || "Tente de novo.", tipo: "aviso" }); };
+  const podeGerar = async () => {
+    if (!faltas.length) return true;
+    const msg = `Ainda falta: ${faltas.join(", ")}. Sai uma linha em branco no lugar, para preencher à mão.`;
+    return typeof dialogo !== "undefined" && dialogo.confirmar
+      ? dialogo.confirmar({ titulo: "Gerar com campos em branco?", mensagem: msg, confirmar: "Gerar assim mesmo" })
+      : window.confirm(msg);
+  };
+  const pdf = async () => {
+    if (gerando || !(await podeGerar())) return;
+    setGerando("pdf");
+    try { await baixarDocumentoDoMutuo(qual, inv, cfg); } catch (e) { alertar("O PDF não saiu", e); } finally { setGerando(""); }
+  };
+  const word = async () => {
+    if (gerando || !(await podeGerar())) return;
+    setGerando("word"); setLimpo(true);
+    try {
+      await new Promise((r) => setTimeout(r, 60));
+      if (typeof gerarWordDaProposta !== "function") throw new Error("O gerador de Word ainda está carregando.");
+      await gerarWordDaProposta(ref.current, doc.arquivo.replace(/\.pdf$/i, ""));
+    } catch (e) { alertar("O Word não saiu", e); } finally { setLimpo(false); setGerando(""); }
+  };
+  const btn = { background: "#fff", color: "#111827", border: "1px solid #d1d5db", borderRadius: 8, height: 32, padding: "0 12px", fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "'Inter', system-ui, sans-serif", whiteSpace: "nowrap" };
+  const btnP = { ...btn, background: MT_AZUL, color: "#fff", borderColor: MT_AZUL };
+  const aba = (k, t) => (
+    <button type="button" data-vk-mt-aba={k} onClick={() => setQual(k)}
+      style={{ ...btn, height: 30, borderRadius: 999, background: qual === k ? "#eff6ff" : "#fff", color: qual === k ? MT_AZUL : "#374151", borderColor: qual === k ? MT_AZUL : "#d1d5db" }}>{t}</button>
+  );
+  return (
+    <div data-vk-mt-documentos="1" style={{ display: "grid", gap: 8, minWidth: 0 }}>
+      <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+        {aba("contrato", "Contrato de mútuo")}
+        {aba("nota", "Nota promissória")}
+        <span style={{ flex: "1 1 auto" }} />
+        <button type="button" data-vk-mt-pdf="1" style={btnP} disabled={!!gerando} onClick={pdf}>{gerando === "pdf" ? "Gerando…" : "PDF"}</button>
+        <button type="button" data-vk-mt-word="1" style={btn} disabled={!!gerando} onClick={word}>{gerando === "word" ? "Gerando…" : "Word"}</button>
+      </div>
+      {faltas.length > 0 && <div data-vk-mt-faltas="1" style={{ fontSize: 12, color: "#b45309", lineHeight: 1.5 }}>Em amarelo, o que ainda falta: {faltas.join(", ")}.</div>}
+      {aviso}
+      <div style={{ background: "#f3f4f6", borderRadius: 10, padding: isMobile ? 8 : 14, maxHeight: altura || 620, overflowY: "auto", minWidth: 0 }}>
+        <div ref={ref} data-vk-mt-papel="1" style={{ background: "#fff", borderRadius: 6, boxShadow: "0 1px 4px rgba(0,0,0,0.08)", padding: isMobile ? "18px 16px" : "30px 34px" }}>
+          <MtDocumentoNaTela doc={doc} limpo={limpo} isMobile={isMobile} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ── Escritório: investidores do empreendimento ─────────────────
 function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar, podeAdministrar, isMobile, quem, aoGravarCliente, aoVoltar }) {
   const S = typeof EF_ESTILO !== "undefined" ? EF_ESTILO : {};
@@ -581,6 +692,7 @@ function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar
   const [prestForm, setPrestForm] = useState(null); // { periodo, arquivo, enviando, erro }
   const [docForm, setDocForm] = useState(null);     // { titulo, categoria, escopo, enviando, erro }
   const [vendoPortal, setVendoPortal] = useState(null); // investidor cujo portal está aberto
+  const [vendoDocs, setVendoDocs] = useState(null);     // investidor com o contrato e a nota abertos
   const [enviando, setEnviando] = useState("");
   const novoId = () => (typeof uid === "function" ? uid() : "i" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5));
   // o portal mostra os números do módulo como estão: ao abrir esta tela,
@@ -613,9 +725,9 @@ function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar
       <input style={inp} value={valor == null ? "" : valor} placeholder={(extra && extra.placeholder) || ""} type={(extra && extra.type) || "text"}
         onChange={(e) => aoMudar(e.target.value)} {...((extra && extra.attrs) || {})} /></label>
   );
-  const campoDinheiro = (valor, aoMudar) => (typeof CampoValorBR === "function"
-    ? <CampoValorBR casas style={inp} valor={valor} placeholder="0,00" aoMudar={aoMudar} />
-    : <input style={inp} inputMode="decimal" value={valor} placeholder="0,00" onChange={(e) => aoMudar(e.target.value)} />);
+  const campoDinheiro = (valor, aoMudar, ph) => (typeof CampoValorBR === "function"
+    ? <CampoValorBR casas style={inp} valor={valor} placeholder={ph || "0,00"} aoMudar={aoMudar} />
+    : <input style={inp} inputMode="decimal" value={valor} placeholder={ph || "0,00"} onChange={(e) => aoMudar(e.target.value)} />);
   const gravar = (novo) => aoGravarCliente(novo);
   const abrirPapel = async (a) => {
     const janela = window.open("", "_blank");
@@ -636,7 +748,7 @@ function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar
   function salvarInvestidor() {
     const f = form;
     if (!String(f.nome || "").trim()) { setErro("Informe o nome do investidor."); return; }
-    if (!(mtValor(f.valor) > 0)) { setErro("Informe o valor do mútuo."); return; }
+    // sem valor: o investidor informa no portal o quanto vai investir
     if (f.dataCredito && f.dataContrato && f.dataCredito < f.dataContrato) { setErro("O crédito não pode ser antes da data do contrato."); return; }
     const agora = new Date().toISOString();
     gravar(clienteComInvestidor(cliente, { ...f, obraId: f.obraId || (obra && obra.id) || "", criadoEm: f.criadoEm || f.atualizadoEm || agora, atualizadoEm: agora, atualizadoPor: quem || "" }));
@@ -823,6 +935,22 @@ function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar
   return (
     <div data-vk-investidores="1" style={{ display: "grid", gap: 14 }}>
       {/* o portal do investidor, exatamente como ele vê, sem a senha dele */}
+      {vendoDocs && (
+        <div data-vk-inv-docs="1" style={{ position: "fixed", inset: 0, zIndex: 950, background: "rgba(17,24,39,0.45)", display: "flex", justifyContent: "center", alignItems: isMobile ? "stretch" : "flex-start", padding: isMobile ? 0 : "24px 16px" }}>
+          <div style={{ background: "#fff", width: "100%", maxWidth: 900, fontFamily: "'Inter', system-ui, -apple-system, sans-serif", borderRadius: isMobile ? 0 : 14, boxShadow: "0 20px 50px rgba(0,0,0,0.2)", display: "flex", flexDirection: "column", overflow: "hidden", ...(isMobile ? { height: "100%" } : { maxHeight: "calc(100vh - 48px)" }) }}>
+            <div style={{ display: "flex", gap: 8, alignItems: "center", padding: isMobile ? "12px 16px" : "14px 20px", borderBottom: "1px solid #e5e7eb" }}>
+              <div style={{ flex: "1 1 auto", minWidth: 0 }}>
+                <div style={{ fontSize: 14, fontWeight: 700, color: "#111827" }}>Contrato e nota promissória</div>
+                <div style={{ fontSize: 11.5, color: "#6b7280", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{vendoDocs.nome}</div>
+              </div>
+              <button type="button" data-vk-inv-docs-fechar="1" style={btn} onClick={() => setVendoDocs(null)}>Fechar</button>
+            </div>
+            <div style={{ padding: isMobile ? 12 : "16px 20px", overflowY: "auto", minHeight: 0 }}>
+              <DocumentosDoMutuo inv={vendoDocs} cfg={cfg} isMobile={isMobile} altura={isMobile ? "calc(100vh - 170px)" : "calc(100vh - 230px)"} />
+            </div>
+          </div>
+        </div>
+      )}
       {vendoPortal && (
         <div data-vk-inv-portal-visualizacao="1" style={{ position: "fixed", inset: 0, zIndex: 950, background: "#fafafb", overflowY: "auto" }}>
           <PortalInvestidor usuario={{}} isMobile={isMobile} visualizacao onLogout={() => setVendoPortal(null)}
@@ -912,7 +1040,7 @@ function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar
             {campo("Telefone", form.telefone, (v) => setForm({ ...form, telefone: v }), { placeholder: "Digite o telefone" })}
           </div>
           <div style={grid("1fr 1fr 1fr 1fr")}>
-            <label style={{ display: "grid", gap: 4 }}><span style={rot}>Valor do mútuo</span>{campoDinheiro(form.valor === "" ? "" : (typeof form.valor === "number" ? form.valor.toFixed(2).replace(".", ",") : form.valor), (v) => setForm({ ...form, valor: v }))}</label>
+            <label style={{ display: "grid", gap: 4 }}><span style={rot}>Valor do mútuo</span>{campoDinheiro(form.valor === "" ? "" : (typeof form.valor === "number" ? form.valor.toFixed(2).replace(".", ",") : form.valor), (v) => setForm({ ...form, valor: v }), "Em branco: o investidor informa")}</label>
             {campo("Data do contrato", form.dataContrato, (v) => setForm({ ...form, dataContrato: v }), { type: "date" })}
             {campo("Dia do crédito na conta", form.dataCredito, (v) => setForm({ ...form, dataCredito: v }), { type: "date" })}
             <label style={{ display: "grid", gap: 4 }}><span style={rot}>Prorrogação</span>
@@ -973,7 +1101,7 @@ function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar
                   <span style={{ marginLeft: 8, fontSize: 11, fontWeight: 600, color: corSit[r.situacao], background: "#f3f4f6", borderRadius: 999, padding: "2px 8px" }}>{MUTUO_SITUACAO[r.situacao]}</span>
                 </div>
                 <div style={{ fontSize: 12.5, color: "#374151", marginTop: 3 }}>
-                  {mtBRL(r.valor)} · devolve {mtBRL(r.total)}
+                  {r.valor > 0 ? `${mtBRL(r.valor)} · devolve ${mtBRL(r.total)}${inv.valorPeloInvestidorEm ? " (valor informado pelo investidor)" : ""}` : "Valor a definir: o investidor informa no portal"}
                   {r.vencimento ? ` · vence ${mtDataBR(r.vencimento)}${r.prorrogado ? " (prorrogado)" : ""}` : " · aguardando o crédito"}
                   {r.situacao === "quitado" ? ` · quitado em ${mtDataBR(inv.quitadoEm)} (${mtBRL(r.valorQuitado)})` : ""}
                 </div>
@@ -983,8 +1111,7 @@ function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar
                   Dados completados pelo investidor no portal em {mtDataBR(inv.dadosDoInvestidorEm)}: o contrato e a nota já saem com eles.</div>}
               </div>
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                <button data-vk-inv-contrato="1" style={btn} onClick={() => baixar("contrato", inv)}>Contrato (PDF)</button>
-                <button data-vk-inv-nota="1" style={btn} onClick={() => baixar("nota", inv)}>Nota promissória (PDF)</button>
+                <button data-vk-inv-contrato="1" style={{ ...btn, color: MT_AZUL, borderColor: MT_AZUL }} onClick={() => setVendoDocs(inv)}>Contrato e nota promissória</button>
                 {podeAdministrar && <button data-vk-inv-ver-portal="1" style={{ ...btn, color: MT_AZUL, borderColor: MT_AZUL }} onClick={() => setVendoPortal(inv)}>Ver o portal dele</button>}
                 {podeEditar && <button style={btn} onClick={() => { setErro(""); setForm({ ...novoInvestidor(inv.obraId), ...inv, valor: inv.valor ? Number(inv.valor).toFixed(2).replace(".", ",") : "",
                   contaDevolucao: { ...novoInvestidor().contaDevolucao, ...(inv.contaDevolucao || {}) }, garantidor: { ...novoInvestidor().garantidor, ...(inv.garantidor || {}) },
@@ -1847,7 +1974,7 @@ const MT_DADOS_DO_INVESTIDOR = [["nacionalidade", "nacionalidade"], ["estadoCivi
   ["contaDevolucao.banco", "banco"], ["contaDevolucao.agencia", "agência"], ["contaDevolucao.conta", "conta"]];
 // Os campos que o investidor completa, no cadastro (o escritório traz do
 // servidor os que ele gravou depois que a tela abriu)
-const MT_CAMPOS_DO_PORTAL = ["nacionalidade", "estadoCivil", "profissao", "rg", "endereco", "telefone", "email", "contaDevolucao", "dadosDoInvestidorEm"];
+const MT_CAMPOS_DO_PORTAL = ["nacionalidade", "estadoCivil", "profissao", "rg", "endereco", "telefone", "email", "contaDevolucao", "valor", "valorPeloInvestidorEm", "dadosDoInvestidorEm"];
 function mtComDadosDoPortal(local, doServidor) {
   const l = local || {}, srv = doServidor || {};
   if (!srv.dadosDoInvestidorEm || String(srv.dadosDoInvestidorEm) <= String(l.dadosDoInvestidorEm || "")) return l;
@@ -1904,6 +2031,105 @@ function PortalInvestidor({ usuario, onLogout, isMobile, carregar, visualizacao 
   };
   const nomeDoc = { contrato: "Contrato assinado", nota: "Nota promissória assinada", comprovante: "Comprovante" };
 
+  // Os dados dele, o contrato e a nota lado a lado: o que ele digita já sai
+  // no contrato e na nota (como as peças do condomínio). Com o contrato
+  // assinado anexado, fica só a leitura; o valor, até o crédito entrar.
+  const secaoContrato = () => {
+    const travado = (d.documentos || []).some((a) => a && a.tipo === "contrato");
+    const valorAberto = !travado && !mtIso(inv.dataCredito);
+    const cd = inv.contaDevolucao || {};
+    const f = meusDados || { valor: mtValor(inv.valor) > 0 ? mtValor(inv.valor).toFixed(2).replace(".", ",") : "",
+      nacionalidade: inv.nacionalidade || "", estadoCivil: inv.estadoCivil || "", profissao: inv.profissao || "",
+      rg: inv.rg || "", endereco: inv.endereco || "", telefone: inv.telefone || "", email: inv.email || (usuario && usuario.email) || "",
+      banco: cd.banco || "", agencia: cd.agencia || "", conta: cd.conta || "", erro: "" };
+    const previa = travado ? inv : { ...inv, nacionalidade: f.nacionalidade, estadoCivil: f.estadoCivil, profissao: f.profissao, rg: f.rg,
+      endereco: f.endereco, telefone: f.telefone, email: f.email, valor: valorAberto ? f.valor : inv.valor,
+      contaDevolucao: { ...cd, banco: f.banco, agencia: f.agencia, conta: f.conta } };
+    const muda = (k) => (e) => { setMeusDados({ ...f, [k]: e && e.target ? e.target.value : e, erro: "" }); setDadosSalvos(false); };
+    const rot = { fontSize: 11, fontWeight: 600, color: "#4b5563", textTransform: "uppercase", letterSpacing: 0.4 };
+    const inp = { width: "100%", boxSizing: "border-box", padding: "9px 11px", borderRadius: 10, border: "1px solid #d1d5db", fontSize: 13.5, fontFamily: "inherit", background: "#fff" };
+    const campo = (k, titulo, ph) => (
+      <label style={{ display: "grid", gap: 4, minWidth: 0 }}><span style={rot}>{titulo}</span>
+        <input data-vk-meus-dados={k} style={inp} value={f[k]} placeholder={ph} onChange={muda(k)} disabled={f.gravando || visualizacao} /></label>
+    );
+    const valorNum = mtCent(mtValor(f.valor));
+    const salvar = async () => {
+      if (visualizacao) return;
+      const faltou = MT_DADOS_DO_INVESTIDOR.map(([k, n]) => [k.replace("contaDevolucao.", ""), n])
+        .filter(([k]) => !String(f[k] || "").trim()).map(([, n]) => n);
+      if (valorAberto && !(valorNum > 0)) faltou.unshift("valor do investimento");
+      if (faltou.length) { setMeusDados({ ...f, erro: "Preencha: " + faltou.join(", ") + "." }); return; }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(f.email).trim())) { setMeusDados({ ...f, erro: "Confira o e-mail." }); return; }
+      setMeusDados({ ...f, gravando: true, erro: "" });
+      try {
+        const res = await api.investidor.dados({ nacionalidade: f.nacionalidade, estadoCivil: f.estadoCivil, profissao: f.profissao,
+          rg: f.rg, endereco: f.endereco, telefone: f.telefone, email: f.email, contaDevolucao: { banco: f.banco, agencia: f.agencia, conta: f.conta },
+          ...(valorAberto ? { valor: valorNum } : {}) });
+        setEstado((e) => ({ ...e, dados: { ...e.dados, investidor: { ...(e.dados.investidor || {}), ...((res && res.investidor) || {}) } } }));
+        setMeusDados(null);
+        setDadosSalvos(true);
+      } catch (e) { setMeusDados({ ...f, gravando: false, erro: (e && e.message) || "Não consegui salvar. Tente de novo." }); }
+    };
+    return (
+      <div style={{ ...card, ...(travado ? {} : { border: `1.5px solid ${MT_AZUL}` }) }} data-vk-portal-contrato-secao="1">
+        <h2 style={{ ...h2, marginBottom: 4 }}>{travado ? "Contrato e nota promissória" : "Seus dados, o contrato e a nota promissória"}</h2>
+        <div style={{ fontSize: 12.5, color: "#4b5563", marginBottom: 12, lineHeight: 1.5 }}>
+          {travado ? "O contrato e a nota com os seus dados. A via que vale é a assinada, abaixo."
+            : "Preencha os seus dados: o contrato e a nota promissória mudam enquanto você digita. O que ainda falta aparece em amarelo. Depois, baixe em PDF ou Word."}
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: isMobile || travado ? "1fr" : "minmax(250px, 300px) minmax(0, 1fr)", gap: 16, alignItems: "start" }}>
+          {!travado && (
+            <div data-vk-portal-meus-dados="1" style={{ display: "grid", gap: 10, minWidth: 0 }}>
+              {valorAberto && (
+                <label style={{ display: "grid", gap: 4, minWidth: 0 }}><span style={rot}>Valor que vou investir (R$)</span>
+                  {typeof CampoValorBR === "function"
+                    ? <CampoValorBR casas data-vk-meus-dados="valor" style={inp} valor={f.valor} placeholder="Digite o valor" aoMudar={(v) => muda("valor")(v)} disabled={f.gravando || visualizacao} />
+                    : <input data-vk-meus-dados="valor" style={inp} inputMode="decimal" value={f.valor} placeholder="Digite o valor" onChange={muda("valor")} disabled={f.gravando || visualizacao} />}
+                  <span style={{ fontSize: 11.5, color: "#6b7280" }}>{valorNum > 0 ? `No resgate: ${mtBRL(mtCent(valorNum * (1 + MUTUO_REMUNERACAO / 100)))} (o valor + 15%)` : "No resgate você recebe o valor + 15%."}</span>
+                </label>
+              )}
+              {campo("nacionalidade", "Nacionalidade", "Digite a nacionalidade")}
+              {campo("estadoCivil", "Estado civil", "Digite o estado civil")}
+              {campo("profissao", "Profissão", "Digite a profissão")}
+              {campo("rg", "RG", "Digite o RG e o órgão emissor")}
+              {campo("telefone", "Telefone", "Digite o telefone com DDD")}
+              {campo("email", "E-mail", "Digite o e-mail")}
+              {campo("endereco", "Endereço completo", "Digite rua, número, bairro, cidade e CEP")}
+              <div style={{ fontSize: 12, fontWeight: 700, color: "#111827", marginTop: 4 }}>Conta para receber o resgate</div>
+              {campo("banco", "Banco", "Digite o nome do banco")}
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                {campo("agencia", "Agência", "Digite a agência")}
+                {campo("conta", "Conta", "Digite a conta")}
+              </div>
+              {f.erro && <div style={{ fontSize: 12.5, color: "#b91c1c" }}>{f.erro}</div>}
+              {dadosSalvos && <div data-vk-portal-dados-salvos="1" style={{ fontSize: 12.5, color: "#047857" }}>Dados salvos: o contrato e a nota promissória já saem com eles.</div>}
+              <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                <button type="button" data-vk-meus-dados-salvar="1" style={{ ...btnP, opacity: visualizacao || f.gravando ? 0.6 : 1, cursor: visualizacao ? "not-allowed" : "pointer" }}
+                  disabled={visualizacao || f.gravando} onClick={salvar}>{f.gravando ? "Salvando…" : "Salvar meus dados"}</button>
+                {visualizacao && <span style={{ fontSize: 12, color: "#92400e" }}>Visualização do escritório: só o investidor salva por aqui.</span>}
+              </div>
+            </div>
+          )}
+          <DocumentosDoMutuo inv={previa} cfg={d.mutuoConfig} isMobile={isMobile} altura={isMobile ? "70vh" : 680} />
+        </div>
+        <div style={{ display: "grid", gap: 6, marginTop: 14 }}>
+          <div style={{ fontSize: 12, fontWeight: 700, color: "#111827" }}>Vias assinadas</div>
+          {(d.documentos || []).length === 0 && <div style={{ fontSize: 12.5, color: "#6b7280" }}>As vias assinadas aparecem aqui assim que o escritório anexar.</div>}
+          {(d.documentos || []).map((a, k) => (
+            <div key={k} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 12.5 }}>
+              <span style={{ flex: "1 1 200px", minWidth: 0 }}><b style={{ fontWeight: 600 }}>{nomeDoc[a.tipo] || "Documento"}</b>
+                <span style={{ color: "#6b7280" }}> · {a.nome}{a.enviadoEm ? ` · ${mtDataBR(a.enviadoEm)}` : ""}</span></span>
+              <a style={btn} href={a.url} target="_blank" rel="noopener noreferrer">Abrir</a>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  };
+  // até o contrato assinado ser anexado, os dados e o contrato ficam no alto
+  const contratoPendente = !!(d && !(d.documentos || []).some((a) => a && a.tipo === "contrato"));
+
+
   return (
     <div data-vk-ui="1" data-vk-portal-investidor="1" style={base}>
       <div style={{ background: "#fff", borderBottom: "1px solid #e5e7eb", padding: isMobile ? "12px 16px" : "14px 28px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
@@ -1935,80 +2161,24 @@ function PortalInvestidor({ usuario, onLogout, isMobile, carregar, visualizacao 
               <div style={{ fontSize: 13, color: "#4b5563", marginTop: 2 }}>Aqui estão o seu mútuo com {d.empresa || "a incorporadora"}, os números da obra e os projetos e documentos.</div>
             </div>
 
-            {mtDadosQueFaltam(inv).length > 0 && (() => {
-              const f = meusDados || { nacionalidade: inv.nacionalidade || "", estadoCivil: inv.estadoCivil || "", profissao: inv.profissao || "",
-                rg: inv.rg || "", endereco: inv.endereco || "", telefone: inv.telefone || "", email: inv.email || (usuario && usuario.email) || "",
-                banco: (inv.contaDevolucao || {}).banco || "", agencia: (inv.contaDevolucao || {}).agencia || "", conta: (inv.contaDevolucao || {}).conta || "", erro: "" };
-              const muda = (k) => (e) => setMeusDados({ ...f, [k]: e.target.value, erro: "" });
-              const rot = { fontSize: 11, fontWeight: 600, color: "#4b5563", textTransform: "uppercase", letterSpacing: 0.4 };
-              const inp = { width: "100%", boxSizing: "border-box", padding: "9px 11px", borderRadius: 10, border: "1px solid #d1d5db", fontSize: 13.5, fontFamily: "inherit", background: "#fff" };
-              const campo = (k, titulo, ph, extra) => (
-                <label style={{ display: "grid", gap: 4, minWidth: 0, ...(extra || {}) }}><span style={rot}>{titulo}</span>
-                  <input data-vk-meus-dados={k} style={inp} value={f[k]} placeholder={ph} onChange={muda(k)} disabled={f.gravando} /></label>
-              );
-              const salvar = async () => {
-                if (visualizacao) return;
-                const faltou = MT_DADOS_DO_INVESTIDOR.map(([k, n]) => [k.replace("contaDevolucao.", ""), n])
-                  .filter(([k]) => !String(f[k] || "").trim()).map(([, n]) => n);
-                if (faltou.length) { setMeusDados({ ...f, erro: "Preencha: " + faltou.join(", ") + "." }); return; }
-                if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(f.email).trim())) { setMeusDados({ ...f, erro: "Confira o e-mail." }); return; }
-                setMeusDados({ ...f, gravando: true, erro: "" });
-                try {
-                  const r = await api.investidor.dados({ nacionalidade: f.nacionalidade, estadoCivil: f.estadoCivil, profissao: f.profissao,
-                    rg: f.rg, endereco: f.endereco, telefone: f.telefone, email: f.email, contaDevolucao: { banco: f.banco, agencia: f.agencia, conta: f.conta } });
-                  // o contrato e a nota são montados com o cadastro desta tela:
-                  // com os dados novos nele, os dois já saem atualizados
-                  setEstado((e) => ({ ...e, dados: { ...e.dados, investidor: { ...(e.dados.investidor || {}), ...((r && r.investidor) || {}) } } }));
-                  setMeusDados(null);
-                  setDadosSalvos(true);
-                } catch (e) { setMeusDados({ ...f, gravando: false, erro: (e && e.message) || "Não consegui salvar. Tente de novo." }); }
-              };
-              return (
-                <div style={{ ...card, border: `1.5px solid ${MT_AZUL}` }} data-vk-portal-meus-dados="1">
-                  <h2 style={{ ...h2, marginBottom: 4 }}>Complete seus dados para o contrato</h2>
-                  <div style={{ fontSize: 12.5, color: "#4b5563", marginBottom: 12, lineHeight: 1.5 }}>
-                    O contrato de mútuo e a nota promissória precisam destes dados e saem com eles assim que você salvar. A conta é onde você recebe o valor no resgate.
-                  </div>
-                  <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr 1fr", gap: 10 }}>
-                    {campo("nacionalidade", "Nacionalidade", "Digite a nacionalidade")}
-                    {campo("estadoCivil", "Estado civil", "Digite o estado civil")}
-                    {campo("profissao", "Profissão", "Digite a profissão")}
-                    {campo("rg", "RG", "Digite o RG e o órgão emissor")}
-                    {campo("telefone", "Telefone", "Digite o telefone com DDD")}
-                    {campo("email", "E-mail", "Digite o e-mail")}
-                    {campo("endereco", "Endereço completo", "Digite rua, número, bairro, cidade e CEP", isMobile ? null : { gridColumn: "1 / -1" })}
-                  </div>
-                  <div style={{ fontSize: 12, fontWeight: 700, color: "#111827", margin: "14px 0 6px" }}>Conta para receber o resgate</div>
-                  <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "2fr 1fr 1fr", gap: 10 }}>
-                    {campo("banco", "Banco", "Digite o nome do banco")}
-                    {campo("agencia", "Agência", "Digite a agência")}
-                    {campo("conta", "Conta", "Digite a conta com o dígito")}
-                  </div>
-                  {f.erro && <div style={{ fontSize: 12.5, color: "#b91c1c", marginTop: 10 }}>{f.erro}</div>}
-                  <div style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 12, flexWrap: "wrap" }}>
-                    <button type="button" data-vk-meus-dados-salvar="1" style={{ ...btnP, opacity: visualizacao || f.gravando ? 0.6 : 1, cursor: visualizacao ? "not-allowed" : "pointer" }}
-                      disabled={visualizacao || f.gravando} onClick={salvar}>{f.gravando ? "Salvando…" : "Salvar meus dados"}</button>
-                    {visualizacao && <span style={{ fontSize: 12, color: "#92400e" }}>Visualização do escritório: só o investidor salva por aqui.</span>}
-                  </div>
-                </div>
-              );
-            })()}
+            {contratoPendente && secaoContrato()}
 
             <div style={card} data-vk-portal-investimento="1">
               <h2 style={h2}>Meu investimento</h2>
               {(() => {
                 const hojeSaldo = r.situacao === "quitado" ? r.valorQuitado : r.situacao === "aguardando" ? r.valor : (mutuoQuitacaoEm(inv, r.situacao === "vencido" ? r.vencimento : hoje)).total;
                 const rendido = mtCent(hojeSaldo - r.valor);
+                const semValor = !(r.valor > 0);   // o investidor ainda vai informar o valor
                 return (
                   <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(4, 1fr)", gap: 10 }}>
-                    {tile("Valor investido", mtBRL(r.valor), r.inicio ? `saldo inicial em ${mtDataBR(r.inicio)}` : "aguardando o crédito")}
-                    {tile(r.situacao === "quitado" ? "Valor recebido" : "Saldo até hoje", mtBRL(hojeSaldo), r.situacao === "quitado" ? `pago em ${mtDataBR(inv.quitadoEm)}` : r.situacao === "aguardando" ? "rende a partir do crédito" : `+ ${mtBRL(rendido)} em ${r.diasDecorridos} dias`, MT_AZUL)}
-                    {tile("No resgate", mtBRL(r.total), `inclui ${mtBRL(r.remuneracao)} (15%)`)}
+                    {tile("Valor investido", semValor ? "A definir" : mtBRL(r.valor), semValor ? "informe o valor no contrato" : r.inicio ? `saldo inicial em ${mtDataBR(r.inicio)}` : "aguardando o crédito")}
+                    {tile(r.situacao === "quitado" ? "Valor recebido" : "Saldo até hoje", semValor ? "—" : mtBRL(hojeSaldo), semValor ? "rende a partir do crédito" : r.situacao === "quitado" ? `pago em ${mtDataBR(inv.quitadoEm)}` : r.situacao === "aguardando" ? "rende a partir do crédito" : `+ ${mtBRL(rendido)} em ${r.diasDecorridos} dias`, MT_AZUL)}
+                    {tile("No resgate", semValor ? "—" : mtBRL(r.total), semValor ? "o valor + 15%" : `inclui ${mtBRL(r.remuneracao)} (15%)`)}
                     {tile("Data do resgate", r.vencimento ? mtDataBR(r.vencimento) : "—", r.situacao === "ativo" ? `faltam ${r.diasRestantes} dias` : MUTUO_SITUACAO[r.situacao], { quitado: "#047857", vencido: "#b91c1c" }[r.situacao])}
                   </div>
                 );
               })()}
-              {r.vencimento && <div style={{ marginTop: 12 }}><GraficoDoMutuo inv={inv} hoje={hoje} isMobile={isMobile} /></div>}
+              {r.vencimento && r.valor > 0 && <div style={{ marginTop: 12 }}><GraficoDoMutuo inv={inv} hoje={hoje} isMobile={isMobile} /></div>}
               <div style={{ fontSize: 12.5, color: "#374151", marginTop: 10, lineHeight: 1.55 }}>
                 Remuneração fixa de 15% sobre o valor, sem juros sobre juros, paga junto com o principal no resgate: 6 meses contados do crédito,
                 prorrogáveis uma única vez por até 2 meses, sem acréscimo{r.prorrogado ? ` (este mútuo foi prorrogado: o resgate original era ${mtDataBR(r.vencimentoOriginal)})` : ""}.
@@ -2027,25 +2197,7 @@ function PortalInvestidor({ usuario, onLogout, isMobile, carregar, visualizacao 
               </div>
             )}
 
-            <div style={card} data-vk-portal-documentos="1">
-              <h2 style={h2}>Contrato e nota promissória</h2>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                <button style={btn} data-vk-portal-contrato="1" onClick={() => baixar("contrato")}>Contrato de mútuo (PDF)</button>
-                <button style={btn} data-vk-portal-nota="1" onClick={() => baixar("nota")}>Nota promissória (PDF)</button>
-              </div>
-              {dadosSalvos && <div data-vk-portal-dados-salvos="1" style={{ fontSize: 12.5, color: "#047857", marginTop: 8 }}>Seus dados foram salvos: o contrato e a nota promissória já saem preenchidos com eles.</div>}
-              <div style={{ fontSize: 11.5, color: "#6b7280", marginTop: 6 }}>Gerados com os dados do seu cadastro. A via que vale é a assinada, abaixo quando anexada.</div>
-              <div style={{ display: "grid", gap: 6, marginTop: 12 }}>
-                {(d.documentos || []).length === 0 && <div style={{ fontSize: 12.5, color: "#6b7280" }}>As vias assinadas aparecem aqui assim que o escritório anexar.</div>}
-                {(d.documentos || []).map((a, k) => (
-                  <div key={k} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 12.5 }}>
-                    <span style={{ flex: "1 1 200px", minWidth: 0 }}><b style={{ fontWeight: 600 }}>{nomeDoc[a.tipo] || "Documento"}</b>
-                      <span style={{ color: "#6b7280" }}> · {a.nome}{a.enviadoEm ? ` · ${mtDataBR(a.enviadoEm)}` : ""}</span></span>
-                    <a style={btn} href={a.url} target="_blank" rel="noopener noreferrer">Abrir</a>
-                  </div>
-                ))}
-              </div>
-            </div>
+            {!contratoPendente && secaoContrato()}
 
             <div style={card} data-vk-portal-projetos="1">
               <h2 style={h2}>Projetos e documentos</h2>
