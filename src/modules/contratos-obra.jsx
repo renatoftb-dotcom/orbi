@@ -1050,7 +1050,10 @@ function clausulasGerenciamento(c, ctx) {
   ]);
 }
 
-function montarContrato(contrato, { cliente, obra, prestador }) {
+// condicoes: as do escritório (redigidas com a IA), aplicadas como no
+// contrato do projeto — num item da cláusula, no lugar de um item, ou numa
+// cláusula nova antes do foro
+function montarContrato(contrato, { cliente, obra, prestador, condicoes }) {
   const c = contrato || {};
   const m = contratoModelo(c.modelo);
   const global = m.id === "empreitadaGlobal";
@@ -1343,6 +1346,10 @@ function montarContrato(contrato, { cliente, obra, prestador }) {
 
   }
 
+  if (Array.isArray(condicoes) && condicoes.length && typeof cpAplicarCondicoes === "function") {
+    const aplicadas = cpAplicarCondicoes(cl, condicoes);
+    cl.splice(0, cl.length, ...aplicadas);
+  }
   // ── Numeração e referências cruzadas ──
   const indices = {};
   cl.forEach((x, i) => { indices[x.id] = i; });
@@ -1358,6 +1365,7 @@ function montarContrato(contrato, { cliente, obra, prestador }) {
   const simples = m.numeracao === "simples";
   const clausulas = cl.map((x, i) => ({
     id: x.id,
+    nome: x.nome,
     titulo: simples ? `${i + 1} ${x.nome}` : `CLÁUSULA ${CTR_ORDINAIS[i] || `${i + 1}ª`} — ${x.nome}`,
     subtitulo: x.subtitulo || "",
     // no estilo simples, cláusula de um item só é parágrafo corrido
@@ -1448,7 +1456,7 @@ function CampoCtrNum({ tipo, valor, onChange, style, placeholder, disabled }) {
 // `documento`: um contrato já montado no mesmo formato (o do projeto, em
 // contrato-projeto.jsx); sem ele, monta o da obra.
 function ContratoDocumento({ contrato, cliente, obra, prestador, documento }) {
-  const d = documento || montarContrato(contrato, { cliente, obra, prestador });
+  const d = documento || montarContrato(contrato, { cliente, obra, prestador, condicoes: contrato && contrato.condicoes });
   const alvo = useRef(null);
   useEffect(() => {
     const tag = document.createElement("style");

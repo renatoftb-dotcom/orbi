@@ -176,6 +176,31 @@ teste("alteração do cliente: tirar item, trocar condição já incluída, vers
   assert.deepStrictEqual(m.retiradas.map((c) => c.id), ["b"]);
 });
 
+teste("gestão de obra: o modelo de gerenciamento recebe as condições do escritório", () => {
+  const G = new Function(txt + "\n" + fatia(ctr, "const CONTRATO_MODELOS", "// UI — documento e gerador")
+    + fatia(cp, "// ── Contrato do projeto: parte pura", "// ── Contrato do projeto: fim da parte pura")
+    + "\nreturn { montarContrato, contratoVazio, prestadorDoEscritorio, ID_PRESTADOR_ESCRITORIO };")();
+  const ct = { ...G.contratoVazio("gerenciamentoObra", "c1", "o1", "gestaoObra"), prestadorId: G.ID_PRESTADOR_ESCRITORIO, referenciaObra: "Reforma residencial", valor: 30000, parcelas: 10, diaVencimento: 5 };
+  const obra = { id: "o1", nome: "Reforma residencial", enderecoProprio: false };
+  const prest = G.prestadorDoEscritorio(escritorio);
+  const semCond = G.montarContrato(ct, { cliente, obra, prestador: prest });
+  const nomes = semCond.clausulas.map((c) => c.nome);
+  assert.ok(nomes[0] === "OBJETO DO CONTRATO" && /FORO/.test(nomes[nomes.length - 1]), nomes.join(" | "));
+  const tx = (d) => d.clausulas.flatMap((c) => [c.titulo, ...c.itens]).join("\n");
+  assert.ok(/R\$ 30\.000,00/.test(tx(semCond)) && /Rua do Cliente/.test(tx(semCond)));
+  const itemRes = semCond.clausulas.find((c) => c.nome === "RESCISÃO").itens[1].replace(/^\d+\.\d+\.?\s+/, "");
+  const com = G.montarContrato(ct, { cliente, obra, prestador: prest, condicoes: [
+    { id: "a", clausula: "GESTÃO DA OBRA", texto: "A CONTRATADA fará visitas semanais à obra." },
+    { id: "b", clausula: "", titulo: "DA CONFIDENCIALIDADE", texto: "As partes manterão sigilo sobre os valores deste contrato." },
+    { id: "c", clausula: "RESCISÃO", substitui: itemRes, texto: "POR INTERRUPÇÃO DA OBRA: interrompida por mais de 60 (sessenta) dias, rescinde-se o contrato." },
+  ] });
+  const n2 = com.clausulas.map((c) => c.nome);
+  assert.ok(n2[n2.length - 1].includes("FORO") && n2[n2.length - 2] === "DA CONFIDENCIALIDADE", n2.join(" | "));
+  assert.ok(/visitas semanais/.test(tx(com)) && /60 \(sessenta\) dias/.test(tx(com)) && !/por mais de 90/.test(tx(com)));
+  // a numeração segue o modelo (simples): "N NOME"
+  assert.ok(/^\d+ DA CONFIDENCIALIDADE$/.test(com.clausulas[n2.length - 2].titulo));
+});
+
 for (const [nome, fn] of testes) {
   try { await fn(); console.log("  ok   " + nome); }
   catch (e) { falhas++; console.log("  FALHOU " + nome + "\n         " + e.message); }

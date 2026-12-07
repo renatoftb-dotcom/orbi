@@ -2858,6 +2858,8 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
   // `contratoAberto` é o contrato salvo que está sendo lido/impresso.
   const [contratoGerando, setContratoGerando] = useState(null);
   const [contratoAberto, setContratoAberto] = useState(null);
+  // o contrato de gestão de obra aberto no painel com condições e IA
+  const [gestaoAberta, setGestaoAberta] = useState(null);
   // Cadastro rápido de prestador, aberto de dentro do gerador.
   const [novoPrestador, setNovoPrestador] = useState(null);
   // Cláusulas cujo campo livre "Especificar" está aberto no gerador.
@@ -4595,7 +4597,7 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
   // ── Documento pronto: leitura e impressão ────────────────────
   if (view === "verContrato" && contratoAberto) {
     const prest = (contratoAberto.prestadorId === ID_PRESTADOR_ESCRITORIO
-      ? prestadorDoEscritorio(data.escritorio)
+      ? prestadorDoEscritorio(data.escritorio, contratoAberto.assinanteId)
       : prestadores.find(p => p.id === contratoAberto.prestadorId)) || null;
     const obraDoContrato = obras.find(o => o.id === contratoAberto.obraId) || obraSelecionada;
     return (
@@ -6932,6 +6934,34 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
 
   if (view === "contratosDaObra" && obraSelecionada) {
     const contratosDaObra = contratos.filter(c => c.obraId === obraSelecionada.id);
+    // Gestão de obra: um botão — partes do cliente e do escritório, endereço da
+    // obra, texto do modelo de gerenciamento; condições e alterações com a IA
+    const ehGestao = (c) => c && c.modelo === "gerenciamentoObra" && c.prestadorId === ID_PRESTADOR_ESCRITORIO;
+    const abrirGestao = () => {
+      const existente = contratosDaObra.find(ehGestao);
+      setGestaoAberta(existente || { ...contratoVazio("gerenciamentoObra", cliente.id, obraSelecionada.id, "gestaoObra"),
+        prestadorId: ID_PRESTADOR_ESCRITORIO, nomeContratado: (data.escritorio && data.escritorio.nome) || "", referenciaObra: obraSelecionada.nome || "", status: "ativo" });
+    };
+    const gravarContratoDeGestao = (g) => {
+      const prest = prestadorDoEscritorio(data.escritorio, g.assinanteId);
+      const agora = new Date().toISOString();
+      const existe = contratos.some(c => c.id === g.id);
+      const novo = { ...g, nomeContratado: prest ? prest.nome : g.nomeContratado,
+        numeroContrato: g.numeroContrato || proximoNumeroContrato(data.obras || [], data.lancamentos || []),
+        atualizadoEm: agora, salvoPor: quemSou(), salvoEm: agora,
+        ...(existe ? {} : { criadoPor: g.criadoPor || quemSou(), criadoEm: g.criadoEm || agora }) };
+      const lista = existe ? contratos.map(c => c.id === novo.id ? novo : c) : [...contratos, novo];
+      // como no gerador: o contrato alimenta as contas da obra na mesma gravação
+      const contas = sincronizarContasDoContrato(contasDaObra, { ...novo, obraId: obraSelecionada.id });
+      save({
+        ...data,
+        obras: mesclarPorCliente(data.obras, cliente.id,
+          contratosNasObras(obras, lista, cliente.id, obraSelecionada.id)
+            .map(o => o.id === obraSelecionada.id ? { ...o, contasPagar: contas } : o)),
+        contratos: (data.contratos || []).filter(c => c.clienteId !== cliente.id),
+      });
+      return novo;
+    };
     // O contrato nasce da cotação aprovada, e é aqui que se geram contratos —
     // então a fila de aprovadas fica à vista, sem ter que voltar em Cotações.
     const prontas = podeContratar
@@ -7014,7 +7044,7 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
                   </div>
                   {(podeContratar || contrato.gerado) && (
                     <div style={{ display: "flex", gap: 6, flexShrink: 0, flexWrap: "wrap" }}>
-                      {contrato.gerado && <button onClick={() => { setContratoAberto(contrato); setView("verContrato"); }} style={{ ...C.btnSec, fontSize: 12, padding: "6px 12px" }}>Abrir</button>}
+                      {contrato.gerado && <button onClick={() => { if (ehGestao(contrato)) { setGestaoAberta(contrato); return; } setContratoAberto(contrato); setView("verContrato"); }} style={{ ...C.btnSec, fontSize: 12, padding: "6px 12px" }}>Abrir</button>}
                       {/* A cotação do contrato: a que ele gerou, a aberta a
                           partir dele, ou uma nova com o contratado como
                           primeira proposta — para pôr os concorrentes ao lado. */}
@@ -7053,8 +7083,14 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
           </div>
         )}
 
+        {gestaoAberta && typeof ModalContratoDeGestao === "function" && (
+          <ModalContratoDeGestao contrato={gestaoAberta} obra={obraAtual || obraSelecionada} data={data} isMobile={isMobile}
+            aoGravarContrato={gravarContratoDeGestao} onClose={() => setGestaoAberta(null)} />
+        )}
         {podeContratar && (
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 12 }}>
+            <button data-vk-gestao-obra="1" style={{ ...C.btn, flex: 1, minWidth: 200, background: AZUL_VK }} onClick={abrirGestao}>
+              {contratosDaObra.some(ehGestao) ? "Gestão de Obra · abrir o contrato" : "Gestão de Obra"}</button>
             <button style={{ ...C.btn, flex: 1, minWidth: 200 }} onClick={() => { setContratoSalvoEm(0); setContratoGerando(contratoVazio("empreitadaMaoDeObra", cliente.id, obraSelecionada.id, "")); setView("gerarContrato"); }}>📄 Gerar contrato</button>
             <button style={{ ...C.btnSec, flex: 1, minWidth: 160 }} onClick={() => { setFormContrato({ id: uid(), clienteId: cliente.id, obraId: obraSelecionada.id, nomeContratado: "", descricaoServico: "", valor: "", dataAssinatura: "", dataVencimento: "", status: "ativo", observacoes: "" }); setView("formContrato"); }}>+ Só registrar contrato</button>
           </div>

@@ -198,7 +198,8 @@ function cpAplicarCondicoes(cl, condicoes) {
     const nome = (cpTexto(c.titulo) || cpTexto(c.clausula) || "DAS DISPOSIÇÕES ESPECIAIS").toUpperCase();
     const existente = lista.find((x) => cpNorm(x.nome) === cpNorm(nome));
     if (existente) { existente.itens.push(texto); continue; }
-    const foro = lista.findIndex((x) => cpNorm(x.nome) === "do foro");
+    // antes do foro ("DO FORO", ou "DO FECHO E DO FORO" no gerenciamento)
+    const foro = lista.findIndex((x) => /\bforo\b/.test(cpNorm(x.nome)));
     lista.splice(foro >= 0 ? foro : lista.length, 0, { nome, itens: [texto] });
   }
   return lista.filter((x) => x.itens.length || x.tabela);
@@ -337,6 +338,7 @@ function montarContratoDoProjeto(orc, { cliente, escritorio, dataAssinatura, ass
   const ORD = typeof CTR_ORDINAIS !== "undefined" ? CTR_ORDINAIS : [];
   const clFinal = cpAplicarCondicoes(cl, condicoes !== undefined ? condicoes : ((orc && orc.contrato && orc.contrato.condicoes) || []));
   const clausulas = clFinal.map((x, i) => ({
+    nome: x.nome,
     titulo: `CLÁUSULA ${ORD[i] || `${i + 1}ª`} — ${x.nome}`,
     subtitulo: "",
     itens: x.itens.map((t, j) => `${i + 1}.${j + 1}. ${t}`),
@@ -381,7 +383,9 @@ function cpHojeIso() {
 
 // Janela do contrato: documento + PDF + Word. `aoGuardar(orc)` grava a data
 // do contrato no orçamento (para reabrir igual); sem ele, só mostra.
-function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile, iniciarAlteracao }) {
+// montar/titulo/opcoesExtras: o mesmo painel (condições com a IA, versões,
+// PDF e Word) serve a outros contratos — o de gestão de obra, por exemplo
+function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile, iniciarAlteracao, montar, titulo, opcoesExtras, avisos }) {
   const cliente = ((data && data.clientes) || []).find((c) => c && c.id === (orc && orc.clienteId)) || null;
   const escritorio = (data && data.escritorio) || {};
   const [dataAss, setDataAss] = useState(() => cpTexto(orc && orc.contrato && orc.contrato.data) || cpHojeIso());
@@ -409,7 +413,7 @@ function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile, inici
   const [pensando, setPensando] = useState(false);
   const fimRef = useRef(null);
   const iaOk = typeof useIaDisponivel === "function" ? useIaDisponivel() : false;
-  const dBase = montarContratoDoProjeto(orc, { cliente, escritorio, dataAssinatura: dataAss, assinante, testemunhas, condicoes });
+  const dBase = (montar || montarContratoDoProjeto)(orc, { cliente, escritorio, dataAssinatura: dataAss, assinante, testemunhas, condicoes });
   const d = versaoAtual > 1 && dBase.numeroContrato ? { ...dBase, numeroContrato: `${dBase.numeroContrato} — versão ${versaoAtual}` } : dBase;
   const antiga = verVersao ? versoes.find((v) => v.versao === verVersao) || null : null;
   const dMostra = antiga && antiga.documento ? { ...antiga.documento, faltaCliente: [], faltaEscritorio: [] } : d;
@@ -424,7 +428,7 @@ function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile, inici
     aoGuardar({ ...orc, contrato: { ...ct, condicoes: novas } });
   };
   const paraIA = () => ({
-    clausulas: d.clausulas.map((c) => ({ nome: String(c.titulo || "").split(" — ").slice(1).join(" — "), itens: c.itens.map((t) => String(t).replace(/^\d+\.\d+\.\s*/, "")) })),
+    clausulas: d.clausulas.map((c) => ({ nome: c.nome || String(c.titulo || "").split(" — ").slice(1).join(" — "), itens: c.itens.map((t) => String(t).replace(/^\d+\.\d+\.?\s+/, "")) })),
     contexto: { contratante: (cliente && cliente.tipo) || "", servicos: (d.servicos || []).map((s) => s.descricao).join("; "), total: d.total },
   });
   // a última resposta da IA com sugestões: é ela que se edita e inclui
@@ -508,7 +512,7 @@ function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile, inici
           {/* Linha 1: título e ações. Linha 2: as escolhas do contrato, enxutas. */}
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <div style={{ flex: isMobile ? "1 1 100%" : "1 1 200px", minWidth: 0 }}>
-              <div style={{ fontSize: 14, fontWeight: 700, color: "#111827" }}>Contrato do projeto</div>
+              <div style={{ fontSize: 14, fontWeight: 700, color: "#111827" }}>{titulo || "Contrato do projeto"}</div>
               <div style={{ fontSize: 11.5, color: "#6b7280", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                 {[orc && orc.id, cliente && cliente.nome].filter(Boolean).join(" · ")}</div>
             </div>
@@ -540,6 +544,7 @@ function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile, inici
                 style={{ width: 15, height: 15, margin: 0, accentColor: "#111827", cursor: "pointer" }} />
               <span>Testemunhas</span>
             </label>
+            {opcoesExtras}
             {versoes.length > 0 && (
               <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
                 <span>Versão</span>
@@ -572,6 +577,7 @@ function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile, inici
             <div data-vk-contrato-pendente="1" style={{ fontSize: 12, color: "#4b5563", marginTop: 8 }}>
               Versão {versaoAtual} alterada — gere o PDF ou o Word para enviar ao cliente.</div>
           )}
+          {!antiga && avisos}
           {!antiga && faltas.length > 0 && (
             <div data-vk-contrato-faltas="1" style={{ fontSize: 12, color: "#b45309", marginTop: 10, lineHeight: 1.5 }}>
               Para o contrato sair completo, falta preencher — {faltas.join(" · ")}. Os espaços ficam em branco no documento.
@@ -683,5 +689,74 @@ function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile, inici
         </div>
       </div>
     </div>
+  );
+}
+
+// ── Contrato de gestão de obra ──────────────────────────────────
+// Um botão na obra: as partes vêm do cadastro do cliente e do escritório, o
+// endereço e a referência, da obra; o texto é o do modelo de gerenciamento
+// (contratos-obra.jsx). Condições, alterações com a IA, versões, PDF e Word
+// são os mesmos do contrato do projeto. O contrato fica em obra.contratos,
+// como os gerados pelo gerador (e alimenta as contas da obra do mesmo jeito).
+function cgRegistro(ct) {
+  const c = ct || {};
+  return { condicoes: c.condicoes || [], versoes: c.versoes, versao: c.versao, geradoEm: c.geradoEm, data: c.dataAssinatura, assinante: c.assinanteId,
+    testemunhas: c.testemunhas, numero: c.numeroContrato, pendenteGerar: c.pendenteGerar, alteradoEm: c.alteradoEm, motivo: c.motivo };
+}
+function cgDoRegistro(ct, r) {
+  const x = r || {};
+  return { ...ct, condicoes: x.condicoes || [], versoes: x.versoes, versao: x.versao, geradoEm: x.geradoEm || ct.geradoEm,
+    dataAssinatura: x.data || ct.dataAssinatura, assinanteId: x.assinante || "", testemunhas: x.testemunhas !== false,
+    pendenteGerar: !!x.pendenteGerar, alteradoEm: x.alteradoEm, motivo: x.motivo };
+}
+function ModalContratoDeGestao({ contrato, obra, data, aoGravarContrato, onClose, isMobile }) {
+  const [ct, setCt] = useState(contrato);
+  const [valor, setValor] = useState(() => (Number(contrato.valor) > 0 ? cpMoeda(contrato.valor) : ""));
+  const [parcelas, setParcelas] = useState(() => String(contrato.parcelas || ""));
+  const [dia, setDia] = useState(() => String(contrato.diaVencimento || ""));
+  const ctRef = useRef(ct); ctRef.current = ct;
+  const gravar = (novo) => { const salvo = aoGravarContrato(novo) || novo; setCt(salvo); return salvo; };
+  const num = (t) => { const n = Number(String(t || "").replace(/\./g, "").replace(",", ".")); return Number.isFinite(n) ? n : 0; };
+  const fecharValores = () => {
+    const v = Math.round(num(valor) * 100) / 100, p = Math.max(0, Math.floor(num(parcelas))), d = Math.min(31, Math.max(0, Math.floor(num(dia))));
+    const c = ctRef.current;
+    setValor(v ? cpMoeda(v) : "");
+    if (v === (Number(c.valor) || 0) && p === (Number(c.parcelas) || 0) && d === (Number(c.diaVencimento) || 0)) return;
+    gravar({ ...c, valor: v || "", parcelas: p || "", diaVencimento: d || "" });
+  };
+  const orc = { id: ct.numeroContrato ? `Contrato ${ct.numeroContrato}` : "", clienteId: ct.clienteId, contrato: cgRegistro(ct) };
+  const montar = (_o, { cliente, escritorio, dataAssinatura, assinante, testemunhas, condicoes }) => {
+    const prest = typeof prestadorDoEscritorio === "function" ? prestadorDoEscritorio(escritorio, assinante) : null;
+    const doc = montarContrato({ ...ct, dataAssinatura }, { cliente, obra, prestador: prest, condicoes });
+    return { ...doc, servicos: [{ descricao: "Gerenciamento de obra" }], assinanteId: prest ? prest.assinanteId : "", testemunhas: testemunhas !== false,
+      numeroContrato: ct.numeroContrato || "", faltaCliente: cpFaltaNoCliente(cliente), faltaEscritorio: typeof faltaNoEscritorio === "function" ? faltaNoEscritorio(escritorio) : [] };
+  };
+  const campo = { height: 30, border: "1px solid rgba(38,36,33,0.18)", borderRadius: 7, padding: "0 8px", fontFamily: "inherit", fontSize: 12.5, boxSizing: "border-box" };
+  const opcoes = (
+    <>
+      <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <span>Valor R$</span>
+        <input data-vk-gestao-valor="1" inputMode="decimal" value={valor} placeholder="0,00" onChange={(e) => setValor(e.target.value.replace(/[^\d.,]/g, ""))} onBlur={fecharValores}
+          onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} style={{ ...campo, width: 110 }} />
+      </label>
+      <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <span>Parcelas</span>
+        <input data-vk-gestao-parcelas="1" inputMode="numeric" value={parcelas} placeholder="0" onChange={(e) => setParcelas(e.target.value.replace(/\D/g, "").slice(0, 3))} onBlur={fecharValores}
+          onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} style={{ ...campo, width: 56 }} />
+      </label>
+      <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <span>Vence dia</span>
+        <input data-vk-gestao-dia="1" inputMode="numeric" value={dia} placeholder="5" onChange={(e) => setDia(e.target.value.replace(/\D/g, "").slice(0, 2))} onBlur={fecharValores}
+          onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} style={{ ...campo, width: 48 }} />
+      </label>
+    </>
+  );
+  const avisos = !(Number(ct.valor) > 0) ? (
+    <div data-vk-gestao-sem-valor="1" style={{ fontSize: 12, color: "#b45309", marginTop: 8 }}>Informe o valor da gestão e o número de parcelas: o contrato sai com eles na cláusula de pagamento.</div>
+  ) : null;
+  return (
+    <ModalContratoDoProjeto orc={orc} data={data} isMobile={isMobile} onClose={onClose} titulo="Contrato de gestão de obra"
+      montar={montar} opcoesExtras={opcoes} avisos={avisos}
+      aoGuardar={(o) => gravar(cgDoRegistro(ctRef.current, o && o.contrato))} />
   );
 }

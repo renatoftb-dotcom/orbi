@@ -36580,7 +36580,10 @@ function clausulasGerenciamento(c, ctx) {
   ]);
 }
 
-function montarContrato(contrato, { cliente, obra, prestador }) {
+// condicoes: as do escritório (redigidas com a IA), aplicadas como no
+// contrato do projeto — num item da cláusula, no lugar de um item, ou numa
+// cláusula nova antes do foro
+function montarContrato(contrato, { cliente, obra, prestador, condicoes }) {
   const c = contrato || {};
   const m = contratoModelo(c.modelo);
   const global = m.id === "empreitadaGlobal";
@@ -36873,6 +36876,10 @@ function montarContrato(contrato, { cliente, obra, prestador }) {
 
   }
 
+  if (Array.isArray(condicoes) && condicoes.length && typeof cpAplicarCondicoes === "function") {
+    const aplicadas = cpAplicarCondicoes(cl, condicoes);
+    cl.splice(0, cl.length, ...aplicadas);
+  }
   // ── Numeração e referências cruzadas ──
   const indices = {};
   cl.forEach((x, i) => { indices[x.id] = i; });
@@ -36888,6 +36895,7 @@ function montarContrato(contrato, { cliente, obra, prestador }) {
   const simples = m.numeracao === "simples";
   const clausulas = cl.map((x, i) => ({
     id: x.id,
+    nome: x.nome,
     titulo: simples ? `${i + 1} ${x.nome}` : `CLÁUSULA ${CTR_ORDINAIS[i] || `${i + 1}ª`} — ${x.nome}`,
     subtitulo: x.subtitulo || "",
     // no estilo simples, cláusula de um item só é parágrafo corrido
@@ -36978,7 +36986,7 @@ function CampoCtrNum({ tipo, valor, onChange, style, placeholder, disabled }) {
 // `documento`: um contrato já montado no mesmo formato (o do projeto, em
 // contrato-projeto.jsx); sem ele, monta o da obra.
 function ContratoDocumento({ contrato, cliente, obra, prestador, documento }) {
-  const d = documento || montarContrato(contrato, { cliente, obra, prestador });
+  const d = documento || montarContrato(contrato, { cliente, obra, prestador, condicoes: contrato && contrato.condicoes });
   const alvo = useRef(null);
   useEffect(() => {
     const tag = document.createElement("style");
@@ -61217,6 +61225,8 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
   // `contratoAberto` é o contrato salvo que está sendo lido/impresso.
   const [contratoGerando, setContratoGerando] = useState(null);
   const [contratoAberto, setContratoAberto] = useState(null);
+  // o contrato de gestão de obra aberto no painel com condições e IA
+  const [gestaoAberta, setGestaoAberta] = useState(null);
   // Cadastro rápido de prestador, aberto de dentro do gerador.
   const [novoPrestador, setNovoPrestador] = useState(null);
   // Cláusulas cujo campo livre "Especificar" está aberto no gerador.
@@ -62954,7 +62964,7 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
   // ── Documento pronto: leitura e impressão ────────────────────
   if (view === "verContrato" && contratoAberto) {
     const prest = (contratoAberto.prestadorId === ID_PRESTADOR_ESCRITORIO
-      ? prestadorDoEscritorio(data.escritorio)
+      ? prestadorDoEscritorio(data.escritorio, contratoAberto.assinanteId)
       : prestadores.find(p => p.id === contratoAberto.prestadorId)) || null;
     const obraDoContrato = obras.find(o => o.id === contratoAberto.obraId) || obraSelecionada;
     return (
@@ -65291,6 +65301,34 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
 
   if (view === "contratosDaObra" && obraSelecionada) {
     const contratosDaObra = contratos.filter(c => c.obraId === obraSelecionada.id);
+    // Gestão de obra: um botão — partes do cliente e do escritório, endereço da
+    // obra, texto do modelo de gerenciamento; condições e alterações com a IA
+    const ehGestao = (c) => c && c.modelo === "gerenciamentoObra" && c.prestadorId === ID_PRESTADOR_ESCRITORIO;
+    const abrirGestao = () => {
+      const existente = contratosDaObra.find(ehGestao);
+      setGestaoAberta(existente || { ...contratoVazio("gerenciamentoObra", cliente.id, obraSelecionada.id, "gestaoObra"),
+        prestadorId: ID_PRESTADOR_ESCRITORIO, nomeContratado: (data.escritorio && data.escritorio.nome) || "", referenciaObra: obraSelecionada.nome || "", status: "ativo" });
+    };
+    const gravarContratoDeGestao = (g) => {
+      const prest = prestadorDoEscritorio(data.escritorio, g.assinanteId);
+      const agora = new Date().toISOString();
+      const existe = contratos.some(c => c.id === g.id);
+      const novo = { ...g, nomeContratado: prest ? prest.nome : g.nomeContratado,
+        numeroContrato: g.numeroContrato || proximoNumeroContrato(data.obras || [], data.lancamentos || []),
+        atualizadoEm: agora, salvoPor: quemSou(), salvoEm: agora,
+        ...(existe ? {} : { criadoPor: g.criadoPor || quemSou(), criadoEm: g.criadoEm || agora }) };
+      const lista = existe ? contratos.map(c => c.id === novo.id ? novo : c) : [...contratos, novo];
+      // como no gerador: o contrato alimenta as contas da obra na mesma gravação
+      const contas = sincronizarContasDoContrato(contasDaObra, { ...novo, obraId: obraSelecionada.id });
+      save({
+        ...data,
+        obras: mesclarPorCliente(data.obras, cliente.id,
+          contratosNasObras(obras, lista, cliente.id, obraSelecionada.id)
+            .map(o => o.id === obraSelecionada.id ? { ...o, contasPagar: contas } : o)),
+        contratos: (data.contratos || []).filter(c => c.clienteId !== cliente.id),
+      });
+      return novo;
+    };
     // O contrato nasce da cotação aprovada, e é aqui que se geram contratos —
     // então a fila de aprovadas fica à vista, sem ter que voltar em Cotações.
     const prontas = podeContratar
@@ -65373,7 +65411,7 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
                   </div>
                   {(podeContratar || contrato.gerado) && (
                     <div style={{ display: "flex", gap: 6, flexShrink: 0, flexWrap: "wrap" }}>
-                      {contrato.gerado && <button onClick={() => { setContratoAberto(contrato); setView("verContrato"); }} style={{ ...C.btnSec, fontSize: 12, padding: "6px 12px" }}>Abrir</button>}
+                      {contrato.gerado && <button onClick={() => { if (ehGestao(contrato)) { setGestaoAberta(contrato); return; } setContratoAberto(contrato); setView("verContrato"); }} style={{ ...C.btnSec, fontSize: 12, padding: "6px 12px" }}>Abrir</button>}
                       {/* A cotação do contrato: a que ele gerou, a aberta a
                           partir dele, ou uma nova com o contratado como
                           primeira proposta — para pôr os concorrentes ao lado. */}
@@ -65412,8 +65450,14 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
           </div>
         )}
 
+        {gestaoAberta && typeof ModalContratoDeGestao === "function" && (
+          <ModalContratoDeGestao contrato={gestaoAberta} obra={obraAtual || obraSelecionada} data={data} isMobile={isMobile}
+            aoGravarContrato={gravarContratoDeGestao} onClose={() => setGestaoAberta(null)} />
+        )}
         {podeContratar && (
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 12 }}>
+            <button data-vk-gestao-obra="1" style={{ ...C.btn, flex: 1, minWidth: 200, background: AZUL_VK }} onClick={abrirGestao}>
+              {contratosDaObra.some(ehGestao) ? "Gestão de Obra · abrir o contrato" : "Gestão de Obra"}</button>
             <button style={{ ...C.btn, flex: 1, minWidth: 200 }} onClick={() => { setContratoSalvoEm(0); setContratoGerando(contratoVazio("empreitadaMaoDeObra", cliente.id, obraSelecionada.id, "")); setView("gerarContrato"); }}>📄 Gerar contrato</button>
             <button style={{ ...C.btnSec, flex: 1, minWidth: 160 }} onClick={() => { setFormContrato({ id: uid(), clienteId: cliente.id, obraId: obraSelecionada.id, nomeContratado: "", descricaoServico: "", valor: "", dataAssinatura: "", dataVencimento: "", status: "ativo", observacoes: "" }); setView("formContrato"); }}>+ Só registrar contrato</button>
           </div>
@@ -75579,7 +75623,8 @@ function cpAplicarCondicoes(cl, condicoes) {
     const nome = (cpTexto(c.titulo) || cpTexto(c.clausula) || "DAS DISPOSIÇÕES ESPECIAIS").toUpperCase();
     const existente = lista.find((x) => cpNorm(x.nome) === cpNorm(nome));
     if (existente) { existente.itens.push(texto); continue; }
-    const foro = lista.findIndex((x) => cpNorm(x.nome) === "do foro");
+    // antes do foro ("DO FORO", ou "DO FECHO E DO FORO" no gerenciamento)
+    const foro = lista.findIndex((x) => /\bforo\b/.test(cpNorm(x.nome)));
     lista.splice(foro >= 0 ? foro : lista.length, 0, { nome, itens: [texto] });
   }
   return lista.filter((x) => x.itens.length || x.tabela);
@@ -75718,6 +75763,7 @@ function montarContratoDoProjeto(orc, { cliente, escritorio, dataAssinatura, ass
   const ORD = typeof CTR_ORDINAIS !== "undefined" ? CTR_ORDINAIS : [];
   const clFinal = cpAplicarCondicoes(cl, condicoes !== undefined ? condicoes : ((orc && orc.contrato && orc.contrato.condicoes) || []));
   const clausulas = clFinal.map((x, i) => ({
+    nome: x.nome,
     titulo: `CLÁUSULA ${ORD[i] || `${i + 1}ª`} — ${x.nome}`,
     subtitulo: "",
     itens: x.itens.map((t, j) => `${i + 1}.${j + 1}. ${t}`),
@@ -75762,7 +75808,9 @@ function cpHojeIso() {
 
 // Janela do contrato: documento + PDF + Word. `aoGuardar(orc)` grava a data
 // do contrato no orçamento (para reabrir igual); sem ele, só mostra.
-function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile, iniciarAlteracao }) {
+// montar/titulo/opcoesExtras: o mesmo painel (condições com a IA, versões,
+// PDF e Word) serve a outros contratos — o de gestão de obra, por exemplo
+function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile, iniciarAlteracao, montar, titulo, opcoesExtras, avisos }) {
   const cliente = ((data && data.clientes) || []).find((c) => c && c.id === (orc && orc.clienteId)) || null;
   const escritorio = (data && data.escritorio) || {};
   const [dataAss, setDataAss] = useState(() => cpTexto(orc && orc.contrato && orc.contrato.data) || cpHojeIso());
@@ -75790,7 +75838,7 @@ function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile, inici
   const [pensando, setPensando] = useState(false);
   const fimRef = useRef(null);
   const iaOk = typeof useIaDisponivel === "function" ? useIaDisponivel() : false;
-  const dBase = montarContratoDoProjeto(orc, { cliente, escritorio, dataAssinatura: dataAss, assinante, testemunhas, condicoes });
+  const dBase = (montar || montarContratoDoProjeto)(orc, { cliente, escritorio, dataAssinatura: dataAss, assinante, testemunhas, condicoes });
   const d = versaoAtual > 1 && dBase.numeroContrato ? { ...dBase, numeroContrato: `${dBase.numeroContrato} — versão ${versaoAtual}` } : dBase;
   const antiga = verVersao ? versoes.find((v) => v.versao === verVersao) || null : null;
   const dMostra = antiga && antiga.documento ? { ...antiga.documento, faltaCliente: [], faltaEscritorio: [] } : d;
@@ -75805,7 +75853,7 @@ function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile, inici
     aoGuardar({ ...orc, contrato: { ...ct, condicoes: novas } });
   };
   const paraIA = () => ({
-    clausulas: d.clausulas.map((c) => ({ nome: String(c.titulo || "").split(" — ").slice(1).join(" — "), itens: c.itens.map((t) => String(t).replace(/^\d+\.\d+\.\s*/, "")) })),
+    clausulas: d.clausulas.map((c) => ({ nome: c.nome || String(c.titulo || "").split(" — ").slice(1).join(" — "), itens: c.itens.map((t) => String(t).replace(/^\d+\.\d+\.?\s+/, "")) })),
     contexto: { contratante: (cliente && cliente.tipo) || "", servicos: (d.servicos || []).map((s) => s.descricao).join("; "), total: d.total },
   });
   // a última resposta da IA com sugestões: é ela que se edita e inclui
@@ -75889,7 +75937,7 @@ function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile, inici
           {/* Linha 1: título e ações. Linha 2: as escolhas do contrato, enxutas. */}
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <div style={{ flex: isMobile ? "1 1 100%" : "1 1 200px", minWidth: 0 }}>
-              <div style={{ fontSize: 14, fontWeight: 700, color: "#111827" }}>Contrato do projeto</div>
+              <div style={{ fontSize: 14, fontWeight: 700, color: "#111827" }}>{titulo || "Contrato do projeto"}</div>
               <div style={{ fontSize: 11.5, color: "#6b7280", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                 {[orc && orc.id, cliente && cliente.nome].filter(Boolean).join(" · ")}</div>
             </div>
@@ -75921,6 +75969,7 @@ function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile, inici
                 style={{ width: 15, height: 15, margin: 0, accentColor: "#111827", cursor: "pointer" }} />
               <span>Testemunhas</span>
             </label>
+            {opcoesExtras}
             {versoes.length > 0 && (
               <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
                 <span>Versão</span>
@@ -75953,6 +76002,7 @@ function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile, inici
             <div data-vk-contrato-pendente="1" style={{ fontSize: 12, color: "#4b5563", marginTop: 8 }}>
               Versão {versaoAtual} alterada — gere o PDF ou o Word para enviar ao cliente.</div>
           )}
+          {!antiga && avisos}
           {!antiga && faltas.length > 0 && (
             <div data-vk-contrato-faltas="1" style={{ fontSize: 12, color: "#b45309", marginTop: 10, lineHeight: 1.5 }}>
               Para o contrato sair completo, falta preencher — {faltas.join(" · ")}. Os espaços ficam em branco no documento.
@@ -76064,6 +76114,75 @@ function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile, inici
         </div>
       </div>
     </div>
+  );
+}
+
+// ── Contrato de gestão de obra ──────────────────────────────────
+// Um botão na obra: as partes vêm do cadastro do cliente e do escritório, o
+// endereço e a referência, da obra; o texto é o do modelo de gerenciamento
+// (contratos-obra.jsx). Condições, alterações com a IA, versões, PDF e Word
+// são os mesmos do contrato do projeto. O contrato fica em obra.contratos,
+// como os gerados pelo gerador (e alimenta as contas da obra do mesmo jeito).
+function cgRegistro(ct) {
+  const c = ct || {};
+  return { condicoes: c.condicoes || [], versoes: c.versoes, versao: c.versao, geradoEm: c.geradoEm, data: c.dataAssinatura, assinante: c.assinanteId,
+    testemunhas: c.testemunhas, numero: c.numeroContrato, pendenteGerar: c.pendenteGerar, alteradoEm: c.alteradoEm, motivo: c.motivo };
+}
+function cgDoRegistro(ct, r) {
+  const x = r || {};
+  return { ...ct, condicoes: x.condicoes || [], versoes: x.versoes, versao: x.versao, geradoEm: x.geradoEm || ct.geradoEm,
+    dataAssinatura: x.data || ct.dataAssinatura, assinanteId: x.assinante || "", testemunhas: x.testemunhas !== false,
+    pendenteGerar: !!x.pendenteGerar, alteradoEm: x.alteradoEm, motivo: x.motivo };
+}
+function ModalContratoDeGestao({ contrato, obra, data, aoGravarContrato, onClose, isMobile }) {
+  const [ct, setCt] = useState(contrato);
+  const [valor, setValor] = useState(() => (Number(contrato.valor) > 0 ? cpMoeda(contrato.valor) : ""));
+  const [parcelas, setParcelas] = useState(() => String(contrato.parcelas || ""));
+  const [dia, setDia] = useState(() => String(contrato.diaVencimento || ""));
+  const ctRef = useRef(ct); ctRef.current = ct;
+  const gravar = (novo) => { const salvo = aoGravarContrato(novo) || novo; setCt(salvo); return salvo; };
+  const num = (t) => { const n = Number(String(t || "").replace(/\./g, "").replace(",", ".")); return Number.isFinite(n) ? n : 0; };
+  const fecharValores = () => {
+    const v = Math.round(num(valor) * 100) / 100, p = Math.max(0, Math.floor(num(parcelas))), d = Math.min(31, Math.max(0, Math.floor(num(dia))));
+    const c = ctRef.current;
+    setValor(v ? cpMoeda(v) : "");
+    if (v === (Number(c.valor) || 0) && p === (Number(c.parcelas) || 0) && d === (Number(c.diaVencimento) || 0)) return;
+    gravar({ ...c, valor: v || "", parcelas: p || "", diaVencimento: d || "" });
+  };
+  const orc = { id: ct.numeroContrato ? `Contrato ${ct.numeroContrato}` : "", clienteId: ct.clienteId, contrato: cgRegistro(ct) };
+  const montar = (_o, { cliente, escritorio, dataAssinatura, assinante, testemunhas, condicoes }) => {
+    const prest = typeof prestadorDoEscritorio === "function" ? prestadorDoEscritorio(escritorio, assinante) : null;
+    const doc = montarContrato({ ...ct, dataAssinatura }, { cliente, obra, prestador: prest, condicoes });
+    return { ...doc, servicos: [{ descricao: "Gerenciamento de obra" }], assinanteId: prest ? prest.assinanteId : "", testemunhas: testemunhas !== false,
+      numeroContrato: ct.numeroContrato || "", faltaCliente: cpFaltaNoCliente(cliente), faltaEscritorio: typeof faltaNoEscritorio === "function" ? faltaNoEscritorio(escritorio) : [] };
+  };
+  const campo = { height: 30, border: "1px solid rgba(38,36,33,0.18)", borderRadius: 7, padding: "0 8px", fontFamily: "inherit", fontSize: 12.5, boxSizing: "border-box" };
+  const opcoes = (
+    <>
+      <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <span>Valor R$</span>
+        <input data-vk-gestao-valor="1" inputMode="decimal" value={valor} placeholder="0,00" onChange={(e) => setValor(e.target.value.replace(/[^\d.,]/g, ""))} onBlur={fecharValores}
+          onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} style={{ ...campo, width: 110 }} />
+      </label>
+      <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <span>Parcelas</span>
+        <input data-vk-gestao-parcelas="1" inputMode="numeric" value={parcelas} placeholder="0" onChange={(e) => setParcelas(e.target.value.replace(/\D/g, "").slice(0, 3))} onBlur={fecharValores}
+          onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} style={{ ...campo, width: 56 }} />
+      </label>
+      <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <span>Vence dia</span>
+        <input data-vk-gestao-dia="1" inputMode="numeric" value={dia} placeholder="5" onChange={(e) => setDia(e.target.value.replace(/\D/g, "").slice(0, 2))} onBlur={fecharValores}
+          onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} style={{ ...campo, width: 48 }} />
+      </label>
+    </>
+  );
+  const avisos = !(Number(ct.valor) > 0) ? (
+    <div data-vk-gestao-sem-valor="1" style={{ fontSize: 12, color: "#b45309", marginTop: 8 }}>Informe o valor da gestão e o número de parcelas: o contrato sai com eles na cláusula de pagamento.</div>
+  ) : null;
+  return (
+    <ModalContratoDoProjeto orc={orc} data={data} isMobile={isMobile} onClose={onClose} titulo="Contrato de gestão de obra"
+      montar={montar} opcoesExtras={opcoes} avisos={avisos}
+      aoGuardar={(o) => gravar(cgDoRegistro(ctRef.current, o && o.contrato))} />
   );
 }
 
@@ -107756,6 +107875,458 @@ function esResumoMateriais(pavs, calc) {
 
 
 // ════════════════════════════════════════════════════════════
+// ifc-import.jsx
+// ════════════════════════════════════════════════════════════
+
+// ═══════════════════════════════════════════════════════════════
+// IMPORTAR IFC — lê um arquivo IFC (2x3 ou 4, texto STEP, como sai do Revit,
+// ArchiCAD, Vectorworks, etc.) e devolve o projeto no formato do Projetar:
+// pavimentos com paredes (eixo, espessura, altura), portas e janelas nas
+// paredes (posição pelo centro, largura, altura, peitoril), lajes (contorno,
+// espessura, cota da face de baixo) e os nomes dos ambientes (IfcSpace).
+// Sem biblioteca externa: lê o texto, monta as posições (IfcLocalPlacement)
+// e a geometria de extrusão (IfcExtrudedAreaSolid), que é como paredes,
+// aberturas e lajes saem de quase todo programa. O que não for extrusão
+// (BRep, malha) usa a caixa dos pontos. Pilares, vigas e escadas do IFC não
+// entram: a estrutura é lançada pelo próprio Projetar (estrutural.jsx).
+// Puro (sem React): testável em node (ifc-import.test.mjs).
+// ═══════════════════════════════════════════════════════════════
+
+// ---------- leitura do texto STEP (ISO 10303-21) ----------
+function ifcDecodificar(s) {
+  return s.replace(/\\X2\\([0-9A-F]+)\\X0\\/gi, (_, h) => { let o = ""; for (let i = 0; i + 4 <= h.length; i += 4) o += String.fromCharCode(parseInt(h.slice(i, i + 4), 16)); return o; })
+    .replace(/\\X\\([0-9A-F]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    .replace(/\\S\\(.)/g, (_, c) => String.fromCharCode(c.charCodeAt(0) + 128));
+}
+// devolve Map id → { t: TIPO, a: [argumentos] }; referência = { r: id },
+// enumeração = { e: "NOME" }, valor tipado = { t: "IFCLABEL", v }
+function ifcLerEntidades(txt) {
+  const ents = new Map(), ini = txt.search(/\bDATA\s*;/i);
+  let i = ini < 0 ? 0 : ini + 5;
+  const n = txt.length;
+  const espaco = () => { while (i < n) { const c = txt.charCodeAt(i); if (c === 32 || c === 10 || c === 13 || c === 9) i++; else if (c === 47 && txt.charCodeAt(i + 1) === 42) { const f = txt.indexOf("*/", i + 2); i = f < 0 ? n : f + 2; } else break; } };
+  const valor = () => {
+    espaco(); const c = txt[i];
+    if (c === "(") { i++; const l = []; espaco(); if (txt[i] === ")") { i++; return l; } for (;;) { l.push(valor()); espaco(); if (txt[i] === ",") { i++; continue; } if (txt[i] === ")") { i++; return l; } return l; } }
+    if (c === "'") { let s = ""; i++; for (;;) { const f = txt.indexOf("'", i); if (f < 0) { i = n; break; } s += txt.slice(i, f); if (txt[f + 1] === "'") { s += "'"; i = f + 2; continue; } i = f + 1; break; } return ifcDecodificar(s); }
+    if (c === "#") { i++; let j = i; while (j < n && txt.charCodeAt(j) >= 48 && txt.charCodeAt(j) <= 57) j++; const r = +txt.slice(i, j); i = j; return { r }; }
+    if (c === "$") { i++; return null; }
+    if (c === "*") { i++; return null; }
+    if (c === ".") { const f = txt.indexOf(".", i + 1); const e = txt.slice(i + 1, f); i = f + 1; return { e }; }
+    if (c === '"') { const f = txt.indexOf('"', i + 1); const s = txt.slice(i + 1, f); i = f + 1; return s; }
+    if ((c >= "A" && c <= "Z") || (c >= "a" && c <= "z")) { let j = i; while (j < n && /[A-Za-z0-9_]/.test(txt[j])) j++; const t = txt.slice(i, j).toUpperCase(); i = j; espaco(); if (txt[i] === "(") { i++; const v = valor(); espaco(); while (i < n && txt[i] !== ")") i++; i++; return { t, v }; } return { e: t }; }
+    let j = i; while (j < n && /[0-9eE+\-.]/.test(txt[j])) j++; const v = parseFloat(txt.slice(i, j)); i = j; return isNaN(v) ? null : v;
+  };
+  while (i < n) {
+    espaco();
+    if (txt[i] !== "#") { if (/^ENDSEC/i.test(txt.slice(i, i + 6))) break; const f = txt.indexOf(";", i); if (f < 0) break; i = f + 1; continue; }
+    i++; let j = i; while (j < n && txt.charCodeAt(j) >= 48 && txt.charCodeAt(j) <= 57) j++; const id = +txt.slice(i, j); i = j;
+    espaco(); if (txt[i] !== "=") { const f = txt.indexOf(";", i); i = f < 0 ? n : f + 1; continue; } i++; espaco();
+    let k = i; while (k < n && /[A-Za-z0-9_]/.test(txt[k])) k++; const t = txt.slice(i, k).toUpperCase(); i = k; espaco();
+    let a = [];
+    if (txt[i] === "(") a = valor();
+    // fim da entidade
+    espaco(); if (txt[i] === ";") i++; else { const f = txt.indexOf(";", i); i = f < 0 ? n : f + 1; }
+    ents.set(id, { t, a: Array.isArray(a) ? a : [a] });
+  }
+  return ents;
+}
+
+// ---------- matrizes 4×4 (colunas: x, y, z, origem) ----------
+const IFC_I = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0];
+// [r00 r01 r02 r10 r11 r12 r20 r21 r22 tx ty tz] — linhas da rotação + translação
+function ifcMul(A, B) {
+  const r = new Array(12);
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) r[i * 3 + j] = A[i * 3] * B[j] + A[i * 3 + 1] * B[3 + j] + A[i * 3 + 2] * B[6 + j];
+  for (let i = 0; i < 3; i++) r[9 + i] = A[i * 3] * B[9] + A[i * 3 + 1] * B[10] + A[i * 3 + 2] * B[11] + A[9 + i];
+  return r;
+}
+const ifcAplicar = (M, p) => [M[0] * p[0] + M[1] * p[1] + M[2] * p[2] + M[9], M[3] * p[0] + M[4] * p[1] + M[5] * p[2] + M[10], M[6] * p[0] + M[7] * p[1] + M[8] * p[2] + M[11]];
+const ifcAplicarDir = (M, p) => [M[0] * p[0] + M[1] * p[1] + M[2] * p[2], M[3] * p[0] + M[4] * p[1] + M[5] * p[2], M[6] * p[0] + M[7] * p[1] + M[8] * p[2]];
+function ifcBase(o, z, x) {
+  const nz = Math.hypot(...z) || 1; z = z.map((v) => v / nz);
+  let d = x[0] * z[0] + x[1] * z[1] + x[2] * z[2]; x = [x[0] - d * z[0], x[1] - d * z[1], x[2] - d * z[2]];
+  let nx = Math.hypot(...x); if (nx < 1e-9) { x = Math.abs(z[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]; d = x[0] * z[0] + x[1] * z[1] + x[2] * z[2]; x = [x[0] - d * z[0], x[1] - d * z[1], x[2] - d * z[2]]; nx = Math.hypot(...x); }
+  x = x.map((v) => v / nx); const y = [z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]];
+  return [x[0], y[0], z[0], x[1], y[1], z[1], x[2], y[2], z[2], o[0], o[1], o[2]];
+}
+
+// ---------- o modelo ----------
+function ifcModelo(txt) {
+  const E = ifcLerEntidades(txt), get = (v) => (v && v.r != null ? E.get(v.r) : null);
+  const porTipo = (...ts) => { const s = new Set(ts), r = []; for (const [id, e] of E) if (s.has(e.t)) r.push({ id, ...e }); return r; };
+  // unidades: as do IfcProject (UnitsInContext); o arquivo pode ter outras soltas
+  let esc = 1, grau = false;
+  const proj = [...E.values()].find((e) => e.t === "IFCPROJECT"), ua = proj && proj.a[8] && proj.a[8].r != null ? E.get(proj.a[8].r) : null;
+  const unidades = ua ? (ua.a[0] || []).map((v) => (v && v.r != null ? E.get(v.r) : null)).filter(Boolean) : [...E.values()].filter((e) => e.t === "IFCSIUNIT" || e.t === "IFCCONVERSIONBASEDUNIT");
+  for (const e of unidades) {
+    const tipo = e.a[1] && e.a[1].e;
+    if (e.t === "IFCSIUNIT" && tipo === "LENGTHUNIT") { const pre = e.a[2] && e.a[2].e; esc = { MILLI: 0.001, CENTI: 0.01, DECI: 0.1, KILO: 1000 }[pre] || 1; }
+    if (e.t === "IFCCONVERSIONBASEDUNIT") { const nome = String(e.a[2] || "").toUpperCase(); if (tipo === "LENGTHUNIT") esc = /INCH/.test(nome) ? 0.0254 : /FOOT|FEET/.test(nome) ? 0.3048 : esc; if (tipo === "PLANEANGLEUNIT" && /DEG/.test(nome)) grau = true; }
+  }
+  const pt = (v) => { const e = get(v); if (!e) return [0, 0, 0]; const c = e.a[0] || []; return [(c[0] || 0) * esc, (c[1] || 0) * esc, (c[2] || 0) * esc]; };
+  const dir = (v) => { const e = get(v); if (!e) return null; const c = e.a[0] || []; return [c[0] || 0, c[1] || 0, c[2] || 0]; };
+  const ax3 = (v) => { const e = get(v); if (!e) return IFC_I; if (e.t === "IFCAXIS2PLACEMENT2D") { const x = dir(e.a[1]) || [1, 0, 0]; return ifcBase(pt(e.a[0]), [0, 0, 1], x); } return ifcBase(pt(e.a[0]), dir(e.a[1]) || [0, 0, 1], dir(e.a[2]) || [1, 0, 0]); };
+  const cacheLP = new Map();
+  const placement = (v) => {
+    if (!v || v.r == null) return IFC_I; if (cacheLP.has(v.r)) return cacheLP.get(v.r);
+    const e = E.get(v.r); let M = IFC_I;
+    if (e && e.t === "IFCLOCALPLACEMENT") M = ifcMul(e.a[0] ? placement(e.a[0]) : IFC_I, ax3(e.a[1]));
+    cacheLP.set(v.r, M); return M;
+  };
+  return { E, get, porTipo, esc, grau, pt, dir, ax3, placement };
+}
+
+// curva 2D → pontos [[x,y],...] no plano do perfil
+function ifcCurva(m, v, fatias = 12) {
+  const e = m.get(v); if (!e) return [];
+  if (e.t === "IFCPOLYLINE") return (e.a[0] || []).map((p) => { const q = m.pt(p); return [q[0], q[1]]; });
+  if (e.t === "IFCINDEXEDPOLYCURVE") { const ps = m.get(e.a[0]); if (!ps) return []; return (ps.a[0] || []).map((c) => [(c[0] || 0) * m.esc, (c[1] || 0) * m.esc]); }
+  if (e.t === "IFCCOMPOSITECURVE") { const r = []; for (const s of e.a[0] || []) { const sg = m.get(s); if (!sg) continue; let q = ifcCurva(m, sg.a[2], fatias); if (sg.a[1] && sg.a[1].e === "F") q = q.slice().reverse(); for (const p of q) if (!r.length || Math.hypot(r[r.length - 1][0] - p[0], r[r.length - 1][1] - p[1]) > 1e-6) r.push(p); } return r; }
+  if (e.t === "IFCTRIMMEDCURVE") {
+    const base = m.get(e.a[0]); if (!base) return [];
+    const trim = (l) => { for (const x of l || []) { if (x && x.r != null) { const q = m.pt(x); return { p: [q[0], q[1]] }; } if (x && x.t === "IFCPARAMETERVALUE") return { u: x.v }; } return null; };
+    const t1 = trim(e.a[1]), t2 = trim(e.a[2]), sentido = !(e.a[3] && e.a[3].e === "F");
+    if (base.t === "IFCLINE") { const o = m.pt(base.a[0]), vv = m.get(base.a[1]), d = vv ? m.dir(vv.a[0]) : [1, 0, 0], mag = vv ? (vv.a[1] || 1) * m.esc : 1; const P = (t) => t.p || [o[0] + d[0] * mag * t.u, o[1] + d[1] * mag * t.u]; if (!t1 || !t2) return []; return sentido ? [P(t1), P(t2)] : [P(t2), P(t1)]; }
+    if (base.t === "IFCCIRCLE" || base.t === "IFCELLIPSE") {
+      const M = m.ax3(base.a[0]), R = (base.a[1] || 0) * m.esc, R2 = base.t === "IFCELLIPSE" ? (base.a[2] || 0) * m.esc : R;
+      const ang = (t) => { if (t.p) { const inv = [t.p[0] - M[9], t.p[1] - M[10]]; return Math.atan2(inv[0] * M[1] + inv[1] * M[4], inv[0] * M[0] + inv[1] * M[3]); } return m.grau ? t.u * Math.PI / 180 : t.u; };
+      if (!t1 || !t2) return [];
+      let a1 = ang(t1), a2 = ang(t2); if (sentido) { while (a2 <= a1) a2 += 2 * Math.PI; } else { while (a2 >= a1) a2 -= 2 * Math.PI; }
+      const nn = Math.max(2, Math.ceil(Math.abs(a2 - a1) / (2 * Math.PI) * fatias * 4)), r = [];
+      for (let k = 0; k <= nn; k++) { const a = a1 + (a2 - a1) * k / nn, q = ifcAplicar(M, [R * Math.cos(a), R2 * Math.sin(a), 0]); r.push([q[0], q[1]]); }
+      return r;
+    }
+    return [];
+  }
+  if (e.t === "IFCCIRCLE") { const M = m.ax3(e.a[0]), R = (e.a[1] || 0) * m.esc, r = []; for (let k = 0; k < 24; k++) { const a = 2 * Math.PI * k / 24, q = ifcAplicar(M, [R * Math.cos(a), R * Math.sin(a), 0]); r.push([q[0], q[1]]); } return r; }
+  return [];
+}
+// perfil → contorno 2D no plano do perfil
+function ifcPerfil(m, v) {
+  const e = m.get(v); if (!e) return null;
+  if (e.t === "IFCRECTANGLEPROFILEDEF" || e.t === "IFCROUNDEDRECTANGLEPROFILEDEF" || e.t === "IFCRECTANGLEHOLLOWPROFILEDEF") {
+    const M = m.ax3(e.a[2]), X = (e.a[3] || 0) * m.esc / 2, Y = (e.a[4] || 0) * m.esc / 2;
+    return [[-X, -Y], [X, -Y], [X, Y], [-X, Y]].map((p) => { const q = ifcAplicar(M, [p[0], p[1], 0]); return [q[0], q[1]]; });
+  }
+  if (e.t === "IFCARBITRARYCLOSEDPROFILEDEF" || e.t === "IFCARBITRARYPROFILEDEFWITHVOIDS") { const c = ifcCurva(m, e.a[2]); if (c.length > 2 && Math.hypot(c[0][0] - c[c.length - 1][0], c[0][1] - c[c.length - 1][1]) < 1e-6) c.pop(); return c; }
+  if (e.t === "IFCCIRCLEPROFILEDEF") { const M = m.ax3(e.a[2]), R = (e.a[3] || 0) * m.esc, r = []; for (let k = 0; k < 16; k++) { const a = 2 * Math.PI * k / 16, q = ifcAplicar(M, [R * Math.cos(a), R * Math.sin(a), 0]); r.push([q[0], q[1]]); } return r; }
+  if (e.t === "IFCDERIVEDPROFILEDEF") { const base = ifcPerfil(m, e.a[2]); return base; }
+  return null;
+}
+// sólido → { base: [[x,y,z]] (contorno de baixo, no sistema de quem chamou), topo, pts (todos), extr: { prof, vertical } }
+function ifcSolido(m, v, M) {
+  const e = m.get(v); if (!e) return null;
+  if (e.t === "IFCEXTRUDEDAREASOLID" || e.t === "IFCEXTRUDEDAREASOLIDTAPERED") {
+    const P = ifcMul(M, m.ax3(e.a[1])), d = m.dir(e.a[2]) || [0, 0, 1], prof = (e.a[3] || 0) * m.esc, perf = ifcPerfil(m, e.a[0]); if (!perf || perf.length < 2) return null;
+    const nd = Math.hypot(...d) || 1, D = d.map((x) => x / nd * prof);
+    const base = perf.map((p) => ifcAplicar(P, [p[0], p[1], 0])), topo = perf.map((p) => ifcAplicar(P, [p[0] + D[0], p[1] + D[1], D[2]]));
+    const dw = ifcAplicarDir(P, D);
+    return { base, topo, pts: [...base, ...topo], extr: { prof, vertical: Math.abs(dw[2]) > 0.98 * prof, dw } };
+  }
+  if (e.t === "IFCBOOLEANCLIPPINGRESULT" || e.t === "IFCBOOLEANRESULT") return ifcSolido(m, e.a[1], M);
+  if (e.t === "IFCMAPPEDITEM") {
+    const src = m.get(e.a[0]), tgt = m.get(e.a[1]); if (!src) return null;
+    let T = m.ax3(src.a[0]);
+    if (tgt) { const o = m.pt(tgt.a[2]), x = m.dir(tgt.a[0]) || [1, 0, 0], y = m.dir(tgt.a[1]) || [0, 1, 0], s = tgt.a[3] != null ? tgt.a[3] : 1; T = ifcMul([x[0] * s, y[0] * s, 0, x[1] * s, y[1] * s, 0, x[2] * s, y[2] * s, s, o[0], o[1], o[2]], T); }
+    const rep = m.get(src.a[1]); if (!rep) return null; return ifcJuntar((rep.a[3] || []).map((it) => ifcSolido(m, it, ifcMul(M, T))));
+  }
+  // BRep, malha, superfícies: só a caixa dos pontos (o suficiente para aberturas)
+  const pts = []; const visto = new Set();
+  const coletar = (x, prof) => {
+    if (prof > 8 || !x) return; if (Array.isArray(x)) { for (const y of x) coletar(y, prof); return; }
+    if (x.r == null) return; if (visto.has(x.r)) return; visto.add(x.r); const ee = m.E.get(x.r); if (!ee) return;
+    if (ee.t === "IFCCARTESIANPOINT") { const q = m.pt(x); pts.push(ifcAplicar(M, q)); return; }
+    if (ee.t === "IFCCARTESIANPOINTLIST3D") { for (const c of ee.a[0] || []) pts.push(ifcAplicar(M, [(c[0] || 0) * m.esc, (c[1] || 0) * m.esc, (c[2] || 0) * m.esc])); return; }
+    for (const a of ee.a) coletar(a, prof + 1);
+  };
+  coletar(v, 0);
+  return pts.length ? { base: null, topo: null, pts, extr: null } : null;
+}
+function ifcJuntar(ls) { const v = ls.filter(Boolean); if (!v.length) return null; if (v.length === 1) return v[0]; return { base: v[0].base, topo: v[0].topo, pts: v.flatMap((s) => s.pts), extr: v[0].extr, varios: v }; }
+// representação do produto: { body: sólido no mundo, axis: [[x,y,z]...] no mundo }
+function ifcForma(m, prod, idxRep = 6, idxPlac = 5) {
+  const M = m.placement(prod.a[idxPlac]), pds = m.get(prod.a[idxRep]); const r = { M, body: null, axis: null };
+  if (!pds) return r;
+  for (const rv of pds.a[2] || []) {
+    const rep = m.get(rv); if (!rep) continue; const ident = String(rep.a[1] || "").toLowerCase();
+    if (ident === "axis") { for (const it of rep.a[3] || []) { const c = ifcCurva(m, it, 8); if (c.length >= 2) { r.axis = c.map((p) => ifcAplicar(M, [p[0], p[1], 0])); break; } } }
+    else if (ident === "body" || (!r.body && ident !== "box" && ident !== "footprint" && ident !== "annotation")) { const s = ifcJuntar((rep.a[3] || []).map((it) => ifcSolido(m, it, M))); if (s && (ident === "body" || !r.body)) r.body = s; }
+  }
+  return r;
+}
+
+// ---------- montagem do projeto ----------
+const IFC_DOOR_CORRER = /SLIDING|CORRER/i, IFC_DOOR_DUPLA = /DOUBLE/i;
+function tpLerIfc(txt, opcoes = {}) {
+  const m = ifcModelo(txt), avisos = [], E = m.E;
+  if (!E.size) return { erro: "O arquivo não parece um IFC (não achei a seção de dados)." };
+  const schema = (String(txt.slice(0, 3000)).match(/FILE_SCHEMA\s*\(\s*\(\s*'([^']+)'/i) || [])[1] || "IFC";
+  const programa = (String(txt.slice(0, 3000)).match(/FILE_NAME\s*\([^;]*?'[^']*'\s*,\s*'[^']*'\s*,\s*\([^)]*\)\s*,\s*\([^)]*\)\s*,\s*'([^']*)'/i) || [])[1] || "";
+  // pavimentos (IfcBuildingStorey) e o que está dentro de cada um
+  const storeys = m.porTipo("IFCBUILDINGSTOREY").map((s) => { const M = m.placement(s.a[5]); const elev = s.a[9] != null ? s.a[9] * m.esc : M[11]; return { id: s.id, nome: String(s.a[7] || s.a[2] || "Pavimento"), z: Math.abs(M[11]) > 1e-6 || s.a[9] == null ? M[11] : elev, itens: new Set() }; });
+  const deStorey = new Map();
+  for (const r of m.porTipo("IFCRELCONTAINEDINSPATIALSTRUCTURE")) { const st = storeys.find((s) => s.id === (r.a[5] && r.a[5].r)); if (!st) continue; for (const x of r.a[4] || []) if (x && x.r != null) deStorey.set(x.r, st); }
+  for (const r of m.porTipo("IFCRELAGGREGATES")) { const st = storeys.find((s) => s.id === (r.a[4] && r.a[4].r)); if (!st) continue; for (const x of r.a[5] || []) if (x && x.r != null && !deStorey.has(x.r)) deStorey.set(x.r, st); }
+  // elementos agregados a outro (parede composta, escada): herdam o pavimento do pai
+  for (const r of m.porTipo("IFCRELAGGREGATES")) { const pai = r.a[4] && r.a[4].r; const st = deStorey.get(pai); if (!st) continue; for (const x of r.a[5] || []) if (x && x.r != null && !deStorey.has(x.r)) deStorey.set(x.r, st); }
+  const storeyDe = (id, z) => deStorey.get(id) || (storeys.length ? storeys.reduce((b, s) => (s.z <= z + 0.3 && (!b || s.z > b.z) ? s : b), null) || storeys[0] : null);
+
+  // ----- paredes -----
+  const paredesIfc = [];
+  let curvas = 0, semGeo = 0;
+  for (const w of m.porTipo("IFCWALL", "IFCWALLSTANDARDCASE", "IFCWALLELEMENTEDCASE")) {
+    const f = ifcForma(m, w); if (!f.body && !f.axis) { semGeo++; continue; }
+    const pts = f.body ? f.body.pts : f.axis; const zs = pts.map((p) => p[2]), z0 = Math.min(...zs), z1 = Math.max(...zs);
+    // eixo: representação "Axis"; sem ela, o x local da parede
+    const Mw = f.M; let eixo = f.axis;
+    // direção local x da parede no mundo
+    const ux0 = [Mw[0], Mw[3]], nux = Math.hypot(...ux0) || 1;
+    if (!eixo || eixo.length < 2) {
+      if (!f.body) { semGeo++; continue; }
+      const u = [ux0[0] / nux, ux0[1] / nux], s = f.body.pts.map((p) => (p[0] - Mw[9]) * u[0] + (p[1] - Mw[10]) * u[1]), s0 = Math.min(...s), s1 = Math.max(...s);
+      eixo = [[Mw[9] + u[0] * s0, Mw[10] + u[1] * s0, z0], [Mw[9] + u[0] * s1, Mw[10] + u[1] * s1, z0]];
+    }
+    const curva = eixo.length > 2; if (curva) curvas++;
+    // espessura e centro (o eixo do IFC pode estar na face): faixa do corpo
+    // perpendicular a cada trecho do eixo
+    const trechos = [];
+    for (let k = 0; k < eixo.length - 1; k++) {
+      const A = eixo[k], B = eixo[k + 1], L = Math.hypot(B[0] - A[0], B[1] - A[1]); if (L < 0.02) continue;
+      const u = [(B[0] - A[0]) / L, (B[1] - A[1]) / L], nrm = [-u[1], u[0]];
+      let t = null, vc = 0;
+      if (f.body && f.body.base) {
+        const base = f.body.base.filter((p) => { const s = (p[0] - A[0]) * u[0] + (p[1] - A[1]) * u[1]; return curva ? s > -0.5 && s < L + 0.5 : true; });
+        const vs = (base.length ? base : f.body.base).map((p) => (p[0] - A[0]) * nrm[0] + (p[1] - A[1]) * nrm[1]);
+        let v0 = Math.min(...vs), v1 = Math.max(...vs);
+        if (curva) { v0 = Math.max(v0, -0.6); v1 = Math.min(v1, 0.6); }
+        t = v1 - v0; vc = (v0 + v1) / 2;
+      }
+      trechos.push({ a: [A[0] + nrm[0] * vc, A[1] + nrm[1] * vc], b: [B[0] + nrm[0] * vc, B[1] + nrm[1] * vc], t });
+    }
+    // camadas do material (quando o corpo não deu a espessura)
+    if (!trechos.length) continue;
+    const st = storeyDe(w.id, z0);
+    paredesIfc.push({ id: w.id, nome: String(w.a[2] || ""), st, z0, z1, trechos, curva });
+  }
+  // pele de vidro (IfcCurtainWall): parede fina com um vidro fixo do tamanho dela;
+  // a geometria vem dela ou das peças agregadas (painéis e montantes)
+  const filhos = new Map(); for (const r of m.porTipo("IFCRELAGGREGATES")) { const pai = r.a[4] && r.a[4].r; if (pai == null) continue; filhos.set(pai, [...(filhos.get(pai) || []), ...(r.a[5] || []).filter((x) => x && x.r != null).map((x) => x.r)]); }
+  let peles = 0;
+  for (const cw of m.porTipo("IFCCURTAINWALL")) {
+    let pts = []; const f0 = ifcForma(m, cw); if (f0.body) pts = f0.body.pts;
+    for (const fid of filhos.get(cw.id) || []) { const fe = E.get(fid); if (!fe) continue; const ff = ifcForma(m, { a: fe.a }); if (ff.body) pts = pts.concat(ff.body.pts); }
+    if (pts.length < 4) continue;
+    // direção principal dos pontos em planta (PCA)
+    const n = pts.length, mx = pts.reduce((t, p) => t + p[0], 0) / n, my = pts.reduce((t, p) => t + p[1], 0) / n;
+    let sxx = 0, syy = 0, sxy = 0; for (const p of pts) { sxx += (p[0] - mx) ** 2; syy += (p[1] - my) ** 2; sxy += (p[0] - mx) * (p[1] - my); }
+    const ang = 0.5 * Math.atan2(2 * sxy, sxx - syy), u = [Math.cos(ang), Math.sin(ang)], nrm = [-u[1], u[0]];
+    const ss = pts.map((p) => (p[0] - mx) * u[0] + (p[1] - my) * u[1]), vs = pts.map((p) => (p[0] - mx) * nrm[0] + (p[1] - my) * nrm[1]), zs = pts.map((p) => p[2]);
+    const s0 = Math.min(...ss), s1 = Math.max(...ss), v0 = Math.min(...vs), v1 = Math.max(...vs), vc = (v0 + v1) / 2, z0 = Math.min(...zs), z1 = Math.max(...zs);
+    if (s1 - s0 < 0.3) continue;
+    const pp = (sv) => [mx + u[0] * sv + nrm[0] * vc, my + u[1] * sv + nrm[1] * vc];
+    paredesIfc.push({ id: cw.id, nome: String(cw.a[2] || ""), st: storeyDe(cw.id, z0), z0, z1, trechos: [{ a: pp(s0), b: pp(s1), t: Math.min(0.3, Math.max(0.06, v1 - v0)) }], curva: false, pele: true });
+    peles++;
+  }
+  // espessura pelas camadas do material (IfcMaterialLayerSetUsage), quando faltar
+  const camadas = new Map();
+  for (const r of m.porTipo("IFCRELASSOCIATESMATERIAL")) {
+    const mat = m.get(r.a[5]); if (!mat) continue; let soma = null;
+    const ls = mat.t === "IFCMATERIALLAYERSETUSAGE" ? m.get(mat.a[0]) : mat.t === "IFCMATERIALLAYERSET" ? mat : null;
+    if (ls) soma = (ls.a[0] || []).reduce((t, l) => { const e = m.get(l); return t + (e ? (e.a[1] || 0) * m.esc : 0); }, 0);
+    if (soma) for (const x of r.a[4] || []) if (x && x.r != null) camadas.set(x.r, soma);
+  }
+  for (const w of paredesIfc) for (const tr of w.trechos) if (!(tr.t > 0.02 && tr.t < 1.5)) tr.t = camadas.get(w.id) || 0.14;
+
+  // ----- aberturas: parede → abertura → porta/janela -----
+  const voids = new Map(); for (const r of m.porTipo("IFCRELVOIDSELEMENT")) { const w = r.a[4] && r.a[4].r, o = r.a[5] && r.a[5].r; if (w != null && o != null) voids.set(o, w); }
+  const fills = new Map(); for (const r of m.porTipo("IFCRELFILLSELEMENT")) { const o = r.a[4] && r.a[4].r, el = r.a[5] && r.a[5].r; if (o != null && el != null) fills.set(o, el); }
+  // tipo da porta (estilo/tipo ligado pelo IfcRelDefinesByType)
+  const tipoDe = new Map(); for (const r of m.porTipo("IFCRELDEFINESBYTYPE")) { const tp = m.get(r.a[5]); if (!tp) continue; for (const x of r.a[4] || []) if (x && x.r != null) tipoDe.set(x.r, tp); }
+  const aberturas = [];
+  let semParede = 0;
+  for (const op of m.porTipo("IFCOPENINGELEMENT")) {
+    const wid = voids.get(op.id), w = paredesIfc.find((p) => p.id === wid); if (!w) { const host = wid != null ? E.get(wid) : null; if (!host || /WALL/.test(host.t)) semParede++; continue; }
+    const f = ifcForma(m, op); if (!f.body) continue;
+    const el = fills.has(op.id) ? E.get(fills.get(op.id)) : null, elId = fills.get(op.id);
+    aberturas.push({ w, f, el, elId, op });
+  }
+  // portas/janelas sem abertura ligada (alguns exportadores): pela própria geometria
+  const usados = new Set(aberturas.map((a) => a.elId));
+  for (const el of m.porTipo("IFCDOOR", "IFCWINDOW")) {
+    if (usados.has(el.id)) continue; const f = ifcForma(m, el); if (!f.body) continue;
+    const c = f.body.pts.reduce((s, p) => [s[0] + p[0] / f.body.pts.length, s[1] + p[1] / f.body.pts.length], [0, 0]);
+    let melhor = null, dm = 0.5; for (const w of paredesIfc) for (const tr of w.trechos) { const d = ifcDistSeg(c, tr.a, tr.b); if (d < dm) { dm = d; melhor = w; } }
+    if (melhor) aberturas.push({ w: melhor, f, el: E.get(el.id), elId: el.id, op: null });
+  }
+
+  // ----- lajes -----
+  const lajes = [];
+  let telhados = 0;
+  for (const s of m.porTipo("IFCSLAB")) {
+    const pre = (s.a[8] && s.a[8].e) || ""; const f = ifcForma(m, s); if (!f.body) continue;
+    const tp = tipoDe.get(s.id); const preT = pre === "USERDEFINED" || pre === "NOTDEFINED" || !pre ? ((tp && tp.a[9] && tp.a[9].e) || pre) : pre;
+    if (preT === "ROOF" || (f.body.extr && !f.body.extr.vertical)) { telhados++; continue; }
+    const zs = f.body.pts.map((p) => p[2]), z0 = Math.min(...zs), z1 = Math.max(...zs);
+    const cont = f.body.base && f.body.base.length >= 3 ? f.body.base : ifcCascaConvexa(f.body.pts);
+    lajes.push({ id: s.id, pts: cont.map((p) => [p[0], p[1]]), z0, z1, base: preT === "BASESLAB" });
+  }
+  for (const r of m.porTipo("IFCROOF")) { if (!r) continue; telhados += 0; }
+
+  // ----- ambientes (IfcSpace) -----
+  const espacos = [];
+  for (const sp of m.porTipo("IFCSPACE")) {
+    const f = ifcForma(m, sp); if (!f.body) continue; const nome = String(sp.a[7] || sp.a[2] || "").trim(); if (!nome) continue;
+    const zs = f.body.pts.map((p) => p[2]), z0 = Math.min(...zs);
+    const cont = f.body.base && f.body.base.length >= 3 ? f.body.base.map((p) => [p[0], p[1]]) : null;
+    const ponto = cont ? ifcPontoInterno(cont) : (() => { const c = f.body.pts.reduce((s, p) => [s[0] + p[0], s[1] + p[1]], [0, 0]); return [c[0] / f.body.pts.length, c[1] / f.body.pts.length]; })();
+    espacos.push({ nome, ponto, cont, z0, st: storeyDe(sp.id, z0) });
+  }
+
+  // ----- pavimentos com parede -----
+  // pavimento só com paredes baixas (fundação, platibanda do telhado) não vira pavimento
+  const usadosSt = storeys.filter((s) => paredesIfc.filter((w) => w.st === s && !w.pele && w.z1 - w.z0 >= 1.8).length >= 3).sort((a, b) => a.z - b.z);
+  // paredes de pavimento descartado: vão para o pavimento mais perto se a base estiver a até 1 m dele
+  for (const w of paredesIfc) if (!usadosSt.includes(w.st)) { const alvo = usadosSt.reduce((b, s) => (Math.abs(s.z - w.z0) <= 1.0 && (!b || Math.abs(s.z - w.z0) < Math.abs(b.z - w.z0)) ? s : b), null); if (alvo && w.z1 - w.z0 >= 1.8) w.st = alvo; }
+  const baixas = paredesIfc.filter((w) => !usadosSt.includes(w.st)).length;
+  if (baixas) avisos.push(`${baixas} ${baixas > 1 ? "paredes baixas (fundação ou platibanda) ficaram" : "parede baixa (fundação ou platibanda) ficou"} de fora, num pavimento sem parede inteira.`);
+  if (!usadosSt.length) return { erro: "Não achei paredes no arquivo (IfcWall). Confira se a exportação incluiu as paredes." };
+  const z00 = usadosSt[0].z;
+  // origem: centro das paredes; y invertido (no Projetar o y cresce para baixo na tela)
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const w of paredesIfc) for (const tr of w.trechos) for (const q of [tr.a, tr.b]) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); }
+  // planta girada no arquivo (norte do projeto): alinha a direção dominante
+  // das paredes com os eixos (média circular de 4θ, ponderada pelo comprimento)
+  let sS = 0, sC = 0; for (const w of paredesIfc) for (const tr of w.trechos) { const dx = tr.b[0] - tr.a[0], dy = tr.b[1] - tr.a[1], L = Math.hypot(dx, dy), th = Math.atan2(dy, dx); sS += L * Math.sin(4 * th); sC += L * Math.cos(4 * th); }
+  let giro = Math.atan2(sS, sC) / 4; if (Math.abs(giro) < 0.2 * Math.PI / 180 || opcoes.semGiro) giro = 0;
+  const cg = Math.cos(-giro), sg = Math.sin(-giro), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, r3 = (v) => Math.round(v * 1000) / 1000;
+  const P = (q) => { const dx = q[0] - cx, dy = q[1] - cy; return { x: r3(dx * cg - dy * sg), y: r3(-(dx * sg + dy * cg)) }; };
+  if (giro) avisos.push(`A planta estava girada ${String(Math.round(giro * 1800 / Math.PI) / 10).replace(".", ",")}° no arquivo: entrou alinhada com os eixos.`);
+  const novoId = () => "e" + Math.random().toString(36).slice(2, 9);
+  const pavimentos = usadosSt.map((st, k) => {
+    const prox = usadosSt[k + 1], ws = paredesIfc.filter((w) => w.st === st), paredes = [];
+    const nivel = r3(st.z - z00);
+    for (const w of ws) {
+      const h = r3(Math.max(0.3, w.z1 - w.z0)), idCurva = w.curva ? "c" + w.id : null;
+      for (const tr of w.trechos) paredes.push({ a: P(tr.a), b: P(tr.b), t: r3(tr.t), h, ...(idCurva ? { curva: idCurva } : {}), _ifc: w.id, _z0: w.z0 });
+    }
+    // cantos que não se encontram (eixo curto ou longo de um lado): leva a
+    // ponta até o cruzamento com o eixo da outra, se estiver perto
+    for (const w of paredes) for (const lado of ["a", "b"]) {
+      const E0 = w[lado], ou = lado === "a" ? w.b : w.a, dx = E0.x - ou.x, dy = E0.y - ou.y, Lw = Math.hypot(dx, dy); if (Lw < 0.1) continue;
+      let melhor = null, dm = Infinity;
+      for (const o of paredes) {
+        if (o === w) continue; const ex = o.b.x - o.a.x, ey = o.b.y - o.a.y, Lo = Math.hypot(ex, ey); if (Lo < 0.1) continue;
+        const den = dx * ey - dy * ex; if (Math.abs(den) / (Lw * Lo) < 0.17) continue; // quase paralelas
+        const t = ((o.a.x - ou.x) * ey - (o.a.y - ou.y) * ex) / den, sO = ((o.a.x - ou.x) * dy - (o.a.y - ou.y) * dx) / den;
+        const I = { x: ou.x + dx * t, y: ou.y + dy * t }, tol = Math.max(0.12, (w.t + o.t) / 2 + 0.06), d = Math.hypot(I.x - E0.x, I.y - E0.y);
+        if (d < 0.005 || d > tol || t < 0.3) continue;
+        if (sO < -tol / Lo || sO > 1 + tol / Lo) continue;
+        if (d < dm) { dm = d; melhor = { I, o, sO }; }
+      }
+      if (melhor) {
+        w[lado] = { x: r3(melhor.I.x), y: r3(melhor.I.y) };
+        // a outra também chega no ponto, se a ponta dela estava perto (canto em L)
+        const o = melhor.o; for (const lo of ["a", "b"]) if (Math.hypot(o[lo].x - melhor.I.x, o[lo].y - melhor.I.y) <= Math.max(0.12, (w.t + o.t) / 2 + 0.06)) o[lo] = { x: r3(melhor.I.x), y: r3(melhor.I.y) };
+      }
+    }
+    // aberturas das paredes deste pavimento
+    for (const ab of aberturas.filter((a) => a.w.st === st)) {
+      const pts = ab.f.body.pts, cand = paredes.filter((p) => p._ifc === ab.w.id); if (!cand.length) continue;
+      const cen = pts.reduce((s, p) => [s[0] + p[0] / pts.length, s[1] + p[1] / pts.length], [0, 0]), cenV = P(cen);
+      let pw = cand[0], dm = Infinity; for (const p of cand) { const d = ifcDistSeg([cenV.x, cenV.y], [p.a.x, p.a.y], [p.b.x, p.b.y]); if (d < dm) { dm = d; pw = p; } }
+      const L = Math.hypot(pw.b.x - pw.a.x, pw.b.y - pw.a.y); if (L < 0.1) continue; const ux = (pw.b.x - pw.a.x) / L, uy = (pw.b.y - pw.a.y) / L;
+      const ss = pts.map((p) => { const q = P(p); return (q.x - pw.a.x) * ux + (q.y - pw.a.y) * uy; }), zs = pts.map((p) => p[2]);
+      let s0 = Math.max(0, Math.min(...ss)), s1 = Math.min(L, Math.max(...ss)); const zz0 = Math.min(...zs), zz1 = Math.min(Math.max(...zs), pw._z0 + pw.h);
+      if (s1 - s0 < 0.2 || zz1 - zz0 < 0.2) continue;
+      const el = ab.el, nomeEl = el ? `${el.a[2] || ""} ${el.a[4] || ""}` : "", tipoEl = el ? tipoDe.get(ab.elId) : null;
+      // operação: enums da porta/janela (IFC4: OperationType) e do estilo/tipo (IFC2x3: IfcDoorStyle.OperationType)
+      const enums = (x) => (x ? x.a.filter((v) => v && v.e).map((v) => v.e).join(" ") : "");
+      const opTipo = el ? `${enums(el)} ${enums(tipoEl)} ${tipoEl ? tipoEl.a[2] || "" : ""}` : "";
+      const larg = r3(s1 - s0), alt = r3(zz1 - zz0), peit = r3(Math.max(0, zz0 - pw._z0));
+      let tipo;
+      if (!el) tipo = "vao";
+      else if (el.t === "IFCDOOR") tipo = IFC_DOOR_CORRER.test(opTipo + " " + nomeEl) ? "porta_correr" : IFC_DOOR_DUPLA.test(opTipo) || larg > 1.2 ? "porta_giro2" : "porta_giro";
+      else tipo = /MAXIM|BASCUL|AWNING|TOPHUNG/i.test(opTipo + " " + nomeEl) ? "maxim_ar" : /FIX/i.test(opTipo + " " + nomeEl) ? "fixo" : "janela_correr";
+      // para que lado a porta abre: eixo y local da porta em relação à normal da parede
+      const Md = el ? m.placement(el.a[5]) : null; let lado = 1, mao = 1;
+      if (Md && tipo.startsWith("porta_giro")) { const yd = [Md[1], -Md[4]]; lado = yd[0] * -uy + yd[1] * ux >= 0 ? 1 : -1; if (/LEFT/i.test(opTipo)) mao = -1; }
+      const mat = tipo === "porta_giro" || tipo === "porta_giro2" ? "madeira" : tipo === "vao" ? null : "aluminio";
+      pw.ab = [...(pw.ab || []), { id: novoId(), tipo, x: r3((s0 + s1) / 2), larg, alt, peit, lado, mao, ...(mat ? { mat } : {}), ...(el && el.a[2] ? { nomeIfc: String(el.a[2]) } : {}) }];
+    }
+    // pele de vidro: um vidro fixo do comprimento dela
+    for (const w of ws.filter((x) => x.pele)) for (const pw of paredes.filter((p) => p._ifc === w.id)) { const L = Math.hypot(pw.b.x - pw.a.x, pw.b.y - pw.a.y); if (L < 0.3) continue; pw.ab = [...(pw.ab || []), { id: novoId(), tipo: "fixo", x: r3(L / 2), larg: r3(L - 0.02), alt: r3(Math.max(0.3, pw.h - 0.02)), peit: 0, lado: 1, mao: 1, mat: "aluminio", pele: true }]; }
+    // lajes: a que tem a face de baixo entre 1,5 m acima deste piso e o piso de cima
+    const areas = [];
+    for (const lj of lajes) {
+      if (lj.base) continue; const rel = lj.z0 - st.z, topoPav = prox ? prox.z - st.z : Infinity;
+      if (rel < 1.5 || rel > topoPav + 0.3) continue;
+      areas.push({ tipo: "laje", pts: lj.pts.map(P), esp: r3(Math.max(0.06, lj.z1 - lj.z0)), cota: r3(rel) });
+    }
+    const espacosPav = espacos.filter((e) => e.st === st && e.z0 < (prox ? prox.z : Infinity) - 0.5).map((e) => ({ nome: e.nome, ponto: P(e.ponto), ...(e.cont ? { pts: e.cont.map(P) } : {}) }));
+    // ambientes integrados (dois IfcSpace encostados sem parede entre eles): separador
+    for (const sep of ifcSeparadores(espacosPav, paredes)) areas.push({ tipo: "separador", pts: sep });
+    return { id: k === 0 ? "t" : "pav" + k + Math.random().toString(36).slice(2, 6), nome: k === 0 ? "Térreo" : st.nome || `Pav ${k}`, nivel, paredes: paredes.map(({ _ifc, _z0, ...w }) => w), areas, espacos: espacosPav };
+  });
+  const nAb = (tp) => pavimentos.reduce((t, p) => t + p.paredes.reduce((s, w) => s + (w.ab || []).filter((o) => tp(o.tipo)).length, 0), 0);
+  const resumo = {
+    schema, programa, pavimentos: pavimentos.length,
+    paredes: pavimentos.reduce((t, p) => t + p.paredes.length, 0),
+    portas: nAb((t) => t.startsWith("porta")), janelas: nAb((t) => t === "janela_correr" || t === "maxim_ar" || t === "fixo"), vaos: nAb((t) => t === "vao"),
+    lajes: pavimentos.reduce((t, p) => t + p.areas.filter((a) => a.tipo === "laje").length, 0), ambientes: pavimentos.reduce((t, p) => t + p.espacos.length, 0),
+  };
+  const pl = (n, um, muitos) => (n > 1 ? muitos : um);
+  if (curvas) avisos.push(`${curvas} ${pl(curvas, "parede curva entrou", "paredes curvas entraram")} em trechos retos.`);
+  if (semGeo) avisos.push(`${semGeo} ${pl(semGeo, "parede sem geometria legível ficou", "paredes sem geometria legível ficaram")} de fora.`);
+  if (semParede) avisos.push(`${semParede} ${pl(semParede, "abertura sem parede ligada ficou", "aberturas sem parede ligada ficaram")} de fora.`);
+  if (peles) avisos.push(`${peles} ${pl(peles, "pele de vidro entrou", "peles de vidro entraram")} como parede fina com vidro fixo.`);
+  if (telhados) avisos.push(`Telhado e lajes inclinadas não entram: desenhe o telhado no Projetar.`);
+  const nEst = m.porTipo("IFCCOLUMN", "IFCBEAM", "IFCFOOTING", "IFCMEMBER").length; if (nEst) avisos.push(`Pilares e vigas do arquivo (${nEst}) não entram: a estrutura é lançada pelo Projetar.`);
+  if (m.porTipo("IFCSTAIR", "IFCSTAIRFLIGHT").length) avisos.push("Escada não entra: insira a escada no Projetar.");
+  const descartados = storeys.length - usadosSt.length; if (descartados > 0) avisos.push(`${descartados} pavimento${descartados > 1 ? "s" : ""} do arquivo sem paredes inteiras ${descartados > 1 ? "ficaram" : "ficou"} de fora.`);
+  return { pavimentos, resumo, avisos, escala: m.esc };
+}
+// trechos em que as bordas de dois ambientes coincidem e não há parede: separador
+function ifcSeparadores(espacos, paredes) {
+  const r3 = (v) => Math.round(v * 1000) / 1000, segs = [];
+  const bordas = espacos.filter((e) => e.pts && e.pts.length >= 3).map((e) => e.pts.map((p, i) => [p, e.pts[(i + 1) % e.pts.length]]));
+  for (let i = 0; i < bordas.length; i++) for (let j = i + 1; j < bordas.length; j++) for (const [a, b] of bordas[i]) for (const [c, d] of bordas[j]) {
+    const L = Math.hypot(b.x - a.x, b.y - a.y); if (L < 0.3) continue; const ux = (b.x - a.x) / L, uy = (b.y - a.y) / L;
+    const dc = Math.abs((c.x - a.x) * -uy + (c.y - a.y) * ux), dd = Math.abs((d.x - a.x) * -uy + (d.y - a.y) * ux); if (dc > 0.06 || dd > 0.06) continue;
+    const sc = (c.x - a.x) * ux + (c.y - a.y) * uy, sd = (d.x - a.x) * ux + (d.y - a.y) * uy, s0 = Math.max(0, Math.min(sc, sd)), s1 = Math.min(L, Math.max(sc, sd)); if (s1 - s0 < 0.3) continue;
+    // tira o que já tem parede (paralela, com o eixo a até meia espessura + 10 cm)
+    let livres = [[s0, s1]];
+    for (const w of paredes) {
+      const Lw = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y); if (Lw < 0.05) continue; const wx = (w.b.x - w.a.x) / Lw, wy = (w.b.y - w.a.y) / Lw; if (Math.abs(wx * uy - wy * ux) > 0.05) continue;
+      if (Math.abs((w.a.x - a.x) * -uy + (w.a.y - a.y) * ux) > (w.t || 0.14) / 2 + 0.1) continue;
+      const p0 = (w.a.x - a.x) * ux + (w.a.y - a.y) * uy, p1 = (w.b.x - a.x) * ux + (w.b.y - a.y) * uy, w0 = Math.min(p0, p1), w1 = Math.max(p0, p1);
+      livres = livres.flatMap(([x0, x1]) => (w1 <= x0 || w0 >= x1 ? [[x0, x1]] : [[x0, w0], [w1, x1]].filter(([y0, y1]) => y1 - y0 > 0.3)));
+    }
+    for (const [x0, x1] of livres) segs.push([{ x: r3(a.x + ux * x0), y: r3(a.y + uy * x0) }, { x: r3(a.x + ux * x1), y: r3(a.y + uy * x1) }]);
+  }
+  return segs;
+}
+function ifcDistSeg(p, a, b) { const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy; let t = L2 ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2 : 0; t = Math.max(0, Math.min(1, t)); return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); }
+function ifcDentro(p, poli) { let d = false; for (let i = 0, j = poli.length - 1; i < poli.length; j = i++) { const a = poli[i], b = poli[j]; if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]) d = !d; } return d; }
+// ponto dentro do polígono (o centro, ou o mais fundo de uma grade)
+function ifcPontoInterno(poli) {
+  let A = 0, cx = 0, cy = 0; for (let i = 0; i < poli.length; i++) { const p = poli[i], q = poli[(i + 1) % poli.length], c = p[0] * q[1] - q[0] * p[1]; A += c; cx += (p[0] + q[0]) * c; cy += (p[1] + q[1]) * c; }
+  if (Math.abs(A) > 1e-9) { const c = [cx / (3 * A), cy / (3 * A)]; if (ifcDentro(c, poli)) return c; }
+  const xs = poli.map((p) => p[0]), ys = poli.map((p) => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  let melhor = null, dm = -1;
+  for (let i = 1; i < 20; i++) for (let j = 1; j < 20; j++) { const p = [x0 + (x1 - x0) * i / 20, y0 + (y1 - y0) * j / 20]; if (!ifcDentro(p, poli)) continue; let d = Infinity; for (let k = 0; k < poli.length; k++) d = Math.min(d, ifcDistSeg(p, poli[k], poli[(k + 1) % poli.length])); if (d > dm) { dm = d; melhor = p; } }
+  return melhor || [(x0 + x1) / 2, (y0 + y1) / 2];
+}
+function ifcCascaConvexa(pts) {
+  const p = pts.map((q) => [q[0], q[1]]).sort((a, b) => a[0] - b[0] || a[1] - b[1]); if (p.length < 3) return p;
+  const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]), lo = [], up = [];
+  for (const q of p) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+  for (let i = p.length - 1; i >= 0; i--) { const q = p[i]; while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); }
+  return lo.slice(0, -1).concat(up.slice(0, -1));
+}
+
+
+// ════════════════════════════════════════════════════════════
 // teste-projeto.jsx
 // ════════════════════════════════════════════════════════════
 
@@ -115668,6 +116239,69 @@ function TpEstadoServidor() {
   );
 }
 
+// ---------- importar IFC (ifc-import.jsx) ----------
+// o resultado do leitor vira o desenho do projeto: térreo em paredes/areas,
+// os outros em pavimentos; os IfcSpace viram ambientes (contorno detectado
+// pelas paredes, como no clique da ferramenta Ambiente)
+function tpProjetoDoIfc(res) {
+  const pavs = (res && res.pavimentos) || [];
+  const comAmb = pavs.map((p) => {
+    const ambs = [];
+    const area = (pts) => { let A = 0; for (let i = 0; i < pts.length; i++) { const q = pts[i], r = pts[(i + 1) % pts.length]; A += q.x * r.y - r.x * q.y; } return Math.abs(A) / 2; };
+    for (const e of p.espacos || []) {
+      // contorno do próprio IfcSpace (ambientes integrados ficam separados, como no arquivo);
+      // sem ele, o contorno pelas paredes (como o clique da ferramenta Ambiente)
+      if (e.pts && e.pts.length >= 3 && area(e.pts) > 0.5) { ambs.push({ tipo: "ambiente", id: tpNovoIdAmb(), nome: e.nome, ponto: e.ponto, pts: e.pts }); continue; }
+      if (ambs.some((a) => tpDentroPoli(e.ponto, a.pts))) continue;
+      let r = null; try { r = tpDetectarAmbiente(p.paredes, e.ponto, (p.areas || []).filter((x) => x.tipo === "separador" && x.pts && x.pts.length >= 2).map((x) => ({ a: x.pts[0], b: x.pts[1] }))); } catch (err) { r = null; }
+      if (!r || r.aberto || !r.pts || r.pts.length < 3) continue;
+      ambs.push({ tipo: "ambiente", id: tpNovoIdAmb(), nome: e.nome, ponto: e.ponto, pts: r.pts });
+    }
+    return { id: p.id, nome: p.nome, nivel: p.nivel, paredes: p.paredes, areas: [...(p.areas || []), ...ambs] };
+  });
+  if (!comAmb.length) return {};
+  const t = comAmb[0];
+  return comAmb.length > 1 ? { paredes: t.paredes, areas: t.areas, pavimentos: comAmb } : { paredes: t.paredes, areas: t.areas };
+}
+// campo "Começar de um arquivo IFC": lê, mostra o que achou; onLido(res | null, nomeArquivo)
+function TpCampoIfc({ res, onLido }) {
+  const [lendo, setLendo] = useState(false), [erro, setErro] = useState("");
+  const ler = (file) => {
+    if (!file) return; setErro(""); setLendo(true);
+    const fr = new FileReader();
+    fr.onerror = () => { setLendo(false); setErro("Não consegui abrir o arquivo."); };
+    fr.onload = () => {
+      // deixa a tela mostrar "Lendo…" antes do trabalho pesado
+      setTimeout(() => {
+        let r = null; try { r = tpLerIfc(String(fr.result || "")); } catch (err) { r = { erro: "O arquivo não pôde ser lido como IFC." }; }
+        setLendo(false);
+        if (!r || r.erro) { setErro((r && r.erro) || "O arquivo não pôde ser lido como IFC."); onLido(null); return; }
+        onLido(r, file.name.replace(/\.ifc$/i, ""));
+      }, 30);
+    };
+    fr.readAsText(file, "ISO-8859-1");
+  };
+  const R = res && res.resumo, plur = (n, um, v) => `${n} ${n === 1 ? um : v}`;
+  return (
+    <div>
+      <div style={{ fontSize: 12, fontWeight: 600, color: "#374151", marginBottom: 4 }}>Começar de um arquivo IFC <span style={{ fontWeight: 400, color: "#6b7280" }}>(opcional)</span></div>
+      <label style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, minHeight: 40, border: "1px dashed #c3c9d2", borderRadius: 8, fontSize: 13, color: lendo ? "#6b7280" : TP_AZUL, cursor: lendo ? "wait" : "pointer", background: "#fafbfc" }}>
+        <input type="file" accept=".ifc,.IFC" style={{ display: "none" }} disabled={lendo} onChange={(e) => { ler(e.target.files && e.target.files[0]); e.target.value = ""; }} />
+        {lendo ? "Lendo o arquivo…" : R ? "Trocar o arquivo IFC" : "Escolher arquivo .ifc (Revit, ArchiCAD…)"}
+      </label>
+      {erro && <div style={{ fontSize: 12, color: "#b91c1c", marginTop: 6 }}>{erro}</div>}
+      {R && (
+        <div style={{ marginTop: 8, background: "#f6f9ff", border: "1px solid #dbe7ff", borderRadius: 8, padding: "8px 10px", fontSize: 12.5, color: "#1f2937", lineHeight: 1.5 }}>
+          <div style={{ fontWeight: 600 }}>{R.schema}{R.programa ? ` · ${R.programa.split(" - ")[0].slice(0, 40)}` : ""}</div>
+          <div>{plur(R.pavimentos, "pavimento", "pavimentos")} · {plur(R.paredes, "parede", "paredes")} · {plur(R.portas, "porta", "portas")} · {plur(R.janelas, "janela", "janelas")}{R.vaos ? ` · ${plur(R.vaos, "vão", "vãos")}` : ""} · {plur(R.lajes, "laje", "lajes")} · {plur(R.ambientes, "ambiente", "ambientes")}</div>
+          {(res.avisos || []).length > 0 && <ul style={{ margin: "4px 0 0", paddingLeft: 16, color: "#6b7280", fontSize: 12 }}>{res.avisos.map((a, i) => <li key={i}>{a}</li>)}</ul>}
+          <button type="button" onClick={() => onLido(null)} style={{ marginTop: 6, background: "none", border: "none", padding: 0, color: "#b91c1c", fontSize: 12, cursor: "pointer" }}>Não usar o arquivo</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function TesteProjeto({ data, usuario, save }) {
   const empresaId = usuario?.empresa_id;
   const [projetos, setProjetos] = useState(() => tpLer(empresaId));
@@ -115693,7 +116327,7 @@ function TesteProjeto({ data, usuario, save }) {
     const nome = String(novo.nome || "").trim();
     if (!nome || !novo.clienteId) return;
     const agora = new Date().toISOString();
-    const p = { id: "tp_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), nome, clienteId: novo.clienteId, paredes: [], criadoEm: agora, atualizadoEm: agora };
+    const p = { id: "tp_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), nome, clienteId: novo.clienteId, paredes: [], criadoEm: agora, atualizadoEm: agora, ...(novo.ifc ? tpProjetoDoIfc(novo.ifc) : {}) };
     if (novo.criarObra !== false && data && save) {
       const obra = tpObraDoProjeto(p); p.obraId = obra.id;
       save({ ...data, obras: [...(data.obras || []), obra] });
@@ -115715,7 +116349,7 @@ function TesteProjeto({ data, usuario, save }) {
   const lbl = { display: "block", fontSize: 12, fontWeight: 600, color: "#374151", marginBottom: 4 };
   const inp = { width: "100%", boxSizing: "border-box", padding: "9px 10px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 14, background: "#fff" };
   const fundo = { position: "fixed", inset: 0, background: "rgba(0,0,0,0.45)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 };
-  const caixa = { background: "#fff", borderRadius: 12, padding: 20, width: "100%", maxWidth: 440, boxShadow: "0 10px 30px rgba(0,0,0,0.2)" };
+  const caixa = { background: "#fff", borderRadius: 12, padding: 20, width: "100%", maxWidth: 440, maxHeight: "calc(100vh - 32px)", overflowY: "auto", boxSizing: "border-box", boxShadow: "0 10px 30px rgba(0,0,0,0.2)" };
 
   return (
     <div style={{ maxWidth: 1000, margin: "0 auto", display: "flex", flexDirection: "column", gap: 14 }}>
@@ -115773,6 +116407,7 @@ function TesteProjeto({ data, usuario, save }) {
                 </select>
                 {clientes.length === 0 && <div style={{ fontSize: 12, color: "#6b7280", marginTop: 4 }}>Nenhum cliente cadastrado. Cadastre em Clientes primeiro.</div>}
               </div>
+              <TpCampoIfc res={novo.ifc} onLido={(r, nomeArq) => setNovo((n) => ({ ...n, ifc: r || null, nome: r && !String(n.nome || "").trim() && nomeArq ? nomeArq : n.nome }))} />
               <label style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13, color: "#374151", cursor: "pointer", lineHeight: 1.4 }}>
                 <input type="checkbox" id="tp-novo-obra" checked={novo.criarObra !== false} onChange={(e) => setNovo({ ...novo, criarObra: e.target.checked })} style={{ marginTop: 2 }} />
                 <span>Criar também a obra <strong>{String(novo.nome || "").trim() || "com o nome do projeto"}</strong> nas Obras do cliente, para o orçamento de obra</span>
@@ -115819,6 +116454,7 @@ function TpProjetosDoCliente({ cliente, data, save }) {
   const [abertoId, setAbertoId] = useState(null);
   const [novoNome, setNovoNome] = useState(null);  // string enquanto a janela está aberta
   const [criarObra, setCriarObra] = useState(true);
+  const [ifcNovo, setIfcNovo] = useState(null); // resultado do IFC escolhido na janela de novo projeto
   const [excluir, setExcluir] = useState(null);
   useEffect(() => { if (empresaId !== TP_EMPRESA_PILOTO) return; let vivo = true; tpSincronizar(empresaId).then((l) => { if (vivo) setTodos(l); }); return () => { vivo = false; }; }, [empresaId]);
   if (empresaId !== TP_EMPRESA_PILOTO || !cliente) return null;
@@ -115829,7 +116465,7 @@ function TpProjetosDoCliente({ cliente, data, save }) {
   const btn = { padding: "8px 14px", borderRadius: 8, border: "1px solid #d1d5db", background: "#fff", color: "#111827", fontSize: 14, fontWeight: 500, cursor: "pointer", minHeight: 38, fontFamily: "inherit" };
   const btnAzul = { ...btn, background: TP_AZUL, borderColor: TP_AZUL, color: "#fff" };
   const fundo = { position: "fixed", inset: 0, background: "rgba(0,0,0,0.45)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 };
-  const caixa = { background: "#fff", borderRadius: 12, padding: 20, width: "100%", maxWidth: 440, boxShadow: "0 10px 30px rgba(0,0,0,0.2)" };
+  const caixa = { background: "#fff", borderRadius: 12, padding: 20, width: "100%", maxWidth: 440, maxHeight: "calc(100vh - 32px)", overflowY: "auto", boxSizing: "border-box", boxShadow: "0 10px 30px rgba(0,0,0,0.2)" };
   const dataBR = (iso) => { try { return new Date(iso).toLocaleDateString("pt-BR"); } catch { return ""; } };
 
   if (aberto) {
@@ -115843,13 +116479,13 @@ function TpProjetosDoCliente({ cliente, data, save }) {
   const criar = () => {
     const nome = String(novoNome || "").trim(); if (!nome) return;
     const agora = new Date().toISOString();
-    const p = { id: "tp_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), nome, clienteId: cliente.id, paredes: [], criadoEm: agora, atualizadoEm: agora };
+    const p = { id: "tp_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), nome, clienteId: cliente.id, paredes: [], criadoEm: agora, atualizadoEm: agora, ...(ifcNovo ? tpProjetoDoIfc(ifcNovo) : {}) };
     if (criarObra && data && save) {
       const obra = tpObraDoProjeto(p); p.obraId = obra.id;
       save({ ...data, obras: [...(data.obras || []), obra] });
     }
     setTodos(tpSalvarProjeto(empresaId, p, 0));
-    setNovoNome(null); setAbertoId(p.id);
+    setNovoNome(null); setIfcNovo(null); setAbertoId(p.id);
   };
 
   return (
@@ -115881,12 +116517,13 @@ function TpProjetosDoCliente({ cliente, data, save }) {
             <input id="tp-cli-nome" autoFocus value={novoNome} onChange={(e) => setNovoNome(e.target.value)} placeholder="Ex.: Residência Silva"
               onKeyDown={(e) => { if (e.key === "Enter") criar(); }}
               style={{ width: "100%", boxSizing: "border-box", padding: "9px 10px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 14 }} />
+            <div style={{ marginTop: 12 }}><TpCampoIfc res={ifcNovo} onLido={(r, nomeArq) => { setIfcNovo(r || null); if (r && !String(novoNome || "").trim() && nomeArq) setNovoNome(nomeArq); }} /></div>
             <label style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13, color: "#374151", cursor: "pointer", lineHeight: 1.4, marginTop: 12 }}>
               <input type="checkbox" id="tp-cli-obra" checked={criarObra} onChange={(e) => setCriarObra(e.target.checked)} style={{ marginTop: 2 }} />
               <span>Criar também a obra <strong>{String(novoNome || "").trim() || "com o nome do projeto"}</strong> nas Obras deste cliente, para o orçamento de obra</span>
             </label>
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 18 }}>
-              <button style={btn} onClick={() => setNovoNome(null)}>Cancelar</button>
+              <button style={btn} onClick={() => { setNovoNome(null); setIfcNovo(null); }}>Cancelar</button>
               <button style={{ ...btnAzul, opacity: String(novoNome).trim() ? 1 : 0.5 }} disabled={!String(novoNome).trim()} onClick={criar}>Criar e projetar</button>
             </div>
           </div>
