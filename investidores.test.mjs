@@ -18,7 +18,7 @@ const fatia = (de, ate) => { const i = src.indexOf(de), j = src.indexOf(ate, i);
 const P = new Function(fatia("function mtModulosFuturos", "// Os números e gráficos da última prestação") + fatia("function mtLinkParaBaixar", "// ── O portal do investidor")
   + fatia("function mtFFRealizado", "// A relação de custo por nota de uma conta")
   + fatia("const MT_DADOS_DO_INVESTIDOR", "// O link curto do papel")
-  + "\nreturn { mtVistaDoPainel, mtEscolhaInicial, mtLinkParaBaixar, mtFFRealizado, mtFFPorEtapa, mtModulosFuturos, mtSomarVistas, mtDadosQueFaltam, mtComDadosDoPortal };")();
+  + "\nreturn { mtVistaDoPainel, mtEscolhaInicial, mtLinkParaBaixar, mtFFRealizado, mtFFPorEtapa, mtModulosFuturos, mtSomarVistas, mtDadosQueFaltam, mtComDadosDoPortal, mtDadosNovos };")();
 
 const testes = [];
 const teste = (nome, fn) => testes.push([nome, fn]);
@@ -130,6 +130,10 @@ teste("procurador da mutuária: representa e assina o contrato e a nota", () => 
   assert.ok(tF.includes("foro da Comarca de Ourinhos/SP") && tF.includes("1. Nome: TESTEMUNHA UM") && tF.includes("CPF 333") && tF.includes("2. Nome: ______"));
   const tS = texto(M.documentoDoContrato(inv, { ...cfg, testemunhas: "sem" }));
   assert.ok(!tS.includes("Testemunhas") && !tS.includes("1. Nome") && tS.includes("art. 784, III e § 4º") && tS.includes("assinam este contrato eletronicamente."));
+  const tL = texto(M.documentoDoContrato({ ...inv, dataContrato: "2026-12-07" }, { ...cfg, localAssinatura: "Ourinhos/SP" }));
+  assert.ok(tL.includes("Ourinhos/SP, 7 de dezembro de 2026.") && tL.includes("Registro de Imóveis de Jacarezinho/PR"));
+  const nL = texto(M.documentoDaNota({ ...inv, dataContrato: "2026-12-07" }, { localAssinatura: "Ourinhos/SP" }));
+  assert.ok(nL.includes("Lugar de pagamento: Ourinhos/SP.") && nL.includes("Local e data de emissão: Ourinhos/SP, 7 de dezembro de 2026."));
   // a escolha de quem assina: representante legal mesmo com procurador cadastrado
   const tAdm = texto(M.documentoDoContrato(inv, { ...cfg, assinaPor: "administrador", administradorRg: "00.000.000-0" }));
   assert.ok(tAdm.includes("representada por seu sócio administrador, LEONARDO DIBA GONÇALVES PADOVAN") && !tAdm.includes("PROCURADOR EXEMPLO"));
@@ -289,6 +293,13 @@ teste("escritório: o que o investidor gravou no portal entra no cadastro da tel
 teste("portal: o link curto do papel baixa com &baixar=1", () => {
   assert.strictEqual(P.mtLinkParaBaixar("https://api.x/api/arquivos/abrir?t=abc"), "https://api.x/api/arquivos/abrir?t=abc&baixar=1");
   assert.strictEqual(P.mtLinkParaBaixar("https://res.cloudinary.com/x.pdf"), "https://res.cloudinary.com/x.pdf");
+});
+
+teste("escritório: destaque de dados novos até abrir o contrato", () => {
+  assert.strictEqual(P.mtDadosNovos({}), false);
+  assert.strictEqual(P.mtDadosNovos({ dadosDoInvestidorEm: "2026-12-07T10:00:00Z" }), true);
+  assert.strictEqual(P.mtDadosNovos({ dadosDoInvestidorEm: "2026-12-07T10:00:00Z", dadosVistosEm: "2026-12-07T11:00:00Z" }), false);
+  assert.strictEqual(P.mtDadosNovos({ dadosDoInvestidorEm: "2026-12-08T10:00:00Z", dadosVistosEm: "2026-12-07T11:00:00Z" }), true);
 });
 
 teste("portal: o valor que o investidor informa entra no cadastro do escritório", () => {

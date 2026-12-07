@@ -67760,6 +67760,7 @@ const MUTUO_CONFIG_PADRAO = {
   // só o escritório define (o investidor não edita): o foro, vazio = a cidade
   // do empreendimento; testemunhas "com" (padrão) ou "sem" (assinatura eletrônica)
   foro: "",
+  localAssinatura: "",   // vazio = a cidade do empreendimento
   testemunhas: "",
   testemunha1: { nome: "", cpf: "" },
   testemunha2: { nome: "", cpf: "" },
@@ -67962,6 +67963,7 @@ function mtCfg(cfg) {
   }
   return c;
 }
+function mtLocalAssinatura(c) { return String((c && c.localAssinatura) || "").trim() || (c && c.cidade) || MUTUO_CONFIG_PADRAO.cidade; }
 function mtForo(c) { return String((c && c.foro) || "").trim() || (c && c.cidade) || MUTUO_CONFIG_PADRAO.cidade; }
 function mtComTestemunhas(c) { return !(c && c.testemunhas === "sem"); }
 function mtConta(k, de) {
@@ -68042,7 +68044,7 @@ function documentoDoContrato(inv, cfg) {
   blocos.push({ t: "p", runs: mtRuns(comTestemunhas
     ? "E, por estarem de acordo, as partes assinam este contrato em 2 (duas) vias de igual teor, na presença de 2 (duas) testemunhas."
     : "E, por estarem de acordo, as partes assinam este contrato eletronicamente.") });
-  blocos.push({ t: "p", runs: mtRuns(mtDataLinha(i.dataContrato, c.cidade)) });
+  blocos.push({ t: "p", runs: mtRuns(mtDataLinha(i.dataContrato, mtLocalAssinatura(c))) });
   blocos.push({ t: "assin", linhas: [`MUTUANTE: ${mtCampo(i.nome && String(i.nome).toUpperCase(), null, "nome do investidor")}`, `CPF ${mtCampo(i.cpf, null, "CPF")}`] });
   blocos.push({ t: "assin", linhas: [`MUTUÁRIA: ${c.mutuariaNome} — CNPJ ${c.mutuariaCnpj}`, mtQuemAssina(c)] });
   if (temGarantidor) blocos.push({ t: "assin", linhas: [`INTERVENIENTE GARANTIDOR: ${String(i.garantidor.nome).toUpperCase()}`, `CPF ${mtCampo(i.garantidor.cpf, null, "CPF do fiador")}`] });
@@ -68072,11 +68074,11 @@ function documentoDaNota(inv, cfg) {
   blocos.push({ t: "p", runs: mtRuns(`No dia ${vencTxt}, pagarei por esta única via de `, B("NOTA PROMISSÓRIA"),
     ` a ${mtCampo(i.nome && String(i.nome).toUpperCase(), null, "nome do investidor")}, inscrito(a) no CPF sob o nº ${mtCampo(i.cpf, null, "CPF")}, ou à sua ordem, a quantia de `,
     B(valor > 0 ? `${mtBRL(total)} (${valorPorExtenso(total)})` : "R$ " + mtFalta("valor do investimento + 15%")), ", em moeda corrente nacional.") });
-  blocos.push({ t: "p", runs: mtRuns(B("Lugar de pagamento: "), c.cidade + ".") });
+  blocos.push({ t: "p", runs: mtRuns(B("Lugar de pagamento: "), mtLocalAssinatura(c) + ".") });
   blocos.push({ t: "p", runs: mtRuns(`Esta nota promissória é emitida em garantia do Contrato de Mútuo celebrado em ${mtIso(i.dataContrato) ? mtDataBR(i.dataContrato) : MT_VAZIO} entre o beneficiário e a emitente, referente ao ${c.descricaoCurta}. Quitado o contrato, a nota será devolvida à emitente.`) });
   blocos.push({ t: "p", runs: mtRuns(B("Emitente: "), `${c.mutuariaNome} — CNPJ ${c.mutuariaCnpj}`) });
   blocos.push({ t: "p", runs: mtRuns(B("Endereço: "), mtCampo(c.sedeEndereco, null, "endereço da sede")) });
-  blocos.push({ t: "p", runs: mtRuns(B("Local e data de emissão: "), mtDataLinha(i.dataContrato, c.cidade)) });
+  blocos.push({ t: "p", runs: mtRuns(B("Local e data de emissão: "), mtDataLinha(i.dataContrato, mtLocalAssinatura(c))) });
   blocos.push({ t: "assin", linhas: [c.mutuariaNome, mtQuemAssina(c)] });
   const av = i.avalista || {};
   if (String(av.nome || "").trim()) {
@@ -68490,6 +68492,11 @@ function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar
     gravar(clienteComInvestidor(cliente, { ...f, obraId: f.obraId || (obra && obra.id) || "", criadoEm: f.criadoEm || f.atualizadoEm || agora, atualizadoEm: agora, atualizadoPor: quem || "" }));
     setForm(null); setErro("");
   }
+  // abrir o contrato apaga o destaque de "dados novos" (fica gravado quem viu)
+  function abrirDocs(inv) {
+    setVendoDocs(inv);
+    if (podeEditar && mtDadosNovos(inv)) gravar(clienteComInvestidor(cliente, { ...inv, dadosVistosEm: new Date().toISOString() }));
+  }
   async function excluirInvestidor(inv) {
     const ok = await dialogo.confirmar({ titulo: "Excluir o investidor?", mensagem: `${inv.nome} · ${mtBRL(mtValor(inv.valor))}. Os papéis anexados saem junto. Se ele tiver acesso ao portal, desative antes.`, confirmar: "Excluir", destrutivo: true });
     if (ok) gravar(clienteSemInvestidor(cliente, inv.id));
@@ -68718,7 +68725,7 @@ function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar
               {pendCfg.length ? `Falta preencher: ${pendCfg.join(", ")}. Sem isso o contrato sai com linha em branco.` : "Incorporadora, matrícula, registro e conta do patrimônio de afetação preenchidos."}
             </div>
             <div data-vk-mutuo-assina="1" style={{ fontSize: 12, color: "#4b5563", marginTop: 2 }}>Assina pela incorporadora: <MtTexto t={mtQuemAssina(cfg)} /></div>
-            <div data-vk-mutuo-foro="1" style={{ fontSize: 12, color: "#4b5563", marginTop: 2 }}>Foro: {mtForo(cfg)} · {mtComTestemunhas(cfg) ? "com 2 testemunhas" : "sem testemunhas (assinatura eletrônica)"}</div>
+            <div data-vk-mutuo-foro="1" style={{ fontSize: 12, color: "#4b5563", marginTop: 2 }}>Foro: {mtForo(cfg)} · assinatura em {mtLocalAssinatura(cfg)} · {mtComTestemunhas(cfg) ? "com 2 testemunhas" : "sem testemunhas (assinatura eletrônica)"}</div>
           </div>
           {podeEditar && !cfgForm && <button data-vk-mutuo-config-editar="1" style={btn} onClick={() => setCfgForm({ ...cfg })}>Editar</button>}
         </div>
@@ -68756,8 +68763,9 @@ function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar
               {campo("Conta", cfgForm.contaAfetacao.conta, (v) => setCfgForm({ ...cfgForm, contaAfetacao: { ...cfgForm.contaAfetacao, conta: v } }), { placeholder: "Digite a conta" })}
               {campo("Contato da incorporadora", cfgForm.contatoMutuaria, (v) => setCfgForm({ ...cfgForm, contatoMutuaria: v }), { placeholder: "Digite o e-mail ou telefone" })}
             </div>
-            <div style={grid("1fr 1fr")}>
+            <div style={grid("1fr 1fr 1fr")}>
               {campo("Foro (comarca)", cfgForm.foro, (v) => setCfgForm({ ...cfgForm, foro: v }), { placeholder: `Em branco: ${mtCfg(cfgForm).cidade}` })}
+              {campo("Local da assinatura", cfgForm.localAssinatura, (v) => setCfgForm({ ...cfgForm, localAssinatura: v }), { placeholder: `Em branco: ${mtCfg(cfgForm).cidade}` })}
               <label style={{ display: "grid", gap: 4, minWidth: 0 }}><span style={rot}>Testemunhas</span>
                 <select data-vk-mutuo-testemunhas="1" style={inp} value={mtComTestemunhas(cfgForm) ? "com" : "sem"} onChange={(e) => setCfgForm({ ...cfgForm, testemunhas: e.target.value })}>
                   <option value="com">Com 2 testemunhas</option>
@@ -68885,11 +68893,13 @@ function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar
                 </div>
                 {pend.length > 0 && <div style={{ fontSize: 11.5, color: "#b45309", marginTop: 3 }}>Para o contrato sair completo falta: {pend.join(", ")}.
                   {mtDadosQueFaltam(inv).length > 0 && <span style={{ color: "#4b5563" }}> Qualificação, RG, endereço, contato e conta para a devolução o investidor completa no portal, ao entrar.</span>}</div>}
-                {inv.dadosDoInvestidorEm && <div data-vk-inv-dados-portal="1" style={{ fontSize: 11.5, color: "#047857", marginTop: 3 }}>
+                {mtDadosNovos(inv) && <div data-vk-inv-dados-novos="1" style={{ fontSize: 12, fontWeight: 700, color: MT_AZUL, background: "#eff6ff", border: `1px solid ${MT_AZUL}`, borderRadius: 8, padding: "6px 10px", marginTop: 6, display: "inline-block" }}>
+                  Dados novos do investidor em {mtDataBR(inv.dadosDoInvestidorEm)}: gere o contrato e a nota promissória</div>}
+                {inv.dadosDoInvestidorEm && !mtDadosNovos(inv) && <div data-vk-inv-dados-portal="1" style={{ fontSize: 11.5, color: "#047857", marginTop: 3 }}>
                   Dados completados pelo investidor no portal em {mtDataBR(inv.dadosDoInvestidorEm)}: o contrato e a nota já saem com eles.</div>}
               </div>
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                <button data-vk-inv-contrato="1" style={{ ...btn, color: MT_AZUL, borderColor: MT_AZUL }} onClick={() => setVendoDocs(inv)}>Contrato e nota promissória</button>
+                <button data-vk-inv-contrato="1" style={{ ...btn, color: MT_AZUL, borderColor: MT_AZUL }} onClick={() => abrirDocs(inv)}>Contrato e nota promissória</button>
                 {podeAdministrar && <button data-vk-inv-ver-portal="1" style={{ ...btn, color: MT_AZUL, borderColor: MT_AZUL }} onClick={() => setVendoPortal(inv)}>Ver o portal dele</button>}
                 {podeEditar && <button style={btn} onClick={() => { setErro(""); setForm({ ...novoInvestidor(inv.obraId), ...inv, dataContrato: mtIso(inv.dataContrato) || mtHoje(), valor: inv.valor ? Number(inv.valor).toFixed(2).replace(".", ",") : "",
                   contaDevolucao: { ...novoInvestidor().contaDevolucao, ...(inv.contaDevolucao || {}) }, garantidor: { ...novoInvestidor().garantidor, ...(inv.garantidor || {}) },
@@ -69759,6 +69769,11 @@ function mtComDadosDoPortal(local, doServidor) {
   const r = { ...l };
   for (const k of MT_CAMPOS_DO_PORTAL) if (srv[k] !== undefined) r[k] = k === "contaDevolucao" ? { ...(l.contaDevolucao || {}), ...srv[k] } : srv[k];
   return r;
+}
+// o investidor gravou dados no portal depois da última vez que o escritório abriu o contrato
+function mtDadosNovos(inv) {
+  const i = inv || {};
+  return !!i.dadosDoInvestidorEm && String(i.dadosDoInvestidorEm) > String(i.dadosVistosEm || "");
 }
 function mtDadosQueFaltam(inv) {
   const i = inv || {};
