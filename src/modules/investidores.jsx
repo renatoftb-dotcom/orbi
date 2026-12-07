@@ -2137,7 +2137,7 @@ function PortalInvestidor({ usuario, onLogout, isMobile, carregar, visualizacao 
     const inp = { width: "100%", boxSizing: "border-box", padding: "9px 11px", borderRadius: 10, border: "1px solid #d1d5db", fontSize: 13.5, fontFamily: "inherit", background: "#fff" };
     const campo = (k, titulo, ph) => (
       <label style={{ display: "grid", gap: 4, minWidth: 0 }}><span style={rot}>{titulo}</span>
-        <input data-vk-meus-dados={k} style={inp} value={f[k]} placeholder={ph} onChange={muda(k)} disabled={f.gravando || visualizacao} /></label>
+        <input data-vk-meus-dados={k} style={inp} value={f[k]} placeholder={ph} onChange={muda(k)} disabled={f.gravando} /></label>
     );
     const valorNum = mtCent(mtValor(f.valor));
     const salvar = async () => {
@@ -2170,8 +2170,8 @@ function PortalInvestidor({ usuario, onLogout, isMobile, carregar, visualizacao 
               {valorAberto && (
                 <label style={{ display: "grid", gap: 4, minWidth: 0 }}><span style={rot}>Valor que vou investir (R$)</span>
                   {typeof CampoValorBR === "function"
-                    ? <CampoValorBR casas data-vk-meus-dados="valor" style={inp} valor={f.valor} placeholder="Digite o valor" aoMudar={(v) => muda("valor")(v)} disabled={f.gravando || visualizacao} />
-                    : <input data-vk-meus-dados="valor" style={inp} inputMode="decimal" value={f.valor} placeholder="Digite o valor" onChange={muda("valor")} disabled={f.gravando || visualizacao} />}
+                    ? <CampoValorBR casas data-vk-meus-dados="valor" style={inp} valor={f.valor} placeholder="Digite o valor" aoMudar={(v) => muda("valor")(v)} disabled={f.gravando} />
+                    : <input data-vk-meus-dados="valor" style={inp} inputMode="decimal" value={f.valor} placeholder="Digite o valor" onChange={muda("valor")} disabled={f.gravando} />}
                   <span style={{ fontSize: 11.5, color: "#6b7280" }}>{valorNum > 0 ? `No resgate: ${mtBRL(mtCent(valorNum * (1 + MUTUO_REMUNERACAO / 100)))} (o valor + 15%)` : "No resgate você recebe o valor + 15%."}</span>
                 </label>
               )}
@@ -2193,7 +2193,7 @@ function PortalInvestidor({ usuario, onLogout, isMobile, carregar, visualizacao 
               <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
                 <button type="button" data-vk-meus-dados-salvar="1" style={{ ...btnP, opacity: visualizacao || f.gravando ? 0.6 : 1, cursor: visualizacao ? "not-allowed" : "pointer" }}
                   disabled={visualizacao || f.gravando} onClick={salvar}>{f.gravando ? "Salvando…" : "Salvar meus dados"}</button>
-                {visualizacao && <span style={{ fontSize: 12, color: "#92400e" }}>Visualização do escritório: só o investidor salva por aqui.</span>}
+                {visualizacao && <span data-vk-portal-teste="1" style={{ fontSize: 12, color: "#92400e" }}>Visualização do escritório: pode digitar para testar o contrato e a nota — nada é salvo; só o investidor salva por aqui.</span>}
               </div>
             </div>
           )}
