@@ -11,7 +11,7 @@ const raiz = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(raiz, "src", "modules", "cadastro-ia.jsx"), "utf8");
 const a = src.indexOf("// ── Cadastro por IA: parte pura"), b = src.indexOf("// ── Cadastro por IA: fim da parte pura");
 if (a < 0 || b < 0) throw new Error("Marcadores não encontrados");
-const C = new Function(src.slice(a, b) + "\nreturn { ciPropostas, ciAplicar };")();
+const C = new Function(src.slice(a, b) + "\nreturn { ciPropostas, ciAplicar, coPropostas, coAplicar };")();
 const caminhoIa = join(raiz, "..", "vicke-backend", "ia.js");
 const IA = existsSync(caminhoIa) ? createRequire(import.meta.url)(caminhoIa) : null;
 
@@ -76,6 +76,37 @@ teste("servidor: a resposta da IA é limpa antes de voltar", () => {
   assert.deepStrictEqual(c.contatos, [{ nome: "", telefone: "(14) 98888-7777", cargo: "", whatsapp: true }]);
   assert.deepStrictEqual(c.documentos, ["RG"]);
   assert.ok(IA.SCHEMA_CADASTRO.required.every((k) => k in IA.SCHEMA_CADASTRO.properties));
+});
+
+teste("obra: o projeto vira campos da obra; endereço igual ao do cliente não entra", () => {
+  const cliente = { logradouro: "Rua Exemplo", numero: "85", bairro: "Centro", cidade: "Ourinhos", estado: "SP", cep: "19900-000" };
+  const lido = { nome: "Residência unifamiliar — Rua Exemplo, 85", descricao: "Construção de residência térrea com 137,23 m².", tipologia: "residência térrea",
+    areaConstruida: 137.23, areaTerreno: 250, pavimentos: 1, responsavel: "Arquiteto Exemplo — CAU A00000-0", alvaraNumero: "123/2026", alvaraData: "2026-03-05",
+    dataInicio: "", dataFim: "", cep: "19900-000", logradouro: "Rua Exemplo", numero: "85", complemento: "", bairro: "Centro", cidade: "Ourinhos", estado: "SP", outros: "Matrícula 1.234" };
+  const ps = C.coPropostas({ nome: "", enderecoProprio: false }, lido, cliente);
+  const ids = ps.map((p) => p.id);
+  assert.ok(["campo:nome", "campo:descricao", "campo:areaConstruida", "campo:areaTerreno", "campo:pavimentos", "campo:responsavel", "campo:alvaraNumero", "campo:alvaraData", "campo:tipologia", "extra:outros"].every((x) => ids.includes(x)), ids.join(","));
+  assert.ok(!ids.includes("endereco") && !ids.includes("campo:dataInicio"));
+  assert.strictEqual(ps.find((p) => p.id === "campo:areaConstruida").mostrar, "137,23 m²");
+  assert.strictEqual(ps.find((p) => p.id === "campo:alvaraData").mostrar, "05/03/2026");
+  const f = C.coAplicar({ nome: "", descricao: "" }, ps, "07/12/2026");
+  assert.deepStrictEqual([f.nome, f.areaConstruida, f.pavimentos, f.alvaraNumero], ["Residência unifamiliar — Rua Exemplo, 85", 137.23, 1, "123/2026"]);
+  assert.ok(f.descricao.startsWith("Construção de residência térrea") && f.descricao.includes("Matrícula 1.234") && !f.enderecoProprio);
+  // endereço diferente do cliente: entra e vira "endereço diferente"
+  const ps2 = C.coPropostas({}, { ...lido, logradouro: "Rua da Obra", numero: "10", cep: "19900-111", complemento: "Lote 07, Quadra 05" }, cliente);
+  const e = ps2.find((p) => p.id === "endereco");
+  assert.ok(e && e.mostrar.includes("Rua da Obra, nº 10, Lote 07, Quadra 05") && e.atual.includes("(do cliente)"));
+  const f2 = C.coAplicar({}, ps2.filter((p) => p.id === "endereco"));
+  assert.deepStrictEqual([f2.enderecoProprio, f2.logradouro, f2.numero, f2.complemento, f2.estado], [true, "Rua da Obra", "10", "Lote 07, Quadra 05", "SP"]);
+  // o que já está igual não volta; desmarcado não entra
+  assert.ok(!C.coPropostas({ nome: lido.nome, areaConstruida: 137.23 }, lido, cliente).some((p) => p.id === "campo:nome" || p.id === "campo:areaConstruida"));
+  assert.strictEqual(C.coAplicar({ nome: "A" }, ps.map((p) => ({ ...p, marcado: p.id !== "campo:nome" }))).nome, "A");
+});
+
+if (IA) teste("servidor: a resposta da obra sai limpa", () => {
+  const o = IA.sanearObra({ nome: "  Obra X ", areaConstruida: "137.234", areaTerreno: -5, pavimentos: 2.4, estado: "sp", alvaraData: "05/03/2026", dataInicio: "2026-12-01", documentos: ["projeto", ""] });
+  assert.deepStrictEqual([o.nome, o.areaConstruida, o.areaTerreno, o.pavimentos, o.estado, o.alvaraData, o.dataInicio, o.documentos], ["Obra X", 137.23, 0, 2, "SP", "", "2026-12-01", ["projeto"]]);
+  assert.ok(IA.SCHEMA_OBRA.required.length === Object.keys(IA.SCHEMA_OBRA.properties).length);
 });
 
 for (const [nome, fn] of testes) {

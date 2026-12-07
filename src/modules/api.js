@@ -341,6 +341,15 @@ const api = {
       return api.ia._ler("/api/ia/ler-cadastro", fd, "dos documentos", aoProgresso);
     },
 
+    // Papéis da obra (projeto, alvará, memorial, ART/RRT, contrato, print):
+    // até 6 arquivos e o texto colado. Volta { obra: {...} } para a tela conferir.
+    lerObra: async ({ arquivos, texto }, aoProgresso) => {
+      const fd = new FormData();
+      for (const a of arquivos || []) fd.append("arquivos", a, a.name || "arquivo");
+      if (texto) fd.append("texto", texto);
+      return api.ia._ler("/api/ia/ler-obra", fd, "dos papéis da obra", aoProgresso);
+    },
+
     // Projeto (pranchas) de um serviço: conjunto e unidades com áreas e
     // fração ideal. Volta { projeto: { conjunto, unidades, documentos } }.
     // Leitura por campos (incorporação): a miniatura da prancha → rotação e

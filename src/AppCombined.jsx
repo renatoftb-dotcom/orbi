@@ -3477,6 +3477,15 @@ const api = {
       return api.ia._ler("/api/ia/ler-cadastro", fd, "dos documentos", aoProgresso);
     },
 
+    // Papéis da obra (projeto, alvará, memorial, ART/RRT, contrato, print):
+    // até 6 arquivos e o texto colado. Volta { obra: {...} } para a tela conferir.
+    lerObra: async ({ arquivos, texto }, aoProgresso) => {
+      const fd = new FormData();
+      for (const a of arquivos || []) fd.append("arquivos", a, a.name || "arquivo");
+      if (texto) fd.append("texto", texto);
+      return api.ia._ler("/api/ia/ler-obra", fd, "dos papéis da obra", aoProgresso);
+    },
+
     // Projeto (pranchas) de um serviço: conjunto e unidades com áreas e
     // fração ideal. Volta { projeto: { conjunto, unidades, documentos } }.
     // Leitura por campos (incorporação): a miniatura da prancha → rotação e
@@ -58105,6 +58114,65 @@ function ciAplicar(form, propostas, novoId, hojeBR) {
   }
   return f;
 }
+
+// ── Cadastro da obra lido por IA ───────────────────────────────
+// Projeto, alvará, memorial, ART/RRT, contrato: o que a leitura muda no
+// formulário da obra. O endereço só entra se for diferente do da obra (ou do
+// cliente, quando a obra usa o endereço dele) e aí vira "endereço diferente".
+const coBR = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? v.split("-").reverse().join("/") : v);
+const coM2 = (v) => `${Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 2 })} m²`;
+const CO_CAMPOS = [
+  { k: "nome", rotulo: "Nome da obra" },
+  { k: "descricao", rotulo: "Descrição" },
+  { k: "responsavel", rotulo: "Responsável" },
+  { k: "dataInicio", rotulo: "Data de início", mostrar: coBR },
+  { k: "dataFim", rotulo: "Data de conclusão", mostrar: coBR },
+  { k: "areaConstruida", rotulo: "Área construída", num: true, mostrar: coM2 },
+  { k: "areaTerreno", rotulo: "Área do terreno", num: true, mostrar: coM2 },
+  { k: "pavimentos", rotulo: "Pavimentos", num: true, mostrar: (v) => String(v) },
+  { k: "tipologia", rotulo: "Tipologia" },
+  { k: "alvaraNumero", rotulo: "Alvará de construção" },
+  { k: "alvaraData", rotulo: "Data do alvará", mostrar: coBR },
+];
+const CO_ENDERECO = ["cep", "logradouro", "numero", "complemento", "bairro", "cidade", "estado"];
+function coEnderecoTexto(e) {
+  const x = e || {};
+  return [x.logradouro, x.numero && `nº ${x.numero}`, x.complemento, x.bairro, [x.cidade, x.estado].filter(Boolean).join("/"), x.cep && `CEP ${x.cep}`].filter((v) => ciTexto(v)).join(", ");
+}
+function coPropostas(form, lido, cliente) {
+  const f = form || {}, l = lido || {};
+  const out = [];
+  for (const c of CO_CAMPOS) {
+    const bruto = l[c.k];
+    if (c.num ? !(Number(bruto) > 0) : !ciTexto(bruto)) continue;
+    const novo = c.num ? Number(bruto) : ciTexto(bruto);
+    if (c.num ? Number(f[c.k]) === novo : ciIgual(novo, f[c.k])) continue;
+    const atual = c.num ? (Number(f[c.k]) > 0 ? c.mostrar(Number(f[c.k])) : "") : (ciTexto(f[c.k]) ? (c.mostrar ? c.mostrar(ciTexto(f[c.k])) : ciTexto(f[c.k])) : "");
+    out.push({ id: "campo:" + c.k, tipo: "campo", k: c.k, rotulo: c.rotulo, novo, mostrar: c.mostrar ? c.mostrar(novo) : novo, atual, marcado: true });
+  }
+  if (ciTexto(l.logradouro) || ciTexto(l.cep)) {
+    const novo = {}; for (const k of CO_ENDERECO) novo[k] = k === "estado" ? ciTexto(l[k]).toUpperCase() : ciTexto(l[k]);
+    const base = f.enderecoProprio ? f : (cliente || {});
+    const mesmo = ciDigitos(novo.cep) && ciDigitos(novo.cep) === ciDigitos(base.cep) && ciIgual(novo.numero, base.numero)
+      || (ciIgual(novo.logradouro, base.logradouro) && ciIgual(novo.numero, base.numero) && (!novo.cidade || ciIgual(novo.cidade, base.cidade)));
+    if (!mesmo) out.push({ id: "endereco", tipo: "endereco", rotulo: "Endereço da obra", endereco: novo, mostrar: coEnderecoTexto(novo),
+      atual: coEnderecoTexto(base) ? `${coEnderecoTexto(base)}${f.enderecoProprio ? "" : " (do cliente)"}` : "", marcado: true });
+  }
+  if (ciTexto(l.outros)) out.push({ id: "extra:outros", tipo: "extra", rotulo: "Outros dados", linha: ciTexto(l.outros), mostrar: ciTexto(l.outros), atual: "", marcado: true });
+  return out;
+}
+function coAplicar(form, propostas, hojeBR) {
+  const f = { ...(form || {}) };
+  for (const p of (propostas || []).filter((x) => x && x.marcado)) {
+    if (p.tipo === "campo") f[p.k] = p.novo;
+    else if (p.tipo === "endereco") { Object.assign(f, p.endereco); f.enderecoProprio = true; }
+    else if (p.tipo === "extra") {
+      const cab = `Dados lidos dos papéis da obra${hojeBR ? " em " + hojeBR : ""}:`;
+      f.descricao = (ciTexto(f.descricao) ? ciTexto(f.descricao) + "\n\n" : "") + cab + "\n" + p.linha;
+    }
+  }
+  return f;
+}
 // ── Cadastro por IA: fim da parte pura ─────────────────────────
 
 const CI_ACEITA = "application/pdf,image/jpeg,image/png,image/webp";
@@ -58113,7 +58181,8 @@ const CI_MAX_BYTES = 10 * 1024 * 1024;
 const CI_ETAPAS = { fila: "Na fila da IA…", ligando: "Preparando a leitura…", lendo: "Lendo os documentos…", conferindo: "Conferindo os dados…",
   reconectando: "Reconectando ao servidor…", sem_sinal: "Sem sinal — a leitura continua no servidor…" };
 
-function LeitorDeCadastro({ form, setForm, isMobile }) {
+function LeitorDeCadastro({ form, setForm, isMobile, modo, cliente }) {
+  const obra = modo === "obra";
   const ia = typeof useIaDisponivel === "function" ? useIaDisponivel() : false;
   const [arquivos, setArquivos] = useState([]);
   const [texto, setTexto] = useState("");
@@ -58150,13 +58219,14 @@ function LeitorDeCadastro({ form, setForm, isMobile }) {
     setErro(""); setAplicado(""); setPropostas(null);
     setLendo({ etapa: "ligando", desde: Date.now() });
     try {
-      const r = await api.ia.lerCadastro({ arquivos: arquivos.map((a) => a.arquivo), texto: comTexto ? texto : "" },
-        (p) => setLendo((x) => (x ? { ...x, etapa: (p && p.etapa) || x.etapa } : x)));
-      const lido = (r && r.cadastro) || {};
-      const lista = ciPropostas(form, lido);
+      const pedido = { arquivos: arquivos.map((a) => a.arquivo), texto: comTexto ? texto : "" };
+      const prog = (p) => setLendo((x) => (x ? { ...x, etapa: (p && p.etapa) || x.etapa } : x));
+      const r = obra ? await api.ia.lerObra(pedido, prog) : await api.ia.lerCadastro(pedido, prog);
+      const lido = (r && (obra ? r.obra : r.cadastro)) || {};
+      const lista = obra ? coPropostas(form, lido, cliente) : ciPropostas(form, lido);
       setLidos(lido.documentos || []);
       setPropostas(lista);
-      if (!lista.length) setErro("A leitura não trouxe nenhum dado novo para este cadastro.");
+      if (!lista.length) setErro(obra ? "A leitura não trouxe nenhum dado novo para esta obra." : "A leitura não trouxe nenhum dado novo para este cadastro.");
     } catch (e) {
       setErro((e && e.message) || "Não consegui ler os documentos. Tente de novo.");
     } finally { setLendo(null); }
@@ -58164,9 +58234,9 @@ function LeitorDeCadastro({ form, setForm, isMobile }) {
   const aplicar = () => {
     const hoje = new Date(); const hojeBR = hoje.toLocaleDateString("pt-BR");
     const n = (propostas || []).filter((p) => p.marcado).length;
-    setForm((f) => ciAplicar(f, propostas, typeof uid === "function" ? uid : null, hojeBR));
+    setForm((f) => (obra ? coAplicar(f, propostas, hojeBR) : ciAplicar(f, propostas, typeof uid === "function" ? uid : null, hojeBR)));
     setPropostas(null); setArquivos([]); setTexto(""); setComTexto(false); setLidos([]);
-    setAplicado(n === 1 ? "1 dado preenchido. Confira e clique em Salvar." : `${n} dados preenchidos. Confira e clique em Salvar.`);
+    setAplicado(n === 1 ? `1 dado preenchido. Confira e clique em ${obra ? "Salvar obra" : "Salvar"}.` : `${n} dados preenchidos. Confira e clique em ${obra ? "Salvar obra" : "Salvar"}.`);
   };
 
   const azul = "#0474f4";
@@ -58181,9 +58251,10 @@ function LeitorDeCadastro({ form, setForm, isMobile }) {
       onDragOver={(e) => { e.preventDefault(); if (!arrastando) setArrastando(true); }}
       onDragLeave={() => setArrastando(false)}
       onDrop={(e) => { e.preventDefault(); setArrastando(false); if (ia) juntar(e.dataTransfer && e.dataTransfer.files); }}>
-      <div style={{ fontSize: 13.5, fontWeight: 700, color: "#111827", marginBottom: 4 }}>Preencher com documentos</div>
+      <div style={{ fontSize: 13.5, fontWeight: 700, color: "#111827", marginBottom: 4 }}>{obra ? "Preencher com o projeto" : "Preencher com documentos"}</div>
       <div style={{ fontSize: 12, color: "#4b5563", lineHeight: 1.5, marginBottom: 12 }}>
-        Anexe cartão CNPJ, RG, CPF, CNH, comprovante de endereço, imagem ou print de conversa. A IA lê e preenche os campos; você confere antes de aplicar.
+        {obra ? "Anexe o projeto, o alvará, o memorial, a ART/RRT, o contrato ou um print de conversa. A IA lê e preenche os dados da obra; você confere antes de aplicar."
+          : "Anexe cartão CNPJ, RG, CPF, CNH, comprovante de endereço, imagem ou print de conversa. A IA lê e preenche os campos; você confere antes de aplicar."}
         {!isMobile && " Dá para arrastar os arquivos para cá ou colar um print (Ctrl+V)."}
       </div>
       {ia === false && (
@@ -58194,7 +58265,7 @@ function LeitorDeCadastro({ form, setForm, isMobile }) {
           <input ref={inputRef} type="file" multiple accept={CI_ACEITA} style={{ display: "none" }} data-vk-cadastro-ia-input="1"
             onChange={(e) => { juntar(e.target.files); e.target.value = ""; }} />
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-            <button type="button" style={btn} disabled={!!lendo || !ia} onClick={() => inputRef.current && inputRef.current.click()}>Anexar documentos</button>
+            <button type="button" style={btn} disabled={!!lendo || !ia} onClick={() => inputRef.current && inputRef.current.click()}>{obra ? "Anexar arquivos" : "Anexar documentos"}</button>
             <button type="button" style={{ ...btn, border: "none", background: "none", color: azul, padding: "0 6px" }} disabled={!!lendo}
               onClick={() => setComTexto((v) => !v)}>{comTexto ? "Sem texto colado" : "Colar texto da conversa"}</button>
           </div>
@@ -58237,7 +58308,7 @@ function LeitorDeCadastro({ form, setForm, isMobile }) {
                   onChange={(e) => setPropostas((lista) => lista.map((x) => (x.id === p.id ? { ...x, marcado: e.target.checked } : x)))} />
                 <span style={{ minWidth: 0, flex: 1 }}>
                   <span style={{ fontSize: 11, fontWeight: 600, color: "#4b5563", textTransform: "uppercase", letterSpacing: 0.3 }}>
-                    {p.rotulo}{p.tipo === "extra" ? " · vai para as observações" : p.tipo === "contato" ? " · novo contato" : ""}</span>
+                    {p.rotulo}{p.tipo === "extra" ? (obra ? " · vai para a descrição" : " · vai para as observações") : p.tipo === "contato" ? " · novo contato" : p.tipo === "endereco" ? " · passa a ser o endereço da obra" : ""}</span>
                   <span style={{ display: "block", fontSize: 13.5, color: "#111827", wordBreak: "break-word" }}>{p.mostrar}</span>
                   {p.atual && <span style={{ display: "block", fontSize: 11.5, color: "#b45309" }}>Substitui: {p.atual}</span>}
                 </span>
@@ -62362,16 +62433,19 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
   }
 
   function salvarObra() {
-    if (!formObra.nome?.trim()) { dialogo.alertar({ titulo: "Informe o nome da obra", tipo: "aviso" }); return; }
-    const ehNova = !obras.find(o => o.id === formObra.id);
+    // as áreas e os pavimentos digitados ("137,23") gravam como número
+    const fo = { ...formObra };
+    for (const k of ["areaConstruida", "areaTerreno", "pavimentos"]) if (typeof fo[k] === "string") { const n = Number(fo[k].replace(",", ".")); fo[k] = fo[k].trim() && Number.isFinite(n) ? n : ""; }
+    if (!fo.nome?.trim()) { dialogo.alertar({ titulo: "Informe o nome da obra", tipo: "aviso" }); return; }
+    const ehNova = !obras.find(o => o.id === fo.id);
     // ao editar a obra, preserva o que vive dentro dela e não está no formulário
     const base = formObraBaseRef.current || {};
-    const mudou = (k) => JSON.stringify(formObra[k]) !== JSON.stringify(base[k]);
-    gravarObras(ehNova ? [...obras, formObra]
+    const mudou = (k) => JSON.stringify(fo[k]) !== JSON.stringify(base[k]);
+    gravarObras(ehNova ? [...obras, fo]
       : obras.map(o => {
-          if (o.id !== formObra.id) return o;
+          if (o.id !== fo.id) return o;
           const editado = {};
-          for (const k of Object.keys(formObra)) if (mudou(k)) editado[k] = formObra[k];
+          for (const k of Object.keys(fo)) if (mudou(k)) editado[k] = fo[k];
           return { ...o, ...editado };
         }));
     formObraBaseRef.current = null;
@@ -62423,6 +62497,12 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
         <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 14 }}>
           <span style={{ fontSize: 14, fontWeight: 700, color: "#111827" }}>{ehEmpDoPainel ? `Módulo do empreendimento ${cliente.nome || ""}` : "Gestão de Obra"}</span>
         </div>
+        {/* arrastar, colar ou anexar o projeto, o alvará, o memorial: a IA lê e propõe os campos da obra */}
+        {typeof LeitorDeCadastro === "function" && (
+          <div style={{ marginBottom: 14 }} data-vk-obra-leitor="1">
+            <LeitorDeCadastro modo="obra" form={formObra} setForm={setFormObra} cliente={cliente} isMobile={isMobile} />
+          </div>
+        )}
         <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr", gap: 12, marginBottom: 12 }}>
           <div><label style={C.label}>{ehEmpDoPainel ? "Nome do módulo *" : "Nome da obra *"}</label><input style={C.input} value={formObra.nome} onChange={e => setFormObra({ ...formObra, nome: e.target.value })} /></div>
           <div><label style={C.label}>Status</label><Selecao style={{ ...C.input, cursor: "pointer" }} value={formObra.status} onChange={e => setFormObra({ ...formObra, status: e.target.value })}>{Object.entries(statusObra).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</Selecao></div>
@@ -62431,6 +62511,21 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
           <div style={isMobile ? { gridColumn: "1 / -1" } : {}}><label style={C.label}>Responsável</label><input style={C.input} value={formObra.responsavel} onChange={e => setFormObra({ ...formObra, responsavel: e.target.value })} placeholder="Nome do responsável" /></div>
         </div>
         <div style={{ marginBottom: 12 }}><label style={C.label}>Descrição</label><textarea style={{ ...C.input, resize: "vertical" }} value={formObra.descricao} onChange={e => setFormObra({ ...formObra, descricao: e.target.value })} rows={3} /></div>
+
+        {/* Dados do projeto: áreas, pavimentos e alvará — a base do planejamento da obra */}
+        <div data-vk-obra-projeto="1" style={{ border: "1px solid rgba(38,36,33,0.14)", borderRadius: 12, padding: 12, marginBottom: 12 }}>
+          <div style={{ fontSize: 12, fontWeight: 600, color: "#111827", marginBottom: 8 }}>Dados do projeto</div>
+          <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "1fr 1fr 1fr 2fr", gap: 12 }}>
+            {[["areaConstruida", "Área construída (m²)"], ["areaTerreno", "Área do terreno (m²)"], ["pavimentos", "Pavimentos"]].map(([k, rot]) => (
+              <div key={k}><label style={C.label}>{rot}</label>
+                <input style={C.input} inputMode="decimal" data-vk-obra-campo={k} value={formObra[k] == null || formObra[k] === "" ? "" : String(formObra[k]).replace(".", ",")} placeholder={k === "pavimentos" ? "Digite o número" : "Digite a área"}
+                  onChange={e => { const t = e.target.value.replace(/[^\d,]/g, ""); const n = Number(t.replace(",", ".")); setFormObra({ ...formObra, [k]: t === "" ? "" : (/,$/.test(t) ? t : (Number.isFinite(n) ? n : t)) }); }} /></div>
+            ))}
+            <div style={isMobile ? { gridColumn: "1 / -1" } : {}}><label style={C.label}>Tipologia</label><input style={C.input} data-vk-obra-campo="tipologia" value={formObra.tipologia || ""} onChange={e => setFormObra({ ...formObra, tipologia: e.target.value })} placeholder="Digite o tipo da edificação" /></div>
+            <div style={{ gridColumn: isMobile ? "1 / -1" : "span 2" }}><label style={C.label}>Alvará de construção</label><input style={C.input} data-vk-obra-campo="alvaraNumero" value={formObra.alvaraNumero || ""} onChange={e => setFormObra({ ...formObra, alvaraNumero: e.target.value })} placeholder="Digite o número do alvará" /></div>
+            <div style={isMobile ? { gridColumn: "1 / -1" } : {}}><label style={C.label}>Data do alvará</label><input style={C.input} type="date" data-vk-obra-campo="alvaraData" value={formObra.alvaraData || ""} onChange={e => setFormObra({ ...formObra, alvaraData: e.target.value })} /></div>
+          </div>
+        </div>
 
         {/* Quem paga os fornecedores. Com o cliente pagando direto, o
             escritório não movimenta dinheiro da obra: não há entrada para

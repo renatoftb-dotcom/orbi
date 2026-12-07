@@ -4098,16 +4098,19 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
   }
 
   function salvarObra() {
-    if (!formObra.nome?.trim()) { dialogo.alertar({ titulo: "Informe o nome da obra", tipo: "aviso" }); return; }
-    const ehNova = !obras.find(o => o.id === formObra.id);
+    // as áreas e os pavimentos digitados ("137,23") gravam como número
+    const fo = { ...formObra };
+    for (const k of ["areaConstruida", "areaTerreno", "pavimentos"]) if (typeof fo[k] === "string") { const n = Number(fo[k].replace(",", ".")); fo[k] = fo[k].trim() && Number.isFinite(n) ? n : ""; }
+    if (!fo.nome?.trim()) { dialogo.alertar({ titulo: "Informe o nome da obra", tipo: "aviso" }); return; }
+    const ehNova = !obras.find(o => o.id === fo.id);
     // ao editar a obra, preserva o que vive dentro dela e não está no formulário
     const base = formObraBaseRef.current || {};
-    const mudou = (k) => JSON.stringify(formObra[k]) !== JSON.stringify(base[k]);
-    gravarObras(ehNova ? [...obras, formObra]
+    const mudou = (k) => JSON.stringify(fo[k]) !== JSON.stringify(base[k]);
+    gravarObras(ehNova ? [...obras, fo]
       : obras.map(o => {
-          if (o.id !== formObra.id) return o;
+          if (o.id !== fo.id) return o;
           const editado = {};
-          for (const k of Object.keys(formObra)) if (mudou(k)) editado[k] = formObra[k];
+          for (const k of Object.keys(fo)) if (mudou(k)) editado[k] = fo[k];
           return { ...o, ...editado };
         }));
     formObraBaseRef.current = null;
@@ -4159,6 +4162,12 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
         <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 14 }}>
           <span style={{ fontSize: 14, fontWeight: 700, color: "#111827" }}>{ehEmpDoPainel ? `Módulo do empreendimento ${cliente.nome || ""}` : "Gestão de Obra"}</span>
         </div>
+        {/* arrastar, colar ou anexar o projeto, o alvará, o memorial: a IA lê e propõe os campos da obra */}
+        {typeof LeitorDeCadastro === "function" && (
+          <div style={{ marginBottom: 14 }} data-vk-obra-leitor="1">
+            <LeitorDeCadastro modo="obra" form={formObra} setForm={setFormObra} cliente={cliente} isMobile={isMobile} />
+          </div>
+        )}
         <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr", gap: 12, marginBottom: 12 }}>
           <div><label style={C.label}>{ehEmpDoPainel ? "Nome do módulo *" : "Nome da obra *"}</label><input style={C.input} value={formObra.nome} onChange={e => setFormObra({ ...formObra, nome: e.target.value })} /></div>
           <div><label style={C.label}>Status</label><Selecao style={{ ...C.input, cursor: "pointer" }} value={formObra.status} onChange={e => setFormObra({ ...formObra, status: e.target.value })}>{Object.entries(statusObra).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</Selecao></div>
@@ -4167,6 +4176,21 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
           <div style={isMobile ? { gridColumn: "1 / -1" } : {}}><label style={C.label}>Responsável</label><input style={C.input} value={formObra.responsavel} onChange={e => setFormObra({ ...formObra, responsavel: e.target.value })} placeholder="Nome do responsável" /></div>
         </div>
         <div style={{ marginBottom: 12 }}><label style={C.label}>Descrição</label><textarea style={{ ...C.input, resize: "vertical" }} value={formObra.descricao} onChange={e => setFormObra({ ...formObra, descricao: e.target.value })} rows={3} /></div>
+
+        {/* Dados do projeto: áreas, pavimentos e alvará — a base do planejamento da obra */}
+        <div data-vk-obra-projeto="1" style={{ border: "1px solid rgba(38,36,33,0.14)", borderRadius: 12, padding: 12, marginBottom: 12 }}>
+          <div style={{ fontSize: 12, fontWeight: 600, color: "#111827", marginBottom: 8 }}>Dados do projeto</div>
+          <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "1fr 1fr 1fr 2fr", gap: 12 }}>
+            {[["areaConstruida", "Área construída (m²)"], ["areaTerreno", "Área do terreno (m²)"], ["pavimentos", "Pavimentos"]].map(([k, rot]) => (
+              <div key={k}><label style={C.label}>{rot}</label>
+                <input style={C.input} inputMode="decimal" data-vk-obra-campo={k} value={formObra[k] == null || formObra[k] === "" ? "" : String(formObra[k]).replace(".", ",")} placeholder={k === "pavimentos" ? "Digite o número" : "Digite a área"}
+                  onChange={e => { const t = e.target.value.replace(/[^\d,]/g, ""); const n = Number(t.replace(",", ".")); setFormObra({ ...formObra, [k]: t === "" ? "" : (/,$/.test(t) ? t : (Number.isFinite(n) ? n : t)) }); }} /></div>
+            ))}
+            <div style={isMobile ? { gridColumn: "1 / -1" } : {}}><label style={C.label}>Tipologia</label><input style={C.input} data-vk-obra-campo="tipologia" value={formObra.tipologia || ""} onChange={e => setFormObra({ ...formObra, tipologia: e.target.value })} placeholder="Digite o tipo da edificação" /></div>
+            <div style={{ gridColumn: isMobile ? "1 / -1" : "span 2" }}><label style={C.label}>Alvará de construção</label><input style={C.input} data-vk-obra-campo="alvaraNumero" value={formObra.alvaraNumero || ""} onChange={e => setFormObra({ ...formObra, alvaraNumero: e.target.value })} placeholder="Digite o número do alvará" /></div>
+            <div style={isMobile ? { gridColumn: "1 / -1" } : {}}><label style={C.label}>Data do alvará</label><input style={C.input} type="date" data-vk-obra-campo="alvaraData" value={formObra.alvaraData || ""} onChange={e => setFormObra({ ...formObra, alvaraData: e.target.value })} /></div>
+          </div>
+        </div>
 
         {/* Quem paga os fornecedores. Com o cliente pagando direto, o
             escritório não movimenta dinheiro da obra: não há entrada para
