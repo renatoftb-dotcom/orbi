@@ -4016,5 +4016,20 @@ teste("relação de custo por nota para o portal: conta, etapa, compra, forneced
   assert.deepStrictEqual(r.estEtapas.map((e) => [e.etapaId, e.estimado]).sort(), [["", 500], ["fundacao", 1000]]);
 });
 
+teste("gestão de obra: 1ª parcela no PIX na assinatura (com a chave), as demais por boleto no dia 05", () => {
+  const c = { ...modulo.contratoVazio("gerenciamentoObra", "c1", "o1", "gestaoObra"), id: "ct1", valor: 32500, parcelas: 5, periodicidade: "mensais", diaVencimento: 5,
+    dataAssinatura: "2026-12-07", meioPrimeiraParcela: "pix", primeiraNaAssinatura: true, nomeContratado: "Escritório",
+    pixRecebedor: { chave: "36.122.417/0001-74", tipo: "CNPJ", beneficiario: "Escritório" } };
+  const cs = modulo.contasDoContrato(c);
+  assert.deepStrictEqual(cs.map((x) => [x.vencimento, x.valor, x.meio]), [["2026-12-07", 6500, "pix"], ["2027-01-05", 6500, "boleto"], ["2027-02-05", 6500, "boleto"], ["2027-03-05", 6500, "boleto"], ["2027-04-05", 6500, "boleto"]]);
+  assert.ok(/PIX na assinatura$/.test(cs[0].descricao) && /— boleto$/.test(cs[1].descricao));
+  const pix = modulo.pixDoPagamento(cs[0], null);
+  assert.deepStrictEqual([pix.tem, pix.valor, pix.rotulo], [true, "36.122.417/0001-74", "PIX · CNPJ"]);
+  assert.strictEqual(modulo.pixDoPagamento(cs[1], null).tem, false);
+  // sem a escolha, nada muda: todas pelo meio do contrato, descrição de sempre
+  const sem = modulo.contasDoContrato({ ...c, meioPrimeiraParcela: "", primeiraNaAssinatura: false });
+  assert.ok(sem.every((x) => x.meio === "boleto" && !/—/.test(x.descricao)) && sem[0].vencimento === "2027-01-05");
+});
+
 console.log(`\n${passou} passou, ${falhou} falhou`);
 if (falhou) process.exit(1);

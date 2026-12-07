@@ -1004,12 +1004,19 @@ function clausulasGerenciamento(c, ctx) {
   // semana dela); sem a data, contam do dia da semana escolhido
   const intervalo = (comData) => perGerId === "mensais" ? "no mesmo dia dos meses subsequentes"
     : `a cada ${numExtensoCtr(diasPer)} dias${!pagaEmDiaDaSemana(perGerId) ? "" : comData ? ", no mesmo dia da semana" : `, sempre às ${diaSemanaPlural(c)}`}`;
-  const quando = c.primeiroVencimento
+  const quando = c.primeiraNaAssinatura && !c.primeiroVencimento && perGerId === "mensais"
+    ? `, vencendo a primeira na assinatura deste contrato e as demais ${dia ? `todo dia ${String(dia).padStart(2, "0")} dos meses subsequentes` : "no mesmo dia dos meses subsequentes"}`
+    : c.primeiroVencimento
     ? `, vencendo a primeira em ${fmtDataCtr(c.primeiroVencimento)} e as demais ${intervalo(true)}`
     : perGerId === "mensais"
       ? (dia ? `, com vencimento todo dia ${String(dia).padStart(2, "0")} de cada mês` : `, vencendo a primeira 1 (um) mês após o início e as demais ${intervalo(false)}`)
       : `, vencendo a primeira ${perGerId === "quinzeDias" ? "15 (quinze) dias após o início" : perGerId === "semanais" ? `na 1ª ${diaSemanaPlural(c).replace(/s-feiras$/, "-feira")} posterior ao início` : `na 2ª ${diaSemanaPlural(c).replace(/s-feiras$/, "-feira")} posterior ao início`} e as demais ${intervalo(false)}`;
-  const comoPaga = `${meio.id === "boleto" ? "Os pagamentos serão feitos por boleto bancário" : `Os pagamentos serão feitos por ${meio.curto}`}`;
+  // a 1ª parcela pode ser no PIX (na assinatura) e as demais pelo meio do contrato
+  const pixRec = (c.pixRecebedor && String(c.pixRecebedor.chave || "").trim()) || "";
+  const primeiraPix = c.meioPrimeiraParcela === "pix" && meio.id !== "pix";
+  const comoPaga = primeiraPix
+    ? `A primeira parcela será paga por PIX${pixRec ? ` (chave ${pixRec})` : ""}${c.primeiraNaAssinatura ? " na assinatura deste contrato" : ""}, e as demais por ${meio.id === "boleto" ? "boleto bancário, enviado pela CONTRATADA com antecedência do vencimento" : meio.curto}`
+    : `${meio.id === "boleto" ? "Os pagamentos serão feitos por boleto bancário" : `Os pagamentos serão feitos por ${meio.curto}`}`;
   const frasesPag = [];
   if (modo === "medicao") {
     const perMed = c.medicaoPeriodicidade === "semanal" ? "semanal" : c.medicaoPeriodicidade === "quinzenal" ? "quinzenal" : "mensal";

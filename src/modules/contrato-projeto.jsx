@@ -769,7 +769,19 @@ function ModalContratoDeGestao({ contrato, obra, data, aoGravarContrato, onClose
           onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} style={{ ...campo, width: 56 }} />
       </label>
       <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
-        <span>Vence dia</span>
+        <span>1ª parcela</span>
+        <span data-vk-gestao-primeira="1" style={{ display: "inline-block", minWidth: 0 }}>
+        <Selecao value={ct.meioPrimeiraParcela === "pix" ? (ct.primeiraNaAssinatura ? "pixAssinatura" : "pix") : "igual"}
+          onChange={(e) => { const v = e.target.value; gravar({ ...ctRef.current, meioPrimeiraParcela: v === "igual" ? "" : "pix", primeiraNaAssinatura: v === "pixAssinatura" }); }}
+          style={{ ...campo, background: "#fff" }}>
+          <option value="pixAssinatura">PIX na assinatura</option>
+          <option value="pix">PIX no vencimento</option>
+          <option value="igual">Boleto, como as demais</option>
+        </Selecao>
+        </span>
+      </label>
+      <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <span>{ct.meioPrimeiraParcela === "pix" && ct.primeiraNaAssinatura ? "Demais vencem dia" : "Vence dia"}</span>
         <input data-vk-gestao-dia="1" inputMode="numeric" value={dia} placeholder="5" onChange={(e) => setDia(e.target.value.replace(/\D/g, "").slice(0, 2))} onBlur={fecharValores}
           onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} style={{ ...campo, width: 48 }} />
       </label>

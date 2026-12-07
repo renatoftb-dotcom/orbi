@@ -36534,12 +36534,19 @@ function clausulasGerenciamento(c, ctx) {
   // semana dela); sem a data, contam do dia da semana escolhido
   const intervalo = (comData) => perGerId === "mensais" ? "no mesmo dia dos meses subsequentes"
     : `a cada ${numExtensoCtr(diasPer)} dias${!pagaEmDiaDaSemana(perGerId) ? "" : comData ? ", no mesmo dia da semana" : `, sempre às ${diaSemanaPlural(c)}`}`;
-  const quando = c.primeiroVencimento
+  const quando = c.primeiraNaAssinatura && !c.primeiroVencimento && perGerId === "mensais"
+    ? `, vencendo a primeira na assinatura deste contrato e as demais ${dia ? `todo dia ${String(dia).padStart(2, "0")} dos meses subsequentes` : "no mesmo dia dos meses subsequentes"}`
+    : c.primeiroVencimento
     ? `, vencendo a primeira em ${fmtDataCtr(c.primeiroVencimento)} e as demais ${intervalo(true)}`
     : perGerId === "mensais"
       ? (dia ? `, com vencimento todo dia ${String(dia).padStart(2, "0")} de cada mês` : `, vencendo a primeira 1 (um) mês após o início e as demais ${intervalo(false)}`)
       : `, vencendo a primeira ${perGerId === "quinzeDias" ? "15 (quinze) dias após o início" : perGerId === "semanais" ? `na 1ª ${diaSemanaPlural(c).replace(/s-feiras$/, "-feira")} posterior ao início` : `na 2ª ${diaSemanaPlural(c).replace(/s-feiras$/, "-feira")} posterior ao início`} e as demais ${intervalo(false)}`;
-  const comoPaga = `${meio.id === "boleto" ? "Os pagamentos serão feitos por boleto bancário" : `Os pagamentos serão feitos por ${meio.curto}`}`;
+  // a 1ª parcela pode ser no PIX (na assinatura) e as demais pelo meio do contrato
+  const pixRec = (c.pixRecebedor && String(c.pixRecebedor.chave || "").trim()) || "";
+  const primeiraPix = c.meioPrimeiraParcela === "pix" && meio.id !== "pix";
+  const comoPaga = primeiraPix
+    ? `A primeira parcela será paga por PIX${pixRec ? ` (chave ${pixRec})` : ""}${c.primeiraNaAssinatura ? " na assinatura deste contrato" : ""}, e as demais por ${meio.id === "boleto" ? "boleto bancário, enviado pela CONTRATADA com antecedência do vencimento" : meio.curto}`
+    : `${meio.id === "boleto" ? "Os pagamentos serão feitos por boleto bancário" : `Os pagamentos serão feitos por ${meio.curto}`}`;
   const frasesPag = [];
   if (modo === "medicao") {
     const perMed = c.medicaoPeriodicidade === "semanal" ? "semanal" : c.medicaoPeriodicidade === "quinzenal" ? "quinzenal" : "mensal";
@@ -37339,6 +37346,12 @@ function diaAlvoContrato(c) {
 // do mês — dia 31 continua 31 em março e maio, e só encolhe onde o calendário
 // não tem (fevereiro). As demais andam de tantos dias em tantos dias.
 function vencimentoDaParcela(c, i) {
+  // 1ª parcela na assinatura (o PIX do gerenciamento): ela vence no dia da
+  // assinatura e as demais seguem o calendário normal, a partir da seguinte
+  if (c && c.primeiraNaAssinatura && c.dataAssinatura && !c.primeiroVencimento) {
+    if (Math.floor(i) <= 1) return c.dataAssinatura;
+    return vencimentoDaParcela({ ...c, primeiraNaAssinatura: false }, i - 1);
+  }
   const pv = primeiroVencimentoContrato(c);
   if (!pv) return "";
   const per = (c || {}).periodicidade || "quinzenais";
@@ -37593,6 +37606,13 @@ function contasDoContrato(contrato) {
   const saldo = (c && c.ajustesSaldo) || {};
   const notasSaldo = (c && c.notasSaldo) || {};
   const ligar = typeof comPadraoDaConta === "function" ? comPadraoDaConta : (x) => x;
+  // Como cada parcela se paga: a 1ª pode ser no PIX (com a chave de quem
+  // recebe, para o botão de copiar) e as demais pelo meio do contrato
+  const meioGeral = String(c.meioPagamento || "");
+  const pixRecebe = c.pixRecebedor || {};
+  const tipoPix = (t) => { const x = String(t || "").toLowerCase(); return /mail/.test(x) ? "email" : /telefone|celular/.test(x) ? "telefone" : /aleat/.test(x) ? "aleatoria" : /cpf/.test(x) ? "cpf" : /cnpj/.test(x) ? "cnpj" : ""; };
+  const meioDa = (n) => (n === 1 && c.meioPrimeiraParcela === "pix" ? "pix" : meioGeral);
+  const rotuloMeio = { pix: "PIX", boleto: "boleto", transferencia: "transferência", pixOuTransferencia: "PIX ou transferência" };
   return parcelasAPagar(c).map((p, idx) => ligar({
     id: `${c.id}:${idx + 1}`,
     origem: "contrato",
@@ -37610,7 +37630,12 @@ function contasDoContrato(contrato) {
     etapa: c.etapa || "",
     prestadorId: c.prestadorId || "",
     favorecido: c.nomeContratado || "",
-    descricao: p.descricao,
+    descricao: c.meioPrimeiraParcela === "pix" && rotuloMeio[meioDa(p.parcela || idx + 1)]
+      ? `${p.descricao} — ${meioDa(p.parcela || idx + 1) === "pix" ? (c.primeiraNaAssinatura && (p.parcela || idx + 1) === 1 ? "PIX na assinatura" : "PIX") : rotuloMeio[meioDa(p.parcela || idx + 1)]}`
+      : p.descricao,
+    ...(meioDa(p.parcela || idx + 1) ? { meio: meioDa(p.parcela || idx + 1) } : {}),
+    ...(meioDa(p.parcela || idx + 1) === "pix" && String(pixRecebe.chave || "").trim()
+      ? { pixChave: String(pixRecebe.chave).trim(), pixTipo: tipoPix(pixRecebe.tipo), pixBeneficiario: String(pixRecebe.beneficiario || c.nomeContratado || "").trim() } : {}),
     valor: Math.round(((ajustesV[`${c.id}:${idx + 1}`] != null ? ajustesV[`${c.id}:${idx + 1}`] : p.valor)
       + (Number(saldo[`${c.id}:${idx + 1}`]) || 0)) * 100) / 100,
     ...(notasSaldo[`${c.id}:${idx + 1}`] ? { notaSaldo: notasSaldo[`${c.id}:${idx + 1}`] } : {}),
@@ -39031,6 +39056,8 @@ function tituloCurtoConta(conta) {
   // a parcela retida até o aceite diz isso já no título (não só no detalhe):
   // é a que não se paga no calendário normal
   if (c.retida && !/retida/i.test(partes.join(" "))) partes.push("retida até o aceite");
+  // como se paga a parcela, quando o contrato separa (1ª no PIX, demais por boleto)
+  if (c.origem === "contrato" && c.meio && /— (PIX|boleto)/.test(String(c.descricao || ""))) partes.push(c.meio === "pix" ? "PIX" : c.meio === "boleto" ? "boleto" : c.meio);
   return partes.join(" · ") || "—";
 }
 function apoioCurtoConta(conta) {
@@ -39065,6 +39092,7 @@ const CP_ATOS = {
   desfeita: "Pagamento desfeito",
   comprovante: "Comprovante anexado",
   nota: "Nota fiscal anexada",
+  boleto: "Boleto anexado",
   entrega: "Entrega conferida (foto anexada)",
   comprovanteRemovido: "Comprovante removido",
   recalibrada: "Datas recalibradas",
@@ -61836,8 +61864,19 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
   // Onde quem paga é o escritório, a baixa vira lançamento no extrato do
   // escritório — e o cliente não enxerga nem grava esse extrato: a baixa
   // dele ficava sem a outra ponta (e desfazer deixava a do escritório solta).
-  const clienteNaoDaBaixa = () => {
-    if (!perm.isCliente || (obraAtual && obraAtual.clientePagaDireto)) return false;
+  const clienteNaoDaBaixa = (conta) => {
+    if (!perm.isCliente) return false;
+    // a parcela da gestão é paga AO escritório: o cliente paga pelo PIX ou
+    // pelo boleto da parcela, e quem dá a baixa é o escritório, ao receber
+    if (conta && conta.origem === "contrato" && conta.prestadorId === "__escritorio__") {
+      dialogo.alertar({ titulo: "Pagamento ao escritório", tipo: "aviso",
+        mensagem: (conta.meio === "pix" && conta.pixChave
+          ? `Pague por PIX, na chave ${conta.pixChave}: abra a parcela (▸) para copiar a chave.`
+          : "Pague pelo boleto que o escritório anexa na parcela: abra a parcela (▸) para baixar.")
+          + " Quem dá a baixa é o escritório, quando receber." });
+      return true;
+    }
+    if (obraAtual && obraAtual.clientePagaDireto) return false;
     dialogo.alertar({ titulo: "Pagamento feito pelo escritório", tipo: "aviso",
       mensagem: "Nesta obra quem paga os fornecedores é o escritório. A baixa (e o desfazer) é feita por ele — fale com o escritório." });
     return true;
@@ -61910,7 +61949,7 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
     return true;
   };
   const alternarPagamento = async (conta) => {
-    if (clienteNaoDaBaixa()) return;
+    if (clienteNaoDaBaixa(conta)) return;
     if (parcelaPagaPelaFatura([conta])) return;
     if (conta.pago) {
       if (clienteNaoMexeNoPago([conta], "desfazer")) return;
@@ -64852,6 +64891,17 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
                                           <span style={{ color: "#6b7280" }}>{rot}: </span><span style={{ color: "#111827" }}>{v}</span>
                                         </div>
                                       ))}
+                                    {/* como pagar a parcela (gestão: 1ª no PIX, demais por boleto) */}
+                                    {!c.pago && c.meio === "pix" && c.pixChave && typeof pixDoPagamento === "function" && (
+                                      <div data-vk-conta-pix="1" style={{ maxWidth: 420 }} onClick={e => e.stopPropagation()}>
+                                        <BotaoCopiarPix pix={pixDoPagamento(c, null)} />
+                                      </div>
+                                    )}
+                                    {!c.pago && c.meio === "boleto" && c.prestadorId === "__escritorio__" && !anexosDaTransacao(c).some(a => a && a.tipo === "boleto") && (
+                                      <div data-vk-conta-boleto-pendente="1" style={{ fontSize: 11.5, color: "#6b7280", marginTop: 2 }}>
+                                        Boleto: {perm.isCliente ? "o escritório anexa aqui antes do vencimento." : "anexe em ＋ papel → boleto; o cliente baixa por aqui."}
+                                      </div>
+                                    )}
                                     {/* O papel anexado na contabilização mora aqui, na conta:
                                         abre direto, sem ir procurar em pasta. */}
                                     {(anexosDaTransacao(c).length > 0 || perm.podeGerenciarObra || cotacaoDeOrigemDasContas(obraAtual, [c])) && (
@@ -65158,7 +65208,7 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
         if (acao === "tirar") lista = lista.filter((a) => !mesmo(a));
         else if (acao === "trocar") lista = lista.map((a) => (mesmo(a) ? novo : a));
         else lista = lista.concat([novo]);
-        const ato = acao === "tirar" ? "comprovanteRemovido" : (novo && (novo.tipo === "nota" || novo.tipo === "entrega") ? novo.tipo : "comprovante");
+        const ato = acao === "tirar" ? "comprovanteRemovido" : (novo && (novo.tipo === "nota" || novo.tipo === "entrega" || novo.tipo === "boleto") ? novo.tipo : "comprovante");
         return registrarAto(comAnexos(c, lista), ato, quem, undefined, ((acao === "tirar" ? antigo : novo) || {}).nome || "");
       });
       gravarContas(novas, obra.id);
@@ -65309,13 +65359,18 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
     const abrirGestao = () => {
       const existente = contratosDaObra.find(ehGestao);
       setGestaoAberta(existente || { ...contratoVazio("gerenciamentoObra", cliente.id, obraSelecionada.id, "gestaoObra"),
-        prestadorId: ID_PRESTADOR_ESCRITORIO, nomeContratado: (data.escritorio && data.escritorio.nome) || "", referenciaObra: obraSelecionada.nome || "", status: "ativo" });
+        prestadorId: ID_PRESTADOR_ESCRITORIO, nomeContratado: (data.escritorio && data.escritorio.nome) || "", referenciaObra: obraSelecionada.nome || "", status: "ativo",
+        // a praxe do escritório: 1ª parcela no PIX na assinatura, as demais por boleto
+        meioPrimeiraParcela: "pix", primeiraNaAssinatura: true });
     };
     const gravarContratoDeGestao = (g) => {
       const prest = prestadorDoEscritorio(data.escritorio, g.assinanteId);
       const agora = new Date().toISOString();
       const existe = contratos.some(c => c.id === g.id);
+      const esc = data.escritorio || {};
       const novo = { ...g, nomeContratado: prest ? prest.nome : g.nomeContratado,
+        // a chave PIX do escritório vai para a parcela paga no PIX (botão de copiar nas contas)
+        pixRecebedor: { chave: esc.pixChave || "", tipo: esc.pixTipo || "", beneficiario: esc.nome || "" },
         numeroContrato: g.numeroContrato || proximoNumeroContrato(data.obras || [], data.lancamentos || []),
         atualizadoEm: agora, salvoPor: quemSou(), salvoEm: agora,
         ...(existe ? {} : { criadoPor: g.criadoPor || quemSou(), criadoEm: g.criadoEm || agora }) };
@@ -76201,7 +76256,19 @@ function ModalContratoDeGestao({ contrato, obra, data, aoGravarContrato, onClose
           onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} style={{ ...campo, width: 56 }} />
       </label>
       <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
-        <span>Vence dia</span>
+        <span>1ª parcela</span>
+        <span data-vk-gestao-primeira="1" style={{ display: "inline-block", minWidth: 0 }}>
+        <Selecao value={ct.meioPrimeiraParcela === "pix" ? (ct.primeiraNaAssinatura ? "pixAssinatura" : "pix") : "igual"}
+          onChange={(e) => { const v = e.target.value; gravar({ ...ctRef.current, meioPrimeiraParcela: v === "igual" ? "" : "pix", primeiraNaAssinatura: v === "pixAssinatura" }); }}
+          style={{ ...campo, background: "#fff" }}>
+          <option value="pixAssinatura">PIX na assinatura</option>
+          <option value="pix">PIX no vencimento</option>
+          <option value="igual">Boleto, como as demais</option>
+        </Selecao>
+        </span>
+      </label>
+      <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <span>{ct.meioPrimeiraParcela === "pix" && ct.primeiraNaAssinatura ? "Demais vencem dia" : "Vence dia"}</span>
         <input data-vk-gestao-dia="1" inputMode="numeric" value={dia} placeholder="5" onChange={(e) => setDia(e.target.value.replace(/\D/g, "").slice(0, 2))} onBlur={fecharValores}
           onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} style={{ ...campo, width: 48 }} />
       </label>
@@ -108246,8 +108313,10 @@ function tpLerIfc(txt, opcoes = {}) {
     const prox = usadosSt[k + 1], ws = paredesIfc.filter((w) => w.st === st), paredes = [];
     const nivel = r3(st.z - z00);
     for (const w of ws) {
-      const h = r3(Math.max(0.3, w.z1 - w.z0)), idCurva = w.curva ? "c" + w.id : null;
-      for (const tr of w.trechos) paredes.push({ a: P(tr.a), b: P(tr.b), t: r3(tr.t), h, ...(idCurva ? { curva: idCurva } : {}), _ifc: w.id, _z0: w.z0 });
+      // a parede do Revit costuma descer abaixo do piso (até o baldrame): no
+      // Projetar ela começa no piso do pavimento, e o peitoril conta dali
+      const base = Math.max(w.z0, st.z), h = r3(Math.max(0.3, w.z1 - base)), idCurva = w.curva ? "c" + w.id : null;
+      for (const tr of w.trechos) paredes.push({ a: P(tr.a), b: P(tr.b), t: r3(tr.t), h, ...(idCurva ? { curva: idCurva } : {}), _ifc: w.id, _z0: base });
     }
     // cantos que não se encontram (eixo curto ou longo de um lado): leva a
     // ponta até o cruzamento com o eixo da outra, se estiver perto
@@ -108283,15 +108352,20 @@ function tpLerIfc(txt, opcoes = {}) {
       const enums = (x) => (x ? x.a.filter((v) => v && v.e).map((v) => v.e).join(" ") : "");
       const opTipo = el ? `${enums(el)} ${enums(tipoEl)} ${tipoEl ? tipoEl.a[2] || "" : ""}` : "";
       const larg = r3(s1 - s0), alt = r3(zz1 - zz0), peit = r3(Math.max(0, zz0 - pw._z0));
+      // folhas pelo nome do tipo ("Correr 4 folhas", "Folha única", "2 folhas")
+      const txtEl = `${nomeEl} ${tipoEl ? tipoEl.a[2] || "" : ""}`, mf = txtEl.match(/(\d)\s*folhas?/i), folhas = mf ? +mf[1] : /folha\s+[uú]nica|single/i.test(txtEl) ? 1 : null;
       let tipo;
       if (!el) tipo = "vao";
-      else if (el.t === "IFCDOOR") tipo = IFC_DOOR_CORRER.test(opTipo + " " + nomeEl) ? "porta_correr" : IFC_DOOR_DUPLA.test(opTipo) || larg > 1.2 ? "porta_giro2" : "porta_giro";
-      else tipo = /MAXIM|BASCUL|AWNING|TOPHUNG/i.test(opTipo + " " + nomeEl) ? "maxim_ar" : /FIX/i.test(opTipo + " " + nomeEl) ? "fixo" : "janela_correr";
+      // portão (garagem, basculante, de correr de lote): o Projetar não tem esse tipo — entra como vão, com o nome
+      else if (el.t === "IFCDOOR" && /PORT[ÃA]O|GATE|GARAG/i.test(txtEl)) tipo = "vao";
+      else if (el.t === "IFCDOOR") tipo = IFC_DOOR_CORRER.test(opTipo + " " + txtEl) ? "porta_correr" : folhas === 1 || /PIVOT/i.test(txtEl) ? "porta_giro" : folhas === 2 || IFC_DOOR_DUPLA.test(opTipo) || larg > 1.2 ? "porta_giro2" : "porta_giro";
+      else tipo = /MAXIM|BASCUL|AWNING|TOPHUNG/i.test(opTipo + " " + txtEl) ? "maxim_ar" : /FIX/i.test(opTipo + " " + txtEl) ? "fixo" : "janela_correr";
+      const opcFolhas = { porta_correr: [2, 3, 4, 6], janela_correr: [2, 3, 4], maxim_ar: [1, 2, 3], fixo: [1, 2, 3] }[tipo];
       // para que lado a porta abre: eixo y local da porta em relação à normal da parede
       const Md = el ? m.placement(el.a[5]) : null; let lado = 1, mao = 1;
       if (Md && tipo.startsWith("porta_giro")) { const yd = [Md[1], -Md[4]]; lado = yd[0] * -uy + yd[1] * ux >= 0 ? 1 : -1; if (/LEFT/i.test(opTipo)) mao = -1; }
       const mat = tipo === "porta_giro" || tipo === "porta_giro2" ? "madeira" : tipo === "vao" ? null : "aluminio";
-      pw.ab = [...(pw.ab || []), { id: novoId(), tipo, x: r3((s0 + s1) / 2), larg, alt, peit, lado, mao, ...(mat ? { mat } : {}), ...(el && el.a[2] ? { nomeIfc: String(el.a[2]) } : {}) }];
+      pw.ab = [...(pw.ab || []), { id: novoId(), tipo, x: r3((s0 + s1) / 2), larg, alt, peit, lado, mao, ...(mat ? { mat } : {}), ...(opcFolhas && folhas && opcFolhas.includes(folhas) ? { folhas } : {}), ...(el && el.a[2] ? { nomeIfc: String(el.a[2]).replace(/:\d+$/, "") } : {}) }];
     }
     // pele de vidro: um vidro fixo do comprimento dela
     for (const w of ws.filter((x) => x.pele)) for (const pw of paredes.filter((p) => p._ifc === w.id)) { const L = Math.hypot(pw.b.x - pw.a.x, pw.b.y - pw.a.y); if (L < 0.3) continue; pw.ab = [...(pw.ab || []), { id: novoId(), tipo: "fixo", x: r3(L / 2), larg: r3(L - 0.02), alt: r3(Math.max(0.3, pw.h - 0.02)), peit: 0, lado: 1, mao: 1, mat: "aluminio", pele: true }]; }

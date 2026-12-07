@@ -197,6 +197,11 @@ teste("gestão de obra: o modelo de gerenciamento recebe as condições do escri
   const n2 = com.clausulas.map((c) => c.nome);
   assert.ok(n2[n2.length - 1].includes("FORO") && n2[n2.length - 2] === "DA CONFIDENCIALIDADE", n2.join(" | "));
   assert.ok(/visitas semanais/.test(tx(com)) && /60 \(sessenta\) dias/.test(tx(com)) && !/por mais de 90/.test(tx(com)));
+  // 1ª parcela no PIX na assinatura, as demais por boleto todo dia 05
+  const pix = G.montarContrato({ ...ct, meioPrimeiraParcela: "pix", primeiraNaAssinatura: true, pixRecebedor: { chave: "36.122.417/0001-74", tipo: "CNPJ" }, dataAssinatura: "2026-12-07" }, { cliente, obra, prestador: prest });
+  const tp = tx(pix);
+  assert.ok(/vencendo a primeira na assinatura deste contrato e as demais todo dia 05 dos meses subsequentes/.test(tp), tp.slice(tp.indexOf("VALORES"), tp.indexOf("VALORES") + 600));
+  assert.ok(/A primeira parcela será paga por PIX \(chave 36\.122\.417\/0001-74\) na assinatura deste contrato, e as demais por boleto bancário/.test(tp));
   // a numeração segue o modelo (simples): "N NOME"
   assert.ok(/^\d+ DA CONFIDENCIALIDADE$/.test(com.clausulas[n2.length - 2].titulo));
 });

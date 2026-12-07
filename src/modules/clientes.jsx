@@ -3469,8 +3469,19 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
   // Onde quem paga é o escritório, a baixa vira lançamento no extrato do
   // escritório — e o cliente não enxerga nem grava esse extrato: a baixa
   // dele ficava sem a outra ponta (e desfazer deixava a do escritório solta).
-  const clienteNaoDaBaixa = () => {
-    if (!perm.isCliente || (obraAtual && obraAtual.clientePagaDireto)) return false;
+  const clienteNaoDaBaixa = (conta) => {
+    if (!perm.isCliente) return false;
+    // a parcela da gestão é paga AO escritório: o cliente paga pelo PIX ou
+    // pelo boleto da parcela, e quem dá a baixa é o escritório, ao receber
+    if (conta && conta.origem === "contrato" && conta.prestadorId === "__escritorio__") {
+      dialogo.alertar({ titulo: "Pagamento ao escritório", tipo: "aviso",
+        mensagem: (conta.meio === "pix" && conta.pixChave
+          ? `Pague por PIX, na chave ${conta.pixChave}: abra a parcela (▸) para copiar a chave.`
+          : "Pague pelo boleto que o escritório anexa na parcela: abra a parcela (▸) para baixar.")
+          + " Quem dá a baixa é o escritório, quando receber." });
+      return true;
+    }
+    if (obraAtual && obraAtual.clientePagaDireto) return false;
     dialogo.alertar({ titulo: "Pagamento feito pelo escritório", tipo: "aviso",
       mensagem: "Nesta obra quem paga os fornecedores é o escritório. A baixa (e o desfazer) é feita por ele — fale com o escritório." });
     return true;
@@ -3543,7 +3554,7 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
     return true;
   };
   const alternarPagamento = async (conta) => {
-    if (clienteNaoDaBaixa()) return;
+    if (clienteNaoDaBaixa(conta)) return;
     if (parcelaPagaPelaFatura([conta])) return;
     if (conta.pago) {
       if (clienteNaoMexeNoPago([conta], "desfazer")) return;
@@ -6485,6 +6496,17 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
                                           <span style={{ color: "#6b7280" }}>{rot}: </span><span style={{ color: "#111827" }}>{v}</span>
                                         </div>
                                       ))}
+                                    {/* como pagar a parcela (gestão: 1ª no PIX, demais por boleto) */}
+                                    {!c.pago && c.meio === "pix" && c.pixChave && typeof pixDoPagamento === "function" && (
+                                      <div data-vk-conta-pix="1" style={{ maxWidth: 420 }} onClick={e => e.stopPropagation()}>
+                                        <BotaoCopiarPix pix={pixDoPagamento(c, null)} />
+                                      </div>
+                                    )}
+                                    {!c.pago && c.meio === "boleto" && c.prestadorId === "__escritorio__" && !anexosDaTransacao(c).some(a => a && a.tipo === "boleto") && (
+                                      <div data-vk-conta-boleto-pendente="1" style={{ fontSize: 11.5, color: "#6b7280", marginTop: 2 }}>
+                                        Boleto: {perm.isCliente ? "o escritório anexa aqui antes do vencimento." : "anexe em ＋ papel → boleto; o cliente baixa por aqui."}
+                                      </div>
+                                    )}
                                     {/* O papel anexado na contabilização mora aqui, na conta:
                                         abre direto, sem ir procurar em pasta. */}
                                     {(anexosDaTransacao(c).length > 0 || perm.podeGerenciarObra || cotacaoDeOrigemDasContas(obraAtual, [c])) && (
@@ -6791,7 +6813,7 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
         if (acao === "tirar") lista = lista.filter((a) => !mesmo(a));
         else if (acao === "trocar") lista = lista.map((a) => (mesmo(a) ? novo : a));
         else lista = lista.concat([novo]);
-        const ato = acao === "tirar" ? "comprovanteRemovido" : (novo && (novo.tipo === "nota" || novo.tipo === "entrega") ? novo.tipo : "comprovante");
+        const ato = acao === "tirar" ? "comprovanteRemovido" : (novo && (novo.tipo === "nota" || novo.tipo === "entrega" || novo.tipo === "boleto") ? novo.tipo : "comprovante");
         return registrarAto(comAnexos(c, lista), ato, quem, undefined, ((acao === "tirar" ? antigo : novo) || {}).nome || "");
       });
       gravarContas(novas, obra.id);
@@ -6942,13 +6964,18 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
     const abrirGestao = () => {
       const existente = contratosDaObra.find(ehGestao);
       setGestaoAberta(existente || { ...contratoVazio("gerenciamentoObra", cliente.id, obraSelecionada.id, "gestaoObra"),
-        prestadorId: ID_PRESTADOR_ESCRITORIO, nomeContratado: (data.escritorio && data.escritorio.nome) || "", referenciaObra: obraSelecionada.nome || "", status: "ativo" });
+        prestadorId: ID_PRESTADOR_ESCRITORIO, nomeContratado: (data.escritorio && data.escritorio.nome) || "", referenciaObra: obraSelecionada.nome || "", status: "ativo",
+        // a praxe do escritório: 1ª parcela no PIX na assinatura, as demais por boleto
+        meioPrimeiraParcela: "pix", primeiraNaAssinatura: true });
     };
     const gravarContratoDeGestao = (g) => {
       const prest = prestadorDoEscritorio(data.escritorio, g.assinanteId);
       const agora = new Date().toISOString();
       const existe = contratos.some(c => c.id === g.id);
+      const esc = data.escritorio || {};
       const novo = { ...g, nomeContratado: prest ? prest.nome : g.nomeContratado,
+        // a chave PIX do escritório vai para a parcela paga no PIX (botão de copiar nas contas)
+        pixRecebedor: { chave: esc.pixChave || "", tipo: esc.pixTipo || "", beneficiario: esc.nome || "" },
         numeroContrato: g.numeroContrato || proximoNumeroContrato(data.obras || [], data.lancamentos || []),
         atualizadoEm: agora, salvoPor: quemSou(), salvoEm: agora,
         ...(existe ? {} : { criadoPor: g.criadoPor || quemSou(), criadoEm: g.criadoEm || agora }) };

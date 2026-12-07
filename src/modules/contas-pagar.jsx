@@ -167,6 +167,12 @@ function diaAlvoContrato(c) {
 // do mês — dia 31 continua 31 em março e maio, e só encolhe onde o calendário
 // não tem (fevereiro). As demais andam de tantos dias em tantos dias.
 function vencimentoDaParcela(c, i) {
+  // 1ª parcela na assinatura (o PIX do gerenciamento): ela vence no dia da
+  // assinatura e as demais seguem o calendário normal, a partir da seguinte
+  if (c && c.primeiraNaAssinatura && c.dataAssinatura && !c.primeiroVencimento) {
+    if (Math.floor(i) <= 1) return c.dataAssinatura;
+    return vencimentoDaParcela({ ...c, primeiraNaAssinatura: false }, i - 1);
+  }
   const pv = primeiroVencimentoContrato(c);
   if (!pv) return "";
   const per = (c || {}).periodicidade || "quinzenais";
@@ -421,6 +427,13 @@ function contasDoContrato(contrato) {
   const saldo = (c && c.ajustesSaldo) || {};
   const notasSaldo = (c && c.notasSaldo) || {};
   const ligar = typeof comPadraoDaConta === "function" ? comPadraoDaConta : (x) => x;
+  // Como cada parcela se paga: a 1ª pode ser no PIX (com a chave de quem
+  // recebe, para o botão de copiar) e as demais pelo meio do contrato
+  const meioGeral = String(c.meioPagamento || "");
+  const pixRecebe = c.pixRecebedor || {};
+  const tipoPix = (t) => { const x = String(t || "").toLowerCase(); return /mail/.test(x) ? "email" : /telefone|celular/.test(x) ? "telefone" : /aleat/.test(x) ? "aleatoria" : /cpf/.test(x) ? "cpf" : /cnpj/.test(x) ? "cnpj" : ""; };
+  const meioDa = (n) => (n === 1 && c.meioPrimeiraParcela === "pix" ? "pix" : meioGeral);
+  const rotuloMeio = { pix: "PIX", boleto: "boleto", transferencia: "transferência", pixOuTransferencia: "PIX ou transferência" };
   return parcelasAPagar(c).map((p, idx) => ligar({
     id: `${c.id}:${idx + 1}`,
     origem: "contrato",
@@ -438,7 +451,12 @@ function contasDoContrato(contrato) {
     etapa: c.etapa || "",
     prestadorId: c.prestadorId || "",
     favorecido: c.nomeContratado || "",
-    descricao: p.descricao,
+    descricao: c.meioPrimeiraParcela === "pix" && rotuloMeio[meioDa(p.parcela || idx + 1)]
+      ? `${p.descricao} — ${meioDa(p.parcela || idx + 1) === "pix" ? (c.primeiraNaAssinatura && (p.parcela || idx + 1) === 1 ? "PIX na assinatura" : "PIX") : rotuloMeio[meioDa(p.parcela || idx + 1)]}`
+      : p.descricao,
+    ...(meioDa(p.parcela || idx + 1) ? { meio: meioDa(p.parcela || idx + 1) } : {}),
+    ...(meioDa(p.parcela || idx + 1) === "pix" && String(pixRecebe.chave || "").trim()
+      ? { pixChave: String(pixRecebe.chave).trim(), pixTipo: tipoPix(pixRecebe.tipo), pixBeneficiario: String(pixRecebe.beneficiario || c.nomeContratado || "").trim() } : {}),
     valor: Math.round(((ajustesV[`${c.id}:${idx + 1}`] != null ? ajustesV[`${c.id}:${idx + 1}`] : p.valor)
       + (Number(saldo[`${c.id}:${idx + 1}`]) || 0)) * 100) / 100,
     ...(notasSaldo[`${c.id}:${idx + 1}`] ? { notaSaldo: notasSaldo[`${c.id}:${idx + 1}`] } : {}),
@@ -1859,6 +1877,8 @@ function tituloCurtoConta(conta) {
   // a parcela retida até o aceite diz isso já no título (não só no detalhe):
   // é a que não se paga no calendário normal
   if (c.retida && !/retida/i.test(partes.join(" "))) partes.push("retida até o aceite");
+  // como se paga a parcela, quando o contrato separa (1ª no PIX, demais por boleto)
+  if (c.origem === "contrato" && c.meio && /— (PIX|boleto)/.test(String(c.descricao || ""))) partes.push(c.meio === "pix" ? "PIX" : c.meio === "boleto" ? "boleto" : c.meio);
   return partes.join(" · ") || "—";
 }
 function apoioCurtoConta(conta) {
@@ -1893,6 +1913,7 @@ const CP_ATOS = {
   desfeita: "Pagamento desfeito",
   comprovante: "Comprovante anexado",
   nota: "Nota fiscal anexada",
+  boleto: "Boleto anexado",
   entrega: "Entrega conferida (foto anexada)",
   comprovanteRemovido: "Comprovante removido",
   recalibrada: "Datas recalibradas",
