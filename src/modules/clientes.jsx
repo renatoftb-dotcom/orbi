@@ -4124,8 +4124,10 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
     const volta = typeof lancamentosSemObra === "function" ? lancamentosSemObra(data, obraId) : { removidos: [] };
     if (volta.trava) { dialogo.alertar({ titulo: "Mês fechado", mensagem: volta.trava, tipo: "aviso" }); return; }
     const n = volta.removidos.length;
-    const ok = await dialogo.confirmar({ titulo: "Remover obra?",
-      mensagem: "Esta ação não pode ser desfeita." + (n ? ` ${n === 1 ? "1 lançamento" : `${n} lançamentos`} que a obra mandou para o financeiro do escritório saem junto.` : ""),
+    const alvo = obras.find(o => o.id === obraId);
+    const nCtr = ((alvo && alvo.contratos) || []).length;
+    const ok = await dialogo.confirmar({ titulo: alvo && alvo.nome ? `Excluir a obra "${alvo.nome}"?` : "Remover obra?",
+      mensagem: "Esta ação não pode ser desfeita." + (nCtr ? ` ${nCtr === 1 ? "O contrato" : `Os ${nCtr} contratos`} e as contas da obra saem junto.` : "") + (n ? ` ${n === 1 ? "1 lançamento" : `${n} lançamentos`} que a obra mandou para o financeiro do escritório saem junto.` : ""),
       confirmar: "Remover", destrutivo: true });
     if (!ok) return;
     gravarObras(obras.filter(o => o.id !== obraId), n ? { lancamentos: volta.lancamentos } : undefined);
@@ -7465,7 +7467,7 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
             return (
               <div key={obra.id}
                 onClick={() => { setObraSelecionada(obra); setView("detalheObra"); }}
-                style={{ background: "#fff", border: "1px solid rgba(38,36,33,0.14)", borderRadius: 16, padding: "14px 16px", display: "flex", alignItems: "center", gap: 14, cursor: "pointer", transition: "border-color 0.15s, box-shadow 0.15s" }}
+                style={{ background: "#fff", border: "1px solid rgba(38,36,33,0.14)", borderRadius: 16, padding: "14px 16px", display: "flex", alignItems: "center", gap: isMobile ? 10 : 14, flexWrap: isMobile ? "wrap" : "nowrap", cursor: "pointer", transition: "border-color 0.15s, box-shadow 0.15s" }}
                 onMouseEnter={e => { e.currentTarget.style.borderColor = AZUL_VK; e.currentTarget.style.boxShadow = "0 0 0 3px rgba(4,116,244,0.12)"; }}
                 onMouseLeave={e => { e.currentTarget.style.borderColor = "rgba(38,36,33,0.14)"; e.currentTarget.style.boxShadow = "none"; }}>
                 <div style={{ width: 40, height: 40, borderRadius: 14, background: "#f3f4f6", color: "#111827", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, fontWeight: 700, flexShrink: 0 }}>{iniciaisObra(obra.nome)}</div>
@@ -7473,11 +7475,16 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
                   <div style={{ fontSize: 14, fontWeight: 600, color: "#111827" }}>{obra.nome}</div>
                   <div style={{ fontSize: 12, color: "#4b5563" }}>{apoioObra(obra)}</div>
                 </div>
-                <div style={{ display: "flex", gap: 6, alignItems: "center" }} onClick={e => e.stopPropagation()}>
+                {/* no celular, as ações descem para uma linha própria */}
+                <div style={{ display: "flex", gap: 6, alignItems: "center", ...(isMobile ? { width: "100%", paddingLeft: 50 } : {}) }} onClick={e => e.stopPropagation()}>
                   <span style={{ fontSize: 12, color: "#111827", fontWeight: 600 }}>{sts.label}</span>
                   {perm.podeGerenciarObra && (
                     <button onClick={() => editarObra(obra)}
                       style={{ fontSize: 12, color: "#4b5563", background: "none", border: "1.5px solid rgba(38,36,33,0.16)", borderRadius: 6, padding: "4px 10px", cursor: "pointer", fontFamily: "inherit" }}>Editar</button>
+                  )}
+                  {perm.podeGerenciarObra && (
+                    <button data-vk-obra-excluir={obra.id} onClick={() => deletarObra(obra.id)}
+                      style={{ fontSize: 12, color: "#dc2626", background: "none", border: "1.5px solid rgba(220,38,38,0.25)", borderRadius: 6, padding: "4px 10px", cursor: "pointer", fontFamily: "inherit" }}>Excluir</button>
                   )}
                 </div>
               </div>

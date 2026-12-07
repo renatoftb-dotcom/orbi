@@ -385,7 +385,7 @@ function cpHojeIso() {
 // do contrato no orçamento (para reabrir igual); sem ele, só mostra.
 // montar/titulo/opcoesExtras: o mesmo painel (condições com a IA, versões,
 // PDF e Word) serve a outros contratos — o de gestão de obra, por exemplo
-function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile, iniciarAlteracao, montar, titulo, opcoesExtras, avisos }) {
+function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile, iniciarAlteracao, montar, titulo, opcoesExtras, avisos, abrirAjustes }) {
   const cliente = ((data && data.clientes) || []).find((c) => c && c.id === (orc && orc.clienteId)) || null;
   const escritorio = (data && data.escritorio) || {};
   const [dataAss, setDataAss] = useState(() => cpTexto(orc && orc.contrato && orc.contrato.data) || cpHojeIso());
@@ -406,7 +406,7 @@ function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile, inici
   const versionadoRef = useRef(false);
   const [verVersao, setVerVersao] = useState(0);   // 0 = a atual
   const [editando, setEditando] = useState(null);  // { id, texto }
-  const [painel, setPainel] = useState(() => !!iniciarAlteracao);
+  const [painel, setPainel] = useState(() => !!iniciarAlteracao || !!abrirAjustes);
   // conversa com a IA: [{ autor: "voce", texto } | { autor: "ia", mensagem, observacoes, propostas } | { autor: "ia", erro }]
   const [conversa, setConversa] = useState([]);
   const [entrada, setEntrada] = useState("");
@@ -462,6 +462,30 @@ function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile, inici
       { autor: "ia", mensagem: `${r.n === 1 ? "1 mudança aplicada" : `${r.n} mudanças aplicadas`} no contrato${novaVersao ? ` — agora é a versão ${versaoAtual + 1}; a versão ${versaoAtual} ficou guardada` : ""}.`, incluido: true }]);
   };
 
+  // Assina, Data e Testemunhas gravam assim que mudam — sem marcar o
+  // contrato como gerado (isso continua sendo o PDF ou o Word)
+  const orcRef = useRef(orc); orcRef.current = orc;
+  const escolhasRef = useRef(null);
+  useEffect(() => {
+    const atual = { data: dataAss, assinante: cpTexto(assinante), testemunhas };
+    const antes = escolhasRef.current;
+    escolhasRef.current = atual;
+    if (!antes || typeof aoGuardar !== "function" || !orcRef.current) return;
+    if (antes.data === atual.data && antes.assinante === atual.assinante && antes.testemunhas === atual.testemunhas) return;
+    const o = orcRef.current;
+    aoGuardar({ ...o, contrato: { ...(o.contrato || {}), data: atual.data, assinante: atual.assinante || (o.contrato && o.contrato.assinante) || "", testemunhas: atual.testemunhas } });
+  }, [dataAss, assinante, testemunhas]);
+  // Fechar com sugestões da IA que ainda não entraram: pergunta antes
+  const fechar = async () => {
+    const pendentes = ultima ? ultima.propostas.filter((p) => p.incluir && (cpTexto(p.texto) || p.remover)) : [];
+    if (pendentes.length && typeof dialogo !== "undefined" && dialogo.confirmar) {
+      const sim = await dialogo.confirmar({ titulo: "Incluir os ajustes antes de fechar?",
+        mensagem: `A IA sugeriu ${pendentes.length === 1 ? "1 ajuste que ainda não entrou" : `${pendentes.length} ajustes que ainda não entraram`} no contrato.`,
+        confirmar: "Incluir e fechar", cancelar: "Fechar sem incluir" });
+      if (sim) incluir();
+    }
+    onClose();
+  };
   // trava a rolagem da página de trás
   useEffect(() => {
     const prev = document.body.style.overflow;
@@ -518,7 +542,7 @@ function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile, inici
             </div>
             <button type="button" data-vk-contrato-pdf="1" style={btnP} onClick={gerarPdf}>Gerar PDF</button>
             <button type="button" data-vk-contrato-word="1" style={btn} disabled={gerandoWord} onClick={gerarWord}>{gerandoWord ? "Gerando…" : "Word"}</button>
-            <button type="button" data-vk-contrato-fechar="1" style={btn} onClick={onClose}>Fechar</button>
+            <button type="button" data-vk-contrato-fechar="1" style={btn} onClick={fechar}>Fechar</button>
           </div>
           <div data-vk-contrato-opcoes="1" style={{ display: "flex", alignItems: "center", gap: isMobile ? 10 : 16, flexWrap: "wrap", marginTop: 8, fontSize: 12, color: "#4b5563" }}>
             {assinantes.length > 0 && (
@@ -564,7 +588,7 @@ function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile, inici
             {!antiga && (iaOk || condicoes.length > 0) && (
               <button type="button" data-vk-contrato-condicoes-abrir="1" onClick={() => setPainel((x) => !x)}
                 style={{ background: "none", border: "none", padding: 0, color: "#0474f4", fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>
-                {painel ? "Fechar condições" : `Condições${condicoes.length ? ` (${condicoes.length})` : ""}`}</button>
+                {painel ? "Fechar ajustes" : `Ajustar com a IA${condicoes.length ? ` (${condicoes.length})` : ""}`}</button>
             )}
           </div>
           {antiga && (
@@ -755,7 +779,7 @@ function ModalContratoDeGestao({ contrato, obra, data, aoGravarContrato, onClose
     <div data-vk-gestao-sem-valor="1" style={{ fontSize: 12, color: "#b45309", marginTop: 8 }}>Informe o valor da gestão e o número de parcelas: o contrato sai com eles na cláusula de pagamento.</div>
   ) : null;
   return (
-    <ModalContratoDoProjeto orc={orc} data={data} isMobile={isMobile} onClose={onClose} titulo="Contrato de gestão de obra"
+    <ModalContratoDoProjeto orc={orc} data={data} isMobile={isMobile} onClose={onClose} titulo="Contrato de gestão de obra" abrirAjustes={!(contrato.condicoes || []).length}
       montar={montar} opcoesExtras={opcoes} avisos={avisos}
       aoGuardar={(o) => gravar(cgDoRegistro(ctRef.current, o && o.contrato))} />
   );

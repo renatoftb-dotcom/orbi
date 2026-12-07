@@ -62491,8 +62491,10 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
     const volta = typeof lancamentosSemObra === "function" ? lancamentosSemObra(data, obraId) : { removidos: [] };
     if (volta.trava) { dialogo.alertar({ titulo: "Mês fechado", mensagem: volta.trava, tipo: "aviso" }); return; }
     const n = volta.removidos.length;
-    const ok = await dialogo.confirmar({ titulo: "Remover obra?",
-      mensagem: "Esta ação não pode ser desfeita." + (n ? ` ${n === 1 ? "1 lançamento" : `${n} lançamentos`} que a obra mandou para o financeiro do escritório saem junto.` : ""),
+    const alvo = obras.find(o => o.id === obraId);
+    const nCtr = ((alvo && alvo.contratos) || []).length;
+    const ok = await dialogo.confirmar({ titulo: alvo && alvo.nome ? `Excluir a obra "${alvo.nome}"?` : "Remover obra?",
+      mensagem: "Esta ação não pode ser desfeita." + (nCtr ? ` ${nCtr === 1 ? "O contrato" : `Os ${nCtr} contratos`} e as contas da obra saem junto.` : "") + (n ? ` ${n === 1 ? "1 lançamento" : `${n} lançamentos`} que a obra mandou para o financeiro do escritório saem junto.` : ""),
       confirmar: "Remover", destrutivo: true });
     if (!ok) return;
     gravarObras(obras.filter(o => o.id !== obraId), n ? { lancamentos: volta.lancamentos } : undefined);
@@ -65832,7 +65834,7 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
             return (
               <div key={obra.id}
                 onClick={() => { setObraSelecionada(obra); setView("detalheObra"); }}
-                style={{ background: "#fff", border: "1px solid rgba(38,36,33,0.14)", borderRadius: 16, padding: "14px 16px", display: "flex", alignItems: "center", gap: 14, cursor: "pointer", transition: "border-color 0.15s, box-shadow 0.15s" }}
+                style={{ background: "#fff", border: "1px solid rgba(38,36,33,0.14)", borderRadius: 16, padding: "14px 16px", display: "flex", alignItems: "center", gap: isMobile ? 10 : 14, flexWrap: isMobile ? "wrap" : "nowrap", cursor: "pointer", transition: "border-color 0.15s, box-shadow 0.15s" }}
                 onMouseEnter={e => { e.currentTarget.style.borderColor = AZUL_VK; e.currentTarget.style.boxShadow = "0 0 0 3px rgba(4,116,244,0.12)"; }}
                 onMouseLeave={e => { e.currentTarget.style.borderColor = "rgba(38,36,33,0.14)"; e.currentTarget.style.boxShadow = "none"; }}>
                 <div style={{ width: 40, height: 40, borderRadius: 14, background: "#f3f4f6", color: "#111827", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, fontWeight: 700, flexShrink: 0 }}>{iniciaisObra(obra.nome)}</div>
@@ -65840,11 +65842,16 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
                   <div style={{ fontSize: 14, fontWeight: 600, color: "#111827" }}>{obra.nome}</div>
                   <div style={{ fontSize: 12, color: "#4b5563" }}>{apoioObra(obra)}</div>
                 </div>
-                <div style={{ display: "flex", gap: 6, alignItems: "center" }} onClick={e => e.stopPropagation()}>
+                {/* no celular, as ações descem para uma linha própria */}
+                <div style={{ display: "flex", gap: 6, alignItems: "center", ...(isMobile ? { width: "100%", paddingLeft: 50 } : {}) }} onClick={e => e.stopPropagation()}>
                   <span style={{ fontSize: 12, color: "#111827", fontWeight: 600 }}>{sts.label}</span>
                   {perm.podeGerenciarObra && (
                     <button onClick={() => editarObra(obra)}
                       style={{ fontSize: 12, color: "#4b5563", background: "none", border: "1.5px solid rgba(38,36,33,0.16)", borderRadius: 6, padding: "4px 10px", cursor: "pointer", fontFamily: "inherit" }}>Editar</button>
+                  )}
+                  {perm.podeGerenciarObra && (
+                    <button data-vk-obra-excluir={obra.id} onClick={() => deletarObra(obra.id)}
+                      style={{ fontSize: 12, color: "#dc2626", background: "none", border: "1.5px solid rgba(220,38,38,0.25)", borderRadius: 6, padding: "4px 10px", cursor: "pointer", fontFamily: "inherit" }}>Excluir</button>
                   )}
                 </div>
               </div>
@@ -75810,7 +75817,7 @@ function cpHojeIso() {
 // do contrato no orçamento (para reabrir igual); sem ele, só mostra.
 // montar/titulo/opcoesExtras: o mesmo painel (condições com a IA, versões,
 // PDF e Word) serve a outros contratos — o de gestão de obra, por exemplo
-function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile, iniciarAlteracao, montar, titulo, opcoesExtras, avisos }) {
+function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile, iniciarAlteracao, montar, titulo, opcoesExtras, avisos, abrirAjustes }) {
   const cliente = ((data && data.clientes) || []).find((c) => c && c.id === (orc && orc.clienteId)) || null;
   const escritorio = (data && data.escritorio) || {};
   const [dataAss, setDataAss] = useState(() => cpTexto(orc && orc.contrato && orc.contrato.data) || cpHojeIso());
@@ -75831,7 +75838,7 @@ function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile, inici
   const versionadoRef = useRef(false);
   const [verVersao, setVerVersao] = useState(0);   // 0 = a atual
   const [editando, setEditando] = useState(null);  // { id, texto }
-  const [painel, setPainel] = useState(() => !!iniciarAlteracao);
+  const [painel, setPainel] = useState(() => !!iniciarAlteracao || !!abrirAjustes);
   // conversa com a IA: [{ autor: "voce", texto } | { autor: "ia", mensagem, observacoes, propostas } | { autor: "ia", erro }]
   const [conversa, setConversa] = useState([]);
   const [entrada, setEntrada] = useState("");
@@ -75887,6 +75894,30 @@ function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile, inici
       { autor: "ia", mensagem: `${r.n === 1 ? "1 mudança aplicada" : `${r.n} mudanças aplicadas`} no contrato${novaVersao ? ` — agora é a versão ${versaoAtual + 1}; a versão ${versaoAtual} ficou guardada` : ""}.`, incluido: true }]);
   };
 
+  // Assina, Data e Testemunhas gravam assim que mudam — sem marcar o
+  // contrato como gerado (isso continua sendo o PDF ou o Word)
+  const orcRef = useRef(orc); orcRef.current = orc;
+  const escolhasRef = useRef(null);
+  useEffect(() => {
+    const atual = { data: dataAss, assinante: cpTexto(assinante), testemunhas };
+    const antes = escolhasRef.current;
+    escolhasRef.current = atual;
+    if (!antes || typeof aoGuardar !== "function" || !orcRef.current) return;
+    if (antes.data === atual.data && antes.assinante === atual.assinante && antes.testemunhas === atual.testemunhas) return;
+    const o = orcRef.current;
+    aoGuardar({ ...o, contrato: { ...(o.contrato || {}), data: atual.data, assinante: atual.assinante || (o.contrato && o.contrato.assinante) || "", testemunhas: atual.testemunhas } });
+  }, [dataAss, assinante, testemunhas]);
+  // Fechar com sugestões da IA que ainda não entraram: pergunta antes
+  const fechar = async () => {
+    const pendentes = ultima ? ultima.propostas.filter((p) => p.incluir && (cpTexto(p.texto) || p.remover)) : [];
+    if (pendentes.length && typeof dialogo !== "undefined" && dialogo.confirmar) {
+      const sim = await dialogo.confirmar({ titulo: "Incluir os ajustes antes de fechar?",
+        mensagem: `A IA sugeriu ${pendentes.length === 1 ? "1 ajuste que ainda não entrou" : `${pendentes.length} ajustes que ainda não entraram`} no contrato.`,
+        confirmar: "Incluir e fechar", cancelar: "Fechar sem incluir" });
+      if (sim) incluir();
+    }
+    onClose();
+  };
   // trava a rolagem da página de trás
   useEffect(() => {
     const prev = document.body.style.overflow;
@@ -75943,7 +75974,7 @@ function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile, inici
             </div>
             <button type="button" data-vk-contrato-pdf="1" style={btnP} onClick={gerarPdf}>Gerar PDF</button>
             <button type="button" data-vk-contrato-word="1" style={btn} disabled={gerandoWord} onClick={gerarWord}>{gerandoWord ? "Gerando…" : "Word"}</button>
-            <button type="button" data-vk-contrato-fechar="1" style={btn} onClick={onClose}>Fechar</button>
+            <button type="button" data-vk-contrato-fechar="1" style={btn} onClick={fechar}>Fechar</button>
           </div>
           <div data-vk-contrato-opcoes="1" style={{ display: "flex", alignItems: "center", gap: isMobile ? 10 : 16, flexWrap: "wrap", marginTop: 8, fontSize: 12, color: "#4b5563" }}>
             {assinantes.length > 0 && (
@@ -75989,7 +76020,7 @@ function ModalContratoDoProjeto({ orc, data, onClose, aoGuardar, isMobile, inici
             {!antiga && (iaOk || condicoes.length > 0) && (
               <button type="button" data-vk-contrato-condicoes-abrir="1" onClick={() => setPainel((x) => !x)}
                 style={{ background: "none", border: "none", padding: 0, color: "#0474f4", fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>
-                {painel ? "Fechar condições" : `Condições${condicoes.length ? ` (${condicoes.length})` : ""}`}</button>
+                {painel ? "Fechar ajustes" : `Ajustar com a IA${condicoes.length ? ` (${condicoes.length})` : ""}`}</button>
             )}
           </div>
           {antiga && (
@@ -76180,7 +76211,7 @@ function ModalContratoDeGestao({ contrato, obra, data, aoGravarContrato, onClose
     <div data-vk-gestao-sem-valor="1" style={{ fontSize: 12, color: "#b45309", marginTop: 8 }}>Informe o valor da gestão e o número de parcelas: o contrato sai com eles na cláusula de pagamento.</div>
   ) : null;
   return (
-    <ModalContratoDoProjeto orc={orc} data={data} isMobile={isMobile} onClose={onClose} titulo="Contrato de gestão de obra"
+    <ModalContratoDoProjeto orc={orc} data={data} isMobile={isMobile} onClose={onClose} titulo="Contrato de gestão de obra" abrirAjustes={!(contrato.condicoes || []).length}
       montar={montar} opcoesExtras={opcoes} avisos={avisos}
       aoGuardar={(o) => gravar(cgDoRegistro(ctRef.current, o && o.contrato))} />
   );
@@ -83023,6 +83054,8 @@ const SP_ABAS = [
   { k: "orcamento", rotulo: "Orçamento" },
   { k: "imoveis", rotulo: "Imóveis" },
   { k: "contrato", rotulo: "Contrato" },
+  // os desenhos do Projetar ligados a este serviço (teste-projeto.jsx)
+  { k: "desenho", rotulo: "Desenho" },
 ];
 
 // ── Módulo do serviço: parte pura ──────────────────────────────
@@ -83082,6 +83115,8 @@ function ServicoDoProjeto({ orc, cliente, data, save, isMobile, onVoltar, onAbri
     || ((docAtual && docAtual.itens) || []).some((i) => i && (i.servico || i.modelo))
     || (typeof dcModeloSugerido === "function" && typeof dcTextosDoServico === "function" && dcModeloSugerido(dcTextosDoServico(orc))));
   const temEspaco = typeof EspacoDosImoveis === "function" || typeof DocumentacaoDoServico === "function";
+  // o Projetar só aparece para a empresa piloto (TpProjetosDoCliente devolve nada nas outras)
+  const temDesenho = typeof TpProjetosDoCliente === "function" && typeof tpEmpresaAtual === "function" && typeof TP_EMPRESA_PILOTO !== "undefined" && tpEmpresaAtual() === TP_EMPRESA_PILOTO;
   const ct = orc.contrato || null;
   const esc = (data && data.escritorio) || {};
   const quemAssina = ct && typeof assinanteDoEscritorio === "function" ? assinanteDoEscritorio(esc, ct.assinante) : null;
@@ -83135,7 +83170,7 @@ function ServicoDoProjeto({ orc, cliente, data, save, isMobile, onVoltar, onAbri
 
         {/* abas do serviço (novas partes entram em SP_ABAS) */}
         <div role="tablist" style={{ display: "flex", gap: 6, borderBottom: "1px solid #e5e7eb", overflowX: "auto" }}>
-          {SP_ABAS.filter((a) => a.k !== "imoveis" || temEspaco).map((a) => (
+          {SP_ABAS.filter((a) => (a.k !== "imoveis" || temEspaco) && (a.k !== "desenho" || temDesenho)).map((a) => (
             <button key={a.k} role="tab" aria-selected={aba === a.k} data-vk-servico-aba={a.k} onClick={() => setAba(a.k)}
               style={{ background: "none", border: "none", borderBottom: `2px solid ${aba === a.k ? azul : "transparent"}`, color: aba === a.k ? azul : "#4b5563",
                 fontWeight: aba === a.k ? 700 : 500, fontSize: isMobile ? 13 : 13.5, padding: isMobile ? "8px 8px" : "8px 12px", cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap", marginBottom: -1 }}>
@@ -83210,6 +83245,10 @@ function ServicoDoProjeto({ orc, cliente, data, save, isMobile, onVoltar, onAbri
           <button type="button" data-vk-servico-detalhado="1" onClick={() => { if (detalhado) setVersaoEspaco((v) => v + 1); setDetalhado((v) => !v); }}
             style={{ background: "none", border: "none", padding: 0, color: "#6b7280", fontSize: 12, cursor: "pointer", fontFamily: "inherit", textDecoration: "underline", justifySelf: "start" }}>
             {detalhado ? "Voltar ao espaço simplificado" : "Abrir checklist e ficha completos"}</button>
+        )}
+
+        {aba === "desenho" && temDesenho && cliente && (
+          <div data-vk-servico-desenho="1"><TpProjetosDoCliente key={orc.id} cliente={cliente} data={data} save={save} servico={orc} /></div>
         )}
 
         {aba === "contrato" && (
@@ -110226,6 +110265,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   const [ancora, setAncora] = useState(null);          // { ret: p } ou { arcoIni: p, arcoFim: p }
   const [obraId, setObraId] = useState(projeto.obraId || null);
   const [sincronizar, setSincronizar] = useState(projeto.sincronizar !== false);
+  const [servicoId, setServicoId] = useState(projeto.servicoId || null);
   const [ultimaSinc, setUltimaSinc] = useState(null);
   const [painelObra, setPainelObra] = useState(null); // null, confirmar ou feito
   const [confirmarPav, setConfirmarPav] = useState(null);
@@ -110277,14 +110317,14 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     if (primeiraVez.current) { primeiraVez.current = false; return; }
     const lista = [...pavimentos].sort((a, b) => a.nivel - b.nivel).map((p) => ({ ...p, ...(p.id === pavAtivo ? { paredes, areas } : (dadosPav[p.id] || { paredes: [], areas: [] })) }));
     const terreo = lista[0] || { paredes, areas };
-    const dados = { ...projeto, obraId, sincronizar, paredes: terreo.paredes, areas: terreo.areas, escala, atualizadoEm: new Date().toISOString() };
+    const dados = { ...projeto, obraId, servicoId, sincronizar, paredes: terreo.paredes, areas: terreo.areas, escala, atualizadoEm: new Date().toISOString() };
     if (lista.length > 1) dados.pavimentos = lista; else delete dados.pavimentos;
     if (cortes.length) dados.cortes = cortes; else delete dados.cortes;
     if (estrutura.ativa) dados.estrutura = estrutura; else delete dados.estrutura;
     gravarPendente.current = () => { gravarPendente.current = null; onAlterar(dados); };
     const t = setTimeout(() => gravarPendente.current && gravarPendente.current(), 400);
     return () => clearTimeout(t);
-  }, [paredes, areas, obraId, sincronizar, escala, pavimentos, dadosPav, pavAtivo, cortes, estrutura]);
+  }, [paredes, areas, obraId, servicoId, sincronizar, escala, pavimentos, dadosPav, pavAtivo, cortes, estrutura]);
   useEffect(() => {
     const sair = () => gravarPendente.current && gravarPendente.current();
     window.addEventListener("beforeunload", sair);
@@ -110824,7 +110864,15 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   };
   const geoTelhado = (a) => tpTelhadoGeo({ ...a, cota: apoioTelhado(a) });
   // Obra ligada a este projeto (criada pelo botão "Orçamento de obra")
-  const obraLigada = obraId && data && Array.isArray(data.obras) ? data.obras.find((o) => o.id === obraId) : null;
+  // a obra só segue este desenho se apontar para ele (ou para nenhum): se outro
+  // desenho foi ligado a ela depois, este deixa de mexer nela
+  const obraLigada = (() => { const o = obraId && data && Array.isArray(data.obras) ? data.obras.find((x) => x.id === obraId) : null; return o && (!o.projetoDesenhoId || o.projetoDesenhoId === projeto.id) ? o : null; })();
+  const ligarObra = (novaId) => {
+    if (!data || !save) return;
+    save(tpLigarObraEmData(data, projeto.id, novaId, obraId));
+    setObraId(novaId || null);
+    avisar(novaId ? `Ligado à obra "${((data.obras || []).find((o) => o.id === novaId) || {}).nome || ""}".` : "Desligado da obra.");
+  };
   const podeOrcar = !!(data && save && projeto.clienteId && typeof gerarOrcamentoObra === "function");
   // Sincronização: com a obra ligada, os campos do orçamento de obra que o
   // desenho gera (paredes, área, laje, telhado) são gravados sozinhos, 1,5 s
@@ -115482,6 +115530,13 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
           </div>
         );
       })()}
+      {obraAberta && data && save && projeto.clienteId && (
+        <div style={{ marginTop: 12, padding: 8, border: "1px solid #e5e7eb", borderRadius: 8, background: "#fff" }}>
+          <div style={{ fontSize: 12.5, fontWeight: 600, color: "#111827", marginBottom: 6 }}>Ligado a</div>
+          <TpVinculos compacto data={data} clienteId={projeto.clienteId} projetoId={projeto.id} obra={obraLigada ? obraLigada.id : null} servico={servicoId}
+            onObra={ligarObra} onServico={(id) => { setServicoId(id); avisar(id ? `Ligado ao serviço ${id}.` : "Desligado do serviço."); }} />
+        </div>
+      )}
       {podeOrcar && obraAberta && (
         <div style={{ marginTop: 12, padding: 8, border: "1px solid #e5e7eb", borderRadius: 8, background: "#fff" }}>
           <button style={{ ...btn, width: "100%", minHeight: 32, fontSize: 12.5, marginTop: 0, background: "#111827", borderColor: "#111827", color: "#fff" }} onClick={() => setPainelObra("confirmar")}>
@@ -116239,6 +116294,68 @@ function TpEstadoServidor() {
   );
 }
 
+// ---------- ligar o desenho a uma obra e a um serviço do cliente ----------
+// obra: data.obras (o desenho preenche os campos da obra; a obra aponta de
+// volta em projetoDesenhoId). Serviço: orçamento de projeto do cliente
+// (data.orcamentosProjeto; o ganho é o "serviço" com página própria).
+function tpObrasDoCliente(data, clienteId) { return ((data && data.obras) || []).filter((o) => o && o.clienteId === clienteId && o.ativo !== false); }
+function tpServicosDoCliente(data, clienteId) {
+  const st = { ganho: 0, aberto: 1, rascunho: 2 };
+  return ((data && data.orcamentosProjeto) || []).filter((o) => o && o.clienteId === clienteId && o.status !== "perdido")
+    .sort((a, b) => (st[a.status] ?? 3) - (st[b.status] ?? 3));
+}
+function tpRotuloServico(o) {
+  if (!o) return "";
+  const t = typeof spTituloDoServico === "function" ? spTituloDoServico(o) : [o.tipo || "Projeto", o.subtipo].filter(Boolean).join(" — ");
+  const st = { ganho: "ganho", aberto: "em aberto", rascunho: "rascunho" }[o.status] || o.status || "";
+  return `${o.id} · ${t}${o.referencia && o.referencia !== "(sem referência)" ? ` · ${o.referencia}` : ""}${st ? ` (${st})` : ""}`;
+}
+// data com a obra nova apontando para o desenho e a antiga solta dele
+function tpLigarObraEmData(data, projetoId, obraNova, obraAntiga) {
+  return { ...data, obras: ((data && data.obras) || []).map((o) => {
+    if (obraNova && o.id === obraNova) return { ...o, projetoDesenhoId: projetoId };
+    if (obraAntiga && o.id === obraAntiga && o.projetoDesenhoId === projetoId) { const { projetoDesenhoId, ...r } = o; return r; }
+    return o;
+  }) };
+}
+// os dois campos (obra e serviço); comNova: oferece "Criar uma obra nova"
+function TpVinculos({ data, clienteId, projetoId, obra, servico, onObra, onServico, comNova, compacto }) {
+  const obras = tpObrasDoCliente(data, clienteId), servs = tpServicosDoCliente(data, clienteId);
+  const lbl = { display: "block", fontSize: compacto ? 12 : 12, fontWeight: 600, color: "#374151", marginBottom: 4 };
+  const sel = { width: "100%", boxSizing: "border-box", padding: compacto ? "6px 8px" : "9px 10px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: compacto ? 13 : 14, background: "#fff", fontFamily: "inherit" };
+  const obraSel = obras.find((o) => o.id === obra), deOutro = obraSel && obraSel.projetoDesenhoId && obraSel.projetoDesenhoId !== projetoId;
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: compacto ? 8 : 12 }}>
+      <div>
+        <label style={lbl} htmlFor={`tp-vinc-obra${compacto ? "-e" : ""}`}>Obra</label>
+        <select id={`tp-vinc-obra${compacto ? "-e" : ""}`} style={sel} value={obra || ""} disabled={!clienteId} onChange={(e) => onObra(e.target.value || null)}>
+          <option value="">Não ligar a uma obra</option>
+          {comNova && <option value="nova">Criar uma obra nova</option>}
+          {obras.map((o) => <option key={o.id} value={o.id}>{o.nome || o.id}{o.projetoDesenhoId && o.projetoDesenhoId !== projetoId ? " (já tem desenho)" : ""}</option>)}
+        </select>
+        {obra && obra !== "nova" && (
+          <div style={{ fontSize: 11.5, color: deOutro ? "#b45309" : "#6b7280", marginTop: 4, lineHeight: 1.4 }}>
+            {deOutro ? "Esta obra já recebe outro desenho: ao ligar, ela passa a vir deste. " : ""}O desenho preenche na obra paredes, área, laje, telhado, cômodos e esquadrias (os outros dados da obra ficam como estão).
+          </div>
+        )}
+      </div>
+      <div>
+        <label style={lbl} htmlFor={`tp-vinc-serv${compacto ? "-e" : ""}`}>Serviço / projeto</label>
+        <select id={`tp-vinc-serv${compacto ? "-e" : ""}`} style={sel} value={servico || ""} disabled={!clienteId} onChange={(e) => onServico(e.target.value || null)}>
+          <option value="">Não ligar a um serviço</option>
+          {servs.map((o) => <option key={o.id} value={o.id}>{tpRotuloServico(o)}</option>)}
+        </select>
+        {!servs.length && clienteId && <div style={{ fontSize: 11.5, color: "#9ca3af", marginTop: 4 }}>O cliente não tem serviço ou orçamento de projeto.</div>}
+      </div>
+    </div>
+  );
+}
+// rótulo curto dos vínculos, para as listas
+function tpTextoVinculos(p, data) {
+  const ob = p.obraId ? ((data && data.obras) || []).find((o) => o.id === p.obraId) : null, sv = p.servicoId ? ((data && data.orcamentosProjeto) || []).find((o) => o.id === p.servicoId) : null;
+  return [ob ? `obra ${ob.nome || ""}`.trim() : null, sv ? sv.id : null].filter(Boolean).join(" · ");
+}
+
 // ---------- importar IFC (ifc-import.jsx) ----------
 // o resultado do leitor vira o desenho do projeto: térreo em paredes/areas,
 // os outros em pavimentos; os IfcSpace viram ambientes (contorno detectado
@@ -116327,11 +116444,11 @@ function TesteProjeto({ data, usuario, save }) {
     const nome = String(novo.nome || "").trim();
     if (!nome || !novo.clienteId) return;
     const agora = new Date().toISOString();
-    const p = { id: "tp_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), nome, clienteId: novo.clienteId, paredes: [], criadoEm: agora, atualizadoEm: agora, ...(novo.ifc ? tpProjetoDoIfc(novo.ifc) : {}) };
-    if (novo.criarObra !== false && data && save) {
+    const p = { id: "tp_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), nome, clienteId: novo.clienteId, paredes: [], criadoEm: agora, atualizadoEm: agora, ...(novo.ifc ? tpProjetoDoIfc(novo.ifc) : {}), ...(novo.servico ? { servicoId: novo.servico } : {}) };
+    if (novo.obra === "nova" && data && save) {
       const obra = tpObraDoProjeto(p); p.obraId = obra.id;
       save({ ...data, obras: [...(data.obras || []), obra] });
-    }
+    } else if (novo.obra && data && save) { p.obraId = novo.obra; save(tpLigarObraEmData(data, p.id, novo.obra, null)); }
     // base = o que está gravado agora, não a lista lida ao abrir a tela: outra
     // aba pode ter desenhado nesse meio-tempo (igual a TpProjetosDoCliente)
     setProjetos(tpSalvarProjeto(empresaId, p, 0));
@@ -116359,7 +116476,7 @@ function TesteProjeto({ data, usuario, save }) {
           <div style={{ fontSize: 13, color: "#6b7280", marginTop: 2 }}>Projetos desenhados no VICKE. Fase de teste.</div>
           <TpEstadoServidor />
         </div>
-        <button style={btnAzul} onClick={() => setNovo({ nome: "", clienteId: "", criarObra: true })}>+ Novo projeto</button>
+        <button style={btnAzul} onClick={() => setNovo({ nome: "", clienteId: "", obra: "nova", servico: null })}>+ Novo projeto</button>
       </div>
 
       {projetos.length > 0 && (
@@ -116370,7 +116487,7 @@ function TesteProjeto({ data, usuario, save }) {
         <div style={{ background: "#fff", border: "1px dashed #d1d5db", borderRadius: 12, padding: "36px 20px", textAlign: "center" }}>
           <div style={{ fontSize: 15, fontWeight: 600, color: "#111827" }}>Nenhum projeto ainda</div>
           <div style={{ fontSize: 13, color: "#6b7280", margin: "6px 0 14px" }}>Crie um projeto, escolha o cliente e comece a traçar as paredes.</div>
-          <button style={btnAzul} onClick={() => setNovo({ nome: "", clienteId: "", criarObra: true })}>+ Novo projeto</button>
+          <button style={btnAzul} onClick={() => setNovo({ nome: "", clienteId: "", obra: "nova", servico: null })}>+ Novo projeto</button>
         </div>
       ) : (
         <div style={{ background: "#fff", border: "1px solid #e5e7eb", borderRadius: 12, overflow: "hidden" }}>
@@ -116379,7 +116496,7 @@ function TesteProjeto({ data, usuario, save }) {
               <button onClick={() => setAbertoId(p.id)} style={{ flex: 1, minWidth: 0, textAlign: "left", background: "none", border: "none", padding: 0, cursor: "pointer" }}>
                 <div style={{ fontSize: 15, fontWeight: 600, color: "#111827", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.nome}</div>
                 <div style={{ fontSize: 12, color: "#6b7280", marginTop: 2 }}>
-                  {nomeCliente(p.clienteId) || "Cliente não encontrado"} · {(p.paredes || []).length} parede{(p.paredes || []).length === 1 ? "" : "s"} · {dataBR(p.atualizadoEm)}
+                  {nomeCliente(p.clienteId) || "Cliente não encontrado"} · {(p.paredes || []).length} parede{(p.paredes || []).length === 1 ? "" : "s"} · {dataBR(p.atualizadoEm)}{tpTextoVinculos(p, data) ? ` · ${tpTextoVinculos(p, data)}` : ""}
                 </div>
               </button>
               <button style={{ ...btn, padding: "6px 10px", minHeight: 32, fontSize: 13 }} onClick={() => setAbertoId(p.id)}>Abrir</button>
@@ -116401,17 +116518,16 @@ function TesteProjeto({ data, usuario, save }) {
               </div>
               <div>
                 <label style={lbl} htmlFor="tp-novo-cliente">Cliente</label>
-                <select id="tp-novo-cliente" style={inp} value={novo.clienteId} onChange={(e) => setNovo({ ...novo, clienteId: e.target.value })}>
+                <select id="tp-novo-cliente" style={inp} value={novo.clienteId} onChange={(e) => setNovo({ ...novo, clienteId: e.target.value, obra: tpObrasDoCliente(data, e.target.value).length ? "" : "nova", servico: null })}>
                   <option value="">Escolha o cliente</option>
                   {clientes.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
                 </select>
                 {clientes.length === 0 && <div style={{ fontSize: 12, color: "#6b7280", marginTop: 4 }}>Nenhum cliente cadastrado. Cadastre em Clientes primeiro.</div>}
               </div>
               <TpCampoIfc res={novo.ifc} onLido={(r, nomeArq) => setNovo((n) => ({ ...n, ifc: r || null, nome: r && !String(n.nome || "").trim() && nomeArq ? nomeArq : n.nome }))} />
-              <label style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13, color: "#374151", cursor: "pointer", lineHeight: 1.4 }}>
-                <input type="checkbox" id="tp-novo-obra" checked={novo.criarObra !== false} onChange={(e) => setNovo({ ...novo, criarObra: e.target.checked })} style={{ marginTop: 2 }} />
-                <span>Criar também a obra <strong>{String(novo.nome || "").trim() || "com o nome do projeto"}</strong> nas Obras do cliente, para o orçamento de obra</span>
-              </label>
+              <TpVinculos comNova data={data} clienteId={novo.clienteId} projetoId={null} obra={novo.obra} servico={novo.servico}
+                onObra={(v) => setNovo((n) => ({ ...n, obra: v }))} onServico={(v) => setNovo((n) => ({ ...n, servico: v }))} />
+              {novo.obra === "nova" && <div style={{ fontSize: 12, color: "#6b7280", marginTop: -6 }}>A obra <strong>{String(novo.nome || "").trim() || "com o nome do projeto"}</strong> é criada nas Obras do cliente, para o orçamento de obra.</div>}
             </div>
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 18 }}>
               <button style={btn} onClick={() => setNovo(null)}>Cancelar</button>
@@ -116448,19 +116564,24 @@ function tpEmpresaAtual() {
   try { return (JSON.parse(localStorage.getItem("vicke-user") || "{}") || {}).empresa_id || ""; } catch { return ""; }
 }
 
-function TpProjetosDoCliente({ cliente, data, save }) {
+// servico: dentro da página do serviço, só os desenhos ligados a ele (e o novo já nasce ligado)
+function TpProjetosDoCliente({ cliente, data, save, servico }) {
   const empresaId = tpEmpresaAtual();
   const [todos, setTodos] = useState(() => tpLer(empresaId));
   const [abertoId, setAbertoId] = useState(null);
   const [novoNome, setNovoNome] = useState(null);  // string enquanto a janela está aberta
-  const [criarObra, setCriarObra] = useState(true);
+  const [obraNovo, setObraNovo] = useState("nova");
+  const [servNovo, setServNovo] = useState(null);
+  const [ligandoExistente, setLigandoExistente] = useState(false);
   const [ifcNovo, setIfcNovo] = useState(null); // resultado do IFC escolhido na janela de novo projeto
   const [excluir, setExcluir] = useState(null);
   useEffect(() => { if (empresaId !== TP_EMPRESA_PILOTO) return; let vivo = true; tpSincronizar(empresaId).then((l) => { if (vivo) setTodos(l); }); return () => { vivo = false; }; }, [empresaId]);
   if (empresaId !== TP_EMPRESA_PILOTO || !cliente) return null;
 
-  const meus = todos.filter((p) => p.clienteId === cliente.id);
+  const doCliente = todos.filter((p) => p.clienteId === cliente.id);
+  const meus = servico ? doCliente.filter((p) => p.servicoId === servico.id) : doCliente;
   const aberto = meus.find((p) => p.id === abertoId);
+  const abrirNovo = () => { setNovoNome(""); setObraNovo(tpObrasDoCliente(data, cliente.id).length ? "" : "nova"); setServNovo(servico ? servico.id : null); };
 
   const btn = { padding: "8px 14px", borderRadius: 8, border: "1px solid #d1d5db", background: "#fff", color: "#111827", fontSize: 14, fontWeight: 500, cursor: "pointer", minHeight: 38, fontFamily: "inherit" };
   const btnAzul = { ...btn, background: TP_AZUL, borderColor: TP_AZUL, color: "#fff" };
@@ -116479,11 +116600,11 @@ function TpProjetosDoCliente({ cliente, data, save }) {
   const criar = () => {
     const nome = String(novoNome || "").trim(); if (!nome) return;
     const agora = new Date().toISOString();
-    const p = { id: "tp_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), nome, clienteId: cliente.id, paredes: [], criadoEm: agora, atualizadoEm: agora, ...(ifcNovo ? tpProjetoDoIfc(ifcNovo) : {}) };
-    if (criarObra && data && save) {
+    const p = { id: "tp_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), nome, clienteId: cliente.id, paredes: [], criadoEm: agora, atualizadoEm: agora, ...(ifcNovo ? tpProjetoDoIfc(ifcNovo) : {}), ...(servNovo ? { servicoId: servNovo } : {}) };
+    if (obraNovo === "nova" && data && save) {
       const obra = tpObraDoProjeto(p); p.obraId = obra.id;
       save({ ...data, obras: [...(data.obras || []), obra] });
-    }
+    } else if (obraNovo && data && save) { p.obraId = obraNovo; save(tpLigarObraEmData(data, p.id, obraNovo, null)); }
     setTodos(tpSalvarProjeto(empresaId, p, 0));
     setNovoNome(null); setIfcNovo(null); setAbertoId(p.id);
   };
@@ -116492,16 +116613,29 @@ function TpProjetosDoCliente({ cliente, data, save }) {
     <div style={{ marginTop: 20, background: "#fff", border: "1.5px solid rgba(38,36,33,0.16)", borderRadius: 16, padding: 16 }}>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", justifyContent: "space-between", marginBottom: meus.length ? 10 : 0 }}>
         <div>
-          <div style={{ fontSize: 15, fontWeight: 700, color: "#111827" }}>Projetos desenhados <span style={{ fontSize: 11, fontWeight: 600, color: TP_AZUL, background: "#eef5ff", borderRadius: 999, padding: "2px 8px", marginLeft: 6 }}>teste</span></div>
+          <div style={{ fontSize: 15, fontWeight: 700, color: "#111827" }}>{servico ? "Desenhos deste serviço" : "Projetos desenhados"} <span style={{ fontSize: 11, fontWeight: 600, color: TP_AZUL, background: "#eef5ff", borderRadius: 999, padding: "2px 8px", marginLeft: 6 }}>teste</span></div>
           <div style={{ fontSize: 12, color: "#6b7280", marginTop: 2 }}>{meus.length ? `${meus.length} projeto${meus.length === 1 ? "" : "s"}` : "Nenhum desenho para este cliente ainda."}</div>
         </div>
-        <button style={btnAzul} onClick={() => setNovoNome("")}>+ Novo projeto</button>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          {servico && doCliente.some((p) => p.servicoId !== servico.id) && <button style={btn} onClick={() => setLigandoExistente(true)}>Ligar desenho existente</button>}
+          <button style={btnAzul} onClick={abrirNovo}>+ Novo projeto</button>
+        </div>
       </div>
+      {ligandoExistente && servico && (
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", margin: "4px 0 10px" }}>
+          <select aria-label="Desenho do cliente" defaultValue="" style={{ flex: "1 1 220px", padding: "8px 10px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 14, background: "#fff", fontFamily: "inherit" }}
+            onChange={(e) => { const p = doCliente.find((x) => x.id === e.target.value); if (!p) return; setTodos(tpSalvarProjeto(empresaId, { ...p, servicoId: servico.id })); setLigandoExistente(false); }}>
+            <option value="" disabled>Escolha o desenho</option>
+            {doCliente.filter((p) => p.servicoId !== servico.id).map((p) => <option key={p.id} value={p.id}>{p.nome}{p.servicoId ? ` (hoje em ${p.servicoId})` : ""}</option>)}
+          </select>
+          <button style={btn} onClick={() => setLigandoExistente(false)}>Cancelar</button>
+        </div>
+      )}
       {meus.map((p, i) => (
         <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 0", borderTop: "1px solid #f0f2f5" }}>
           <button onClick={() => setAbertoId(p.id)} style={{ flex: 1, minWidth: 0, textAlign: "left", background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: "inherit" }}>
             <div style={{ fontSize: 14, fontWeight: 600, color: "#111827", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.nome}</div>
-            <div style={{ fontSize: 12, color: "#6b7280", marginTop: 2 }}>{(p.paredes || []).length} parede{(p.paredes || []).length === 1 ? "" : "s"} · {dataBR(p.atualizadoEm)}</div>
+            <div style={{ fontSize: 12, color: "#6b7280", marginTop: 2 }}>{(p.paredes || []).length} parede{(p.paredes || []).length === 1 ? "" : "s"} · {dataBR(p.atualizadoEm)}{tpTextoVinculos(p, data) ? ` · ${tpTextoVinculos(p, data)}` : ""}</div>
           </button>
           <button style={{ ...btn, padding: "6px 10px", minHeight: 32, fontSize: 13 }} onClick={() => setAbertoId(p.id)}>Abrir</button>
           <button style={{ ...btn, padding: "6px 10px", minHeight: 32, fontSize: 13, color: "#b91c1c" }} onClick={() => setExcluir(p)}>Excluir</button>
@@ -116518,10 +116652,10 @@ function TpProjetosDoCliente({ cliente, data, save }) {
               onKeyDown={(e) => { if (e.key === "Enter") criar(); }}
               style={{ width: "100%", boxSizing: "border-box", padding: "9px 10px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 14 }} />
             <div style={{ marginTop: 12 }}><TpCampoIfc res={ifcNovo} onLido={(r, nomeArq) => { setIfcNovo(r || null); if (r && !String(novoNome || "").trim() && nomeArq) setNovoNome(nomeArq); }} /></div>
-            <label style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13, color: "#374151", cursor: "pointer", lineHeight: 1.4, marginTop: 12 }}>
-              <input type="checkbox" id="tp-cli-obra" checked={criarObra} onChange={(e) => setCriarObra(e.target.checked)} style={{ marginTop: 2 }} />
-              <span>Criar também a obra <strong>{String(novoNome || "").trim() || "com o nome do projeto"}</strong> nas Obras deste cliente, para o orçamento de obra</span>
-            </label>
+            <div style={{ marginTop: 12 }}>
+              <TpVinculos comNova data={data} clienteId={cliente.id} projetoId={null} obra={obraNovo} servico={servNovo} onObra={setObraNovo} onServico={setServNovo} />
+              {obraNovo === "nova" && <div style={{ fontSize: 12, color: "#6b7280", marginTop: 6 }}>A obra <strong>{String(novoNome || "").trim() || "com o nome do projeto"}</strong> é criada nas Obras deste cliente, para o orçamento de obra.</div>}
+            </div>
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 18 }}>
               <button style={btn} onClick={() => { setNovoNome(null); setIfcNovo(null); }}>Cancelar</button>
               <button style={{ ...btnAzul, opacity: String(novoNome).trim() ? 1 : 0.5 }} disabled={!String(novoNome).trim()} onClick={criar}>Criar e projetar</button>
