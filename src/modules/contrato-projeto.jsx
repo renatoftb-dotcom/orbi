@@ -747,14 +747,19 @@ function ModalContratoDeGestao({ contrato, obra, data, aoGravarContrato, onClose
     return { ...c, ajustesVencimento: Object.keys(aj).length ? aj : undefined };
   };
   const num = (t) => { const n = Number(String(t || "").replace(/\./g, "").replace(",", ".")); return Number.isFinite(n) ? n : 0; };
-  const fecharValores = () => {
+  // forcar: grava mesmo sem mudança (o botão "Atualizar parcelas" refaz as contas)
+  const fecharValores = (forcar) => {
     const v = Math.round(num(valor) * 100) / 100, p = Math.max(0, Math.floor(num(parcelas))), d = Math.min(31, Math.max(0, Math.floor(num(dia))));
     const c = ctRef.current;
     setValor(v ? cpMoeda(v) : "");
-    if (v === (Number(c.valor) || 0) && p === (Number(c.parcelas) || 0) && d === (Number(c.diaVencimento) || 0)) return;
+    if (v === (Number(c.valor) || 0) && p === (Number(c.parcelas) || 0) && d === (Number(c.diaVencimento) || 0)) { if (forcar === true) gravar(c); return; }
     const novo = { ...c, valor: v || "", parcelas: p || "", diaVencimento: d || "" };
     gravar(d === (Number(c.diaVencimento) || 0) ? novo : semAjustes(novo));
   };
+  const [atualizadoAs, setAtualizadoAs] = useState("");
+  const atualizarParcelas = () => { fecharValores(true); setAtualizadoAs(new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })); };
+  const parcelasHoje = typeof contasDoContrato === "function" && Number(ct.valor) > 0 ? contasDoContrato({ ...ct, obraId: (obra && obra.id) || ct.obraId }) : [];
+  const dataBr = (iso) => String(iso || "").slice(0, 10).split("-").reverse().join("/");
   const primeiraData = typeof primeiraParcelaDoContrato === "function" ? primeiraParcelaDoContrato(ct) : (ct.primeiraParcelaEm || "");
   const orc = { id: ct.numeroContrato ? `Contrato ${ct.numeroContrato}` : "", clienteId: ct.clienteId, contrato: cgRegistro(ct) };
   const montar = (_o, { cliente, escritorio, dataAssinatura, assinante, testemunhas, condicoes }) => {
@@ -768,12 +773,12 @@ function ModalContratoDeGestao({ contrato, obra, data, aoGravarContrato, onClose
     <>
       <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
         <span>Valor R$</span>
-        <input data-vk-gestao-valor="1" inputMode="decimal" value={valor} placeholder="0,00" onChange={(e) => setValor(e.target.value.replace(/[^\d.,]/g, ""))} onBlur={fecharValores}
+        <input data-vk-gestao-valor="1" inputMode="decimal" value={valor} placeholder="0,00" onChange={(e) => setValor(e.target.value.replace(/[^\d.,]/g, ""))} onBlur={() => fecharValores()}
           onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} style={{ ...campo, width: 110 }} />
       </label>
       <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
         <span>Parcelas</span>
-        <input data-vk-gestao-parcelas="1" inputMode="numeric" value={parcelas} placeholder="0" onChange={(e) => setParcelas(e.target.value.replace(/\D/g, "").slice(0, 3))} onBlur={fecharValores}
+        <input data-vk-gestao-parcelas="1" inputMode="numeric" value={parcelas} placeholder="0" onChange={(e) => setParcelas(e.target.value.replace(/\D/g, "").slice(0, 3))} onBlur={() => fecharValores()}
           onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} style={{ ...campo, width: 56 }} />
       </label>
       <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -804,10 +809,18 @@ function ModalContratoDeGestao({ contrato, obra, data, aoGravarContrato, onClose
         </Selecao>
         </span>
         {ct.demaisVencem !== "30dias" && (
-          <input data-vk-gestao-dia="1" inputMode="numeric" value={dia} placeholder="5" aria-label="Dia do vencimento das demais" onChange={(e) => setDia(e.target.value.replace(/\D/g, "").slice(0, 2))} onBlur={fecharValores}
+          <input data-vk-gestao-dia="1" inputMode="numeric" value={dia} placeholder="5" aria-label="Dia do vencimento das demais" onChange={(e) => setDia(e.target.value.replace(/\D/g, "").slice(0, 2))} onBlur={() => fecharValores()}
             onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} style={{ ...campo, width: 48 }} />
         )}
       </label>
+      <div data-vk-gestao-parcelas-resumo="1" style={{ flexBasis: "100%", display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 12, color: "#4b5563" }}>
+        <button type="button" data-vk-gestao-atualizar="1" onClick={atualizarParcelas}
+          style={{ ...campo, background: "#fff", cursor: "pointer", fontWeight: 600, color: "#111827" }}>Atualizar parcelas</button>
+        {parcelasHoje.length > 0 && (
+          <span style={{ minWidth: 0 }}>{parcelasHoje.map((x) => `${dataBr(x.vencimento) || "sem data"} ${x.meio === "pix" ? "PIX" : x.meio === "boleto" ? "boleto" : ""}`.trim()).join(" · ")}</span>
+        )}
+        {atualizadoAs && <span data-vk-gestao-atualizado="1" style={{ color: "#047857" }}>Contas a pagar atualizadas às {atualizadoAs}</span>}
+      </div>
     </>
   );
   const avisos = !(Number(ct.valor) > 0) ? (
