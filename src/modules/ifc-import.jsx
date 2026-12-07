@@ -327,8 +327,10 @@ function tpLerIfc(txt, opcoes = {}) {
     const prox = usadosSt[k + 1], ws = paredesIfc.filter((w) => w.st === st), paredes = [];
     const nivel = r3(st.z - z00);
     for (const w of ws) {
-      const h = r3(Math.max(0.3, w.z1 - w.z0)), idCurva = w.curva ? "c" + w.id : null;
-      for (const tr of w.trechos) paredes.push({ a: P(tr.a), b: P(tr.b), t: r3(tr.t), h, ...(idCurva ? { curva: idCurva } : {}), _ifc: w.id, _z0: w.z0 });
+      // a parede do Revit costuma descer abaixo do piso (até o baldrame): no
+      // Projetar ela começa no piso do pavimento, e o peitoril conta dali
+      const base = Math.max(w.z0, st.z), h = r3(Math.max(0.3, w.z1 - base)), idCurva = w.curva ? "c" + w.id : null;
+      for (const tr of w.trechos) paredes.push({ a: P(tr.a), b: P(tr.b), t: r3(tr.t), h, ...(idCurva ? { curva: idCurva } : {}), _ifc: w.id, _z0: base });
     }
     // cantos que não se encontram (eixo curto ou longo de um lado): leva a
     // ponta até o cruzamento com o eixo da outra, se estiver perto
@@ -364,15 +366,20 @@ function tpLerIfc(txt, opcoes = {}) {
       const enums = (x) => (x ? x.a.filter((v) => v && v.e).map((v) => v.e).join(" ") : "");
       const opTipo = el ? `${enums(el)} ${enums(tipoEl)} ${tipoEl ? tipoEl.a[2] || "" : ""}` : "";
       const larg = r3(s1 - s0), alt = r3(zz1 - zz0), peit = r3(Math.max(0, zz0 - pw._z0));
+      // folhas pelo nome do tipo ("Correr 4 folhas", "Folha única", "2 folhas")
+      const txtEl = `${nomeEl} ${tipoEl ? tipoEl.a[2] || "" : ""}`, mf = txtEl.match(/(\d)\s*folhas?/i), folhas = mf ? +mf[1] : /folha\s+[uú]nica|single/i.test(txtEl) ? 1 : null;
       let tipo;
       if (!el) tipo = "vao";
-      else if (el.t === "IFCDOOR") tipo = IFC_DOOR_CORRER.test(opTipo + " " + nomeEl) ? "porta_correr" : IFC_DOOR_DUPLA.test(opTipo) || larg > 1.2 ? "porta_giro2" : "porta_giro";
-      else tipo = /MAXIM|BASCUL|AWNING|TOPHUNG/i.test(opTipo + " " + nomeEl) ? "maxim_ar" : /FIX/i.test(opTipo + " " + nomeEl) ? "fixo" : "janela_correr";
+      // portão (garagem, basculante, de correr de lote): o Projetar não tem esse tipo — entra como vão, com o nome
+      else if (el.t === "IFCDOOR" && /PORT[ÃA]O|GATE|GARAG/i.test(txtEl)) tipo = "vao";
+      else if (el.t === "IFCDOOR") tipo = IFC_DOOR_CORRER.test(opTipo + " " + txtEl) ? "porta_correr" : folhas === 1 || /PIVOT/i.test(txtEl) ? "porta_giro" : folhas === 2 || IFC_DOOR_DUPLA.test(opTipo) || larg > 1.2 ? "porta_giro2" : "porta_giro";
+      else tipo = /MAXIM|BASCUL|AWNING|TOPHUNG/i.test(opTipo + " " + txtEl) ? "maxim_ar" : /FIX/i.test(opTipo + " " + txtEl) ? "fixo" : "janela_correr";
+      const opcFolhas = { porta_correr: [2, 3, 4, 6], janela_correr: [2, 3, 4], maxim_ar: [1, 2, 3], fixo: [1, 2, 3] }[tipo];
       // para que lado a porta abre: eixo y local da porta em relação à normal da parede
       const Md = el ? m.placement(el.a[5]) : null; let lado = 1, mao = 1;
       if (Md && tipo.startsWith("porta_giro")) { const yd = [Md[1], -Md[4]]; lado = yd[0] * -uy + yd[1] * ux >= 0 ? 1 : -1; if (/LEFT/i.test(opTipo)) mao = -1; }
       const mat = tipo === "porta_giro" || tipo === "porta_giro2" ? "madeira" : tipo === "vao" ? null : "aluminio";
-      pw.ab = [...(pw.ab || []), { id: novoId(), tipo, x: r3((s0 + s1) / 2), larg, alt, peit, lado, mao, ...(mat ? { mat } : {}), ...(el && el.a[2] ? { nomeIfc: String(el.a[2]) } : {}) }];
+      pw.ab = [...(pw.ab || []), { id: novoId(), tipo, x: r3((s0 + s1) / 2), larg, alt, peit, lado, mao, ...(mat ? { mat } : {}), ...(opcFolhas && folhas && opcFolhas.includes(folhas) ? { folhas } : {}), ...(el && el.a[2] ? { nomeIfc: String(el.a[2]).replace(/:\d+$/, "") } : {}) }];
     }
     // pele de vidro: um vidro fixo do comprimento dela
     for (const w of ws.filter((x) => x.pele)) for (const pw of paredes.filter((p) => p._ifc === w.id)) { const L = Math.hypot(pw.b.x - pw.a.x, pw.b.y - pw.a.y); if (L < 0.3) continue; pw.ab = [...(pw.ab || []), { id: novoId(), tipo: "fixo", x: r3(L / 2), larg: r3(L - 0.02), alt: r3(Math.max(0.3, pw.h - 0.02)), peit: 0, lado: 1, mao: 1, mat: "aluminio", pele: true }]; }
