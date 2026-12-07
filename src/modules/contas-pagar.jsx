@@ -163,15 +163,26 @@ function diaAlvoContrato(c) {
   const a = /^\d{4}-\d{2}-(\d{2})/.exec(String(ancoraContrato(o)));
   return a ? Number(a[1]) : 0;
 }
+// Data do 1º pagamento quando o contrato a define (gestão de obra).
+function primeiraParcelaDoContrato(c) {
+  const o = c || {};
+  if (/^\d{4}-\d{2}-\d{2}/.test(String(o.primeiraParcelaEm || ""))) return String(o.primeiraParcelaEm).slice(0, 10);
+  return o.primeiraNaAssinatura && o.dataAssinatura && !o.primeiroVencimento ? String(o.dataAssinatura).slice(0, 10) : "";
+}
 // Vencimento da parcela i (1 = a primeira). Mensais caem sempre no MESMO dia
 // do mês — dia 31 continua 31 em março e maio, e só encolhe onde o calendário
 // não tem (fevereiro). As demais andam de tantos dias em tantos dias.
 function vencimentoDaParcela(c, i) {
-  // 1ª parcela na assinatura (o PIX do gerenciamento): ela vence no dia da
-  // assinatura e as demais seguem o calendário normal, a partir da seguinte
-  if (c && c.primeiraNaAssinatura && c.dataAssinatura && !c.primeiroVencimento) {
-    if (Math.floor(i) <= 1) return c.dataAssinatura;
-    return vencimentoDaParcela({ ...c, primeiraNaAssinatura: false }, i - 1);
+  // Gestão: a data do 1º pagamento escolhida no contrato (ou a da assinatura,
+  // no "PIX na assinatura" antigo). As demais vêm a cada 30 dias dela, ou
+  // todo dia X dos meses seguintes (sem dia, o mesmo dia da 1ª).
+  const pp = primeiraParcelaDoContrato(c);
+  if (pp) {
+    const k = Math.floor(i);
+    if (k <= 1) return pp;
+    if (c.demaisVencem === "30dias") return somarDias(pp, 30 * (k - 1));
+    const dia = Math.floor(Number(c.diaVencimento) || 0) || Number(pp.slice(8, 10));
+    return comDiaDoMes(somarMeses(pp.slice(0, 8) + "01", k - 1), dia);
   }
   const pv = primeiroVencimentoContrato(c);
   if (!pv) return "";
@@ -469,7 +480,7 @@ function contasDoContrato(contrato) {
     prestadorId: c.prestadorId || "",
     favorecido: c.nomeContratado || "",
     descricao: c.meioPrimeiraParcela === "pix" && rotuloMeio[meioDa(p.parcela || idx + 1)]
-      ? `${p.descricao} — ${meioDa(p.parcela || idx + 1) === "pix" ? (c.primeiraNaAssinatura && (p.parcela || idx + 1) === 1 ? "PIX na assinatura" : "PIX") : rotuloMeio[meioDa(p.parcela || idx + 1)]}`
+      ? `${p.descricao} — ${meioDa(p.parcela || idx + 1) === "pix" ? ((p.parcela || idx + 1) === 1 && c.dataAssinatura && primeiraParcelaDoContrato(c) === String(c.dataAssinatura).slice(0, 10) ? "PIX na assinatura" : "PIX") : rotuloMeio[meioDa(p.parcela || idx + 1)]}`
       : p.descricao,
     ...(meioDa(p.parcela || idx + 1) ? { meio: meioDa(p.parcela || idx + 1) } : {}),
     ...(meioDa(p.parcela || idx + 1) === "pix" && String(pixRecebe.chave || "").trim()

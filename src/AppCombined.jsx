@@ -36542,8 +36542,13 @@ function clausulasGerenciamento(c, ctx) {
   // semana dela); sem a data, contam do dia da semana escolhido
   const intervalo = (comData) => perGerId === "mensais" ? "no mesmo dia dos meses subsequentes"
     : `a cada ${numExtensoCtr(diasPer)} dias${!pagaEmDiaDaSemana(perGerId) ? "" : comData ? ", no mesmo dia da semana" : `, sempre às ${diaSemanaPlural(c)}`}`;
-  const quando = c.primeiraNaAssinatura && !c.primeiroVencimento && perGerId === "mensais"
-    ? `, vencendo a primeira na assinatura deste contrato e as demais ${dia ? `todo dia ${String(dia).padStart(2, "0")} dos meses subsequentes` : "no mesmo dia dos meses subsequentes"}`
+  // gestão: data do 1º pagamento definida; as demais a cada 30 dias ou todo dia X
+  const pp = typeof primeiraParcelaDoContrato === "function" ? primeiraParcelaDoContrato(c)
+    : /^\d{4}-\d{2}-\d{2}/.test(String(c.primeiraParcelaEm || "")) ? String(c.primeiraParcelaEm).slice(0, 10)
+    : c.primeiraNaAssinatura && c.dataAssinatura && !c.primeiroVencimento ? String(c.dataAssinatura).slice(0, 10) : "";
+  const naAssinatura = !!pp && !!c.dataAssinatura && pp === String(c.dataAssinatura).slice(0, 10);
+  const quando = pp
+    ? `, vencendo a primeira ${naAssinatura ? "na assinatura deste contrato" : `em ${fmtDataCtr(pp)}`} e as demais ${c.demaisVencem === "30dias" ? "a cada 30 (trinta) dias" : dia ? `todo dia ${String(dia).padStart(2, "0")} dos meses subsequentes` : "no mesmo dia dos meses subsequentes"}`
     : c.primeiroVencimento
     ? `, vencendo a primeira em ${fmtDataCtr(c.primeiroVencimento)} e as demais ${intervalo(true)}`
     : perGerId === "mensais"
@@ -36553,7 +36558,7 @@ function clausulasGerenciamento(c, ctx) {
   const pixRec = (c.pixRecebedor && String(c.pixRecebedor.chave || "").trim()) || "";
   const primeiraPix = c.meioPrimeiraParcela === "pix" && meio.id !== "pix";
   const comoPaga = primeiraPix
-    ? `A primeira parcela será paga por PIX${pixRec ? ` (chave ${pixRec})` : ""}${c.primeiraNaAssinatura ? " na assinatura deste contrato" : ""}, e as demais por ${meio.id === "boleto" ? "boleto bancário, enviado pela CONTRATADA com antecedência do vencimento" : meio.curto}`
+    ? `A primeira parcela será paga por PIX${pixRec ? ` (chave ${pixRec})` : ""}${naAssinatura ? " na assinatura deste contrato" : ""}, e as demais por ${meio.id === "boleto" ? "boleto bancário, enviado pela CONTRATADA com antecedência do vencimento" : meio.curto}`
     : `${meio.id === "boleto" ? "Os pagamentos serão feitos por boleto bancário" : `Os pagamentos serão feitos por ${meio.curto}`}`;
   const frasesPag = [];
   if (modo === "medicao") {
@@ -37350,15 +37355,26 @@ function diaAlvoContrato(c) {
   const a = /^\d{4}-\d{2}-(\d{2})/.exec(String(ancoraContrato(o)));
   return a ? Number(a[1]) : 0;
 }
+// Data do 1º pagamento quando o contrato a define (gestão de obra).
+function primeiraParcelaDoContrato(c) {
+  const o = c || {};
+  if (/^\d{4}-\d{2}-\d{2}/.test(String(o.primeiraParcelaEm || ""))) return String(o.primeiraParcelaEm).slice(0, 10);
+  return o.primeiraNaAssinatura && o.dataAssinatura && !o.primeiroVencimento ? String(o.dataAssinatura).slice(0, 10) : "";
+}
 // Vencimento da parcela i (1 = a primeira). Mensais caem sempre no MESMO dia
 // do mês — dia 31 continua 31 em março e maio, e só encolhe onde o calendário
 // não tem (fevereiro). As demais andam de tantos dias em tantos dias.
 function vencimentoDaParcela(c, i) {
-  // 1ª parcela na assinatura (o PIX do gerenciamento): ela vence no dia da
-  // assinatura e as demais seguem o calendário normal, a partir da seguinte
-  if (c && c.primeiraNaAssinatura && c.dataAssinatura && !c.primeiroVencimento) {
-    if (Math.floor(i) <= 1) return c.dataAssinatura;
-    return vencimentoDaParcela({ ...c, primeiraNaAssinatura: false }, i - 1);
+  // Gestão: a data do 1º pagamento escolhida no contrato (ou a da assinatura,
+  // no "PIX na assinatura" antigo). As demais vêm a cada 30 dias dela, ou
+  // todo dia X dos meses seguintes (sem dia, o mesmo dia da 1ª).
+  const pp = primeiraParcelaDoContrato(c);
+  if (pp) {
+    const k = Math.floor(i);
+    if (k <= 1) return pp;
+    if (c.demaisVencem === "30dias") return somarDias(pp, 30 * (k - 1));
+    const dia = Math.floor(Number(c.diaVencimento) || 0) || Number(pp.slice(8, 10));
+    return comDiaDoMes(somarMeses(pp.slice(0, 8) + "01", k - 1), dia);
   }
   const pv = primeiroVencimentoContrato(c);
   if (!pv) return "";
@@ -37656,7 +37672,7 @@ function contasDoContrato(contrato) {
     prestadorId: c.prestadorId || "",
     favorecido: c.nomeContratado || "",
     descricao: c.meioPrimeiraParcela === "pix" && rotuloMeio[meioDa(p.parcela || idx + 1)]
-      ? `${p.descricao} — ${meioDa(p.parcela || idx + 1) === "pix" ? (c.primeiraNaAssinatura && (p.parcela || idx + 1) === 1 ? "PIX na assinatura" : "PIX") : rotuloMeio[meioDa(p.parcela || idx + 1)]}`
+      ? `${p.descricao} — ${meioDa(p.parcela || idx + 1) === "pix" ? ((p.parcela || idx + 1) === 1 && c.dataAssinatura && primeiraParcelaDoContrato(c) === String(c.dataAssinatura).slice(0, 10) ? "PIX na assinatura" : "PIX") : rotuloMeio[meioDa(p.parcela || idx + 1)]}`
       : p.descricao,
     ...(meioDa(p.parcela || idx + 1) ? { meio: meioDa(p.parcela || idx + 1) } : {}),
     ...(meioDa(p.parcela || idx + 1) === "pix" && String(pixRecebe.chave || "").trim()
@@ -76447,14 +76463,22 @@ function ModalContratoDeGestao({ contrato, obra, data, aoGravarContrato, onClose
   const [dia, setDia] = useState(() => String(contrato.diaVencimento || ""));
   const ctRef = useRef(ct); ctRef.current = ct;
   const gravar = (novo) => { const salvo = aoGravarContrato(novo) || novo; setCt(salvo); return salvo; };
+  // mudou o calendário: as datas ajustadas à mão nas parcelas deste contrato saem
+  const semAjustes = (c) => {
+    const aj = { ...(c.ajustesVencimento || {}) };
+    for (const k of Object.keys(aj)) if (k.startsWith(`${c.id}:`)) delete aj[k];
+    return { ...c, ajustesVencimento: Object.keys(aj).length ? aj : undefined };
+  };
   const num = (t) => { const n = Number(String(t || "").replace(/\./g, "").replace(",", ".")); return Number.isFinite(n) ? n : 0; };
   const fecharValores = () => {
     const v = Math.round(num(valor) * 100) / 100, p = Math.max(0, Math.floor(num(parcelas))), d = Math.min(31, Math.max(0, Math.floor(num(dia))));
     const c = ctRef.current;
     setValor(v ? cpMoeda(v) : "");
     if (v === (Number(c.valor) || 0) && p === (Number(c.parcelas) || 0) && d === (Number(c.diaVencimento) || 0)) return;
-    gravar({ ...c, valor: v || "", parcelas: p || "", diaVencimento: d || "" });
+    const novo = { ...c, valor: v || "", parcelas: p || "", diaVencimento: d || "" };
+    gravar(d === (Number(c.diaVencimento) || 0) ? novo : semAjustes(novo));
   };
+  const primeiraData = typeof primeiraParcelaDoContrato === "function" ? primeiraParcelaDoContrato(ct) : (ct.primeiraParcelaEm || "");
   const orc = { id: ct.numeroContrato ? `Contrato ${ct.numeroContrato}` : "", clienteId: ct.clienteId, contrato: cgRegistro(ct) };
   const montar = (_o, { cliente, escritorio, dataAssinatura, assinante, testemunhas, condicoes }) => {
     const prest = typeof prestadorDoEscritorio === "function" ? prestadorDoEscritorio(escritorio, assinante) : null;
@@ -76478,24 +76502,34 @@ function ModalContratoDeGestao({ contrato, obra, data, aoGravarContrato, onClose
       <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
         <span>1ª parcela</span>
         <span data-vk-gestao-primeira="1" style={{ display: "inline-block", minWidth: 0 }}>
-        <Selecao value={ct.meioPrimeiraParcela === "pix" ? (ct.primeiraNaAssinatura ? "pixAssinatura" : "pix") : "igual"}
-          onChange={(e) => {
-            const v = e.target.value, c = ctRef.current;
-            // na assinatura, a data da 1ª é a da assinatura: um ajuste antigo dela sai
-            const aj = { ...(c.ajustesVencimento || {}) }; if (v === "pixAssinatura") delete aj[`${c.id}:1`];
-            gravar({ ...c, meioPrimeiraParcela: v === "igual" ? "" : "pix", primeiraNaAssinatura: v === "pixAssinatura", ajustesVencimento: Object.keys(aj).length ? aj : undefined });
-          }}
+        <Selecao value={ct.meioPrimeiraParcela === "pix" ? "pix" : "boleto"}
+          onChange={(e) => { const c = ctRef.current; gravar({ ...c, meioPrimeiraParcela: e.target.value === "pix" ? "pix" : "" }); }}
           style={{ ...campo, background: "#fff" }}>
-          <option value="pixAssinatura">PIX na assinatura</option>
-          <option value="pix">PIX no vencimento</option>
-          <option value="igual">Boleto, como as demais</option>
+          <option value="pix">PIX</option>
+          <option value="boleto">Boleto</option>
         </Selecao>
         </span>
       </label>
       <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
-        <span>{ct.meioPrimeiraParcela === "pix" && ct.primeiraNaAssinatura ? "Demais vencem dia" : "Vence dia"}</span>
-        <input data-vk-gestao-dia="1" inputMode="numeric" value={dia} placeholder="5" onChange={(e) => setDia(e.target.value.replace(/\D/g, "").slice(0, 2))} onBlur={fecharValores}
-          onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} style={{ ...campo, width: 48 }} />
+        <span>Vence em</span>
+        <input type="date" data-vk-gestao-primeira-data="1" value={primeiraData}
+          onChange={(e) => { const v = e.target.value, c = ctRef.current; gravar(semAjustes({ ...c, primeiraParcelaEm: v || "", primeiraNaAssinatura: false })); }}
+          style={{ ...campo, width: 140 }} />
+      </label>
+      <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <span>Demais</span>
+        <span data-vk-gestao-demais="1" style={{ display: "inline-block", minWidth: 0 }}>
+        <Selecao value={ct.demaisVencem === "30dias" ? "30dias" : "dia"}
+          onChange={(e) => { const c = ctRef.current; gravar(semAjustes({ ...c, demaisVencem: e.target.value === "30dias" ? "30dias" : "" })); }}
+          style={{ ...campo, background: "#fff" }}>
+          <option value="dia">todo dia</option>
+          <option value="30dias">a cada 30 dias</option>
+        </Selecao>
+        </span>
+        {ct.demaisVencem !== "30dias" && (
+          <input data-vk-gestao-dia="1" inputMode="numeric" value={dia} placeholder="5" aria-label="Dia do vencimento das demais" onChange={(e) => setDia(e.target.value.replace(/\D/g, "").slice(0, 2))} onBlur={fecharValores}
+            onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} style={{ ...campo, width: 48 }} />
+        )}
       </label>
     </>
   );

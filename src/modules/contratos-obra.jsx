@@ -1004,8 +1004,13 @@ function clausulasGerenciamento(c, ctx) {
   // semana dela); sem a data, contam do dia da semana escolhido
   const intervalo = (comData) => perGerId === "mensais" ? "no mesmo dia dos meses subsequentes"
     : `a cada ${numExtensoCtr(diasPer)} dias${!pagaEmDiaDaSemana(perGerId) ? "" : comData ? ", no mesmo dia da semana" : `, sempre às ${diaSemanaPlural(c)}`}`;
-  const quando = c.primeiraNaAssinatura && !c.primeiroVencimento && perGerId === "mensais"
-    ? `, vencendo a primeira na assinatura deste contrato e as demais ${dia ? `todo dia ${String(dia).padStart(2, "0")} dos meses subsequentes` : "no mesmo dia dos meses subsequentes"}`
+  // gestão: data do 1º pagamento definida; as demais a cada 30 dias ou todo dia X
+  const pp = typeof primeiraParcelaDoContrato === "function" ? primeiraParcelaDoContrato(c)
+    : /^\d{4}-\d{2}-\d{2}/.test(String(c.primeiraParcelaEm || "")) ? String(c.primeiraParcelaEm).slice(0, 10)
+    : c.primeiraNaAssinatura && c.dataAssinatura && !c.primeiroVencimento ? String(c.dataAssinatura).slice(0, 10) : "";
+  const naAssinatura = !!pp && !!c.dataAssinatura && pp === String(c.dataAssinatura).slice(0, 10);
+  const quando = pp
+    ? `, vencendo a primeira ${naAssinatura ? "na assinatura deste contrato" : `em ${fmtDataCtr(pp)}`} e as demais ${c.demaisVencem === "30dias" ? "a cada 30 (trinta) dias" : dia ? `todo dia ${String(dia).padStart(2, "0")} dos meses subsequentes` : "no mesmo dia dos meses subsequentes"}`
     : c.primeiroVencimento
     ? `, vencendo a primeira em ${fmtDataCtr(c.primeiroVencimento)} e as demais ${intervalo(true)}`
     : perGerId === "mensais"
@@ -1015,7 +1020,7 @@ function clausulasGerenciamento(c, ctx) {
   const pixRec = (c.pixRecebedor && String(c.pixRecebedor.chave || "").trim()) || "";
   const primeiraPix = c.meioPrimeiraParcela === "pix" && meio.id !== "pix";
   const comoPaga = primeiraPix
-    ? `A primeira parcela será paga por PIX${pixRec ? ` (chave ${pixRec})` : ""}${c.primeiraNaAssinatura ? " na assinatura deste contrato" : ""}, e as demais por ${meio.id === "boleto" ? "boleto bancário, enviado pela CONTRATADA com antecedência do vencimento" : meio.curto}`
+    ? `A primeira parcela será paga por PIX${pixRec ? ` (chave ${pixRec})` : ""}${naAssinatura ? " na assinatura deste contrato" : ""}, e as demais por ${meio.id === "boleto" ? "boleto bancário, enviado pela CONTRATADA com antecedência do vencimento" : meio.curto}`
     : `${meio.id === "boleto" ? "Os pagamentos serão feitos por boleto bancário" : `Os pagamentos serão feitos por ${meio.curto}`}`;
   const frasesPag = [];
   if (modo === "medicao") {

@@ -4031,6 +4031,20 @@ teste("gestão de obra: 1ª parcela no PIX na assinatura (com a chave), as demai
   assert.ok(sem.every((x) => x.meio === "boleto" && !/—/.test(x.descricao)) && sem[0].vencimento === "2027-01-05");
 });
 
+teste("gestão de obra: data do 1º pagamento escolhida; demais todo dia 05 ou a cada 30 dias", () => {
+  const c = { ...modulo.contratoVazio("gerenciamentoObra", "c1", "o1", "gestaoObra"), id: "ct1", valor: 32500, parcelas: 5, periodicidade: "mensais", diaVencimento: 5,
+    dataAssinatura: "2026-12-07", meioPrimeiraParcela: "pix", primeiraParcelaEm: "2026-12-10", nomeContratado: "Escritório", ajustesVencimento: { "ct1:1": "2027-12-08" } };
+  const v = (x) => modulo.contasDoContrato(x).map((y) => y.vencimento);
+  // o ajuste antigo à mão ainda manda até o modal limpá-lo; sem ele, a data escolhida
+  assert.deepStrictEqual(v({ ...c, ajustesVencimento: undefined }), ["2026-12-10", "2027-01-05", "2027-02-05", "2027-03-05", "2027-04-05"]);
+  assert.ok(/— PIX$/.test(modulo.contasDoContrato({ ...c, ajustesVencimento: undefined })[0].descricao));
+  assert.deepStrictEqual(v({ ...c, ajustesVencimento: undefined, demaisVencem: "30dias" }), ["2026-12-10", "2027-01-09", "2027-02-08", "2027-03-10", "2027-04-09"]);
+  // sem dia: o mesmo dia da 1ª nos meses seguintes; dia 31 encolhe só em fevereiro
+  assert.deepStrictEqual(v({ ...c, ajustesVencimento: undefined, diaVencimento: "", primeiraParcelaEm: "2026-12-31" }), ["2026-12-31", "2027-01-31", "2027-02-28", "2027-03-31", "2027-04-30"]);
+  // 1º pagamento no dia da assinatura: "PIX na assinatura"
+  assert.ok(/PIX na assinatura$/.test(modulo.contasDoContrato({ ...c, ajustesVencimento: undefined, primeiraParcelaEm: "2026-12-07" })[0].descricao));
+});
+
 teste("boletos lidos casam com as parcelas pelo valor e pelo vencimento", () => {
   const contas = [
     { id: "p1", valor: 6500, vencimento: "2026-12-07", pago: true },

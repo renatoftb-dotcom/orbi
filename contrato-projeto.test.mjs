@@ -202,6 +202,11 @@ teste("gestão de obra: o modelo de gerenciamento recebe as condições do escri
   const tp = tx(pix);
   assert.ok(/vencendo a primeira na assinatura deste contrato e as demais todo dia 05 dos meses subsequentes/.test(tp), tp.slice(tp.indexOf("VALORES"), tp.indexOf("VALORES") + 600));
   assert.ok(/A primeira parcela será paga por PIX \(chave 36\.122\.417\/0001-74\) na assinatura deste contrato, e as demais por boleto bancário/.test(tp));
+  // data do 1º pagamento escolhida e demais a cada 30 dias
+  const d30 = tx(G.montarContrato({ ...ct, meioPrimeiraParcela: "pix", primeiraParcelaEm: "2026-12-10", demaisVencem: "30dias", pixRecebedor: { chave: "36.122.417/0001-74", tipo: "CNPJ" }, dataAssinatura: "2026-12-07" }, { cliente, obra, prestador: prest }));
+  assert.ok(/vencendo a primeira em 10\/12\/2026 e as demais a cada 30 \(trinta\) dias/.test(d30) && /paga por PIX \(chave 36\.122\.417\/0001-74\), e as demais por boleto/.test(d30), d30.slice(d30.indexOf("VALORES"), d30.indexOf("VALORES") + 600));
+  const d05 = tx(G.montarContrato({ ...ct, meioPrimeiraParcela: "pix", primeiraParcelaEm: "2026-12-10", dataAssinatura: "2026-12-07" }, { cliente, obra, prestador: prest }));
+  assert.ok(/vencendo a primeira em 10\/12\/2026 e as demais todo dia 05 dos meses subsequentes/.test(d05));
   // a numeração segue o modelo (simples): "N NOME"
   assert.ok(/^\d+ DA CONFIDENCIALIDADE$/.test(com.clausulas[n2.length - 2].titulo));
 });
