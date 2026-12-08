@@ -51,6 +51,13 @@ const GRUPOS_ESCRITORIO = [
   // custo em dobro (entra o dinheiro, depois sai para a obra).
   { id: "emp_aportes",     titulo: "APORTES EM EMPREENDIMENTO", sinal: +1, resultado: false, bloco: "empreendimento" },
   { id: "emp_saidas",      titulo: "INVESTIMENTO EM EMPREENDIMENTO", sinal: -1, resultado: false, bloco: "empreendimento" },
+  // O mútuo dos investidores: dinheiro de terceiro que entra no banco para
+  // tocar o empreendimento e sai de volta no resgate. Não é venda, nem
+  // aporte próprio (que é troca de bolso), nem custo — entra no saldo do
+  // banco e não forma resultado. Os juros do resgate vão para as despesas
+  // do escritório (Juros de mútuo), fora do custo do empreendimento.
+  { id: "emp_mutuos",            titulo: "MÚTUOS DE INVESTIDORES (RECEBIDOS)", sinal: +1, resultado: false, bloco: "empreendimento" },
+  { id: "emp_mutuos_devolucoes", titulo: "MÚTUOS DE INVESTIDORES (DEVOLVIDOS)", sinal: -1, resultado: false, bloco: "empreendimento" },
   { id: "socios",          titulo: "RETIRADAS E OUTROS",   sinal: -1, resultado: false, bloco: "socios" },
   { id: "socios_entradas", titulo: "DEVOLUÇÕES E APORTES", sinal: +1, resultado: false, bloco: "socios" },
   // O banco debita e devolve: boleto estornado, débito em duplicidade
@@ -112,6 +119,9 @@ const PLANO_CONTAS_ESCRITORIO = [
   { id: "taxas_impostos",   nome: "Taxas e impostos",         grupo: "despesas", unidades: ["escritorio", "projetos"], apelidos: ["Taxas e impostos"] },
   { id: "rrt_impressoes",   nome: "RRTs e Impressões",        grupo: "despesas", unidades: ["escritorio", "projetos"], apelidos: ["RRTs e Impressões"] },
   { id: "desp_outros",      nome: "Outros",                   grupo: "despesas", unidades: ["escritorio"], apelidos: ["Outros"] },
+  // a remuneração paga ao investidor no resgate do mútuo: custo financeiro
+  // do escritório, não do empreendimento
+  { id: "juros_mutuo",      nome: "Juros de mútuo (investidores)", grupo: "despesas", unidades: ["escritorio"], apelidos: [] },
 
   // ── empreendimento (novo) ─────────────────────────────────
   // Enquanto constrói, cada custo soma no valor do imóvel e não no
@@ -137,7 +147,9 @@ const PLANO_CONTAS_ESCRITORIO = [
   // O mútuo do investidor: dinheiro de terceiro que entra na conta do
   // empreendimento — passa pelo banco (ao contrário do aporte próprio) e não
   // é resultado; volta a ele no resgate.
-  { id: "emp_mutuo",      nome: "Mútuo de investidores",    grupo: "emp_aportes", unidades: ["empreendimento"], apelidos: [] },
+  { id: "emp_mutuo",      nome: "Mútuo de investidores",    grupo: "emp_mutuos", unidades: ["empreendimento"], apelidos: [] },
+  // a devolução do valor emprestado, no resgate (os juros são despesa do escritório)
+  { id: "emp_mutuo_devolucao", nome: "Devolução de mútuo",  grupo: "emp_mutuos_devolucoes", unidades: ["empreendimento"], apelidos: [] },
 
   // ── sócios (não é resultado; é conta corrente) ────────────
   // O escritório paga algo do sócio pela conta dele e depois é reembolsado.
@@ -267,7 +279,7 @@ function aplicarPlanoDeContas(cfg) {
 // Os grupos em que se pode criar conta, por área.
 const EF_GRUPOS_DO_PLANO = {
   escritorio: ["receitas", "despesas", "socios", "socios_entradas", "reservas"],
-  empreendimentos: ["emp_entradas", "emp_aportes", "emp_saidas"],
+  empreendimentos: ["emp_entradas", "emp_aportes", "emp_mutuos", "emp_mutuos_devolucoes", "emp_saidas"],
   gestao: ["gestao_entradas", "gestao_saidas"],
   obra: ["receitas", "terreno", "materiais", "maoDeObra", "servicos"],
 };
@@ -548,7 +560,8 @@ function extratoEscritorio(lancamentos, opcoes) {
     const g = (id) => linha.grupos[id] || 0;
     const saldoGestao = g("gestao_entradas") - g("gestao_saidas");
     const saldoEscritorio = g("receitas") - g("despesas");
-    const saldoEmpreendimento = g("emp_entradas") - g("emp_saidas");
+    // o mútuo passa pelo banco: entra no saldo (recebido menos devolvido)
+    const saldoEmpreendimento = g("emp_entradas") - g("emp_saidas") + g("emp_mutuos") - g("emp_mutuos_devolucoes");
     const socios = g("socios") - g("socios_entradas");
     const paraInvestimento = saldoEscritorio - socios;
     // débito e crédito estornado se anulam no mês; o que sobrar (estorno
@@ -588,7 +601,7 @@ function extratoEscritorio(lancamentos, opcoes) {
 const EF_SALDOS_DO_QUADRO = {
   saldoGestao: { gestao_entradas: 1, gestao_saidas: -1 },
   saldoEscritorio: { receitas: 1, despesas: -1 },
-  saldoEmpreendimento: { emp_entradas: 1, emp_saidas: -1 },
+  saldoEmpreendimento: { emp_entradas: 1, emp_saidas: -1, emp_mutuos: 1, emp_mutuos_devolucoes: -1 },
   retiradas: { socios: 1, socios_entradas: -1 },
   ajustes: { ajustes_bancarios: 1 },
   saldoReservas: { reservas: 1 },
@@ -7186,8 +7199,8 @@ function ExtratoEscritorioQuadro({ linhas, ano, aoTrocarAno, fechamentos, lancam
       totais: { gestao_entradas: "Entradas da gestão", gestao_saidas: "Saídas da gestão" } },
     { titulo: "Escritório", grupos: ["receitas", "despesas"], saldo: "saldoEscritorio", rotulo: "Resultado do escritório",
       totais: { receitas: "Receitas do escritório", despesas: "Custo do escritório" } },
-    { titulo: "Empreendimentos", grupos: ["emp_aportes", "emp_entradas", "emp_saidas"], saldo: "saldoEmpreendimento", rotulo: "Saldo de empreendimentos",
-      totais: { emp_aportes: "Aportes", emp_entradas: "Vendas", emp_saidas: "Investido" } },
+    { titulo: "Empreendimentos", grupos: ["emp_aportes", "emp_entradas", "emp_mutuos", "emp_mutuos_devolucoes", "emp_saidas"], saldo: "saldoEmpreendimento", rotulo: "Saldo de empreendimentos",
+      totais: { emp_aportes: "Aportes", emp_entradas: "Vendas", emp_mutuos: "Mútuos recebidos", emp_mutuos_devolucoes: "Mútuos devolvidos", emp_saidas: "Investido" } },
     { titulo: "Sócios", grupos: ["socios", "socios_entradas"], saldo: "retiradas", rotulo: "Retiradas e empréstimos",
       totais: { socios: "Retiradas e empréstimos", socios_entradas: "Devoluções e aportes" } },
     { titulo: "Estornos bancários", grupos: ["ajustes_bancarios"], saldo: "ajustes", rotulo: "Em aberto com o banco" },

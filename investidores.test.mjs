@@ -84,13 +84,15 @@ teste("totais do empreendimento", () => {
 
 teste("contrato preenchido: partes, valor, conta, data; sem fiador não sai a cláusula do fiador", () => {
   const cfg = { sedeEndereco: "Rua Exemplo, 100, Cidade/UF", administradorCpf: "000.000.000-00", administradorRg: "00.000.000-0", matricula: "1234", registroIncorporacao: "5", averbacaoAfetacao: "6",
-    cnpjAfetacao: "00.000.000/0001-00", contaAfetacao: { banco: "Banco Exemplo", agencia: "0001", conta: "12345-6" }, contatoMutuaria: "contato@exemplo.com" };
+    cnpjAfetacao: "00.000.000/0001-00", contaDeposito: { banco: "Banco Exemplo", agencia: "0001", conta: "12345-6", pixTipo: "CNPJ", pixChave: "11.111.111/0001-11" }, contatoMutuaria: "contato@exemplo.com" };
   const inv = { nome: "Fulano de Tal", nacionalidade: "brasileiro", estadoCivil: "casado", profissao: "engenheiro", rg: "11.111.111-1", cpf: "111.111.111-11",
     endereco: "Rua Teste, 1", email: "fulano@exemplo.com", valor: 100000, dataContrato: "2026-12-01", contaDevolucao: { banco: "Banco B", agencia: "2", conta: "3" } };
   const t = texto(M.documentoDoContrato(inv, cfg));
   assert.ok(t.includes("MUTUANTE: FULANO DE TAL, brasileiro, casado, engenheiro, portador(a) do RG nº 11.111.111-1"), t.slice(0, 600));
   assert.ok(t.includes("R$ 100.000,00 (cem mil reais)"));
   assert.ok(t.includes("banco Banco Exemplo, agência 0001, conta 12345-6"));
+  // a conta para o depósito é a do escritório, com o PIX
+  assert.ok(t.includes("para a conta corrente de titularidade da MUTUÁRIA: banco Banco Exemplo, agência 0001, conta 12345-6, ou por PIX na chave CNPJ 11.111.111/0001-11"), t.slice(t.indexOf("Cláusula 1"), t.indexOf("Cláusula 1") + 400));
   assert.ok(t.includes("nota promissória no valor de R$ 115.000,00"));
   assert.ok(t.includes("Jacarezinho/PR, 1 de dezembro de 2026."));
   assert.ok(t.includes("MUTUANTE fulano@exemplo.com; MUTUÁRIA contato@exemplo.com"));

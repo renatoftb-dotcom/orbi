@@ -1037,9 +1037,20 @@ teste("empreendimento: o mútuo do investidor entra em Mútuo de investidores, p
   const l = r.lancamentos[0];
   assert.ok(l, JSON.stringify(r));
   assert.deepStrictEqual([l.contaId, l.valor, l.contaBanco, l.contaBancariaId], ["emp_mutuo", 50000, "sim", "afetacao"]);
-  // é aporte, não venda nem resultado
-  const c = M.PLANO_ESCRITORIO ? M.PLANO_ESCRITORIO.find((x) => x.id === "emp_mutuo") : null;
-  if (c) assert.strictEqual(c.grupo, "emp_aportes");
+});
+
+teste("mútuo no extrato do escritório: recebido e devolvido mexem no saldo do banco; os juros são despesa do escritório", () => {
+  const L = (id, contaId, valor, comp) => ({ id, tipo: "escritorio", contaId, valor, competencia: comp });
+  const lancs = [L("a", "emp_mutuo", 50000, "2026-12"), L("b", "emp_construcao", 20000, "2026-12"),
+    L("c", "emp_mutuo_devolucao", 50000, "2027-06"), L("d", "juros_mutuo", 7500, "2027-06")];
+  const ext = M.extratoEscritorio(lancs, { saldoAbertura: 100000 });
+  const dez = ext.find((m) => m.mes === "2026-12"), jun = ext.find((m) => m.mes === "2027-06");
+  assert.deepStrictEqual([dez.saldoEmpreendimento, dez.saldoEscritorio, dez.saldoExtrato], [30000, 0, 130000]);
+  // junho: devolve 50 mil (empreendimento) e paga 7.500 de juros (despesa do escritório)
+  assert.deepStrictEqual([jun.saldoEmpreendimento, jun.saldoEscritorio, jun.paraInvestimento, jun.saldoExtrato], [-50000, -7500, -7500, 72500]);
+  // os juros não entram no investido do empreendimento
+  const r = M.resultadoEmpreendimento(lancs.map((l) => ({ ...l, empreendimentoId: "e1" })), "e1");
+  assert.strictEqual(r.investido, 20000);
 });
 
 teste("mês fechado liberado com senha: só este lançamento enxerga o mês aberto", () => {

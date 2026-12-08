@@ -7434,6 +7434,64 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
         ? { ...x, dataCredito: dia, creditoConfirmadoEm: agora, creditoConfirmadoPor: quem, creditoLancadoEm: agora, atualizadoEm: agora, atualizadoPor: quem } : x)) } : c)) }));
     return { ok: true };
   }
+  // O resgate do mútuo (o escritório paga o investidor): a devolução do valor
+  // emprestado vai para "Devolução de mútuo" (empreendimento, fora do
+  // resultado) e a remuneração para "Juros de mútuo", despesa do escritório —
+  // fora do custo do empreendimento. Os dois saem do banco, na mesma gravação
+  // da quitação.
+  const idsDoResgate = (inv) => [`mutuo:${inv.id}:devolucao`, `mutuo:${inv.id}:juros`];
+  function registrarResgateDoMutuo(inv, { data: dia, valor, contaBancariaId }) {
+    const principal = Math.round((Number(inv.valor) || 0) * 100) / 100;
+    const pago = Math.round((Number(valor) || 0) * 100) / 100;
+    if (!(pago > 0)) return { erro: "Informe o valor pago." };
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dia || ""))) return { erro: "Informe o dia do pagamento." };
+    const competencia = dia.slice(0, 7);
+    const fech = typeof fechamentosDoEscritorio === "function" ? fechamentosDoEscritorio(data) : {};
+    const trava = typeof bloqueioPorMesFechado === "function" ? bloqueioPorMesFechado(competencia, fech) : "";
+    if (trava) return { erro: trava };
+    const devolucao = Math.min(pago, principal);
+    const juros = Math.round(Math.max(0, pago - principal) * 100) / 100;
+    const obraDoInv = (data.obras || []).find(o => o && o.id === inv.obraId) || obraAtual || null;
+    const agora = new Date().toISOString();
+    const base = { tipo: "escritorio", competencia, lancadoEm: dia, criadoEm: agora, anexos: [], documento: "", numeroDoc: "",
+      fornecedor: inv.nome || "", fornecedorId: "", contaBanco: "sim",
+      ...(contaBancariaId && contaBancariaId !== "principal" ? { contaBancariaId } : {}) };
+    const [idDev, idJuros] = idsDoResgate(inv);
+    const novos = [];
+    if (devolucao > 0) novos.push({ ...base, id: idDev, contaId: "emp_mutuo_devolucao", valor: devolucao,
+      descricao: `Devolução do mútuo — ${inv.nome || "investidor"}`, unidadeId: "empreendimento",
+      clienteId: cliente.id, cliente: cliente.nome || "", projeto: (obraDoInv && obraDoInv.nome) || "", empreendimentoId: cliente.id,
+      origem: { tipo: "mutuo", parte: "devolucao", investidorId: inv.id, clienteId: cliente.id, ...(obraDoInv ? { modulo: obraDoInv.id } : {}) } });
+    if (juros > 0) novos.push({ ...base, id: idJuros, contaId: "juros_mutuo", valor: juros,
+      descricao: `Juros do mútuo — ${inv.nome || "investidor"} (${cliente.nome || "empreendimento"})`, unidadeId: "escritorio",
+      clienteId: "", cliente: "", projeto: "", empreendimentoId: "",
+      origem: { tipo: "mutuo", parte: "juros", investidorId: inv.id, clienteId: cliente.id } });
+    const quem = quemSou();
+    save((atual) => ({ ...atual,
+      lancamentos: [...(atual.lancamentos || []).filter(l => !(l && idsDoResgate(inv).includes(l.id))), ...novos],
+      clientes: (atual.clientes || []).map(c => (c && c.id === cliente.id ? { ...c, investidores: (c.investidores || []).map(x => (x && x.id === inv.id
+        ? { ...x, quitadoEm: dia, valorQuitado: pago, resgateLancadoEm: agora, resgateDevolucao: devolucao, resgateJuros: juros, atualizadoEm: agora, atualizadoPor: quem } : x)) } : c)) }));
+    return { ok: true };
+  }
+  function desfazerResgateDoMutuo(inv) {
+    const ids = idsDoResgate(inv);
+    const meus = (data.lancamentos || []).filter(l => l && ids.includes(l.id));
+    const fech = typeof fechamentosDoEscritorio === "function" ? fechamentosDoEscritorio(data) : {};
+    for (const l of meus) {
+      const trava = typeof bloqueioPorMesFechado === "function" ? bloqueioPorMesFechado(l.competencia, fech) : "";
+      if (trava) return { erro: `O resgate está num mês fechado no escritório: ${trava}` };
+    }
+    const agora = new Date().toISOString();
+    const quem = quemSou();
+    save((atual) => ({ ...atual,
+      lancamentos: (atual.lancamentos || []).filter(l => !(l && ids.includes(l.id))),
+      clientes: (atual.clientes || []).map(c => (c && c.id === cliente.id ? { ...c, investidores: (c.investidores || []).map(x => {
+        if (!(x && x.id === inv.id)) return x;
+        const { resgateLancadoEm, resgateDevolucao, resgateJuros, ...r } = x;
+        return { ...r, quitadoEm: "", valorQuitado: "", atualizadoEm: agora, atualizadoPor: quem };
+      }) } : c)) }));
+    return { ok: true };
+  }
   if (view === "investidoresObra" && obraSelecionada && cliente && typeof InvestidoresDoEmpreendimento === "function" && perm.podeVer("investidores")) {
     return (
       <div data-vk-ui="1" style={{ border: "1px solid rgba(38,36,33,0.14)", borderRadius: 16, padding: "16px", marginBottom: 20 }}>
@@ -7441,6 +7499,9 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
           isMobile={isMobile} quem={quemSou()} aoVoltar={() => setView("detalheObra")}
           contasBancarias={typeof contasBancariasDoEscritorio === "function" ? contasBancariasDoEscritorio(data) : []}
           aoConfirmarCredito={confirmarCreditoDoMutuo}
+          escritorio={data.escritorio || {}}
+          aoRegistrarResgate={registrarResgateDoMutuo}
+          aoDesfazerResgate={desfazerResgateDoMutuo}
           aoGravarCliente={(novo) => save((atual) => ({ ...atual, clientes: (atual.clientes || []).map((c) => (c && c.id === cliente.id
             ? { ...c, investidores: novo.investidores || [], mutuoConfig: novo.mutuoConfig || c.mutuoConfig || null,
                 relatoriosInvestidores: novo.relatoriosInvestidores || [], prestacoesInvestidores: novo.prestacoesInvestidores || [],

@@ -12485,6 +12485,13 @@ const GRUPOS_ESCRITORIO = [
   // custo em dobro (entra o dinheiro, depois sai para a obra).
   { id: "emp_aportes",     titulo: "APORTES EM EMPREENDIMENTO", sinal: +1, resultado: false, bloco: "empreendimento" },
   { id: "emp_saidas",      titulo: "INVESTIMENTO EM EMPREENDIMENTO", sinal: -1, resultado: false, bloco: "empreendimento" },
+  // O mútuo dos investidores: dinheiro de terceiro que entra no banco para
+  // tocar o empreendimento e sai de volta no resgate. Não é venda, nem
+  // aporte próprio (que é troca de bolso), nem custo — entra no saldo do
+  // banco e não forma resultado. Os juros do resgate vão para as despesas
+  // do escritório (Juros de mútuo), fora do custo do empreendimento.
+  { id: "emp_mutuos",            titulo: "MÚTUOS DE INVESTIDORES (RECEBIDOS)", sinal: +1, resultado: false, bloco: "empreendimento" },
+  { id: "emp_mutuos_devolucoes", titulo: "MÚTUOS DE INVESTIDORES (DEVOLVIDOS)", sinal: -1, resultado: false, bloco: "empreendimento" },
   { id: "socios",          titulo: "RETIRADAS E OUTROS",   sinal: -1, resultado: false, bloco: "socios" },
   { id: "socios_entradas", titulo: "DEVOLUÇÕES E APORTES", sinal: +1, resultado: false, bloco: "socios" },
   // O banco debita e devolve: boleto estornado, débito em duplicidade
@@ -12546,6 +12553,9 @@ const PLANO_CONTAS_ESCRITORIO = [
   { id: "taxas_impostos",   nome: "Taxas e impostos",         grupo: "despesas", unidades: ["escritorio", "projetos"], apelidos: ["Taxas e impostos"] },
   { id: "rrt_impressoes",   nome: "RRTs e Impressões",        grupo: "despesas", unidades: ["escritorio", "projetos"], apelidos: ["RRTs e Impressões"] },
   { id: "desp_outros",      nome: "Outros",                   grupo: "despesas", unidades: ["escritorio"], apelidos: ["Outros"] },
+  // a remuneração paga ao investidor no resgate do mútuo: custo financeiro
+  // do escritório, não do empreendimento
+  { id: "juros_mutuo",      nome: "Juros de mútuo (investidores)", grupo: "despesas", unidades: ["escritorio"], apelidos: [] },
 
   // ── empreendimento (novo) ─────────────────────────────────
   // Enquanto constrói, cada custo soma no valor do imóvel e não no
@@ -12571,7 +12581,9 @@ const PLANO_CONTAS_ESCRITORIO = [
   // O mútuo do investidor: dinheiro de terceiro que entra na conta do
   // empreendimento — passa pelo banco (ao contrário do aporte próprio) e não
   // é resultado; volta a ele no resgate.
-  { id: "emp_mutuo",      nome: "Mútuo de investidores",    grupo: "emp_aportes", unidades: ["empreendimento"], apelidos: [] },
+  { id: "emp_mutuo",      nome: "Mútuo de investidores",    grupo: "emp_mutuos", unidades: ["empreendimento"], apelidos: [] },
+  // a devolução do valor emprestado, no resgate (os juros são despesa do escritório)
+  { id: "emp_mutuo_devolucao", nome: "Devolução de mútuo",  grupo: "emp_mutuos_devolucoes", unidades: ["empreendimento"], apelidos: [] },
 
   // ── sócios (não é resultado; é conta corrente) ────────────
   // O escritório paga algo do sócio pela conta dele e depois é reembolsado.
@@ -12701,7 +12713,7 @@ function aplicarPlanoDeContas(cfg) {
 // Os grupos em que se pode criar conta, por área.
 const EF_GRUPOS_DO_PLANO = {
   escritorio: ["receitas", "despesas", "socios", "socios_entradas", "reservas"],
-  empreendimentos: ["emp_entradas", "emp_aportes", "emp_saidas"],
+  empreendimentos: ["emp_entradas", "emp_aportes", "emp_mutuos", "emp_mutuos_devolucoes", "emp_saidas"],
   gestao: ["gestao_entradas", "gestao_saidas"],
   obra: ["receitas", "terreno", "materiais", "maoDeObra", "servicos"],
 };
@@ -12982,7 +12994,8 @@ function extratoEscritorio(lancamentos, opcoes) {
     const g = (id) => linha.grupos[id] || 0;
     const saldoGestao = g("gestao_entradas") - g("gestao_saidas");
     const saldoEscritorio = g("receitas") - g("despesas");
-    const saldoEmpreendimento = g("emp_entradas") - g("emp_saidas");
+    // o mútuo passa pelo banco: entra no saldo (recebido menos devolvido)
+    const saldoEmpreendimento = g("emp_entradas") - g("emp_saidas") + g("emp_mutuos") - g("emp_mutuos_devolucoes");
     const socios = g("socios") - g("socios_entradas");
     const paraInvestimento = saldoEscritorio - socios;
     // débito e crédito estornado se anulam no mês; o que sobrar (estorno
@@ -13022,7 +13035,7 @@ function extratoEscritorio(lancamentos, opcoes) {
 const EF_SALDOS_DO_QUADRO = {
   saldoGestao: { gestao_entradas: 1, gestao_saidas: -1 },
   saldoEscritorio: { receitas: 1, despesas: -1 },
-  saldoEmpreendimento: { emp_entradas: 1, emp_saidas: -1 },
+  saldoEmpreendimento: { emp_entradas: 1, emp_saidas: -1, emp_mutuos: 1, emp_mutuos_devolucoes: -1 },
   retiradas: { socios: 1, socios_entradas: -1 },
   ajustes: { ajustes_bancarios: 1 },
   saldoReservas: { reservas: 1 },
@@ -19620,8 +19633,8 @@ function ExtratoEscritorioQuadro({ linhas, ano, aoTrocarAno, fechamentos, lancam
       totais: { gestao_entradas: "Entradas da gestão", gestao_saidas: "Saídas da gestão" } },
     { titulo: "Escritório", grupos: ["receitas", "despesas"], saldo: "saldoEscritorio", rotulo: "Resultado do escritório",
       totais: { receitas: "Receitas do escritório", despesas: "Custo do escritório" } },
-    { titulo: "Empreendimentos", grupos: ["emp_aportes", "emp_entradas", "emp_saidas"], saldo: "saldoEmpreendimento", rotulo: "Saldo de empreendimentos",
-      totais: { emp_aportes: "Aportes", emp_entradas: "Vendas", emp_saidas: "Investido" } },
+    { titulo: "Empreendimentos", grupos: ["emp_aportes", "emp_entradas", "emp_mutuos", "emp_mutuos_devolucoes", "emp_saidas"], saldo: "saldoEmpreendimento", rotulo: "Saldo de empreendimentos",
+      totais: { emp_aportes: "Aportes", emp_entradas: "Vendas", emp_mutuos: "Mútuos recebidos", emp_mutuos_devolucoes: "Mútuos devolvidos", emp_saidas: "Investido" } },
     { titulo: "Sócios", grupos: ["socios", "socios_entradas"], saldo: "retiradas", rotulo: "Retiradas e empréstimos",
       totais: { socios: "Retiradas e empréstimos", socios_entradas: "Devoluções e aportes" } },
     { titulo: "Estornos bancários", grupos: ["ajustes_bancarios"], saldo: "ajustes", rotulo: "Em aberto com o banco" },
@@ -66084,6 +66097,64 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
         ? { ...x, dataCredito: dia, creditoConfirmadoEm: agora, creditoConfirmadoPor: quem, creditoLancadoEm: agora, atualizadoEm: agora, atualizadoPor: quem } : x)) } : c)) }));
     return { ok: true };
   }
+  // O resgate do mútuo (o escritório paga o investidor): a devolução do valor
+  // emprestado vai para "Devolução de mútuo" (empreendimento, fora do
+  // resultado) e a remuneração para "Juros de mútuo", despesa do escritório —
+  // fora do custo do empreendimento. Os dois saem do banco, na mesma gravação
+  // da quitação.
+  const idsDoResgate = (inv) => [`mutuo:${inv.id}:devolucao`, `mutuo:${inv.id}:juros`];
+  function registrarResgateDoMutuo(inv, { data: dia, valor, contaBancariaId }) {
+    const principal = Math.round((Number(inv.valor) || 0) * 100) / 100;
+    const pago = Math.round((Number(valor) || 0) * 100) / 100;
+    if (!(pago > 0)) return { erro: "Informe o valor pago." };
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dia || ""))) return { erro: "Informe o dia do pagamento." };
+    const competencia = dia.slice(0, 7);
+    const fech = typeof fechamentosDoEscritorio === "function" ? fechamentosDoEscritorio(data) : {};
+    const trava = typeof bloqueioPorMesFechado === "function" ? bloqueioPorMesFechado(competencia, fech) : "";
+    if (trava) return { erro: trava };
+    const devolucao = Math.min(pago, principal);
+    const juros = Math.round(Math.max(0, pago - principal) * 100) / 100;
+    const obraDoInv = (data.obras || []).find(o => o && o.id === inv.obraId) || obraAtual || null;
+    const agora = new Date().toISOString();
+    const base = { tipo: "escritorio", competencia, lancadoEm: dia, criadoEm: agora, anexos: [], documento: "", numeroDoc: "",
+      fornecedor: inv.nome || "", fornecedorId: "", contaBanco: "sim",
+      ...(contaBancariaId && contaBancariaId !== "principal" ? { contaBancariaId } : {}) };
+    const [idDev, idJuros] = idsDoResgate(inv);
+    const novos = [];
+    if (devolucao > 0) novos.push({ ...base, id: idDev, contaId: "emp_mutuo_devolucao", valor: devolucao,
+      descricao: `Devolução do mútuo — ${inv.nome || "investidor"}`, unidadeId: "empreendimento",
+      clienteId: cliente.id, cliente: cliente.nome || "", projeto: (obraDoInv && obraDoInv.nome) || "", empreendimentoId: cliente.id,
+      origem: { tipo: "mutuo", parte: "devolucao", investidorId: inv.id, clienteId: cliente.id, ...(obraDoInv ? { modulo: obraDoInv.id } : {}) } });
+    if (juros > 0) novos.push({ ...base, id: idJuros, contaId: "juros_mutuo", valor: juros,
+      descricao: `Juros do mútuo — ${inv.nome || "investidor"} (${cliente.nome || "empreendimento"})`, unidadeId: "escritorio",
+      clienteId: "", cliente: "", projeto: "", empreendimentoId: "",
+      origem: { tipo: "mutuo", parte: "juros", investidorId: inv.id, clienteId: cliente.id } });
+    const quem = quemSou();
+    save((atual) => ({ ...atual,
+      lancamentos: [...(atual.lancamentos || []).filter(l => !(l && idsDoResgate(inv).includes(l.id))), ...novos],
+      clientes: (atual.clientes || []).map(c => (c && c.id === cliente.id ? { ...c, investidores: (c.investidores || []).map(x => (x && x.id === inv.id
+        ? { ...x, quitadoEm: dia, valorQuitado: pago, resgateLancadoEm: agora, resgateDevolucao: devolucao, resgateJuros: juros, atualizadoEm: agora, atualizadoPor: quem } : x)) } : c)) }));
+    return { ok: true };
+  }
+  function desfazerResgateDoMutuo(inv) {
+    const ids = idsDoResgate(inv);
+    const meus = (data.lancamentos || []).filter(l => l && ids.includes(l.id));
+    const fech = typeof fechamentosDoEscritorio === "function" ? fechamentosDoEscritorio(data) : {};
+    for (const l of meus) {
+      const trava = typeof bloqueioPorMesFechado === "function" ? bloqueioPorMesFechado(l.competencia, fech) : "";
+      if (trava) return { erro: `O resgate está num mês fechado no escritório: ${trava}` };
+    }
+    const agora = new Date().toISOString();
+    const quem = quemSou();
+    save((atual) => ({ ...atual,
+      lancamentos: (atual.lancamentos || []).filter(l => !(l && ids.includes(l.id))),
+      clientes: (atual.clientes || []).map(c => (c && c.id === cliente.id ? { ...c, investidores: (c.investidores || []).map(x => {
+        if (!(x && x.id === inv.id)) return x;
+        const { resgateLancadoEm, resgateDevolucao, resgateJuros, ...r } = x;
+        return { ...r, quitadoEm: "", valorQuitado: "", atualizadoEm: agora, atualizadoPor: quem };
+      }) } : c)) }));
+    return { ok: true };
+  }
   if (view === "investidoresObra" && obraSelecionada && cliente && typeof InvestidoresDoEmpreendimento === "function" && perm.podeVer("investidores")) {
     return (
       <div data-vk-ui="1" style={{ border: "1px solid rgba(38,36,33,0.14)", borderRadius: 16, padding: "16px", marginBottom: 20 }}>
@@ -66091,6 +66162,9 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
           isMobile={isMobile} quem={quemSou()} aoVoltar={() => setView("detalheObra")}
           contasBancarias={typeof contasBancariasDoEscritorio === "function" ? contasBancariasDoEscritorio(data) : []}
           aoConfirmarCredito={confirmarCreditoDoMutuo}
+          escritorio={data.escritorio || {}}
+          aoRegistrarResgate={registrarResgateDoMutuo}
+          aoDesfazerResgate={desfazerResgateDoMutuo}
           aoGravarCliente={(novo) => save((atual) => ({ ...atual, clientes: (atual.clientes || []).map((c) => (c && c.id === cliente.id
             ? { ...c, investidores: novo.investidores || [], mutuoConfig: novo.mutuoConfig || c.mutuoConfig || null,
                 relatoriosInvestidores: novo.relatoriosInvestidores || [], prestacoesInvestidores: novo.prestacoesInvestidores || [],
@@ -68612,6 +68686,13 @@ function mtCfg(cfg) {
   }
   return c;
 }
+// A conta para o depósito do mútuo é a do escritório (o cadastro do
+// escritório): não há conta própria do patrimônio de afetação.
+function mtContaDoEscritorio(esc, cfg) {
+  const e = esc || {}, t = (v) => String(v == null ? "" : v).trim();
+  return { titular: t((cfg || {}).mutuariaNome) || t(e.nome), cnpj: t(e.cnpj) || t((cfg || {}).mutuariaCnpj), banco: t(e.banco), agencia: t(e.agencia),
+    conta: t(e.conta), tipoConta: t(e.tipoConta), pixTipo: t(e.pixChave) ? t(e.pixTipo) : "", pixChave: t(e.pixChave) };
+}
 function mtLocalAssinatura(c) { return String((c && c.localAssinatura) || "").trim() || (c && c.cidade) || MUTUO_CONFIG_PADRAO.cidade; }
 function mtForo(c) { return String((c && c.foro) || "").trim() || (c && c.cidade) || MUTUO_CONFIG_PADRAO.cidade; }
 function mtComTestemunhas(c) { return !(c && c.testemunhas === "sem"); }
@@ -68666,7 +68747,7 @@ function documentoDoContrato(inv, cfg) {
   blocos.push({ t: "p", runs: mtRuns(B("EMPREENDIMENTO: "), `${c.descricaoEmpreendimento}, objeto da matrícula nº ${mtCampo(c.matricula, null, "matrícula")} do Registro de Imóveis de ${c.cidade}, com incorporação registrada sob o R.${mtCampo(c.registroIncorporacao, null, "registro da incorporação")} e patrimônio de afetação averbado sob a AV.${mtCampo(c.averbacaoAfetacao, null, "averbação da afetação")}, inscrito no CNPJ sob o nº ${mtCampo(c.cnpjAfetacao, null, "CNPJ do patrimônio de afetação")} ("Empreendimento").`) });
   blocos.push({ t: "secao", x: "Cláusulas" });
   const cl = (rot, texto) => blocos.push({ t: "p", runs: mtRuns(B(rot + " "), texto) });
-  cl("Cláusula 1ª — Objeto.", `O MUTUANTE empresta à MUTUÁRIA a quantia de ${valor > 0 ? `${mtBRL(valor)} (${valorPorExtenso(valor)})` : "R$ " + mtFalta("valor do investimento")}, em dinheiro, por transferência bancária para a conta corrente vinculada ao patrimônio de afetação do Empreendimento: ${mtConta(c.contaAfetacao, "da afetação")}, de titularidade da MUTUÁRIA. O comprovante da transferência vale como recibo.`);
+  cl("Cláusula 1ª — Objeto.", `O MUTUANTE empresta à MUTUÁRIA a quantia de ${valor > 0 ? `${mtBRL(valor)} (${valorPorExtenso(valor)})` : "R$ " + mtFalta("valor do investimento")}, em dinheiro, por transferência bancária para a conta corrente de titularidade da MUTUÁRIA: ${mtConta(c.contaDeposito || {}, "da MUTUÁRIA")}${String((c.contaDeposito || {}).pixChave || "").trim() ? `, ou por PIX na chave ${String(c.contaDeposito.pixTipo || "").trim() ? c.contaDeposito.pixTipo + " " : ""}${String(c.contaDeposito.pixChave).trim()}` : ""}. O comprovante da transferência vale como recibo.`);
   cl("Cláusula 2ª — Destinação.", "O valor emprestado será aplicado integral e exclusivamente na construção do Empreendimento e passa a integrar o seu patrimônio de afetação (Lei 4.591/64, arts. 31-A a 31-F). A MUTUÁRIA enviará ao MUTUANTE, a cada 30 (trinta) dias, um relatório resumido do andamento da obra e da aplicação dos recursos, e prestará contas sempre que ele pedir por escrito.");
   cl("Cláusula 3ª — Prazo.", "O prazo do mútuo é de 6 (seis) meses, contados da data em que o valor for creditado na conta indicada na Cláusula 1ª.");
   cl("Parágrafo único.", "A MUTUÁRIA poderá prorrogar o prazo uma única vez, por até 2 (dois) meses, totalizando no máximo 8 (oito) meses. Para isso, deve avisar o MUTUANTE por escrito com pelo menos 15 (quinze) dias de antecedência do vencimento original. A prorrogação não gera remuneração adicional.");
@@ -68760,7 +68841,7 @@ function mutuoPendencias(inv, cfg) {
   if (vazio(c.registroIncorporacao)) f.push("registro da incorporação (R.)");
   if (vazio(c.averbacaoAfetacao)) f.push("averbação do patrimônio de afetação (AV.)");
   if (vazio(c.cnpjAfetacao)) f.push("CNPJ do patrimônio de afetação");
-  if (vazio((c.contaAfetacao || {}).conta)) f.push("conta do patrimônio de afetação");
+  if (vazio((c.contaDeposito || {}).conta)) f.push("conta do escritório para o depósito (cadastro do escritório)");
   return f;
 }
 
@@ -69037,7 +69118,7 @@ function DocumentosDoMutuo({ inv, cfg, isMobile, altura, aviso }) {
 }
 
 // ── Escritório: investidores do empreendimento ─────────────────
-function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar, podeAdministrar, isMobile, quem, aoGravarCliente, aoVoltar, aoConfirmarCredito, contasBancarias }) {
+function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar, podeAdministrar, isMobile, quem, aoGravarCliente, aoVoltar, aoConfirmarCredito, contasBancarias, escritorio, aoRegistrarResgate, aoDesfazerResgate }) {
   const S = typeof EF_ESTILO !== "undefined" ? EF_ESTILO : {};
   const hoje = mtHoje();
   // O investidor completa os dados dele no portal a qualquer hora: ao abrir
@@ -69068,7 +69149,7 @@ function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar
   const todos = investidoresDoCliente(cliente);
   const daObra = (x) => !x.obraId || !obra || x.obraId === obra.id;
   const lista = todos.filter(daObra);
-  const cfg = mtCfg(cliente && cliente.mutuoConfig);
+  const cfg = mtCfg({ ...((cliente && cliente.mutuoConfig) || {}), contaDeposito: mtContaDoEscritorio(escritorio, cliente && cliente.mutuoConfig) });
   const tot = mutuoTotais(lista, hoje);
   const [form, setForm] = useState(null);        // investidor em edição
   const [erro, setErro] = useState("");
@@ -69170,12 +69251,26 @@ function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar
     const inv = lista.find((x) => x.id === q.id);
     if (!mtIso(q.data)) { setQuitando({ ...q, erro: "Informe o dia do pagamento." }); return; }
     if (!(mtValor(q.valor) > 0)) { setQuitando({ ...q, erro: "Informe o valor pago." }); return; }
+    // com o financeiro ligado: a devolução do valor e os juros entram no
+    // extrato do escritório na mesma gravação da quitação
+    if (typeof aoRegistrarResgate === "function") {
+      const res = aoRegistrarResgate(inv, { data: q.data, valor: mtCent(mtValor(q.valor)), contaBancariaId: q.contaBancariaId || "" });
+      if (res && res.erro) { setQuitando({ ...q, erro: res.erro }); return; }
+      setQuitando(null);
+      return;
+    }
     gravar(clienteComInvestidor(cliente, { ...inv, quitadoEm: q.data, valorQuitado: mtCent(mtValor(q.valor)) }));
     setQuitando(null);
   }
   async function desfazerQuitacao(inv) {
-    const ok = await dialogo.confirmar({ titulo: "Desfazer a quitação?", mensagem: `${inv.nome} volta a ficar em andamento.`, confirmar: "Desfazer" });
-    if (ok) gravar(clienteComInvestidor(cliente, { ...inv, quitadoEm: "", valorQuitado: "" }));
+    const ok = await dialogo.confirmar({ titulo: "Desfazer a quitação?", mensagem: `${inv.nome} volta a ficar em andamento.${inv.resgateLancadoEm ? " A devolução e os juros saem do extrato do escritório." : ""}`, confirmar: "Desfazer" });
+    if (!ok) return;
+    if (typeof aoDesfazerResgate === "function") {
+      const res = aoDesfazerResgate(inv);
+      if (res && res.erro) dialogo.alertar({ titulo: "Não deu para desfazer", mensagem: res.erro, tipo: "aviso" });
+      return;
+    }
+    gravar(clienteComInvestidor(cliente, { ...inv, quitadoEm: "", valorQuitado: "" }));
   }
   // acesso ao portal
   const mudarAcesso = (id, patch) => setAcesso((a) => ({ ...a, [id]: { ...(a[id] || {}), ...patch } }));
@@ -69408,16 +69503,10 @@ function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar
               {campo("CNPJ do patrimônio de afetação", cfgForm.cnpjAfetacao, (v) => setCfgForm({ ...cfgForm, cnpjAfetacao: v }), { placeholder: "Digite o CNPJ" })}
             </div>
             <div style={grid("1fr 1fr 1fr 1.5fr")}>
-              {campo("Banco da conta de afetação", cfgForm.contaAfetacao.banco, (v) => setCfgForm({ ...cfgForm, contaAfetacao: { ...cfgForm.contaAfetacao, banco: v } }), { placeholder: "Digite o banco" })}
-              {campo("Agência", cfgForm.contaAfetacao.agencia, (v) => setCfgForm({ ...cfgForm, contaAfetacao: { ...cfgForm.contaAfetacao, agencia: v } }), { placeholder: "Digite a agência" })}
-              {campo("Conta", cfgForm.contaAfetacao.conta, (v) => setCfgForm({ ...cfgForm, contaAfetacao: { ...cfgForm.contaAfetacao, conta: v } }), { placeholder: "Digite a conta" })}
               {campo("Contato da incorporadora", cfgForm.contatoMutuaria, (v) => setCfgForm({ ...cfgForm, contatoMutuaria: v }), { placeholder: "Digite o e-mail ou telefone" })}
             </div>
-            <div style={grid("1fr 2fr")}>
-              {campo("Tipo da chave PIX da conta de afetação", (cfgForm.pixAfetacao || {}).tipo, (v) => setCfgForm({ ...cfgForm, pixAfetacao: { ...(cfgForm.pixAfetacao || {}), tipo: v } }), { placeholder: "Digite o tipo da chave" })}
-              {campo("Chave PIX da conta de afetação", (cfgForm.pixAfetacao || {}).chave, (v) => setCfgForm({ ...cfgForm, pixAfetacao: { ...(cfgForm.pixAfetacao || {}), chave: v } }), { placeholder: "Digite a chave", attrs: { "data-vk-mutuo-pix": "1" } })}
-            </div>
-            <div style={{ fontSize: 11.5, color: "#4b5563", marginTop: -4 }}>O investidor vê a conta e o PIX no portal, para o depósito, depois de aprovar o contrato.</div>
+            <div data-vk-mutuo-conta-escritorio="1" style={{ fontSize: 12, color: "#374151", lineHeight: 1.5, background: "#f8fafc", border: "1px solid #e5e7eb", borderRadius: 8, padding: "8px 10px" }}>
+              <b style={{ fontWeight: 600 }}>Conta para o depósito do investidor:</b> a do escritório (Configuração do escritório) — {cfg.contaDeposito.banco || "banco não informado"}, agência {cfg.contaDeposito.agencia || "—"}, conta {cfg.contaDeposito.conta || "—"}{cfg.contaDeposito.pixChave ? `, PIX ${cfg.contaDeposito.pixTipo ? cfg.contaDeposito.pixTipo + " " : ""}${cfg.contaDeposito.pixChave}` : ", sem chave PIX"}. Ela sai no contrato e, depois que ele aprova, no portal para o depósito.</div>
             <div style={grid("1fr 1fr 1fr")}>
               {campo("Foro (comarca)", cfgForm.foro, (v) => setCfgForm({ ...cfgForm, foro: v }), { placeholder: `Em branco: ${mtCfg(cfgForm).cidade}` })}
               {campo("Local da assinatura", cfgForm.localAssinatura, (v) => setCfgForm({ ...cfgForm, localAssinatura: v }), { placeholder: `Em branco: ${mtCfg(cfgForm).cidade}` })}
@@ -69443,7 +69532,7 @@ function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar
               <textarea rows={2} style={{ ...inp, resize: "vertical", fontFamily: "inherit" }} value={cfgForm.descricaoEmpreendimento} placeholder="Digite a descrição do empreendimento"
                 onChange={(e) => setCfgForm({ ...cfgForm, descricaoEmpreendimento: e.target.value })} /></label>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <button data-vk-mutuo-config-salvar="1" style={btnP} onClick={() => { gravar({ ...cliente, mutuoConfig: { ...cfgForm, assinaPor: mtAssinaPor(cfgForm) } }); setCfgForm(null); }}>Salvar</button>
+              <button data-vk-mutuo-config-salvar="1" style={btnP} onClick={() => { const { contaDeposito, ...semConta } = cfgForm; gravar({ ...cliente, mutuoConfig: { ...semConta, assinaPor: mtAssinaPor(cfgForm) } }); setCfgForm(null); }}>Salvar</button>
               <button style={{ ...btn, padding: "7px 14px" }} onClick={() => setCfgForm(null)}>Cancelar</button>
             </div>
           </div>
@@ -69559,6 +69648,8 @@ function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar
                   <b style={{ fontWeight: 700 }}>Não aprovado pelo investidor</b> em {mtDataBR(inv.aprovacao.em)}: “{inv.aprovacao.mensagem}”</div>}
                 {inv.deposito && !mtIso(inv.dataCredito) && <div data-vk-inv-deposito="1" style={{ fontSize: 12, fontWeight: 600, color: MT_AZUL, marginTop: 4 }}>
                   Depósito informado pelo investidor: {mtBRL(inv.deposito.valor)} em {mtDataBR(inv.deposito.data)} (comprovante nos papéis). Confira na conta e confirme o crédito.</div>}
+                {inv.resgateLancadoEm && <div data-vk-inv-resgate-lancado="1" style={{ fontSize: 11.5, color: "#047857", marginTop: 3 }}>
+                  Resgate de {mtDataBR(inv.quitadoEm)} no extrato do escritório: {mtBRL(inv.resgateDevolucao)} em Devolução de mútuo e {mtBRL(inv.resgateJuros)} em Juros de mútuo.</div>}
                 {inv.creditoLancadoEm && <div data-vk-inv-credito-lancado="1" style={{ fontSize: 11.5, color: "#047857", marginTop: 3 }}>
                   Crédito de {mtDataBR(inv.dataCredito)} confirmado: entrou no financeiro do empreendimento (Mútuo de investidor) e do escritório (Mútuo de investidores).</div>}
               </div>
@@ -69635,7 +69726,7 @@ function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", fontSize: 12.5 }}>
                 {r.situacao === "quitado"
                   ? <button style={btn} onClick={() => desfazerQuitacao(inv)}>Desfazer quitação</button>
-                  : !q && <button data-vk-inv-quitar="1" style={btn} onClick={() => { const x = mutuoQuitacaoEm(inv, hoje); setQuitando({ id: inv.id, data: hoje, valor: x.total.toFixed(2).replace(".", ","), erro: "" }); }}>Registrar pagamento ao investidor</button>}
+                  : !q && <button data-vk-inv-quitar="1" style={btn} onClick={() => { const x = mutuoQuitacaoEm(inv, hoje); setQuitando({ id: inv.id, data: hoje, valor: x.total.toFixed(2).replace(".", ","), contaBancariaId: ((contasBancarias || [])[0] || {}).id || "", erro: "" }); }}>Registrar pagamento ao investidor</button>}
                 {r.quitacaoHoje && !q && <span style={{ color: "#6b7280" }}>Quitando hoje: {mtPct(r.quitacaoHoje.pct)} · {mtBRL(r.quitacaoHoje.total)}</span>}
               </div>
             )}
@@ -69648,9 +69739,24 @@ function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar
                   <button style={btnP} onClick={confirmarQuitacao}>Confirmar</button>
                   <button style={{ ...btn, padding: "7px 14px" }} onClick={() => setQuitando(null)}>Cancelar</button>
                 </div>
+                {(contasBancarias || []).length > 1 && typeof aoRegistrarResgate === "function" && (
+                  <label style={{ display: "grid", gap: 3, gridColumn: "1 / -1", maxWidth: 360 }}><span style={rot}>Conta de onde saiu</span>
+                    <select data-vk-inv-resgate-conta="1" style={inp} value={q.contaBancariaId || ""} onChange={(e) => setQuitando({ ...q, contaBancariaId: e.target.value })}>
+                      {(contasBancarias || []).map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+                    </select></label>
+                )}
                 <div style={{ gridColumn: "1 / -1", fontSize: 11.5, color: "#6b7280" }}>
-                  {(() => { const x = mutuoQuitacaoEm(inv, q.data); return `${x.dias} dias desde o crédito · remuneração ${mtPct(x.pct)} = ${mtBRL(x.remuneracao)} (Cláusula 4ª). Isto só registra; o pagamento sai pelo banco.`; })()}
+                  {(() => { const x = mutuoQuitacaoEm(inv, q.data); return `${x.dias} dias desde o crédito · remuneração ${mtPct(x.pct)} = ${mtBRL(x.remuneracao)} (Cláusula 4ª).`; })()}
                 </div>
+                {typeof aoRegistrarResgate === "function" && (() => {
+                  const pago = mtCent(mtValor(q.valor)), principal = mtCent(mtValor(inv.valor));
+                  const dev = Math.min(pago, principal), juros = mtCent(Math.max(0, pago - principal));
+                  return (
+                    <div data-vk-inv-resgate-divisao="1" style={{ gridColumn: "1 / -1", fontSize: 12, color: "#374151", lineHeight: 1.5 }}>
+                      No extrato do escritório: <b style={{ fontWeight: 600 }}>{mtBRL(dev)}</b> em Devolução de mútuo (empreendimento, fora do resultado) e <b style={{ fontWeight: 600 }}>{mtBRL(juros)}</b> em Juros de mútuo (despesa do escritório, fora do custo do empreendimento).
+                    </div>
+                  );
+                })()}
                 {q.erro && <div style={{ gridColumn: "1 / -1", fontSize: 12, color: "#b91c1c" }}>{q.erro}</div>}
               </div>
             )}
@@ -70526,6 +70632,8 @@ function PortalInvestidor({ usuario, onLogout, isMobile, carregar, visualizacao 
   const d = estado.dados;
   const inv = d ? d.investidor || {} : {};
   const r = d ? mutuoResumo(inv, hoje) : null;
+  // o contrato sai com a conta do escritório para o depósito
+  const cfgPortal = d ? { ...(d.mutuoConfig || {}), ...(d.contaDeposito ? { contaDeposito: d.contaDeposito } : {}) } : null;
   const base = { minHeight: "100vh", background: "#fafafb", fontFamily: "'Inter', system-ui, -apple-system, sans-serif", color: "#111827" };
   const pad = isMobile ? "16px" : "24px 28px";
   const card = { background: "#fff", border: "1px solid rgba(38,36,33,0.12)", borderRadius: 14, padding: isMobile ? 14 : 18 };
@@ -70540,7 +70648,7 @@ function PortalInvestidor({ usuario, onLogout, isMobile, carregar, visualizacao 
     </div>
   );
   const baixar = async (qual) => {
-    try { await baixarDocumentoDoMutuo(qual, inv, d.mutuoConfig); }
+    try { await baixarDocumentoDoMutuo(qual, inv, cfgPortal); }
     catch (e) { if (typeof dialogo !== "undefined") dialogo.alertar({ titulo: "O PDF não saiu", mensagem: (e && e.message) || "Tente de novo.", tipo: "aviso" }); }
   };
   const nomeDoc = { contrato: "Contrato assinado", nota: "Nota promissória assinada", comprovante: "Comprovante", deposito: "Comprovante do seu depósito" };
@@ -70690,7 +70798,7 @@ function PortalInvestidor({ usuario, onLogout, isMobile, carregar, visualizacao 
               )}
             </div>
           )}
-          <DocumentosDoMutuo inv={previa} cfg={d.mutuoConfig} isMobile={isMobile} altura={isMobile ? "70vh" : 680} />
+          <DocumentosDoMutuo inv={previa} cfg={cfgPortal} isMobile={isMobile} altura={isMobile ? "70vh" : 680} />
         </div>
         <div style={{ display: "grid", gap: 6, marginTop: 14 }}>
           <div style={{ fontSize: 12, fontWeight: 700, color: "#111827" }}>Vias assinadas e comprovantes</div>
@@ -70711,12 +70819,12 @@ function PortalInvestidor({ usuario, onLogout, isMobile, carregar, visualizacao 
   // comprovante. O crédito quem confirma é o escritório.
   const secaoDeposito = () => {
     const cfg = d.mutuoConfig || {};
-    const ca = cfg.contaAfetacao || {};
-    const pix = cfg.pixAfetacao || {};
+    const ca = d.contaDeposito || {};
+    const pix = { tipo: ca.pixTipo || "", chave: ca.pixChave || "" };
     const valor = mtValor(inv.valor);
     const dep = inv.deposito || null;
-    const titular = String(cfg.mutuariaNome || MUTUO_CONFIG_PADRAO.mutuariaNome || "").trim();
-    const cnpj = String(cfg.cnpjAfetacao || cfg.mutuariaCnpj || "").trim();
+    const titular = String(ca.titular || cfg.mutuariaNome || MUTUO_CONFIG_PADRAO.mutuariaNome || "").trim();
+    const cnpj = String(ca.cnpj || cfg.mutuariaCnpj || "").trim();
     const temConta = !!(String(ca.banco || "").trim() && String(ca.conta || "").trim());
     const copiar = (chave, texto) => {
       try { navigator.clipboard.writeText(String(texto)).then(() => { setCopiado(chave); setTimeout(() => setCopiado(""), 2000); }); } catch (e) { /* sem área de transferência */ }
@@ -70745,7 +70853,7 @@ function PortalInvestidor({ usuario, onLogout, isMobile, carregar, visualizacao 
       <div style={{ ...card, border: `1.5px solid ${dep ? "#a7f3d0" : MT_AZUL}` }} data-vk-portal-deposito="1">
         <h2 style={{ ...h2, marginBottom: 4 }}>Depósito do investimento</h2>
         <div style={{ fontSize: 12.5, color: "#4b5563", marginBottom: 12, lineHeight: 1.5 }}>
-          Transfira <b style={{ color: "#111827" }}>{mtBRL(valor)}</b> para a conta do empreendimento, de titularidade de {titular}. Depois, anexe aqui o comprovante.</div>
+          Transfira <b style={{ color: "#111827" }}>{mtBRL(valor)}</b> para a conta de {titular} (por transferência ou PIX). Depois, anexe aqui o comprovante.</div>
         <div style={{ display: "grid", gap: 8, marginBottom: 12 }} data-vk-portal-deposito-conta="1">
           {linha("Valor", mtBRL(valor), "valor")}
           {linha("Favorecido", titular)}
@@ -70754,7 +70862,7 @@ function PortalInvestidor({ usuario, onLogout, isMobile, carregar, visualizacao 
             <>
               {linha("Banco", ca.banco)}
               {String(ca.agencia || "").trim() && linha("Agência", ca.agencia, "agencia")}
-              {linha("Conta", ca.conta, "conta")}
+              {linha(ca.tipoConta ? `Conta ${String(ca.tipoConta).toLowerCase()}` : "Conta", ca.conta, "conta")}
             </>
           ) : <div style={{ fontSize: 12.5, color: "#92400e" }}>O escritório ainda vai informar a conta para o depósito.</div>}
           {String(pix.chave || "").trim() && linha(`PIX${pix.tipo ? ` · ${pix.tipo}` : ""}`, String(pix.chave).trim(), "pix")}
