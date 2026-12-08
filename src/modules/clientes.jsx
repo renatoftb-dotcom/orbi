@@ -7403,11 +7403,44 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
     );
   }
 
+  // O crédito do mútuo confirmado pelo escritório: numa gravação só, o
+  // investidor passa a contar do dia do crédito, a obra ganha a entrada
+  // "Mútuo de investidor" (com o comprovante dele) e o escritório o
+  // lançamento em "Mútuo de investidores", na conta bancária escolhida.
+  function confirmarCreditoDoMutuo(inv, { data: dia, contaBancariaId }) {
+    const obraAlvo = (data.obras || []).find(o => o && o.id === (inv.obraId || (obraAtual && obraAtual.id)));
+    if (!obraAlvo) return { erro: "Não achei o módulo deste investidor." };
+    const valor = Math.round((Number(inv.deposito && inv.deposito.valor) || Number(inv.valor) || 0) * 100) / 100;
+    if (!(valor > 0)) return { erro: "O investimento está sem valor." };
+    const comp = (inv.documentos || []).filter(a => a && a.tipo === "deposito").pop() || null;
+    const entrada = { id: "mutuo_" + inv.id, contaId: "mutuo_investidor", valor, data: dia,
+      descricao: `Mútuo — ${inv.nome || "investidor"}`, investidorId: inv.id,
+      ...(contaBancariaId && contaBancariaId !== "principal" ? { contaBancariaId } : {}),
+      ...(comp ? { comprovante: { ...comp, tipo: "comprovante" } } : {}) };
+    const entradas = [...(obraAlvo.entradas || []).filter(e => e && e.id !== entrada.id), entrada];
+    const fech = typeof fechamentosDoEscritorio === "function" ? fechamentosDoEscritorio(data) : {};
+    const lancs = typeof lancamentosDoEscritorio === "function" ? lancamentosDoEscritorio(data) : [];
+    const r = typeof lancamentosDaObraParaEscritorio === "function"
+      ? lancamentosDaObraParaEscritorio({ ...obraAlvo, entradas }, cliente, { contasPagar: [], entradas: [entrada], fechamentos: fech, lancamentos: lancs })
+      : { lancamentos: [], bloqueados: [], ignorados: [], existentes: [] };
+    if (r.bloqueados.length) return { erro: r.bloqueados[0].motivo || "O mês do crédito está fechado no escritório." };
+    if (!r.lancamentos.length && !r.existentes.length) return { erro: (r.ignorados[0] && r.ignorados[0].motivo) || "O crédito não entrou no financeiro do escritório." };
+    const agora = new Date().toISOString();
+    const quem = quemSou();
+    save((atual) => ({ ...atual,
+      obras: (atual.obras || []).map(o => (o && o.id === obraAlvo.id ? { ...o, entradas: [...(o.entradas || []).filter(e => e && e.id !== entrada.id), entrada] } : o)),
+      lancamentos: [...(atual.lancamentos || []), ...r.lancamentos],
+      clientes: (atual.clientes || []).map(c => (c && c.id === cliente.id ? { ...c, investidores: (c.investidores || []).map(x => (x && x.id === inv.id
+        ? { ...x, dataCredito: dia, creditoConfirmadoEm: agora, creditoConfirmadoPor: quem, creditoLancadoEm: agora, atualizadoEm: agora, atualizadoPor: quem } : x)) } : c)) }));
+    return { ok: true };
+  }
   if (view === "investidoresObra" && obraSelecionada && cliente && typeof InvestidoresDoEmpreendimento === "function" && perm.podeVer("investidores")) {
     return (
       <div data-vk-ui="1" style={{ border: "1px solid rgba(38,36,33,0.14)", borderRadius: 16, padding: "16px", marginBottom: 20 }}>
         <InvestidoresDoEmpreendimento cliente={cliente} obra={obraAtual} podeEditar={!!getPermissoes("investidores").podeEditar} podeAdministrar={!!(perm.isAdmin || perm.isMaster)}
           isMobile={isMobile} quem={quemSou()} aoVoltar={() => setView("detalheObra")}
+          contasBancarias={typeof contasBancariasDoEscritorio === "function" ? contasBancariasDoEscritorio(data) : []}
+          aoConfirmarCredito={confirmarCreditoDoMutuo}
           aoGravarCliente={(novo) => save((atual) => ({ ...atual, clientes: (atual.clientes || []).map((c) => (c && c.id === cliente.id
             ? { ...c, investidores: novo.investidores || [], mutuoConfig: novo.mutuoConfig || c.mutuoConfig || null,
                 relatoriosInvestidores: novo.relatoriosInvestidores || [], prestacoesInvestidores: novo.prestacoesInvestidores || [],

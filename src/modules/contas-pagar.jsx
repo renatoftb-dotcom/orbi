@@ -4304,7 +4304,7 @@ function cpContaEhEntrada(contaId) {
   const plano = typeof PLANO_CONTAS !== "undefined" ? PLANO_CONTAS : null;
   const c = plano && plano.find((x) => x && x.id === contaId);
   if (c) return c.grupo === "receitas";
-  return ["deposito_proprio", "liberacao_financ", "venda_imovel"].indexOf(contaId) >= 0;
+  return ["deposito_proprio", "liberacao_financ", "venda_imovel", "mutuo_investidor"].indexOf(contaId) >= 0;
 }
 function prestacaoDeContas(linhas) {
   const red = (x) => Math.round(x * 100) / 100;

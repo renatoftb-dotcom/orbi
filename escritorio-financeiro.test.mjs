@@ -1026,6 +1026,22 @@ teste("empreendimento: aporte (depósito próprio) atravessa fora da conta e nã
   assert.ok(!c.contabilizadoSemPar.some((l) => l.contaId === "emp_aporte"), "não aparece como 'não veio no banco'");
 });
 
+teste("empreendimento: o mútuo do investidor entra em Mútuo de investidores, pelo banco, na conta em que caiu", () => {
+  const obra = { id: "obE", clienteId: "e1", nome: "Jacarezinho Módulo 1" };
+  const cliente = { id: "e1", nome: "Jacarezinho Módulo 1", servicos: { empreendimento: true } };
+  const plano = [...PLANO_OBRA, { id: "mutuo_investidor", grupo: "receitas" }];
+  assert.strictEqual(M.destinoNoEscritorio("mutuo_investidor", "empreendimento", { planoObra: plano }), "emp_mutuo");
+  assert.strictEqual(M.destinoNoEscritorio("mutuo_investidor", "gestao", { planoObra: plano }), "");
+  const r = M.lancamentosDaObraParaEscritorio(obra, cliente, { planoObra: plano, contasPagar: [],
+    entradas: [{ id: "mutuo_i1", contaId: "mutuo_investidor", valor: 50000, data: "2026-12-10", descricao: "Mútuo — Augusto", contaBancariaId: "afetacao" }] });
+  const l = r.lancamentos[0];
+  assert.ok(l, JSON.stringify(r));
+  assert.deepStrictEqual([l.contaId, l.valor, l.contaBanco, l.contaBancariaId], ["emp_mutuo", 50000, "sim", "afetacao"]);
+  // é aporte, não venda nem resultado
+  const c = M.PLANO_ESCRITORIO ? M.PLANO_ESCRITORIO.find((x) => x.id === "emp_mutuo") : null;
+  if (c) assert.strictEqual(c.grupo, "emp_aportes");
+});
+
 teste("mês fechado liberado com senha: só este lançamento enxerga o mês aberto", () => {
   const fech = { "2026-06": { fechadoEm: "2026-07-05T10:00:00Z" }, "2026-07": { fechadoEm: "2026-08-05T10:00:00Z" } };
   assert.ok(M.bloqueioPorMesFechado("2026-06", fech));

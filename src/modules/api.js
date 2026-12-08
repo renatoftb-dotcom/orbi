@@ -98,6 +98,22 @@ const api = {
     portal: () => get("/api/investidor/portal"),
     // o investidor completa RG, endereço, telefone e a conta para a devolução
     dados: (d) => put("/api/investidor/dados", d),
+    // leu o contrato e a nota: { aprovado: true } ou { aprovado: false, mensagem }
+    aprovacao: (d) => post("/api/investidor/aprovacao", d),
+    // a transferência feita: data, valor e o comprovante (multipart)
+    deposito: async ({ arquivo, data, valor }) => {
+      const token = typeof localStorage !== "undefined" ? localStorage.getItem("vicke-token") : null;
+      const fd = new FormData();
+      fd.append("arquivo", arquivo, arquivo.name || "comprovante");
+      if (data) fd.append("data", data);
+      if (valor) fd.append("valor", String(valor));
+      const headers = {};
+      if (token) headers["Authorization"] = `Bearer ${token}`;
+      const res = await fetch(`${_API_URL}/api/investidor/deposito`, { method: "POST", headers, body: fd });
+      const json = await res.json().catch(() => ({ ok: false, error: "Não consegui enviar o comprovante." }));
+      if (!json.ok) { const e = new Error(json.error || "Não consegui enviar o comprovante."); e.status = res.status; throw e; }
+      return json.data;
+    },
   },
 
   fornecedores: {

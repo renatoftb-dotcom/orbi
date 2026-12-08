@@ -37,6 +37,10 @@ const PLANO_CONTAS = [
   { id: "cartao_credito",     nome: "Cartão de crédito",          grupo: "receitas" },
   // Venda da unidade pronta — receita de empreendimento do escritório.
   { id: "venda_imovel",       nome: "Venda de imóvel",            grupo: "receitas" },
+  // O dinheiro do investidor (contrato de mútuo) que entra para tocar o
+  // empreendimento: é empréstimo, não venda nem recurso próprio. No
+  // escritório atravessa para "Mútuo de investidores" (aportes).
+  { id: "mutuo_investidor",   nome: "Mútuo de investidor",        grupo: "receitas" },
 
   // ── terreno ───────────────────────────────────────────────
   { id: "terreno_aquisicao",  nome: "Aquisição de terreno",       grupo: "terreno" },

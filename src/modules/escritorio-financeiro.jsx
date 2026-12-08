@@ -134,6 +134,10 @@ const PLANO_CONTAS_ESCRITORIO = [
   // fora do banco com a venda pelo valor de tabela — ver provisaoNoEscritorio)
   { id: "emp_desconto_venda", nome: "Desconto de venda", grupo: "emp_entradas", unidades: ["empreendimento"], apelidos: [], interna: true },
   { id: "emp_aporte",     nome: "Aporte no empreendimento", grupo: "emp_aportes", unidades: ["empreendimento"], apelidos: [] },
+  // O mútuo do investidor: dinheiro de terceiro que entra na conta do
+  // empreendimento — passa pelo banco (ao contrário do aporte próprio) e não
+  // é resultado; volta a ele no resgate.
+  { id: "emp_mutuo",      nome: "Mútuo de investidores",    grupo: "emp_aportes", unidades: ["empreendimento"], apelidos: [] },
 
   // ── sócios (não é resultado; é conta corrente) ────────────
   // O escritório paga algo do sócio pela conta dele e depois é reembolsado.
@@ -765,6 +769,7 @@ function destinoNoEscritorio(contaId0, modo, opcoes) {
     // complemento da documentação pago pelo comprador: volta para a provisão
     if (contaId === "documentacao_comprador") return "res_documentacao";
     if (contaId === "deposito_proprio") return "emp_aporte";
+    if (contaId === "mutuo_investidor") return "emp_mutuo";
     if (grupo === "terreno") return "emp_terreno";
     if (grupo === "materiais" || grupo === "maoDeObra") return "emp_construcao";
     if (grupo === "servicos") return "emp_taxas";
@@ -1230,6 +1235,8 @@ function lancamentosDaObraParaEscritorio(obra, cliente, opcoes) {
     if (!e) continue;
     empurrar({
       tipo: "entrada", refId: e.id, contaId: e.contaId || "deposito_proprio",
+      // a conta bancária em que o dinheiro entrou (o mútuo, na conta do empreendimento)
+      ...(e.contaBancariaId ? { contaBancariaId: e.contaBancariaId } : {}),
       valor: Number(e.valor) || 0,
       data: e.data || "",
       descricao: e.descricao || "Entrada da obra",

@@ -3234,6 +3234,22 @@ const api = {
     portal: () => get("/api/investidor/portal"),
     // o investidor completa RG, endereço, telefone e a conta para a devolução
     dados: (d) => put("/api/investidor/dados", d),
+    // leu o contrato e a nota: { aprovado: true } ou { aprovado: false, mensagem }
+    aprovacao: (d) => post("/api/investidor/aprovacao", d),
+    // a transferência feita: data, valor e o comprovante (multipart)
+    deposito: async ({ arquivo, data, valor }) => {
+      const token = typeof localStorage !== "undefined" ? localStorage.getItem("vicke-token") : null;
+      const fd = new FormData();
+      fd.append("arquivo", arquivo, arquivo.name || "comprovante");
+      if (data) fd.append("data", data);
+      if (valor) fd.append("valor", String(valor));
+      const headers = {};
+      if (token) headers["Authorization"] = `Bearer ${token}`;
+      const res = await fetch(`${_API_URL}/api/investidor/deposito`, { method: "POST", headers, body: fd });
+      const json = await res.json().catch(() => ({ ok: false, error: "Não consegui enviar o comprovante." }));
+      if (!json.ok) { const e = new Error(json.error || "Não consegui enviar o comprovante."); e.status = res.status; throw e; }
+      return json.data;
+    },
   },
 
   fornecedores: {
@@ -11585,6 +11601,10 @@ const PLANO_CONTAS = [
   { id: "cartao_credito",     nome: "Cartão de crédito",          grupo: "receitas" },
   // Venda da unidade pronta — receita de empreendimento do escritório.
   { id: "venda_imovel",       nome: "Venda de imóvel",            grupo: "receitas" },
+  // O dinheiro do investidor (contrato de mútuo) que entra para tocar o
+  // empreendimento: é empréstimo, não venda nem recurso próprio. No
+  // escritório atravessa para "Mútuo de investidores" (aportes).
+  { id: "mutuo_investidor",   nome: "Mútuo de investidor",        grupo: "receitas" },
 
   // ── terreno ───────────────────────────────────────────────
   { id: "terreno_aquisicao",  nome: "Aquisição de terreno",       grupo: "terreno" },
@@ -12548,6 +12568,10 @@ const PLANO_CONTAS_ESCRITORIO = [
   // fora do banco com a venda pelo valor de tabela — ver provisaoNoEscritorio)
   { id: "emp_desconto_venda", nome: "Desconto de venda", grupo: "emp_entradas", unidades: ["empreendimento"], apelidos: [], interna: true },
   { id: "emp_aporte",     nome: "Aporte no empreendimento", grupo: "emp_aportes", unidades: ["empreendimento"], apelidos: [] },
+  // O mútuo do investidor: dinheiro de terceiro que entra na conta do
+  // empreendimento — passa pelo banco (ao contrário do aporte próprio) e não
+  // é resultado; volta a ele no resgate.
+  { id: "emp_mutuo",      nome: "Mútuo de investidores",    grupo: "emp_aportes", unidades: ["empreendimento"], apelidos: [] },
 
   // ── sócios (não é resultado; é conta corrente) ────────────
   // O escritório paga algo do sócio pela conta dele e depois é reembolsado.
@@ -13179,6 +13203,7 @@ function destinoNoEscritorio(contaId0, modo, opcoes) {
     // complemento da documentação pago pelo comprador: volta para a provisão
     if (contaId === "documentacao_comprador") return "res_documentacao";
     if (contaId === "deposito_proprio") return "emp_aporte";
+    if (contaId === "mutuo_investidor") return "emp_mutuo";
     if (grupo === "terreno") return "emp_terreno";
     if (grupo === "materiais" || grupo === "maoDeObra") return "emp_construcao";
     if (grupo === "servicos") return "emp_taxas";
@@ -13644,6 +13669,8 @@ function lancamentosDaObraParaEscritorio(obra, cliente, opcoes) {
     if (!e) continue;
     empurrar({
       tipo: "entrada", refId: e.id, contaId: e.contaId || "deposito_proprio",
+      // a conta bancária em que o dinheiro entrou (o mútuo, na conta do empreendimento)
+      ...(e.contaBancariaId ? { contaBancariaId: e.contaBancariaId } : {}),
       valor: Number(e.valor) || 0,
       data: e.data || "",
       descricao: e.descricao || "Entrada da obra",
@@ -41496,7 +41523,7 @@ function cpContaEhEntrada(contaId) {
   const plano = typeof PLANO_CONTAS !== "undefined" ? PLANO_CONTAS : null;
   const c = plano && plano.find((x) => x && x.id === contaId);
   if (c) return c.grupo === "receitas";
-  return ["deposito_proprio", "liberacao_financ", "venda_imovel"].indexOf(contaId) >= 0;
+  return ["deposito_proprio", "liberacao_financ", "venda_imovel", "mutuo_investidor"].indexOf(contaId) >= 0;
 }
 function prestacaoDeContas(linhas) {
   const red = (x) => Math.round(x * 100) / 100;
@@ -66026,11 +66053,44 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
     );
   }
 
+  // O crédito do mútuo confirmado pelo escritório: numa gravação só, o
+  // investidor passa a contar do dia do crédito, a obra ganha a entrada
+  // "Mútuo de investidor" (com o comprovante dele) e o escritório o
+  // lançamento em "Mútuo de investidores", na conta bancária escolhida.
+  function confirmarCreditoDoMutuo(inv, { data: dia, contaBancariaId }) {
+    const obraAlvo = (data.obras || []).find(o => o && o.id === (inv.obraId || (obraAtual && obraAtual.id)));
+    if (!obraAlvo) return { erro: "Não achei o módulo deste investidor." };
+    const valor = Math.round((Number(inv.deposito && inv.deposito.valor) || Number(inv.valor) || 0) * 100) / 100;
+    if (!(valor > 0)) return { erro: "O investimento está sem valor." };
+    const comp = (inv.documentos || []).filter(a => a && a.tipo === "deposito").pop() || null;
+    const entrada = { id: "mutuo_" + inv.id, contaId: "mutuo_investidor", valor, data: dia,
+      descricao: `Mútuo — ${inv.nome || "investidor"}`, investidorId: inv.id,
+      ...(contaBancariaId && contaBancariaId !== "principal" ? { contaBancariaId } : {}),
+      ...(comp ? { comprovante: { ...comp, tipo: "comprovante" } } : {}) };
+    const entradas = [...(obraAlvo.entradas || []).filter(e => e && e.id !== entrada.id), entrada];
+    const fech = typeof fechamentosDoEscritorio === "function" ? fechamentosDoEscritorio(data) : {};
+    const lancs = typeof lancamentosDoEscritorio === "function" ? lancamentosDoEscritorio(data) : [];
+    const r = typeof lancamentosDaObraParaEscritorio === "function"
+      ? lancamentosDaObraParaEscritorio({ ...obraAlvo, entradas }, cliente, { contasPagar: [], entradas: [entrada], fechamentos: fech, lancamentos: lancs })
+      : { lancamentos: [], bloqueados: [], ignorados: [], existentes: [] };
+    if (r.bloqueados.length) return { erro: r.bloqueados[0].motivo || "O mês do crédito está fechado no escritório." };
+    if (!r.lancamentos.length && !r.existentes.length) return { erro: (r.ignorados[0] && r.ignorados[0].motivo) || "O crédito não entrou no financeiro do escritório." };
+    const agora = new Date().toISOString();
+    const quem = quemSou();
+    save((atual) => ({ ...atual,
+      obras: (atual.obras || []).map(o => (o && o.id === obraAlvo.id ? { ...o, entradas: [...(o.entradas || []).filter(e => e && e.id !== entrada.id), entrada] } : o)),
+      lancamentos: [...(atual.lancamentos || []), ...r.lancamentos],
+      clientes: (atual.clientes || []).map(c => (c && c.id === cliente.id ? { ...c, investidores: (c.investidores || []).map(x => (x && x.id === inv.id
+        ? { ...x, dataCredito: dia, creditoConfirmadoEm: agora, creditoConfirmadoPor: quem, creditoLancadoEm: agora, atualizadoEm: agora, atualizadoPor: quem } : x)) } : c)) }));
+    return { ok: true };
+  }
   if (view === "investidoresObra" && obraSelecionada && cliente && typeof InvestidoresDoEmpreendimento === "function" && perm.podeVer("investidores")) {
     return (
       <div data-vk-ui="1" style={{ border: "1px solid rgba(38,36,33,0.14)", borderRadius: 16, padding: "16px", marginBottom: 20 }}>
         <InvestidoresDoEmpreendimento cliente={cliente} obra={obraAtual} podeEditar={!!getPermissoes("investidores").podeEditar} podeAdministrar={!!(perm.isAdmin || perm.isMaster)}
           isMobile={isMobile} quem={quemSou()} aoVoltar={() => setView("detalheObra")}
+          contasBancarias={typeof contasBancariasDoEscritorio === "function" ? contasBancariasDoEscritorio(data) : []}
+          aoConfirmarCredito={confirmarCreditoDoMutuo}
           aoGravarCliente={(novo) => save((atual) => ({ ...atual, clientes: (atual.clientes || []).map((c) => (c && c.id === cliente.id
             ? { ...c, investidores: novo.investidores || [], mutuoConfig: novo.mutuoConfig || c.mutuoConfig || null,
                 relatoriosInvestidores: novo.relatoriosInvestidores || [], prestacoesInvestidores: novo.prestacoesInvestidores || [],
@@ -68977,7 +69037,7 @@ function DocumentosDoMutuo({ inv, cfg, isMobile, altura, aviso }) {
 }
 
 // ── Escritório: investidores do empreendimento ─────────────────
-function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar, podeAdministrar, isMobile, quem, aoGravarCliente, aoVoltar }) {
+function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar, podeAdministrar, isMobile, quem, aoGravarCliente, aoVoltar, aoConfirmarCredito, contasBancarias }) {
   const S = typeof EF_ESTILO !== "undefined" ? EF_ESTILO : {};
   const hoje = mtHoje();
   // O investidor completa os dados dele no portal a qualquer hora: ao abrir
@@ -68999,7 +69059,7 @@ function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar
     if (!doServidor || !clienteDaTela || !Array.isArray(clienteDaTela.investidores)) return clienteDaTela;
     let mudou = false;
     const invs = clienteDaTela.investidores.map((x) => {
-      const y = x && x.id ? mtComDadosDoPortal(x, doServidor[x.id]) : x;
+      const y = x && x.id ? mtComAcoesDoPortal(mtComDadosDoPortal(x, doServidor[x.id]), doServidor[x.id]) : x;
       if (y !== x) mudou = true;
       return y;
     });
@@ -69014,6 +69074,7 @@ function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar
   const [erro, setErro] = useState("");
   const [cfgForm, setCfgForm] = useState(null);  // dados do mútuo em edição
   const [quitando, setQuitando] = useState(null); // { id, data, valor, erro }
+  const [creditando, setCreditando] = useState(null); // { id, data, contaBancariaId, erro } — confirmar o crédito do mútuo
   const [acesso, setAcesso] = useState({});      // id → { carregado, dados, email, senha, erro, ocupado }
   const [relForm, setRelForm] = useState(null);   // { id?, mes, titulo, texto, fotos, enviando, erro }
   const [prestForm, setPrestForm] = useState(null); // { periodo, arquivo, enviando, erro }
@@ -69352,6 +69413,11 @@ function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar
               {campo("Conta", cfgForm.contaAfetacao.conta, (v) => setCfgForm({ ...cfgForm, contaAfetacao: { ...cfgForm.contaAfetacao, conta: v } }), { placeholder: "Digite a conta" })}
               {campo("Contato da incorporadora", cfgForm.contatoMutuaria, (v) => setCfgForm({ ...cfgForm, contatoMutuaria: v }), { placeholder: "Digite o e-mail ou telefone" })}
             </div>
+            <div style={grid("1fr 2fr")}>
+              {campo("Tipo da chave PIX da conta de afetação", (cfgForm.pixAfetacao || {}).tipo, (v) => setCfgForm({ ...cfgForm, pixAfetacao: { ...(cfgForm.pixAfetacao || {}), tipo: v } }), { placeholder: "Digite o tipo da chave" })}
+              {campo("Chave PIX da conta de afetação", (cfgForm.pixAfetacao || {}).chave, (v) => setCfgForm({ ...cfgForm, pixAfetacao: { ...(cfgForm.pixAfetacao || {}), chave: v } }), { placeholder: "Digite a chave", attrs: { "data-vk-mutuo-pix": "1" } })}
+            </div>
+            <div style={{ fontSize: 11.5, color: "#4b5563", marginTop: -4 }}>O investidor vê a conta e o PIX no portal, para o depósito, depois de aprovar o contrato.</div>
             <div style={grid("1fr 1fr 1fr")}>
               {campo("Foro (comarca)", cfgForm.foro, (v) => setCfgForm({ ...cfgForm, foro: v }), { placeholder: `Em branco: ${mtCfg(cfgForm).cidade}` })}
               {campo("Local da assinatura", cfgForm.localAssinatura, (v) => setCfgForm({ ...cfgForm, localAssinatura: v }), { placeholder: `Em branco: ${mtCfg(cfgForm).cidade}` })}
@@ -69486,6 +69552,15 @@ function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar
                   Dados novos do investidor em {mtDataBR(inv.dadosDoInvestidorEm)}: gere o contrato e a nota promissória</div>}
                 {inv.dadosDoInvestidorEm && !mtDadosNovos(inv) && <div data-vk-inv-dados-portal="1" style={{ fontSize: 11.5, color: "#047857", marginTop: 3 }}>
                   Dados completados pelo investidor no portal em {mtDataBR(inv.dadosDoInvestidorEm)}: o contrato e a nota já saem com eles.</div>}
+                {/* o que o investidor fez no portal: aprovou (ou não) e informou o depósito */}
+                {inv.aprovacao && inv.aprovacao.status === "aprovado" && <div data-vk-inv-aprovado="1" style={{ fontSize: 12, fontWeight: 600, color: "#047857", marginTop: 4 }}>
+                  Contrato e nota aprovados pelo investidor em {mtDataBR(inv.aprovacao.em)}{(inv.documentos || []).some((a) => a && a.tipo === "contrato") ? "." : ": assine e anexe as vias assinadas."}</div>}
+                {inv.aprovacao && inv.aprovacao.status === "recusado" && <div data-vk-inv-recusado="1" style={{ fontSize: 12, color: "#92400e", background: "#fffbeb", border: "1px solid #fde68a", borderRadius: 8, padding: "6px 10px", marginTop: 6, lineHeight: 1.5 }}>
+                  <b style={{ fontWeight: 700 }}>Não aprovado pelo investidor</b> em {mtDataBR(inv.aprovacao.em)}: “{inv.aprovacao.mensagem}”</div>}
+                {inv.deposito && !mtIso(inv.dataCredito) && <div data-vk-inv-deposito="1" style={{ fontSize: 12, fontWeight: 600, color: MT_AZUL, marginTop: 4 }}>
+                  Depósito informado pelo investidor: {mtBRL(inv.deposito.valor)} em {mtDataBR(inv.deposito.data)} (comprovante nos papéis). Confira na conta e confirme o crédito.</div>}
+                {inv.creditoLancadoEm && <div data-vk-inv-credito-lancado="1" style={{ fontSize: 11.5, color: "#047857", marginTop: 3 }}>
+                  Crédito de {mtDataBR(inv.dataCredito)} confirmado: entrou no financeiro do empreendimento (Mútuo de investidor) e do escritório (Mútuo de investidores).</div>}
               </div>
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                 <button data-vk-inv-contrato="1" style={{ ...btn, color: MT_AZUL, borderColor: MT_AZUL }} onClick={() => abrirDocs(inv)}>Contrato e nota promissória</button>
@@ -69504,7 +69579,7 @@ function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar
               {(inv.documentos || []).map((a, k) => (
                 <div key={k} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 12.5 }}>
                   <span style={{ flex: "1 1 200px", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>
-                    <b style={{ fontWeight: 600 }}>{{ contrato: "Contrato assinado", nota: "Nota promissória assinada", comprovante: "Comprovante" }[a.tipo] || "Papel"}</b>
+                    <b style={{ fontWeight: 600 }}>{{ contrato: "Contrato assinado", nota: "Nota promissória assinada", comprovante: "Comprovante", deposito: "Comprovante do depósito (enviado pelo investidor)" }[a.tipo] || "Papel"}</b>
                     <span style={{ color: "#6b7280" }}> · {a.nome}</span></span>
                   <button style={{ ...btn, padding: "3px 10px" }} onClick={() => abrirPapel(a)}>Abrir</button>
                   {podeEditar && <button style={{ ...btn, padding: "3px 10px" }} onClick={() => tirarPapel(inv, a)}>Tirar</button>}
@@ -69522,6 +69597,38 @@ function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar
                 </div>
               )}
             </div>
+
+            {/* confirmar o crédito do mútuo: entra no financeiro da obra e do escritório */}
+            {podeEditar && typeof aoConfirmarCredito === "function" && !mtIso(inv.dataCredito) && r.valor > 0 && !(creditando && creditando.id === inv.id) && (
+              <div><button data-vk-inv-confirmar-credito="1" style={{ ...btn, color: MT_AZUL, borderColor: MT_AZUL }}
+                onClick={() => setCreditando({ id: inv.id, data: mtIso(inv.deposito && inv.deposito.data) || hoje, contaBancariaId: ((contasBancarias || [])[0] || {}).id || "", erro: "" })}>Confirmar crédito</button></div>
+            )}
+            {creditando && creditando.id === inv.id && (
+              <div data-vk-inv-credito-form="1" style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 10, display: "grid", gap: 8, background: "#f8fafc" }}>
+                <div style={{ fontSize: 12.5, color: "#111827", lineHeight: 1.5 }}>
+                  Confirme o dia em que {mtBRL((inv.deposito && inv.deposito.valor) || r.valor)} entrou na conta. O mútuo passa a contar desse dia, entra nas entradas do empreendimento (Mútuo de investidor) e no extrato do escritório (Mútuo de investidores){(inv.documentos || []).some((a) => a && a.tipo === "deposito") ? ", com o comprovante do investidor" : ""}.</div>
+                <div style={grid("180px 1fr")}>
+                  {campo("Dia do crédito na conta", creditando.data, (v) => setCreditando({ ...creditando, data: v, erro: "" }), { type: "date", attrs: { "data-vk-inv-credito-data": "1" } })}
+                  {(contasBancarias || []).length > 1 && (
+                    <label style={{ display: "grid", gap: 4, minWidth: 0 }}><span style={rot}>Conta em que entrou</span>
+                      <select data-vk-inv-credito-conta="1" style={inp} value={creditando.contaBancariaId} onChange={(e) => setCreditando({ ...creditando, contaBancariaId: e.target.value })}>
+                        {(contasBancarias || []).map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+                      </select></label>
+                  )}
+                </div>
+                {creditando.erro && <div style={{ fontSize: 12, color: "#b91c1c" }}>{creditando.erro}</div>}
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <button data-vk-inv-credito-ok="1" style={btnP} onClick={() => {
+                    if (!mtIso(creditando.data)) { setCreditando({ ...creditando, erro: "Informe o dia do crédito." }); return; }
+                    if (mtIso(inv.dataContrato) && creditando.data < mtIso(inv.dataContrato)) { setCreditando({ ...creditando, erro: "O crédito não pode ser antes da data do contrato." }); return; }
+                    const res = aoConfirmarCredito(inv, { data: creditando.data, contaBancariaId: creditando.contaBancariaId });
+                    if (res && res.erro) { setCreditando({ ...creditando, erro: res.erro }); return; }
+                    setCreditando(null);
+                  }}>Confirmar crédito</button>
+                  <button style={btn} onClick={() => setCreditando(null)}>Cancelar</button>
+                </div>
+              </div>
+            )}
 
             {/* quitação */}
             {podeEditar && r.situacao !== "aguardando" && (
@@ -70357,6 +70464,22 @@ function mtComDadosDoPortal(local, doServidor) {
   if (!srv.dadosDoInvestidorEm || String(srv.dadosDoInvestidorEm) <= String(l.dadosDoInvestidorEm || "")) return l;
   const r = { ...l };
   for (const k of MT_CAMPOS_DO_PORTAL) if (srv[k] !== undefined) r[k] = k === "contaDevolucao" ? { ...(l.contaDevolucao || {}), ...srv[k] } : srv[k];
+  // mudou os dados depois de aprovar: a aprovação saiu no servidor
+  if (!srv.aprovacao) delete r.aprovacao;
+  return r;
+}
+// A aprovação (ou a recusa) do contrato e o depósito informado, gravados
+// pelo investidor no portal: o mais novo do servidor entra na tela.
+function mtComAcoesDoPortal(local, doServidor) {
+  const l = local || {}, srv = doServidor || {};
+  const novo = (x, y) => String(x || "") > String(y || "");
+  let r = l;
+  const c = () => (r === l ? (r = { ...l }) : r);
+  if (novo(srv.aprovacao && srv.aprovacao.em, l.aprovacao && l.aprovacao.em)) { c(); r.aprovacao = srv.aprovacao; r.aprovacoes = srv.aprovacoes; }
+  if (novo(srv.deposito && srv.deposito.informadoEm, l.deposito && l.deposito.informadoEm)) {
+    c(); r.deposito = srv.deposito;
+    r.documentos = (l.documentos || []).filter((x) => x && x.tipo !== "deposito").concat((srv.documentos || []).filter((x) => x && x.tipo === "deposito"));
+  }
   return r;
 }
 // o investidor gravou dados no portal depois da última vez que o escritório abriu o contrato
@@ -70381,6 +70504,12 @@ function PortalInvestidor({ usuario, onLogout, isMobile, carregar, visualizacao 
   const [estado, setEstado] = useState({ carregando: true, erro: "", dados: null });
   const [meusDados, setMeusDados] = useState(null); // { nacionalidade, …, banco, agencia, conta, gravando, erro }
   const [dadosSalvos, setDadosSalvos] = useState(false); // acabou de completar: avisa que o contrato já sai com eles
+  const [corrigindo, setCorrigindo] = useState(false);   // aprovou e quer mudar os dados (desfaz a aprovação ao salvar)
+  const [recusa, setRecusa] = useState(null);            // { texto, enviando, erro } — "Não aprovo"
+  const [aprovando, setAprovando] = useState(false);
+  const [erroAprovar, setErroAprovar] = useState("");
+  const [deposito, setDeposito] = useState(null);        // { data, arquivo, enviando, erro }
+  const [copiado, setCopiado] = useState("");
   const [fotoAberta, setFotoAberta] = useState(null);
   const [pdfAberto, setPdfAberto] = useState(null); // { titulo, url }
   const ler = () => {
@@ -70390,6 +70519,9 @@ function PortalInvestidor({ usuario, onLogout, isMobile, carregar, visualizacao 
       .catch((e) => setEstado({ carregando: false, erro: (e && e.message) || "Não consegui carregar o portal.", dados: null }));
   };
   useEffect(() => { ler(); }, []);
+  // depois de enviar algo: relê sem apagar a tela (os papéis vêm com o link novo)
+  const releQuieto = () => Promise.resolve(carregar ? carregar() : api.investidor.portal())
+    .then((n) => setEstado((e) => ({ ...e, dados: n }))).catch(() => {});
   const hoje = mtHoje();
   const d = estado.dados;
   const inv = d ? d.investidor || {} : {};
@@ -70411,7 +70543,7 @@ function PortalInvestidor({ usuario, onLogout, isMobile, carregar, visualizacao 
     try { await baixarDocumentoDoMutuo(qual, inv, d.mutuoConfig); }
     catch (e) { if (typeof dialogo !== "undefined") dialogo.alertar({ titulo: "O PDF não saiu", mensagem: (e && e.message) || "Tente de novo.", tipo: "aviso" }); }
   };
-  const nomeDoc = { contrato: "Contrato assinado", nota: "Nota promissória assinada", comprovante: "Comprovante" };
+  const nomeDoc = { contrato: "Contrato assinado", nota: "Nota promissória assinada", comprovante: "Comprovante", deposito: "Comprovante do seu depósito" };
 
   // Os dados dele, o contrato e a nota lado a lado: o que ele digita já sai
   // no contrato e na nota (como as peças do condomínio). Com o contrato
@@ -70432,9 +70564,29 @@ function PortalInvestidor({ usuario, onLogout, isMobile, carregar, visualizacao 
     const inp = { width: "100%", boxSizing: "border-box", padding: "9px 11px", borderRadius: 10, border: "1px solid #d1d5db", fontSize: 13.5, fontFamily: "inherit", background: "#fff" };
     const campo = (k, titulo, ph) => (
       <label style={{ display: "grid", gap: 4, minWidth: 0 }}><span style={rot}>{titulo}</span>
-        <input data-vk-meus-dados={k} style={inp} value={f[k]} placeholder={ph} onChange={muda(k)} disabled={f.gravando} /></label>
+        <input data-vk-meus-dados={k} style={inp} value={f[k]} placeholder={ph} onChange={muda(k)} disabled={f.gravando || fechadoPorAprovar} /></label>
     );
     const valorNum = mtCent(mtValor(f.valor));
+    // aprovado: os dados ficam como foram aprovados; "Corrigir meus dados" reabre
+    const aprovado = !!(inv.aprovacao && inv.aprovacao.status === "aprovado");
+    const fechadoPorAprovar = aprovado && !corrigindo;
+    // dados gravados e completos, sem mudança por salvar: pode aprovar
+    const cdG = inv.contaDevolucao || {};
+    const gravadoCompleto = !meusDados && ["rg", "endereco", "telefone"].every((k) => String(inv[k] || "").trim())
+      && ["banco", "agencia", "conta"].every((k) => String(cdG[k] || "").trim()) && mtValor(inv.valor) > 0;
+    const aprovar = async (sim, mensagem) => {
+      if (visualizacao) return;
+      setErroAprovar("");
+      if (sim) setAprovando(true); else setRecusa((x) => x && ({ ...x, enviando: true, erro: "" }));
+      try {
+        const res = await api.investidor.aprovacao(sim ? { aprovado: true } : { aprovado: false, mensagem });
+        setEstado((e) => ({ ...e, dados: { ...e.dados, investidor: { ...(e.dados.investidor || {}), ...((res && res.investidor) || {}) } } }));
+        setRecusa(null);
+      } catch (e) {
+        if (sim) setErroAprovar((e && e.message) || "Não consegui registrar. Tente de novo.");
+        else setRecusa((x) => x && ({ ...x, enviando: false, erro: (e && e.message) || "Não consegui enviar. Tente de novo." }));
+      } finally { setAprovando(false); }
+    };
     const salvar = async () => {
       if (visualizacao) return;
       const faltou = MT_DADOS_DO_INVESTIDOR.map(([k, n]) => [k.replace("contaDevolucao.", ""), n])
@@ -70450,6 +70602,7 @@ function PortalInvestidor({ usuario, onLogout, isMobile, carregar, visualizacao 
         setEstado((e) => ({ ...e, dados: { ...e.dados, investidor: { ...(e.dados.investidor || {}), ...((res && res.investidor) || {}) } } }));
         setMeusDados(null);
         setDadosSalvos(true);
+        setCorrigindo(false);
       } catch (e) { setMeusDados({ ...f, gravando: false, erro: (e && e.message) || "Não consegui salvar. Tente de novo." }); }
     };
     return (
@@ -70465,8 +70618,8 @@ function PortalInvestidor({ usuario, onLogout, isMobile, carregar, visualizacao 
               {valorAberto && (
                 <label style={{ display: "grid", gap: 4, minWidth: 0 }}><span style={rot}>Valor que vou investir (R$)</span>
                   {typeof CampoValorBR === "function"
-                    ? <CampoValorBR casas data-vk-meus-dados="valor" style={inp} valor={f.valor} placeholder="Digite o valor" aoMudar={(v) => muda("valor")(v)} disabled={f.gravando} />
-                    : <input data-vk-meus-dados="valor" style={inp} inputMode="decimal" value={f.valor} placeholder="Digite o valor" onChange={muda("valor")} disabled={f.gravando} />}
+                    ? <CampoValorBR casas data-vk-meus-dados="valor" style={inp} valor={f.valor} placeholder="Digite o valor" aoMudar={(v) => muda("valor")(v)} disabled={f.gravando || fechadoPorAprovar} />
+                    : <input data-vk-meus-dados="valor" style={inp} inputMode="decimal" value={f.valor} placeholder="Digite o valor" onChange={muda("valor")} disabled={f.gravando || fechadoPorAprovar} />}
                   <span style={{ fontSize: 11.5, color: "#6b7280" }}>{valorNum > 0 ? `No resgate: ${mtBRL(mtCent(valorNum * (1 + MUTUO_REMUNERACAO / 100)))} (o valor + 15%)` : "No resgate você recebe o valor + 15%."}</span>
                 </label>
               )}
@@ -70484,19 +70637,64 @@ function PortalInvestidor({ usuario, onLogout, isMobile, carregar, visualizacao 
                 {campo("conta", "Conta", "Digite a conta")}
               </div>
               {f.erro && <div style={{ fontSize: 12.5, color: "#b91c1c" }}>{f.erro}</div>}
-              {dadosSalvos && <div data-vk-portal-dados-salvos="1" style={{ fontSize: 12.5, color: "#047857" }}>Dados salvos: o contrato e a nota promissória já saem com eles.</div>}
-              <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-                <button type="button" data-vk-meus-dados-salvar="1" style={{ ...btnP, opacity: visualizacao || f.gravando ? 0.6 : 1, cursor: visualizacao ? "not-allowed" : "pointer" }}
-                  disabled={visualizacao || f.gravando} onClick={salvar}>{f.gravando ? "Salvando…" : "Salvar meus dados"}</button>
-                {visualizacao && <span data-vk-portal-teste="1" style={{ fontSize: 12, color: "#92400e" }}>Visualização do escritório: pode digitar para testar o contrato e a nota — nada é salvo; só o investidor salva por aqui.</span>}
-              </div>
+              {dadosSalvos && !aprovado && <div data-vk-portal-dados-salvos="1" style={{ fontSize: 12.5, color: "#047857" }}>Dados salvos: o contrato e a nota promissória já saem com eles.</div>}
+              {!fechadoPorAprovar && (
+                <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                  <button type="button" data-vk-meus-dados-salvar="1" style={{ ...btnP, opacity: visualizacao || f.gravando ? 0.6 : 1, cursor: visualizacao ? "not-allowed" : "pointer" }}
+                    disabled={visualizacao || f.gravando} onClick={salvar}>{f.gravando ? "Salvando…" : "Salvar meus dados"}</button>
+                  {corrigindo && <button type="button" style={btn} onClick={() => { setCorrigindo(false); setMeusDados(null); }}>Cancelar</button>}
+                </div>
+              )}
+              {corrigindo && <div style={{ fontSize: 12, color: "#92400e", lineHeight: 1.5 }}>Ao salvar uma mudança, o contrato muda e você aprova de novo.</div>}
+              {visualizacao && <span data-vk-portal-teste="1" style={{ fontSize: 12, color: "#92400e" }}>Visualização do escritório: pode digitar para testar o contrato e a nota — nada é salvo; só o investidor salva e aprova por aqui.</span>}
+              {/* o passo seguinte: ler e aprovar (ou dizer o que não aprova) */}
+              {(gravadoCompleto || aprovado) && !corrigindo && (
+                <div data-vk-portal-aprovacao="1" style={{ border: `1px solid ${aprovado ? "#a7f3d0" : MT_AZUL}`, background: aprovado ? "#ecfdf5" : "#eff6ff", borderRadius: 10, padding: 12, display: "grid", gap: 8, marginTop: 4 }}>
+                  {aprovado ? (
+                    <>
+                      <div style={{ fontSize: 13, fontWeight: 700, color: "#047857" }}>Você aprovou o contrato e a nota em {mtDataBR(inv.aprovacao.em)}</div>
+                      <div style={{ fontSize: 12.5, color: "#374151", lineHeight: 1.5 }}>O escritório vai assinar e anexar a cópia assinada aqui no portal. Agora faça o depósito: os dados da conta e o PIX estão logo abaixo.</div>
+                      <button type="button" data-vk-portal-corrigir="1" style={{ ...btn, justifySelf: "start" }} disabled={visualizacao} onClick={() => setCorrigindo(true)}>Corrigir meus dados</button>
+                    </>
+                  ) : (
+                    <>
+                      <div style={{ fontSize: 13, fontWeight: 700, color: "#111827" }}>Próximo passo: leia e aprove</div>
+                      <div style={{ fontSize: 12.5, color: "#374151", lineHeight: 1.5 }}>Leia o contrato de mútuo e a nota promissória ao lado (use as abas). Estando tudo certo, clique em <b>Aprovar</b>. Se algo não estiver certo, clique em <b>Não aprovo</b> e escreva o que precisa mudar: a mensagem vai para o escritório.</div>
+                      {inv.aprovacao && inv.aprovacao.status === "recusado" && (
+                        <div data-vk-portal-recusa-enviada="1" style={{ fontSize: 12, color: "#92400e", lineHeight: 1.5 }}>Sua mensagem foi enviada ao escritório em {mtDataBR(inv.aprovacao.em)}: “{inv.aprovacao.mensagem}”. Quando estiver ajustado, é só aprovar.</div>
+                      )}
+                      {erroAprovar && <div style={{ fontSize: 12, color: "#b91c1c" }}>{erroAprovar}</div>}
+                      {!recusa && (
+                        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                          <button type="button" data-vk-portal-aprovar="1" style={{ ...btnP, opacity: visualizacao || aprovando ? 0.6 : 1 }} disabled={visualizacao || aprovando} onClick={() => aprovar(true)}>{aprovando ? "Registrando…" : "Aprovar"}</button>
+                          <button type="button" data-vk-portal-nao-aprovo="1" style={btn} disabled={visualizacao} onClick={() => setRecusa({ texto: "", enviando: false, erro: "" })}>Não aprovo</button>
+                        </div>
+                      )}
+                      {recusa && (
+                        <div data-vk-portal-recusa="1" style={{ display: "grid", gap: 6 }}>
+                          <label style={{ display: "grid", gap: 4 }}><span style={rot}>O que você não aprova</span>
+                            <textarea data-vk-portal-recusa-texto="1" rows={4} value={recusa.texto} placeholder="Escreva o que precisa mudar no contrato ou na nota"
+                              onChange={(e) => setRecusa({ ...recusa, texto: e.target.value, erro: "" })}
+                              style={{ ...inp, resize: "vertical", lineHeight: 1.45 }} /></label>
+                          {recusa.erro && <div style={{ fontSize: 12, color: "#b91c1c" }}>{recusa.erro}</div>}
+                          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                            <button type="button" data-vk-portal-recusa-enviar="1" style={{ ...btnP, opacity: recusa.enviando ? 0.6 : 1 }} disabled={recusa.enviando}
+                              onClick={() => { const t = String(recusa.texto || "").trim(); if (!t) { setRecusa({ ...recusa, erro: "Escreva o que precisa mudar." }); return; } aprovar(false, t); }}>{recusa.enviando ? "Enviando…" : "Enviar ao escritório"}</button>
+                            <button type="button" style={btn} onClick={() => setRecusa(null)}>Cancelar</button>
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
             </div>
           )}
           <DocumentosDoMutuo inv={previa} cfg={d.mutuoConfig} isMobile={isMobile} altura={isMobile ? "70vh" : 680} />
         </div>
         <div style={{ display: "grid", gap: 6, marginTop: 14 }}>
-          <div style={{ fontSize: 12, fontWeight: 700, color: "#111827" }}>Vias assinadas</div>
-          {(d.documentos || []).length === 0 && <div style={{ fontSize: 12.5, color: "#6b7280" }}>As vias assinadas aparecem aqui assim que o escritório anexar.</div>}
+          <div style={{ fontSize: 12, fontWeight: 700, color: "#111827" }}>Vias assinadas e comprovantes</div>
+          {!(d.documentos || []).some((a) => a && (a.tipo === "contrato" || a.tipo === "nota")) && <div style={{ fontSize: 12.5, color: "#6b7280" }}>As vias assinadas aparecem aqui assim que o escritório anexar.</div>}
           {(d.documentos || []).map((a, k) => (
             <div key={k} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 12.5 }}>
               <span style={{ flex: "1 1 200px", minWidth: 0 }}><b style={{ fontWeight: 600 }}>{nomeDoc[a.tipo] || "Documento"}</b>
@@ -70508,6 +70706,85 @@ function PortalInvestidor({ usuario, onLogout, isMobile, carregar, visualizacao 
       </div>
     );
   };
+  // Depois de aprovar: a "fatura" do depósito — valor, a conta do
+  // empreendimento e o PIX para copiar; feita a transferência, ele anexa o
+  // comprovante. O crédito quem confirma é o escritório.
+  const secaoDeposito = () => {
+    const cfg = d.mutuoConfig || {};
+    const ca = cfg.contaAfetacao || {};
+    const pix = cfg.pixAfetacao || {};
+    const valor = mtValor(inv.valor);
+    const dep = inv.deposito || null;
+    const titular = String(cfg.mutuariaNome || MUTUO_CONFIG_PADRAO.mutuariaNome || "").trim();
+    const cnpj = String(cfg.cnpjAfetacao || cfg.mutuariaCnpj || "").trim();
+    const temConta = !!(String(ca.banco || "").trim() && String(ca.conta || "").trim());
+    const copiar = (chave, texto) => {
+      try { navigator.clipboard.writeText(String(texto)).then(() => { setCopiado(chave); setTimeout(() => setCopiado(""), 2000); }); } catch (e) { /* sem área de transferência */ }
+    };
+    const linha = (rotulo, valorTxt, chave) => (
+      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 13, minWidth: 0 }}>
+        <span style={{ color: "#6b7280", minWidth: isMobile ? 0 : 92 }}>{rotulo}</span>
+        <b style={{ fontWeight: 600, minWidth: 0, wordBreak: "break-all" }}>{valorTxt}</b>
+        {chave && <button type="button" style={{ ...btn, padding: "3px 10px", fontSize: 12 }} onClick={() => copiar(chave, valorTxt)}>{copiado === chave ? "Copiado" : "Copiar"}</button>}
+      </div>
+    );
+    const f = deposito || { data: mtHoje(), arquivo: null, enviando: false, erro: "" };
+    const enviar = async () => {
+      if (visualizacao) return;
+      if (!f.arquivo) { setDeposito({ ...f, erro: "Anexe o comprovante da transferência." }); return; }
+      setDeposito({ ...f, enviando: true, erro: "" });
+      try {
+        const res = await api.investidor.deposito({ arquivo: f.arquivo, data: f.data, valor });
+        if (res && res.investidor) setEstado((e) => (e.dados ? { ...e, dados: { ...e.dados, investidor: { ...(e.dados.investidor || {}), ...res.investidor } } } : e));
+        setDeposito(null);
+        releQuieto();
+      } catch (e) { setDeposito({ ...f, enviando: false, erro: (e && e.message) || "Não consegui enviar o comprovante. Tente de novo." }); }
+    };
+    const inp = { width: "100%", boxSizing: "border-box", padding: "9px 11px", borderRadius: 10, border: "1px solid #d1d5db", fontSize: 13.5, fontFamily: "inherit", background: "#fff" };
+    return (
+      <div style={{ ...card, border: `1.5px solid ${dep ? "#a7f3d0" : MT_AZUL}` }} data-vk-portal-deposito="1">
+        <h2 style={{ ...h2, marginBottom: 4 }}>Depósito do investimento</h2>
+        <div style={{ fontSize: 12.5, color: "#4b5563", marginBottom: 12, lineHeight: 1.5 }}>
+          Transfira <b style={{ color: "#111827" }}>{mtBRL(valor)}</b> para a conta do empreendimento, de titularidade de {titular}. Depois, anexe aqui o comprovante.</div>
+        <div style={{ display: "grid", gap: 8, marginBottom: 12 }} data-vk-portal-deposito-conta="1">
+          {linha("Valor", mtBRL(valor), "valor")}
+          {linha("Favorecido", titular)}
+          {cnpj && linha("CNPJ", cnpj, "cnpj")}
+          {temConta ? (
+            <>
+              {linha("Banco", ca.banco)}
+              {String(ca.agencia || "").trim() && linha("Agência", ca.agencia, "agencia")}
+              {linha("Conta", ca.conta, "conta")}
+            </>
+          ) : <div style={{ fontSize: 12.5, color: "#92400e" }}>O escritório ainda vai informar a conta para o depósito.</div>}
+          {String(pix.chave || "").trim() && linha(`PIX${pix.tipo ? ` · ${pix.tipo}` : ""}`, String(pix.chave).trim(), "pix")}
+        </div>
+        {dep ? (
+          <div data-vk-portal-deposito-enviado="1" style={{ fontSize: 12.5, color: "#047857", lineHeight: 1.5 }}>
+            Comprovante enviado em {mtDataBR(dep.informadoEm)} ({dep.nome}) — transferência de {mtBRL(dep.valor)} em {mtDataBR(dep.data)}. O escritório confere o crédito na conta e confirma aqui.
+            {!deposito && <div style={{ marginTop: 6 }}><button type="button" style={btn} disabled={visualizacao} onClick={() => setDeposito({ data: mtIso(dep.data) || mtHoje(), arquivo: null, enviando: false, erro: "" })}>Trocar comprovante</button></div>}
+          </div>
+        ) : null}
+        {(!dep || deposito) && (
+          <div style={{ display: "grid", gap: 8, gridTemplateColumns: isMobile ? "1fr" : "170px minmax(0, 1fr)", alignItems: "end", marginTop: dep ? 10 : 0 }}>
+            <label style={{ display: "grid", gap: 4, minWidth: 0 }}><span style={{ fontSize: 11, fontWeight: 600, color: "#4b5563", textTransform: "uppercase", letterSpacing: 0.4 }}>Dia da transferência</span>
+              <input type="date" data-vk-portal-deposito-data="1" style={inp} value={f.data} onChange={(e) => setDeposito({ ...f, data: e.target.value, erro: "" })} /></label>
+            <label style={{ ...btn, justifyContent: "center", cursor: "pointer", minHeight: 38, boxSizing: "border-box" }}>
+              {f.arquivo ? `Comprovante: ${f.arquivo.name}` : "Anexar o comprovante (PDF ou foto)"}
+              <input type="file" data-vk-portal-deposito-arquivo="1" accept="application/pdf,image/*" style={{ display: "none" }}
+                onChange={(e) => { const a = e.target.files && e.target.files[0]; e.target.value = ""; if (a) setDeposito({ ...f, arquivo: a, erro: "" }); }} />
+            </label>
+            {f.erro && <div style={{ fontSize: 12, color: "#b91c1c", gridColumn: "1 / -1" }}>{f.erro}</div>}
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", gridColumn: "1 / -1" }}>
+              <button type="button" data-vk-portal-deposito-enviar="1" style={{ ...btnP, opacity: visualizacao || f.enviando ? 0.6 : 1 }} disabled={visualizacao || f.enviando} onClick={enviar}>{f.enviando ? "Enviando…" : "Enviar comprovante"}</button>
+              {dep && <button type="button" style={btn} onClick={() => setDeposito(null)}>Cancelar</button>}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+  const depositoAberto = !!(d && inv.aprovacao && inv.aprovacao.status === "aprovado" && !mtIso(inv.dataCredito));
   // até o contrato assinado ser anexado, os dados e o contrato ficam no alto
   const contratoPendente = !!(d && !(d.documentos || []).some((a) => a && a.tipo === "contrato"));
 
@@ -70544,6 +70821,10 @@ function PortalInvestidor({ usuario, onLogout, isMobile, carregar, visualizacao 
             </div>
 
             {contratoPendente && secaoContrato()}
+            {depositoAberto && secaoDeposito()}
+            {d && inv.creditoLancadoEm && mtIso(inv.dataCredito) && inv.deposito && (
+              <div data-vk-portal-credito-ok="1" style={{ ...card, fontSize: 12.5, color: "#047857" }}>Depósito recebido: o escritório confirmou o crédito de {mtBRL(inv.valor)} em {mtDataBR(inv.dataCredito)}. O seu mútuo conta a partir desse dia.</div>
+            )}
 
             <div style={card} data-vk-portal-investimento="1">
               <h2 style={h2}>Meu investimento</h2>
