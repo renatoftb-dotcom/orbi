@@ -2191,12 +2191,23 @@ function PainelDaPrestacao({ resumo, isMobile, obraId }) {
 // Os dados do contrato que o próprio investidor completa no portal
 // (tudo o que o contrato e a nota pedem dele: com isto preenchido, os dois
 // saem sem linha em branco da parte do MUTUANTE)
-const MT_DADOS_DO_INVESTIDOR = [["nacionalidade", "nacionalidade"], ["estadoCivil", "estado civil"], ["profissao", "profissão"],
+// CPF com os dígitos conferidos; a máscara vai sendo posta enquanto digita
+function mtCpfValido(v) {
+  const d = String(v || "").replace(/\D/g, "");
+  if (d.length !== 11 || /^(\d)\1{10}$/.test(d)) return false;
+  const dv = (n) => { let t = 0; for (let k = 0; k < n; k++) t += Number(d[k]) * (n + 1 - k); const r = (t * 10) % 11; return r === 10 ? 0 : r; };
+  return dv(9) === Number(d[9]) && dv(10) === Number(d[10]);
+}
+function mtMascaraCpf(v) {
+  const d = String(v || "").replace(/\D/g, "").slice(0, 11);
+  return d.length > 9 ? `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9)}` : d.length > 6 ? `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6)}` : d.length > 3 ? `${d.slice(0, 3)}.${d.slice(3)}` : d;
+}
+const MT_DADOS_DO_INVESTIDOR = [["nome", "nome completo"], ["cpf", "CPF"], ["nacionalidade", "nacionalidade"], ["estadoCivil", "estado civil"], ["profissao", "profissão"],
   ["rg", "RG"], ["endereco", "endereço"], ["telefone", "telefone"], ["email", "e-mail"],
   ["contaDevolucao.banco", "banco"], ["contaDevolucao.agencia", "agência"], ["contaDevolucao.conta", "conta"]];
 // Os campos que o investidor completa, no cadastro (o escritório traz do
 // servidor os que ele gravou depois que a tela abriu)
-const MT_CAMPOS_DO_PORTAL = ["nacionalidade", "estadoCivil", "profissao", "rg", "endereco", "telefone", "email", "contaDevolucao", "valor", "valorPeloInvestidorEm", "dadosDoInvestidorEm"];
+const MT_CAMPOS_DO_PORTAL = ["nome", "cpf", "nacionalidade", "estadoCivil", "profissao", "rg", "endereco", "telefone", "email", "contaDevolucao", "valor", "valorPeloInvestidorEm", "dadosDoInvestidorEm"];
 function mtComDadosDoPortal(local, doServidor) {
   const l = local || {}, srv = doServidor || {};
   if (!srv.dadosDoInvestidorEm || String(srv.dadosDoInvestidorEm) <= String(l.dadosDoInvestidorEm || "")) return l;
@@ -2295,18 +2306,20 @@ function PortalInvestidor({ usuario, onLogout, isMobile, carregar, visualizacao 
     const valorAberto = !travado && !mtIso(inv.dataCredito);
     const cd = inv.contaDevolucao || {};
     const f = meusDados || { valor: mtValor(inv.valor) > 0 ? mtValor(inv.valor).toFixed(2).replace(".", ",") : "",
+      nome: inv.nome || "", cpf: mtMascaraCpf(inv.cpf || ""),
       nacionalidade: inv.nacionalidade || "", estadoCivil: inv.estadoCivil || "", profissao: inv.profissao || "",
       rg: inv.rg || "", endereco: inv.endereco || "", telefone: inv.telefone || "", email: inv.email || (usuario && usuario.email) || "",
       banco: cd.banco || "", agencia: cd.agencia || "", conta: cd.conta || "", erro: "" };
-    const previa = travado ? inv : { ...inv, nacionalidade: f.nacionalidade, estadoCivil: f.estadoCivil, profissao: f.profissao, rg: f.rg,
+    const previa = travado ? inv : { ...inv, nome: f.nome || inv.nome, cpf: f.cpf, nacionalidade: f.nacionalidade, estadoCivil: f.estadoCivil, profissao: f.profissao, rg: f.rg,
       endereco: f.endereco, telefone: f.telefone, email: f.email, valor: valorAberto ? f.valor : inv.valor,
       contaDevolucao: { ...cd, banco: f.banco, agencia: f.agencia, conta: f.conta } };
-    const muda = (k) => (e) => { setMeusDados({ ...f, [k]: e && e.target ? e.target.value : e, erro: "" }); setDadosSalvos(false); };
+    const muda = (k) => (e) => { const v = e && e.target ? e.target.value : e; setMeusDados({ ...f, [k]: k === "cpf" ? mtMascaraCpf(v) : v, erro: "" }); setDadosSalvos(false); };
     const rot = { fontSize: 11, fontWeight: 600, color: "#4b5563", textTransform: "uppercase", letterSpacing: 0.4 };
     const inp = { width: "100%", boxSizing: "border-box", padding: "9px 11px", borderRadius: 10, border: "1px solid #d1d5db", fontSize: 13.5, fontFamily: "inherit", background: "#fff" };
     const campo = (k, titulo, ph) => (
       <label style={{ display: "grid", gap: 4, minWidth: 0 }}><span style={rot}>{titulo}</span>
-        <input data-vk-meus-dados={k} style={inp} value={f[k]} placeholder={ph} onChange={muda(k)} disabled={f.gravando || fechadoPorAprovar} /></label>
+        <input data-vk-meus-dados={k} style={inp} value={f[k]} placeholder={ph} onChange={muda(k)} disabled={f.gravando || fechadoPorAprovar}
+          inputMode={k === "cpf" ? "numeric" : k === "telefone" ? "tel" : undefined} autoComplete={k === "nome" ? "name" : undefined} /></label>
     );
     const valorNum = mtCent(mtValor(f.valor));
     // aprovado: os dados ficam como foram aprovados; "Corrigir meus dados" reabre
@@ -2314,7 +2327,7 @@ function PortalInvestidor({ usuario, onLogout, isMobile, carregar, visualizacao 
     const fechadoPorAprovar = aprovado && !corrigindo;
     // dados gravados e completos, sem mudança por salvar: pode aprovar
     const cdG = inv.contaDevolucao || {};
-    const gravadoCompleto = !meusDados && ["rg", "endereco", "telefone"].every((k) => String(inv[k] || "").trim())
+    const gravadoCompleto = !meusDados && ["cpf", "rg", "endereco", "telefone"].every((k) => String(inv[k] || "").trim())
       && ["banco", "agencia", "conta"].every((k) => String(cdG[k] || "").trim()) && mtValor(inv.valor) > 0;
     const aprovar = async (sim, mensagem) => {
       if (visualizacao) return;
@@ -2336,9 +2349,11 @@ function PortalInvestidor({ usuario, onLogout, isMobile, carregar, visualizacao 
       if (valorAberto && !(valorNum > 0)) faltou.unshift("valor do investimento");
       if (faltou.length) { setMeusDados({ ...f, erro: "Preencha: " + faltou.join(", ") + "." }); return; }
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(f.email).trim())) { setMeusDados({ ...f, erro: "Confira o e-mail." }); return; }
+      if (String(f.nome || "").trim().split(/\s+/).length < 2) { setMeusDados({ ...f, erro: "Digite o nome completo." }); return; }
+      if (!mtCpfValido(f.cpf)) { setMeusDados({ ...f, erro: "CPF inválido. Confira os números." }); return; }
       setMeusDados({ ...f, gravando: true, erro: "" });
       try {
-        const res = await api.investidor.dados({ nacionalidade: f.nacionalidade, estadoCivil: f.estadoCivil, profissao: f.profissao,
+        const res = await api.investidor.dados({ nome: String(f.nome || "").trim(), cpf: f.cpf, nacionalidade: f.nacionalidade, estadoCivil: f.estadoCivil, profissao: f.profissao,
           rg: f.rg, endereco: f.endereco, telefone: f.telefone, email: f.email, contaDevolucao: { banco: f.banco, agencia: f.agencia, conta: f.conta },
           ...(valorAberto ? { valor: valorNum } : {}) });
         setEstado((e) => ({ ...e, dados: { ...e.dados, investidor: { ...(e.dados.investidor || {}), ...((res && res.investidor) || {}) } } }));
@@ -2365,6 +2380,8 @@ function PortalInvestidor({ usuario, onLogout, isMobile, carregar, visualizacao 
                   <span style={{ fontSize: 11.5, color: "#6b7280" }}>{valorNum > 0 ? `No resgate: ${mtBRL(mtCent(valorNum * (1 + MUTUO_REMUNERACAO / 100)))} (o valor + 15%)` : "No resgate você recebe o valor + 15%."}</span>
                 </label>
               )}
+              {campo("nome", "Nome completo", "Digite o nome completo")}
+              {campo("cpf", "CPF", "Digite o CPF")}
               {campo("nacionalidade", "Nacionalidade", "Digite a nacionalidade")}
               {campo("estadoCivil", "Estado civil", "Digite o estado civil")}
               {campo("profissao", "Profissão", "Digite a profissão")}

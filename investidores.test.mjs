@@ -17,8 +17,8 @@ const M = new Function(src.slice(a, b) + `
 const fatia = (de, ate) => { const i = src.indexOf(de), j = src.indexOf(ate, i); if (i < 0 || j < 0) throw new Error("trecho não encontrado: " + de); return src.slice(i, j); };
 const P = new Function(fatia("function mtModulosFuturos", "// Os números e gráficos da última prestação") + fatia("function mtLinkParaBaixar", "// ── O portal do investidor")
   + fatia("function mtFFRealizado", "// A relação de custo por nota de uma conta")
-  + fatia("const MT_DADOS_DO_INVESTIDOR", "// O link curto do papel")
-  + "\nreturn { mtVistaDoPainel, mtEscolhaInicial, mtLinkParaBaixar, mtFFRealizado, mtFFPorEtapa, mtModulosFuturos, mtSomarVistas, mtDadosQueFaltam, mtComDadosDoPortal, mtComAcoesDoPortal, mtDadosNovos };")();
+  + fatia("// CPF com os dígitos conferidos", "// O link curto do papel")
+  + "\nreturn { mtVistaDoPainel, mtEscolhaInicial, mtLinkParaBaixar, mtFFRealizado, mtFFPorEtapa, mtModulosFuturos, mtSomarVistas, mtDadosQueFaltam, mtComDadosDoPortal, mtComAcoesDoPortal, mtDadosNovos, mtCpfValido, mtMascaraCpf };")();
 
 const testes = [];
 const teste = (nome, fn) => testes.push([nome, fn]);
@@ -266,8 +266,9 @@ teste("portal: físico-financeiro por etapa — estimado da etapa e realizado = 
 });
 
 teste("portal: os dados que o investidor completa (qualificação, RG, endereço, contato, conta)", () => {
+  assert.deepStrictEqual(P.mtDadosQueFaltam({}).slice(0, 2), ["nome completo", "CPF"]);
   assert.deepStrictEqual(P.mtDadosQueFaltam({ nome: "A", cpf: "1" }), ["nacionalidade", "estado civil", "profissão", "RG", "endereço", "telefone", "e-mail", "banco", "agência", "conta"]);
-  const q = { nacionalidade: "brasileiro", estadoCivil: "casado", profissao: "médico", email: "a@b.com" };
+  const q = { nome: "A B", cpf: "1", nacionalidade: "brasileiro", estadoCivil: "casado", profissao: "médico", email: "a@b.com" };
   assert.deepStrictEqual(P.mtDadosQueFaltam({ ...q, rg: "1", endereco: "Rua", telefone: "14", contaDevolucao: { banco: "B", agencia: "1", conta: " " } }), ["conta"]);
   assert.deepStrictEqual(P.mtDadosQueFaltam({ ...q, rg: "1", endereco: "Rua", telefone: "14", contaDevolucao: { banco: "B", agencia: "1", conta: "2" } }), []);
 });
@@ -317,6 +318,12 @@ teste("o que o escritório desfez (aprovação, depósito) não volta com o retr
   // o investidor aprovou de novo DEPOIS de o escritório desfazer: entra
   const r2 = P.mtComAcoesDoPortal(desfeito, { ...srv, aprovacao: { status: "aprovado", em: "2026-12-08T13:00:00Z" } });
   assert.strictEqual(r2.aprovacao.em, "2026-12-08T13:00:00Z");
+});
+
+teste("CPF do investidor: confere os dígitos e põe a máscara", () => {
+  assert.ok(P.mtCpfValido("49843970802") && P.mtCpfValido("498.439.708-02"));
+  assert.ok(!P.mtCpfValido("498.439.708-03") && !P.mtCpfValido("111.111.111-11") && !P.mtCpfValido("123"));
+  assert.deepStrictEqual(["4984", "4984397", "49843970802", "498.439.708-02x"].map(P.mtMascaraCpf), ["498.4", "498.439.7", "498.439.708-02", "498.439.708-02"]);
 });
 
 for (const [nome, fn] of testes) {
