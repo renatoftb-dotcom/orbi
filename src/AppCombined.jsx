@@ -70678,12 +70678,45 @@ function mtMascaraCpf(v) {
   const d = String(v || "").replace(/\D/g, "").slice(0, 11);
   return d.length > 9 ? `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9)}` : d.length > 6 ? `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6)}` : d.length > 3 ? `${d.slice(0, 3)}.${d.slice(3)}` : d;
 }
+function mtMascaraTelefone(v) {
+  const d = String(v || "").replace(/\D/g, "").slice(0, 11);
+  if (!d) return "";
+  if (d.length <= 2) return `(${d}`;
+  if (d.length <= 6) return `(${d.slice(0, 2)}) ${d.slice(2)}`;
+  if (d.length <= 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
+  return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+}
+function mtMascaraCep(v) {
+  const d = String(v || "").replace(/\D/g, "").slice(0, 8);
+  return d.length > 5 ? `${d.slice(0, 5)}-${d.slice(5)}` : d;
+}
+// RG no formato 00.000.000-0 (o dígito pode ser X); o órgão emissor vai à parte
+function mtMascaraRg(v) {
+  const t = String(v || "").toUpperCase().replace(/[^0-9X]/g, "");
+  const d = t.replace(/X(?=.)/g, "").slice(0, 9);
+  if (d.length <= 2) return d;
+  if (d.length <= 5) return `${d.slice(0, 2)}.${d.slice(2)}`;
+  if (d.length <= 8) return `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5)}`;
+  return `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 8)}-${d.slice(8)}`;
+}
+function mtPartesDoRg(rg) {
+  const m = /^\s*([\dXx.\-]+)\s*(.*)$/.exec(String(rg || ""));
+  return m ? { numero: mtMascaraRg(m[1]), orgao: m[2].trim() } : { numero: "", orgao: String(rg || "").trim() };
+}
+function mtRgDasPartes(numero, orgao) { return [String(numero || "").trim(), String(orgao || "").trim()].filter(Boolean).join(" "); }
+// O endereço do contrato, montado das partes (o CEP puxa rua, bairro, cidade e UF)
+function mtEnderecoDasPartes(p) {
+  const x = p || {}, t = (v) => String(v || "").trim();
+  const rua = [t(x.rua), t(x.numero)].filter(Boolean).join(", ");
+  const cidade = [t(x.cidade), t(x.uf)].filter(Boolean).join("/");
+  return [rua, t(x.complemento), t(x.bairro), cidade, t(x.cep) ? `CEP ${t(x.cep)}` : ""].filter(Boolean).join(", ");
+}
 const MT_DADOS_DO_INVESTIDOR = [["nome", "nome completo"], ["cpf", "CPF"], ["nacionalidade", "nacionalidade"], ["estadoCivil", "estado civil"], ["profissao", "profissão"],
   ["rg", "RG"], ["endereco", "endereço"], ["telefone", "telefone"], ["email", "e-mail"],
   ["contaDevolucao.banco", "banco"], ["contaDevolucao.agencia", "agência"], ["contaDevolucao.conta", "conta"]];
 // Os campos que o investidor completa, no cadastro (o escritório traz do
 // servidor os que ele gravou depois que a tela abriu)
-const MT_CAMPOS_DO_PORTAL = ["nome", "cpf", "nacionalidade", "estadoCivil", "profissao", "rg", "endereco", "telefone", "email", "contaDevolucao", "valor", "valorPeloInvestidorEm", "dadosDoInvestidorEm"];
+const MT_CAMPOS_DO_PORTAL = ["nome", "cpf", "enderecoPartes", "nacionalidade", "estadoCivil", "profissao", "rg", "endereco", "telefone", "email", "contaDevolucao", "valor", "valorPeloInvestidorEm", "dadosDoInvestidorEm"];
 function mtComDadosDoPortal(local, doServidor) {
   const l = local || {}, srv = doServidor || {};
   if (!srv.dadosDoInvestidorEm || String(srv.dadosDoInvestidorEm) <= String(l.dadosDoInvestidorEm || "")) return l;
@@ -70737,6 +70770,7 @@ function PortalInvestidor({ usuario, onLogout, isMobile, carregar, visualizacao 
   const [erroAprovar, setErroAprovar] = useState("");
   const [deposito, setDeposito] = useState(null);        // { data, arquivo, enviando, erro }
   const [copiado, setCopiado] = useState("");
+  const [cepBusca, setCepBusca] = useState(""); // "" | "buscando" | "nao" — o CEP puxando o endereço
   const [fotoAberta, setFotoAberta] = useState(null);
   const [pdfAberto, setPdfAberto] = useState(null); // { titulo, url }
   const ler = () => {
@@ -70783,19 +70817,44 @@ function PortalInvestidor({ usuario, onLogout, isMobile, carregar, visualizacao 
     const cd = inv.contaDevolucao || {};
     const f = meusDados || { valor: mtValor(inv.valor) > 0 ? mtValor(inv.valor).toFixed(2).replace(".", ",") : "",
       nome: inv.nome || "", cpf: mtMascaraCpf(inv.cpf || ""),
+      rgNum: mtPartesDoRg(inv.rg).numero, rgOrgao: mtPartesDoRg(inv.rg).orgao,
+      // sem as partes gravadas (cadastro antigo), o endereço inteiro fica na rua até ele buscar o CEP
+      // as partes só valem se ainda montam o endereço gravado (o escritório pode ter mudado o texto no Editar)
+      ...(inv.enderecoPartes && mtEnderecoDasPartes(inv.enderecoPartes) === String(inv.endereco || "") ? { cep: inv.enderecoPartes.cep || "", rua: inv.enderecoPartes.rua || "", numero: inv.enderecoPartes.numero || "",
+        complemento: inv.enderecoPartes.complemento || "", bairro: inv.enderecoPartes.bairro || "", cidade: inv.enderecoPartes.cidade || "", uf: inv.enderecoPartes.uf || "" }
+        : { cep: "", rua: inv.endereco || "", numero: "", complemento: "", bairro: "", cidade: "", uf: "" }),
       nacionalidade: inv.nacionalidade || "", estadoCivil: inv.estadoCivil || "", profissao: inv.profissao || "",
-      rg: inv.rg || "", endereco: inv.endereco || "", telefone: inv.telefone || "", email: inv.email || (usuario && usuario.email) || "",
+      rg: inv.rg || "", endereco: inv.endereco || "", telefone: mtMascaraTelefone(inv.telefone || ""), email: inv.email || (usuario && usuario.email) || "",
       banco: cd.banco || "", agencia: cd.agencia || "", conta: cd.conta || "", erro: "" };
-    const previa = travado ? inv : { ...inv, nome: f.nome || inv.nome, cpf: f.cpf, nacionalidade: f.nacionalidade, estadoCivil: f.estadoCivil, profissao: f.profissao, rg: f.rg,
-      endereco: f.endereco, telefone: f.telefone, email: f.email, valor: valorAberto ? f.valor : inv.valor,
+    const enderecoF = mtEnderecoDasPartes(f);
+    const previa = travado ? inv : { ...inv, nome: f.nome || inv.nome, cpf: f.cpf, nacionalidade: f.nacionalidade, estadoCivil: f.estadoCivil, profissao: f.profissao, rg: mtRgDasPartes(f.rgNum, f.rgOrgao),
+      endereco: enderecoF, telefone: f.telefone, email: f.email, valor: valorAberto ? f.valor : inv.valor,
       contaDevolucao: { ...cd, banco: f.banco, agencia: f.agencia, conta: f.conta } };
-    const muda = (k) => (e) => { const v = e && e.target ? e.target.value : e; setMeusDados({ ...f, [k]: k === "cpf" ? mtMascaraCpf(v) : v, erro: "" }); setDadosSalvos(false); };
+    const MASCARA = { cpf: mtMascaraCpf, telefone: mtMascaraTelefone, cep: mtMascaraCep, rgNum: mtMascaraRg,
+      uf: (v) => String(v || "").toUpperCase().replace(/[^A-Z]/g, "").slice(0, 2),
+      agencia: (v) => String(v || "").replace(/[^\dXx-]/g, "").slice(0, 8), conta: (v) => String(v || "").replace(/[^\dXx-]/g, "").slice(0, 16) };
+    const muda = (k) => (e) => {
+      const v0 = e && e.target ? e.target.value : e;
+      const v = MASCARA[k] ? MASCARA[k](v0) : v0;
+      const novo = { ...f, [k]: v, erro: "" };
+      setMeusDados(novo); setDadosSalvos(false);
+      // CEP completo: puxa rua, bairro, cidade e UF
+      if (k === "cep" && v.replace(/\D/g, "").length === 8 && v !== f.cep) {
+        setCepBusca("buscando");
+        fetch(`https://viacep.com.br/ws/${v.replace(/\D/g, "")}/json/`).then((r) => r.json()).then((j) => {
+          if (!j || j.erro) { setCepBusca("nao"); return; }
+          setCepBusca("");
+          setMeusDados((cur) => { const c = cur || novo; return { ...c, rua: j.logradouro || (c.rua === (inv.endereco || "") ? "" : c.rua), bairro: j.bairro || c.bairro, cidade: j.localidade || c.cidade, uf: j.uf || c.uf }; });
+        }).catch(() => setCepBusca("nao"));
+      } else if (k === "cep") setCepBusca("");
+    };
     const rot = { fontSize: 11, fontWeight: 600, color: "#4b5563", textTransform: "uppercase", letterSpacing: 0.4 };
     const inp = { width: "100%", boxSizing: "border-box", padding: "9px 11px", borderRadius: 10, border: "1px solid #d1d5db", fontSize: 13.5, fontFamily: "inherit", background: "#fff" };
     const campo = (k, titulo, ph) => (
       <label style={{ display: "grid", gap: 4, minWidth: 0 }}><span style={rot}>{titulo}</span>
         <input data-vk-meus-dados={k} style={inp} value={f[k]} placeholder={ph} onChange={muda(k)} disabled={f.gravando || fechadoPorAprovar}
-          inputMode={k === "cpf" ? "numeric" : k === "telefone" ? "tel" : undefined} autoComplete={k === "nome" ? "name" : undefined} /></label>
+          inputMode={["cpf", "cep"].includes(k) ? "numeric" : k === "telefone" ? "tel" : k === "email" ? "email" : undefined}
+          autoComplete={{ nome: "name", cep: "postal-code", telefone: "tel", email: "email" }[k]} /></label>
     );
     const valorNum = mtCent(mtValor(f.valor));
     // aprovado: os dados ficam como foram aprovados; "Corrigir meus dados" reabre
@@ -70820,17 +70879,24 @@ function PortalInvestidor({ usuario, onLogout, isMobile, carregar, visualizacao 
     };
     const salvar = async () => {
       if (visualizacao) return;
-      const faltou = MT_DADOS_DO_INVESTIDOR.map(([k, n]) => [k.replace("contaDevolucao.", ""), n])
-        .filter(([k]) => !String(f[k] || "").trim()).map(([, n]) => n);
+      const comoGrava = { ...f, rg: mtRgDasPartes(f.rgNum, f.rgOrgao), endereco: enderecoF };
+      const faltou = MT_DADOS_DO_INVESTIDOR.filter(([k]) => k !== "rg" && k !== "endereco").map(([k, n]) => [k.replace("contaDevolucao.", ""), n])
+        .filter(([k]) => !String(comoGrava[k] || "").trim()).map(([, n]) => n);
+      if (!String(f.rgNum || "").trim()) faltou.push("RG");
+      if (!String(f.rgOrgao || "").trim()) faltou.push("órgão emissor do RG");
+      for (const [k, n] of [["cep", "CEP"], ["rua", "rua"], ["numero", "número"], ["bairro", "bairro"], ["cidade", "cidade"], ["uf", "UF"]]) if (!String(f[k] || "").trim()) faltou.push(n);
       if (valorAberto && !(valorNum > 0)) faltou.unshift("valor do investimento");
       if (faltou.length) { setMeusDados({ ...f, erro: "Preencha: " + faltou.join(", ") + "." }); return; }
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(f.email).trim())) { setMeusDados({ ...f, erro: "Confira o e-mail." }); return; }
       if (String(f.nome || "").trim().split(/\s+/).length < 2) { setMeusDados({ ...f, erro: "Digite o nome completo." }); return; }
       if (!mtCpfValido(f.cpf)) { setMeusDados({ ...f, erro: "CPF inválido. Confira os números." }); return; }
+      if (String(f.cep).replace(/\D/g, "").length !== 8) { setMeusDados({ ...f, erro: "Confira o CEP." }); return; }
+      if (String(f.telefone).replace(/\D/g, "").length < 10) { setMeusDados({ ...f, erro: "Confira o telefone com DDD." }); return; }
       setMeusDados({ ...f, gravando: true, erro: "" });
       try {
         const res = await api.investidor.dados({ nome: String(f.nome || "").trim(), cpf: f.cpf, nacionalidade: f.nacionalidade, estadoCivil: f.estadoCivil, profissao: f.profissao,
-          rg: f.rg, endereco: f.endereco, telefone: f.telefone, email: f.email, contaDevolucao: { banco: f.banco, agencia: f.agencia, conta: f.conta },
+          rg: mtRgDasPartes(f.rgNum, f.rgOrgao), endereco: enderecoF, telefone: f.telefone,
+          enderecoPartes: { cep: f.cep, rua: f.rua, numero: f.numero, complemento: f.complemento, bairro: f.bairro, cidade: f.cidade, uf: f.uf }, email: f.email, contaDevolucao: { banco: f.banco, agencia: f.agencia, conta: f.conta },
           ...(valorAberto ? { valor: valorNum } : {}) });
         setEstado((e) => ({ ...e, dados: { ...e.dados, investidor: { ...(e.dados.investidor || {}), ...((res && res.investidor) || {}) } } }));
         setMeusDados(null);
@@ -70861,10 +70927,30 @@ function PortalInvestidor({ usuario, onLogout, isMobile, carregar, visualizacao 
               {campo("nacionalidade", "Nacionalidade", "Digite a nacionalidade")}
               {campo("estadoCivil", "Estado civil", "Digite o estado civil")}
               {campo("profissao", "Profissão", "Digite a profissão")}
-              {campo("rg", "RG", "Digite o RG e o órgão emissor")}
+              <div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: 10 }}>
+                {campo("rgNum", "RG", "Digite o RG")}
+                {campo("rgOrgao", "Órgão emissor", "Digite o órgão/UF")}
+              </div>
               {campo("telefone", "Telefone", "Digite o telefone com DDD")}
               {campo("email", "E-mail", "Digite o e-mail")}
-              {campo("endereco", "Endereço completo", "Digite rua, número, bairro, cidade e CEP")}
+              <div style={{ fontSize: 12, fontWeight: 700, color: "#111827", marginTop: 4 }}>Endereço</div>
+              <div style={{ display: "grid", gap: 4 }}>
+                {campo("cep", "CEP", "Digite o CEP")}
+                {cepBusca === "buscando" && <span style={{ fontSize: 11.5, color: "#6b7280" }}>Buscando o endereço…</span>}
+                {cepBusca === "nao" && <span style={{ fontSize: 11.5, color: "#b45309" }}>CEP não encontrado: preencha o endereço abaixo.</span>}
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 96px", gap: 10 }}>
+                {campo("rua", "Rua", "Digite a rua")}
+                {campo("numero", "Número", "Nº")}
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                {campo("complemento", "Complemento", "Opcional")}
+                {campo("bairro", "Bairro", "Digite o bairro")}
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 64px", gap: 10 }}>
+                {campo("cidade", "Cidade", "Digite a cidade")}
+                {campo("uf", "UF", "UF")}
+              </div>
               <div style={{ fontSize: 12, fontWeight: 700, color: "#111827", marginTop: 4 }}>Conta para receber o resgate</div>
               {campo("banco", "Banco", "Digite o nome do banco")}
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>

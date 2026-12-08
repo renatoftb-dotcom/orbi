@@ -18,7 +18,7 @@ const fatia = (de, ate) => { const i = src.indexOf(de), j = src.indexOf(ate, i);
 const P = new Function(fatia("function mtModulosFuturos", "// Os números e gráficos da última prestação") + fatia("function mtLinkParaBaixar", "// ── O portal do investidor")
   + fatia("function mtFFRealizado", "// A relação de custo por nota de uma conta")
   + fatia("// CPF com os dígitos conferidos", "// O link curto do papel")
-  + "\nreturn { mtVistaDoPainel, mtEscolhaInicial, mtLinkParaBaixar, mtFFRealizado, mtFFPorEtapa, mtModulosFuturos, mtSomarVistas, mtDadosQueFaltam, mtComDadosDoPortal, mtComAcoesDoPortal, mtDadosNovos, mtCpfValido, mtMascaraCpf };")();
+  + "\nreturn { mtVistaDoPainel, mtEscolhaInicial, mtLinkParaBaixar, mtFFRealizado, mtFFPorEtapa, mtModulosFuturos, mtSomarVistas, mtDadosQueFaltam, mtComDadosDoPortal, mtComAcoesDoPortal, mtDadosNovos, mtCpfValido, mtMascaraCpf, mtMascaraTelefone, mtMascaraCep, mtMascaraRg, mtPartesDoRg, mtRgDasPartes, mtEnderecoDasPartes };")();
 
 const testes = [];
 const teste = (nome, fn) => testes.push([nome, fn]);
@@ -324,6 +324,16 @@ teste("CPF do investidor: confere os dígitos e põe a máscara", () => {
   assert.ok(P.mtCpfValido("49843970802") && P.mtCpfValido("498.439.708-02"));
   assert.ok(!P.mtCpfValido("498.439.708-03") && !P.mtCpfValido("111.111.111-11") && !P.mtCpfValido("123"));
   assert.deepStrictEqual(["4984", "4984397", "49843970802", "498.439.708-02x"].map(P.mtMascaraCpf), ["498.4", "498.439.7", "498.439.708-02", "498.439.708-02"]);
+});
+
+teste("máscaras do portal: telefone, CEP, RG; o endereço do contrato sai das partes", () => {
+  assert.deepStrictEqual(["14", "14999", "1433221100", "14999887766", "(14) 99988-77665"].map(P.mtMascaraTelefone), ["(14", "(14) 999", "(14) 3322-1100", "(14) 99988-7766", "(14) 99988-7766"]);
+  assert.deepStrictEqual(["19900", "19900000", "19900-0001"].map(P.mtMascaraCep), ["19900", "19900-000", "19900-000"]);
+  assert.deepStrictEqual(["12345678x", "1234", "12.345.678-9"].map(P.mtMascaraRg), ["12.345.678-X", "12.34", "12.345.678-9"]);
+  assert.deepStrictEqual(P.mtPartesDoRg("12.345.678-9 SSP/SP"), { numero: "12.345.678-9", orgao: "SSP/SP" });
+  assert.strictEqual(P.mtRgDasPartes("12.345.678-9", "SSP/SP"), "12.345.678-9 SSP/SP");
+  assert.strictEqual(P.mtEnderecoDasPartes({ cep: "19900-000", rua: "Rua A", numero: "10", complemento: "", bairro: "Centro", cidade: "Ourinhos", uf: "SP" }),
+    "Rua A, 10, Centro, Ourinhos/SP, CEP 19900-000");
 });
 
 for (const [nome, fn] of testes) {
