@@ -7496,6 +7496,26 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
       }) } : c)) }));
     return { ok: true };
   }
+  // Excluir o investidor desfazendo tudo numa gravação só: o resgate e o
+  // crédito saem do extrato do escritório, a entrada sai do módulo e o
+  // cadastro sai do empreendimento (com papéis, aprovação e depósito).
+  // `soConferir`: só diz se algum mês fechado impede, sem gravar.
+  function excluirInvestidorComTudo(inv, opcoes) {
+    const idsRes = idsDoResgate(inv);
+    const refId = "mutuo_" + inv.id;
+    const doInv = (l) => !!l && (idsRes.includes(l.id) || !!(l.origem && l.origem.tipo === "entrada" && l.origem.refId === refId));
+    const fech = typeof fechamentosDoEscritorio === "function" ? fechamentosDoEscritorio(data) : {};
+    for (const l of (data.lancamentos || []).filter(doInv)) {
+      const trava = typeof bloqueioPorMesFechado === "function" ? bloqueioPorMesFechado(l.competencia, fech) : "";
+      if (trava) return { erro: `Há lançamento deste investidor num mês fechado no escritório (${l.competencia}): ${trava}` };
+    }
+    if (opcoes && opcoes.soConferir) return { ok: true };
+    save((atual) => ({ ...atual,
+      lancamentos: (atual.lancamentos || []).filter(l => !doInv(l)),
+      obras: (atual.obras || []).map(o => (o && (o.entradas || []).some(e => e && e.id === refId) ? { ...o, entradas: (o.entradas || []).filter(e => !(e && e.id === refId)) } : o)),
+      clientes: (atual.clientes || []).map(c => (c && c.id === cliente.id ? { ...c, investidores: (c.investidores || []).filter(x => !(x && x.id === inv.id)) } : c)) }));
+    return { ok: true };
+  }
   function desfazerResgateDoMutuo(inv) {
     const ids = idsDoResgate(inv);
     const meus = (data.lancamentos || []).filter(l => l && ids.includes(l.id));
@@ -7526,6 +7546,7 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
           aoRegistrarResgate={registrarResgateDoMutuo}
           aoDesfazerResgate={desfazerResgateDoMutuo}
           aoDesfazerCredito={desfazerCreditoDoMutuo}
+          aoExcluirInvestidor={excluirInvestidorComTudo}
           aoGravarCliente={(novo) => save((atual) => ({ ...atual, clientes: (atual.clientes || []).map((c) => (c && c.id === cliente.id
             ? { ...c, investidores: novo.investidores || [], mutuoConfig: novo.mutuoConfig || c.mutuoConfig || null,
                 relatoriosInvestidores: novo.relatoriosInvestidores || [], prestacoesInvestidores: novo.prestacoesInvestidores || [],

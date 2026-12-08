@@ -689,7 +689,7 @@ function DocumentosDoMutuo({ inv, cfg, isMobile, altura, aviso }) {
 }
 
 // ── Escritório: investidores do empreendimento ─────────────────
-function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar, podeAdministrar, isMobile, quem, aoGravarCliente, aoVoltar, aoConfirmarCredito, contasBancarias, escritorio, aoRegistrarResgate, aoDesfazerResgate, aoDesfazerCredito }) {
+function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar, podeAdministrar, isMobile, quem, aoGravarCliente, aoVoltar, aoConfirmarCredito, contasBancarias, escritorio, aoRegistrarResgate, aoDesfazerResgate, aoDesfazerCredito, aoExcluirInvestidor }) {
   const S = typeof EF_ESTILO !== "undefined" ? EF_ESTILO : {};
   const hoje = mtHoje();
   // O investidor completa os dados dele no portal a qualquer hora: ao abrir
@@ -799,18 +799,34 @@ function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar
     setVendoDocs(inv);
     if (podeEditar && mtDadosNovos(inv)) gravar(clienteComInvestidor(cliente, { ...inv, dadosVistosEm: new Date().toISOString() }));
   }
+  // Excluir desfaz tudo de uma vez: o resgate e o crédito saem do extrato do
+  // escritório e das entradas do módulo, os papéis, a aprovação e o depósito
+  // saem com o cadastro, e o login dele é apagado. Mês fechado no escritório
+  // não se mexe: aí recusa e diz por quê.
   async function excluirInvestidor(inv) {
-    // o que já foi para o financeiro sai antes, pelo botão de desfazer — senão
-    // ficaria lançamento solto no extrato e entrada solta no módulo
-    if (inv.resgateLancadoEm || inv.creditoLancadoEm) {
-      dialogo.alertar({ titulo: "Desfaça antes de excluir", tipo: "aviso",
-        mensagem: `${inv.resgateLancadoEm ? "Desfaça a quitação (o resgate está no extrato do escritório)" : ""}${inv.resgateLancadoEm && inv.creditoLancadoEm ? " e depois " : ""}${inv.creditoLancadoEm ? "desfaça o crédito (está nas entradas do módulo e no extrato do escritório)" : ""}. Depois, exclua o investidor.` });
-      return;
-    }
-    const ok = await dialogo.confirmar({ titulo: "Excluir o investidor?", mensagem: `${inv.nome} · ${mtBRL(mtValor(inv.valor))}. Os papéis anexados saem junto, e o acesso dele ao portal é apagado.`, confirmar: "Excluir", destrutivo: true });
+    const itens = [];
+    if (inv.resgateLancadoEm) itens.push(`o resgate no extrato do escritório (devolução ${mtBRL(inv.resgateDevolucao)} e juros ${mtBRL(inv.resgateJuros)})`);
+    if (inv.creditoLancadoEm) itens.push(`o crédito de ${mtDataBR(inv.dataCredito)}: a entrada "Mútuo de investidor" do módulo e o lançamento do extrato do escritório`);
+    if ((inv.documentos || []).length) itens.push(`${(inv.documentos || []).length === 1 ? "o papel anexado" : `os ${(inv.documentos || []).length} papéis anexados`}`);
+    if (inv.aprovacao || inv.deposito) itens.push("a aprovação e o depósito informado pelo investidor");
+    itens.push("o acesso dele ao portal");
+    const ok = await dialogo.confirmar({ titulo: "Excluir o investidor e desfazer tudo?", destrutivo: true, confirmar: "Excluir e desfazer",
+      mensagem: `${inv.nome} · ${mtBRL(mtValor(inv.valor))}. Sai junto: ${itens.join("; ")}. Isto não tem volta.` });
     if (!ok) return;
+    // o financeiro primeiro: se um mês fechado barrar, nada é apagado
+    if (typeof aoExcluirInvestidor === "function") {
+      const pre = aoExcluirInvestidor(inv, { soConferir: true });
+      if (pre && pre.erro) { dialogo.alertar({ titulo: "Não deu para excluir", mensagem: pre.erro, tipo: "aviso" }); return; }
+    } else if (inv.resgateLancadoEm || inv.creditoLancadoEm) {
+      dialogo.alertar({ titulo: "Desfaça antes de excluir", mensagem: "Desfaça a quitação e o crédito antes.", tipo: "aviso" }); return;
+    }
     try { if (podeAdministrar) await api.investidores.acesso.apagar(cliente.id, inv.id); }
     catch (e) { dialogo.alertar({ titulo: "Não consegui apagar o acesso ao portal", mensagem: ((e && e.message) || "") + " O investidor não foi excluído; tente de novo.", tipo: "aviso" }); return; }
+    if (typeof aoExcluirInvestidor === "function") {
+      const res = aoExcluirInvestidor(inv);
+      if (res && res.erro) dialogo.alertar({ titulo: "Não deu para excluir", mensagem: res.erro, tipo: "aviso" });
+      return;
+    }
     gravar(clienteSemInvestidor(cliente, inv.id));
   }
   // Desfazer o que o investidor fez no portal (para simular e voltar atrás):
