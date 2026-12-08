@@ -301,7 +301,7 @@ function fcMontar({ ficha, sugestoes, modeloId }) {
   return { conj, unidades };
 }
 // O que falta e as regras do agente que dá para conferir com os dados
-function fcConferir(montado, modeloId) {
+function fcConferir(montado, modeloId, opcoes) {
   const campos = fcCamposDoModelo(modeloId);
   const C = montado.conj, us = montado.unidades;
   const v = (id) => (C[id] && fcTem(C[id].valor) ? C[id].valor : null);
@@ -357,6 +357,34 @@ function fcConferir(montado, modeloId) {
   if (cid != null) regra("cidade_uf_so_cidade", "alerta", /\d|cep/i.test(String(cid)) ? "O campo Cidade/UF tem número ou CEP; deixe só cidade e estado." : "Cidade/UF só com cidade e estado.", !/\d|cep/i.test(String(cid)));
   const datas = campos.filter((c) => c.formato === "data" && v(c.id) != null && !/^\d{2}\/\d{2}\/\d{4}$/.test(String(v(c.id))));
   regra("formato_data_brasileiro", "bloqueia", datas.length ? `Data fora do formato dd/mm/aaaa: ${datas.map((c) => c.rotulo).join(", ")}.` : "Datas no formato dd/mm/aaaa.", !datas.length);
+  // Confrontação de cada unidade pela área comum (exigência do RI: a frente da
+  // unidade confronta com a área comum, que é quem confronta com a via). É
+  // leitura de texto: só alerta.
+  const semAc = (x) => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  if (us.length > 1) {
+    const pelaVia = us.filter((u) => { const t = semAc(u.campos.unidade_confrontacoes && u.campos.unidade_confrontacoes.valor);
+      return t && /\b(rua|avenida|av\.|alameda|travessa|via publica|logradouro|estrada|rodovia)\b/.test(t) && !/area (de uso )?comum|area comum/.test(t); });
+    const comTexto = us.filter((u) => fcTem(u.campos.unidade_confrontacoes && u.campos.unidade_confrontacoes.valor));
+    if (comTexto.length) regra("confrontacao_pela_area_comum", "alerta", pelaVia.length
+      ? `Confrontação pela área comum: ${pelaVia.map((u) => (u.campos.unidade_designacao && u.campos.unidade_designacao.valor) || u.chave).join(", ")} ${pelaVia.length === 1 ? "confronta" : "confrontam"} com a via e não com a área comum. O cartório pede a frente de cada unidade pela área comum, que é quem confronta com a via.`
+      : "As confrontações das unidades passam pela área comum.", !pelaVia.length);
+  }
+  // Prazo da prenotação (vem da nota de devolução): vencido bloqueia, perto de vencer alerta
+  const pz = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(v("prenotacao_prazo") || ""));
+  if (pz) {
+    const hoje = (opcoes && opcoes.hoje) || new Date().toISOString().slice(0, 10);
+    const dias = Math.round((Date.parse(`${pz[3]}-${pz[2]}-${pz[1]}`) - Date.parse(hoje)) / 86400000);
+    regra("prenotacao_prazo_vivo", dias < 0 ? "bloqueia" : "alerta", dias < 0
+      ? `O prazo da prenotação venceu em ${v("prenotacao_prazo")}: o título volta como protocolo novo, e o custo global deve ser atualizado pelo CUB mais recente.`
+      : `Prazo da prenotação: ${v("prenotacao_prazo")} (faltam ${dias} ${dias === 1 ? "dia" : "dias"}).`, dias > 5);
+  }
+  // Vagas: as demarcadas em área comum vão no 3.8.3 da NBR; sem a quantidade, todas sairiam no 3.8.2
+  const vt = n("vagas_total"), vc = n("vagas_area_comum");
+  if (vt != null && vt > 0 && campos.some((c) => c.id === "vagas_area_comum")) {
+    if (vc == null) regra("vagas_no_campo_correto", "alerta", `Quantas das ${vt} vagas ficam na área comum? Vaga demarcada em área comum entra no campo 3.8.3 da NBR; sem esse número, todas saem no 3.8.2 (acessório da unidade).`, false);
+    else if (vc > vt) regra("vagas_no_campo_correto", "bloqueia", `As vagas em área comum (${vc}) passam do total de vagas (${vt}).`, false);
+    else regra("vagas_no_campo_correto", "alerta", `Vagas: ${vt - vc} no 3.8.2 (acessório da unidade) e ${vc} no 3.8.3 (área comum).`, true);
+  }
   if (modeloId === "incorporacao") {
     const eq = n("area_equivalente_global"), cub = n("cub_valor"), cb = n("custo_basico_global");
     if (eq && cub && cb) regra("custo_basico_pelo_cub", "bloqueia", "Custo básico global = área equivalente × CUB.", Math.abs(cb - fcR(eq * cub, 2)) <= fcR(0.005 * cub + 0.01, 2));   // a NBR usa a área equivalente sem arredondar

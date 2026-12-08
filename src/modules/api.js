@@ -401,10 +401,18 @@ const api = {
       return api.ia._ler("/api/ia/ler-campos", fd, "dos documentos", aoProgresso, { tempoMaxMs: 40 * 60 * 1000 });
     },
     // O parecer do pacote a partir do que cada documento trouxe (sem arquivo)
-    diagnostico: async ({ fatos, divergencias, modeloId, servico }, aoProgresso) => {
+    diagnostico: async ({ fatos, divergencias, achados, modeloId, servico }, aoProgresso) => {
       const fd = new FormData();
-      fd.append("estado", JSON.stringify({ fatos: fatos || {}, divergencias: divergencias || [], modeloId: modeloId || "", servico: servico || "" }));
+      // achados: a conferência do VICKE (regras em código) — a IA explica, não decide
+      fd.append("estado", JSON.stringify({ fatos: fatos || {}, divergencias: divergencias || [], achados: achados || [], modeloId: modeloId || "", servico: servico || "" }));
       return api.ia._ler("/api/ia/diagnostico", fd, "do diagnóstico", aoProgresso, { tempoMaxMs: 10 * 60 * 1000 });
+    },
+    // a nota de devolução do cartório (arquivos e/ou o texto colado) → { nota: { protocolo, datas, exigencias } }
+    notaDevolucao: async ({ arquivos, texto }, aoProgresso) => {
+      const fd = new FormData();
+      for (const a of arquivos || []) fd.append("arquivos", a, a.name || "nota");
+      if (texto) fd.append("texto", texto);
+      return api.ia._ler("/api/ia/nota-devolucao", fd, "da nota de devolução", aoProgresso);
     },
     lerProjeto: async (arquivo, aoProgresso) => {
       const fd = new FormData();

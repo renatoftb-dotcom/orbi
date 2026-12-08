@@ -107,6 +107,31 @@ teste("conferência: faltas, frações, área x alvará, averbação", () => {
   assert.strictEqual(r("fracoes_somam_um").ok, null); // um coeficiente digitado: as outras unidades ficam sem
 });
 
+teste("conferência: confrontação pela área comum e vagas no 3.8.3 (alertas)", () => {
+  const sug = F.fcSugestoes({ doc, alvo: "g1", modeloId: "incorporacao", cliente, escritorio });
+  const m0 = F.fcMontar({ ficha: {}, sugestoes: sug, modeloId: "incorporacao" });
+  const chaves = m0.unidades.map((u) => u.chave);
+  const ficha = { campos: { vagas_total: 4 }, unidades: { [chaves[0]]: { unidade_confrontacoes: "Frente para a Rua das Flores; fundos com o lote 3" }, [chaves[1]]: { unidade_confrontacoes: "Frente para a área de uso comum; fundos com o lote 3" } } };
+  let c = F.fcConferir(F.fcMontar({ ficha, sugestoes: sug, modeloId: "incorporacao" }), "incorporacao");
+  const r = (id) => c.regras.find((x) => x.id === id);
+  assert.deepStrictEqual([r("confrontacao_pela_area_comum").ok, r("confrontacao_pela_area_comum").gravidade], [false, "alerta"]);
+  assert.ok(r("confrontacao_pela_area_comum").texto.includes("confronta com a via"), r("confrontacao_pela_area_comum").texto);
+  assert.deepStrictEqual([r("vagas_no_campo_correto").ok, r("vagas_no_campo_correto").gravidade], [false, "alerta"]);
+  c = F.fcConferir(F.fcMontar({ ficha: { ...ficha, campos: { vagas_total: 4, vagas_area_comum: 4 }, unidades: { [chaves[0]]: { unidade_confrontacoes: "Frente para a área comum" } } }, sugestoes: sug, modeloId: "incorporacao" }), "incorporacao");
+  assert.strictEqual(r("confrontacao_pela_area_comum").ok, true);
+  assert.strictEqual(r("vagas_no_campo_correto").ok, true);
+  c = F.fcConferir(F.fcMontar({ ficha: { campos: { vagas_total: 2, vagas_area_comum: 3 } }, sugestoes: sug, modeloId: "incorporacao" }), "incorporacao");
+  assert.strictEqual(r("vagas_no_campo_correto").gravidade, "bloqueia");
+  // prazo da prenotação: vencido bloqueia, perto de vencer alerta
+  const comPrazo = (pz, hoje) => F.fcConferir(F.fcMontar({ ficha: { campos: { prenotacao_prazo: pz } }, sugestoes: sug, modeloId: "incorporacao" }), "incorporacao", { hoje }).regras.find((x) => x.id === "prenotacao_prazo_vivo");
+  assert.deepStrictEqual([comPrazo("20/10/2026", "2026-10-25").gravidade, comPrazo("20/10/2026", "2026-10-25").ok], ["bloqueia", false]);
+  assert.deepStrictEqual([comPrazo("20/10/2026", "2026-10-17").gravidade, comPrazo("20/10/2026", "2026-10-17").ok], ["alerta", false]);
+  assert.strictEqual(comPrazo("20/10/2026", "2026-10-01").ok, true);
+  // instituição não tem o campo 3.8.3 na ficha: não cobra
+  c = F.fcConferir(F.fcMontar({ ficha: { campos: { vagas_total: 4 } }, sugestoes: F.fcSugestoes({ doc, alvo: "g1", modeloId: "instituicao", cliente, escritorio }), modeloId: "instituicao" }), "instituicao");
+  assert.strictEqual(r("vagas_no_campo_correto"), undefined);
+});
+
 teste("campos novos: marcadores, vaga por unidade, cônjuge, frações em m² e titulares", () => {
   const sug = F.fcSugestoes({ doc, alvo: "g1", modeloId: "instituicao", cliente, escritorio });
   let m = F.fcMontar({ ficha: {}, sugestoes: sug, modeloId: "instituicao" });

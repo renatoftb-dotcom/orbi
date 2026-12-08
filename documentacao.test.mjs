@@ -241,6 +241,20 @@ if (S) teste("servidor: aplicar o modelo, sem repetir, e itens novos já recebem
   assert.strictEqual(r5.doc.itens[0].entradas.find((e) => e.id === mat.id).emitidoEm, undefined);
 });
 
+if (S) teste("nota de devolução: grava na pasta com as exigências; a mesma nota substitui; só o escritório", () => {
+  const ctxE = { perfil: "escritorio", nome: "Escritório", agora: "2026-12-08T10:00:00.000Z" };
+  let r = S.aplicarNaDocumentacao(null, { acao: "addItens", nomes: ["Condomínio Cristiane"], id: "pastaCri1" }, ctxE);
+  const nota = { protocolo: "166.340", dataNota: "28/09/2026", prazo: "2026-10-20", serventia: "RI de Ourinhos", exigencias: [
+    { item: "1", texto: "Vaga não identificada na área comum", resumo: "Identificar a vaga", tipo: "peca" }, { item: "2", texto: "Frente pela área comum", resumo: "Confrontar pela área comum", tipo: "x" }] };
+  r = S.aplicarNaDocumentacao(r.doc, { acao: "gravarNota", itemId: "pastaCri1", nota }, ctxE);
+  const n = r.doc.itens.find((i) => i.id === "pastaCri1").notas;
+  assert.deepStrictEqual([n.length, n[0].protocolo, n[0].prazo, n[0].exigencias.map((e) => e.tipo + "/" + e.status).join(",")], [1, "166.340", "", "peca/aberta,decisao/aberta"]);
+  r = S.aplicarNaDocumentacao(r.doc, { acao: "gravarNota", itemId: "pastaCri1", nota: { ...nota, exigencias: [{ ...nota.exigencias[0], status: "atendida" }] } }, ctxE);
+  assert.deepStrictEqual(r.doc.itens.find((i) => i.id === "pastaCri1").notas.map((x) => x.exigencias.length), [1]);
+  assert.strictEqual(S.aplicarNaDocumentacao(r.doc, { acao: "gravarNota", itemId: "pastaCri1", nota }, { perfil: "cliente" }).status, 403);
+  assert.strictEqual(S.aplicarNaDocumentacao(r.doc, { acao: "gravarNota", itemId: "pastaCri1", nota: { exigencias: [] } }, ctxE).status, 400);
+});
+
 for (const [nome, fn] of testes) {
   try { await fn(); console.log("  ok   " + nome); }
   catch (e) { falhas++; console.log("  FALHOU " + nome + "\n         " + e.message); }

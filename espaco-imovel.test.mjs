@@ -14,7 +14,7 @@ const pedaco = (arq, ini, fim) => { const s = readFileSync(join(raiz, "src", "mo
 const F = new Function(
   pedaco("documentacao-modelos.jsx", "// ── Modelos da documentação: parte pura", "// ── Modelos da documentação: fim da parte pura")
   + pedaco("espaco-imovel.jsx", "// ── Espaço: parte pura", "// ── Espaço: fim da parte pura")
-  + "\nreturn { epClassificar, epIntencao, epArquivosParaLeitura, epResumo, epFaltam, epDuvidas, epNomeProvisorio, epNomeNovaPasta, epPedidoParaPecas, epTextoDoPedido, epTextoDoQueFalta, epOutrosParaLeitura, epPrecisaLer, epSepararFaltas, epDocsParaLeitura, epPrecisaReduzir, epPassosDeReducao, epTamanho, DC_CAMPOS };")();
+  + "\nreturn { epClassificar, epIntencao, epArquivosParaLeitura, epResumo, epFaltam, epDuvidas, epNomeProvisorio, epNomeNovaPasta, epPedidoParaPecas, epTextoDoPedido, epTextoDoQueFalta, epOutrosParaLeitura, epPrecisaLer, epSepararFaltas, epDocsParaLeitura, epPrecisaReduzir, epPassosDeReducao, epTamanho, epEhNota, epAchadosDosDocumentos, DC_CAMPOS };")();
 const caminho = join(raiz, "..", "vicke-backend", "documentacao.js");
 const S = existsSync(caminho) ? createRequire(import.meta.url)(caminho) : null;
 
@@ -137,11 +137,11 @@ teste("gerar peças: pede só os documentos que faltam (incorporação e institu
   assert.strictEqual(lib.faltamDocs.length, 0);
   assert.deepStrictEqual(lib.avisos.map((d) => d.chave), ["escritura"]);
   const tl = F.epTextoDoQueFalta(lib);
-  assert.ok(/Já tenho tudo o que preciso/.test(tl) && /escritura de aquisição do terreno/.test(tl) && /cartório pode exigir/.test(tl), tl);
+  assert.ok(/Já tenho tudo o que preciso/.test(tl) && /escritura de aquisição do terreno \(art\. 32, alínea a\)/.test(tl) && /Antes de protocolar, junte/.test(tl), tl);
   // o pedido não numera o que já está suprido
   const ped2 = F.epPedidoParaPecas({ entradas: semEscritura.entradas.filter((e) => e.modeloId !== "art_rrt") }, "incorporacao", { registro_aquisicao: { valor: "R.5" } });
   const tp = F.epTextoDoPedido("Incorporação imobiliária", ped2);
-  assert.ok(/1\. RRT ou ART/.test(tp) && !/\d\. Escritura/.test(tp) && /cartório pode exigir/.test(tp), tp);
+  assert.ok(/1\. RRT ou ART/.test(tp) && !/\d\. Escritura/.test(tp) && /cartório exige o documento no pacote/.test(tp), tp);
 });
 
 teste("leitura: os documentos das peças vão junto, com nome, até 8 e ~12 MB", () => {
@@ -220,6 +220,17 @@ teste("arquivo acima de 10 MB é reduzido antes de ir (PDF e imagem; projeto col
   assert.ok(F.epPassosDeReducao(true).every((p) => p[2] === true) && F.epPassosDeReducao(true)[0][0] > F.epPassosDeReducao(false)[0][0]);
   assert.ok(F.epPassosDeReducao(false).every((p, i, a) => i === 0 || p[0] < a[i - 1][0]));
   assert.strictEqual(F.epTamanho(21262960), "20,3 MB");
+});
+
+teste("nota de devolução: reconhece pela mensagem, pelo arquivo ou pelo texto colado; documentos viram achados", () => {
+  assert.ok(F.epEhNota("chegou a nota de devolução do cartório", []));
+  assert.ok(F.epEhNota("o cartório exigiu umas coisas", []));
+  assert.ok(F.epEhNota("", [{ name: "Nota de devolucao 166563.pdf" }]));
+  const colada = "Protocolo 166.340 — prenotação de 28/09/2026. Exigências:\n1. Identificar a vaga dentro da área comum.\n2. A confrontação da frente deve ser descrita pela área comum.\n3. Corrigir a data do Quadro V.\n" + "x".repeat(200);
+  assert.ok(F.epEhNota(colada, []));
+  assert.ok(!F.epEhNota("gerar as peças", [{ name: "projeto.pdf" }]));
+  const ped = { faltamDocs: [{ rotulo: "RRT ou ART", para: "nome e CAU" }], avisos: [{ rotulo: "Escritura de aquisição do terreno", noProtocolo: "art. 32, alínea a" }, { rotulo: "Procuração" }] };
+  assert.deepStrictEqual(F.epAchadosDosDocumentos(ped).map((a) => a.gravidade), ["bloqueia", "bloqueia", "alerta"]);
 });
 
 for (const [nome, fn] of testes) {

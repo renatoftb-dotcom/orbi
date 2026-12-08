@@ -58,6 +58,15 @@ function epIntencao(texto) {
   if (/\bpecas\b|\bminutas?\b|gerar (os )?(documentos|requerimentos)/.test(t)) return "pecas";
   return "";
 }
+// A nota de devolução do cartório: pela mensagem ("nota de devolução",
+// "o cartório exigiu…"), pelo nome do arquivo, ou pelo texto da nota colado
+function epEhNota(texto, arquivos) {
+  const t = epSemAcento(texto);
+  if (/nota (de )?devolu|nota devolutiva|nota de exigenc|exigencias? do (cartorio|registro|ri)\b|cartorio (devolveu|exigiu|fez exigenc)|devolveu o titulo|titulo devolvido/.test(t)) return true;
+  // o texto da nota colado inteiro: protocolo/prenotação e itens numerados
+  if (t.length > 300 && /prenota|protocolo/.test(t) && /(^|\n)\s*(\d{1,2}|[a-h])[).\-–]\s/.test(t)) return true;
+  return (arquivos || []).some((f) => /devolu|exigenc|nota devolutiva/.test(epSemAcento(f && f.name)));
+}
 // os arquivos para a leitura: o último de cada tipo (pelo documento ou pelo nome do arquivo)
 function epArquivosParaLeitura(item) {
   const r = {};
@@ -120,7 +129,7 @@ const EP_PEDIDO_DOCS = [
   { chave: "rrt", ids: ["art_rrt"], rotulo: "RRT ou ART do responsável técnico", rotuloPorModelo: { instituicao: "RRT ou ART do responsável técnico (projeto e execução)" }, para: "nome, CAU/CREA e número do RRT nas peças", campos: ["rt_nome", "rt_registro", "rt_rrt_art"] },
   { chave: "titular", ids: ["docs_titular_pj", "docs_titular_pf"], rotulo: "Documentos do titular e de quem assina", para: "qualificação nas peças",
     detalhe: "empresa: contrato social com a última alteração, cartão CNPJ atual e RG/CPF do administrador; pessoa física: RG/CPF, certidão de casamento e comprovante de endereço atual; empresa no Paraná: certidão simplificada da Junta Comercial (até 30 dias)" },
-  { chave: "escritura", ids: ["titulo_aquisitivo"], rotulo: "Escritura de aquisição do terreno", para: "título de propriedade e histórico vintenário", campos: ["registro_aquisicao"], modelos: ["incorporacao"] },
+  { chave: "escritura", ids: ["titulo_aquisitivo"], rotulo: "Escritura de aquisição do terreno", para: "título de propriedade e histórico vintenário", campos: ["registro_aquisicao"], modelos: ["incorporacao"], noProtocolo: "art. 32, alínea a" },
   // instituição (obra pronta): a matrícula atualizada basta; a escritura ajuda se a matrícula for antiga
   { chave: "escritura", ids: ["titulo_aquisitivo"], rotulo: "Escritura de aquisição do terreno", para: "título de propriedade", opcional: "na instituição, a matrícula basta", modelos: ["instituicao"] },
   // SP: emolumentos da especificação sobre terreno + custo global; a averbação da construção pede IPTU e valor venal
@@ -130,7 +139,7 @@ const EP_PEDIDO_DOCS = [
   { chave: "bci", ids: ["cadastro_imobiliario"], rotulo: "Boletim de cadastro imobiliário (BCI)", para: "cadastro do imóvel na Prefeitura", opcional: "exigido no Paraná", modelos: ["instituicao"] },
   { chave: "ambiental", ids: ["licenca_ambiental"], rotulo: "Licença ambiental", para: "quando a atividade ou o município exigir", opcional: "no Paraná, se exigida", modelos: ["instituicao"] },
   // a incorporação leva o histórico vintenário no pacote (peça 09): a certidão é necessária
-  { chave: "vintenaria", ids: ["certidao_filiacao_vintenaria"], rotulo: "Certidão de filiação vintenária", para: "histórico vintenário dos títulos de domínio", modelos: ["incorporacao"], campos: ["historico_vintenario_atos", "certidao_vintenaria_ref"] },
+  { chave: "vintenaria", ids: ["certidao_filiacao_vintenaria"], rotulo: "Certidão de filiação vintenária", para: "histórico vintenário dos títulos de domínio", modelos: ["incorporacao"], campos: ["historico_vintenario_atos", "certidao_vintenaria_ref"], noProtocolo: "art. 32, alínea c" },
   { chave: "vintenaria", ids: ["certidao_filiacao_vintenaria"], rotulo: "Matrículas anteriores ou certidão vintenária", para: "histórico dos últimos 20 anos", opcional: "se a matrícula atual tiver menos de 20 anos", modelos: ["instituicao"] },
   { chave: "procuracao", ids: ["procuracao"], rotulo: "Procuração", para: "quando alguém assina por procuração", opcional: "se houver" },
 ];
@@ -174,8 +183,24 @@ function epPedidoParaPecas(item, modelo, conj) {
   return { docs, perguntas, faltamDocs: docs.filter((d) => !d.ok && !d.opcional && !d.suprido), avisos: docs.filter((d) => d.suprido), faltamPerguntas: perguntas.filter((p) => !p.ok) };
 }
 // "Gerar peças" com documento faltando: em vez de gerar, pede só os documentos que faltam
-const epTextoDosAvisos = (ped) => (ped && ped.avisos && ped.avisos.length
-  ? `Não recebi: ${ped.avisos.map((d) => d.rotulo.toLowerCase()).join("; ")}. Os dados já estão nos documentos da pasta, então não impede as peças — mas o cartório pode exigir no protocolo.` : "");
+// O documento que o cartório exige no pacote (escritura e vintenária na
+// incorporação — foram duas exigências reais): os dados nas peças não o
+// substituem. Não impede gerar as peças, mas bloqueia o protocolo.
+const epTextoDosAvisos = (ped) => {
+  const av = (ped && ped.avisos) || [];
+  const prot = av.filter((d) => d.noProtocolo), outros = av.filter((d) => !d.noProtocolo);
+  return [prot.length ? `Antes de protocolar, junte: ${prot.map((d) => `${d.rotulo.toLowerCase()} (${d.noProtocolo})`).join("; ")}. O cartório exige o documento no pacote; os dados nas peças não o substituem.` : "",
+    outros.length ? `Não recebi: ${outros.map((d) => d.rotulo.toLowerCase()).join("; ")}. Os dados já estão nos documentos da pasta, então não impede as peças — mas o cartório pode exigir no protocolo.` : ""].filter(Boolean).join("\n\n");
+};
+// Os documentos como achados da conferência (para o diagnóstico): o que falta
+// para as peças e o que o cartório exige no pacote bloqueiam; o resto alerta.
+function epAchadosDosDocumentos(ped) {
+  if (!ped) return [];
+  return [...(ped.faltamDocs || []).map((d) => ({ regra: "documento_obrigatorio", gravidade: "bloqueia", mensagem: `Falta o documento: ${d.rotulo} (${d.para}).` })),
+    ...(ped.avisos || []).map((d) => (d.noProtocolo
+      ? { regra: "documento_obrigatorio", gravidade: "bloqueia", mensagem: `Falta no pacote: ${d.rotulo} (${d.noProtocolo}). Os dados já estão na pasta, mas o cartório exige o documento.` }
+      : { regra: "documento_recomendado", gravidade: "alerta", mensagem: `Não recebi: ${d.rotulo}. O cartório pode exigir no protocolo.` }))];
+}
 function epTextoDoPedido(nomeServico, ped) {
   const faltam = ped.docs.filter((d) => !d.ok && !d.suprido);
   const tem = ped.docs.filter((d) => d.ok);
@@ -334,7 +359,7 @@ async function epReduzirArquivo(file, comoProjeto) {
   return file;
 }
 
-const EP_ETAPAS = { baixando: "Pegando os arquivos da pasta…", preparando: "Preparando a prancha…", regioes: "Achando o carimbo, os quadros e as plantas…",
+const EP_ETAPAS = { nota: "Lendo a nota de devolução…", baixando: "Pegando os arquivos da pasta…", preparando: "Preparando a prancha…", regioes: "Achando o carimbo, os quadros e as plantas…",
   recortando: "Recortando as regiões…", lendo: "Lendo os documentos", diagnostico: "Fazendo o diagnóstico com o que foi lido…", fila: "Na fila da IA…", gravando: "Gravando a leitura…",
   guardando: "Guardando os arquivos…", checklist: "Montando o checklist…", pensando: "A IA está analisando…", executando: "Executando…" };
 
@@ -492,7 +517,14 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
       locais.forEach((l) => { if (!baixados.some((b) => b.tipo === l.tipo && b.file === l.file)) baixados.unshift({ tipo: l.tipo, file: l.file, legenda: l.file.name }); });
       if (!baixados.some((b) => b.tipo === "projeto")) throw new Error("Não consegui abrir o projeto. Arraste o arquivo aqui de novo.");
       const modeloId = (typeof dcModeloDoItem === "function" && dcModeloDoItem(it)) || "instituicao";
-      const r = await lcLerPasta({ orc, alvo: id, docs: baixados, modeloId, servico: (it.servico && it.servico.nome) || "",
+      // a conferência do VICKE sobre o que acabou de ser lido (regras + documentos): vai pronta para a IA explicar
+      const conferir = (lidoAgora) => {
+        const doc2 = { ...docRef.current, leituras: { ...((docRef.current && docRef.current.leituras) || {}), [id]: lidoAgora } };
+        const m = fcMontar({ ficha: ((docRef.current.fichas || {})[id]) || {}, sugestoes: fcSugestoes({ doc: doc2, alvo: id, modeloId, cliente: cliente || {}, escritorio: escritorio || {} }), modeloId });
+        const regrasLidas = (fcConferir(m, modeloId).regras || []).filter((x) => x.ok === false).map((x) => ({ regra: x.id, gravidade: x.gravidade, mensagem: x.texto }));
+        return [...regrasLidas, ...epAchadosDosDocumentos(pedidoDa(id))];
+      };
+      const r = await lcLerPasta({ orc, alvo: id, docs: baixados, modeloId, servico: (it.servico && it.servico.nome) || "", conferir,
         aoEtapa: (e, n) => setTrabalhos((x) => ({ ...x, [id]: { etapa: e, prog: n && typeof n === "object" ? n : (x[id] && x[id].prog) || null } })) });
       if (r.documentacao) usar(r.documentacao);
       const L = r.leitura || {};
@@ -665,6 +697,42 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
     postar(id, { autor: "ia", texto: falhas ? `Não consegui tirar ${falhas} ${falhas === 1 ? "documento" : "documentos"}.` : `Tirei: ${escolhidas.map((a) => a.descricao).join("; ")}.` });
   };
 
+  // ── nota de devolução: lê as exigências, grava na pasta (com o prazo) e pede à
+  // conversa que corrija o que dá pelos dados; o resto vira lista para o escritório
+  const tratarNota = async (id, arquivos, texto) => {
+    if (!iaOk) { postar(id, { autor: "ia", texto: "A IA não está disponível agora para ler a nota. O arquivo fica guardado na pasta." }); return; }
+    trabalho(id, { etapa: "nota" });
+    let nota = null;
+    try {
+      const soTexto = !arquivos.length || String(texto || "").length > 300;
+      const r = await api.ia.notaDevolucao({ arquivos, texto: soTexto ? texto : "" });
+      nota = r && r.nota;
+    } catch (e) { trabalho(id, null); postar(id, { autor: "ia", texto: (e && e.message) || "Não consegui ler a nota de devolução.", erro: true }); return; }
+    trabalho(id, null);
+    const ex = (nota && nota.exigencias) || [];
+    if (!ex.length) { postar(id, { autor: "ia", texto: "Não achei exigências nesta nota. Confira se é a nota de devolução do cartório; se for, cole aqui o texto das exigências." }); return; }
+    try { await agir({ acao: "gravarNota", itemId: id, nota: { ...nota, arquivo: (arquivos[0] && arquivos[0].name) || "" } }); } catch (e) { /* a conversa segue mesmo sem gravar */ }
+    // o prazo da prenotação vai para a ficha (aparece nas peças e no controle)
+    const paraFicha = [["prenotacao_data", nota.dataPrenotacao], ["prenotacao_prazo", nota.prazo]].filter(([, v]) => v).map(([campo, valor]) => ({ tipo: "fichaCampo", campo, valor, descricao: campo }));
+    if (paraFicha.length) { try { await executarAcoes(id, paraFicha); } catch (e) { /* segue */ } }
+    const dias = (() => { const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(nota.prazo || ""); if (!m) return null; return Math.ceil((new Date(`${m[3]}-${m[2]}-${m[1]}T23:59:59`) - new Date()) / 86400000); })();
+    const rotTipo = { dado: "corrigir dado", documento: "documento", peca: "peça", decisao: "decisão do escritório" };
+    postar(id, { autor: "ia", texto: [
+      `Li a nota de devolução${nota.protocolo ? ` — protocolo ${nota.protocolo}` : ""}${nota.dataNota ? `, de ${nota.dataNota}` : ""}${nota.serventia ? ` (${nota.serventia})` : ""}.`,
+      nota.prazo ? `Prazo para cumprir: ${nota.prazo}${dias != null ? (dias >= 0 ? ` — faltam ${dias} ${dias === 1 ? "dia" : "dias"} corridos` : ` — venceu há ${-dias} dias: a prenotação caducou e o título volta como novo protocolo (o CUB pode ter de ser atualizado)`) : ""}.` : "Não achei o prazo na nota: confira a data da prenotação.",
+      `${ex.length} ${ex.length === 1 ? "exigência" : "exigências"}:\n${ex.map((e, i) => `${e.item || i + 1}. [${rotTipo[e.tipo] || e.tipo}] ${e.resumo || e.texto}`).join("\n")}`,
+      "Gravei a nota na pasta. Agora vou corrigir o que dá pelos dados da pasta e listar o que fica com o escritório."].join("\n\n") });
+    // a correção: a conversa do imóvel, que já sabe mexer na ficha e no checklist
+    const linhas = ex.map((e, i) => `${e.item || i + 1}. ${e.resumo}${e.texto && e.texto !== e.resumo ? ` (texto do cartório: ${String(e.texto).slice(0, 260)})` : ""}`);
+    let pedido = `O cartório devolveu o título${nota.protocolo ? ` (protocolo ${nota.protocolo})` : ""} com estas exigências:\n${linhas.join("\n")}\n\n`
+      + "Para cada uma: corrija agora o que for dado da ficha ou da unidade (fichaCampo / fichaUnidade) usando só o que já está na pasta; acrescente no checklist o documento que precisa ser juntado (addDocumento); "
+      + "e responda em lista, exigência por exigência, o que você corrigiu, o que fica com o escritório (decisão ou documento a providenciar) e quais peças ou quadros precisam ser gerados de novo. Não invente dado que não está na pasta.";
+    if (pedido.length > 3900) pedido = pedido.slice(0, 3900);
+    const historico = (convRef.current[id] || []).filter((m) => !m.local).map((m) => ({ autor: m.autor === "voce" ? "voce" : "ia", texto: m.texto }));
+    await conversar(id, pedido, historico);
+    postar(id, { autor: "ia", texto: "Quando o que ficou com o escritório estiver resolvido, peça \"gerar as peças\" (e \"quadros\", se a nota pediu) e reenvie ao cartório só as que mudaram." });
+  };
+
   // ── enviar: cria a pasta se preciso, guarda os arquivos e faz o que foi pedido
   const enviar = async (forcado) => {
     const t = String(forcado != null ? forcado : texto).trim();
@@ -689,11 +757,18 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
     const historico = (convRef.current[id] || []).filter((m) => !m.local).map((m) => ({ autor: m.autor === "voce" ? "voce" : "ia", texto: m.texto }));
     postar(id, { autor: "voce", texto: [t, files.length ? `Arquivos: ${files.map((f) => f.name).join(", ")}` : ""].filter(Boolean).join("\n\n") }, false);
     if (forcado == null) { setTexto(""); setAnexos([]); }
+    const ehNota = epEhNota(t, files);
     if (files.length) {
       trabalho(id, { etapa: "guardando" });
       const linhas = await guardarArquivos(id, files);
       trabalho(id, null);
-      postar(id, { autor: "ia", texto: respostaDosArquivos(id, linhas, !!t) }, false);
+      if (!ehNota) postar(id, { autor: "ia", texto: respostaDosArquivos(id, linhas, !!t) }, false);
+    }
+    if (ehNota) {
+      const daNota = files.filter((f) => /devolu|exigenc|nota/.test(epSemAcento(f.name)));
+      await tratarNota(id, daNota.length ? daNota : files, t);
+      guardarConversa(id);
+      return;
     }
     if (!t) { guardarConversa(id); return; }
     const intencao = epIntencao(t);

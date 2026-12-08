@@ -432,7 +432,7 @@ async function lcLerDocumentos({ orc, alvo, arquivos, modeloId, unidadesEsperada
 // Lê os documentos da pasta, um tipo por chamada e todas ao mesmo tempo, junta,
 // cruza e faz o diagnóstico sobre os fatos. docs: [{ tipo, file, legenda }]
 // aoEtapa("lendo", { prontos, total }) · ("diagnostico") · ("gravando")
-async function lcLerPasta({ orc, alvo, docs, modeloId, servico, aoEtapa }) {
+async function lcLerPasta({ orc, alvo, docs, modeloId, servico, aoEtapa, conferir }) {
   const etapa = (e, n) => { try { if (typeof aoEtapa === "function") aoEtapa(e, n); } catch (x) { /* só a tela */ } };
   const grupos = {};
   (docs || []).forEach((d) => { if (d && d.file && LC_TIPOS_DOC[d.tipo]) (grupos[d.tipo] = grupos[d.tipo] || []).push(d); });
@@ -480,7 +480,13 @@ async function lcLerPasta({ orc, alvo, docs, modeloId, servico, aoEtapa }) {
     const fatos = { porDocumento: J.notas, dados: J.campos.map((c) => ({ campo: rotulos[c.id] || c.id, valor: c.valor, fonte: c.fonte, confianca: c.confianca })),
       unidades: J.unidades.map((u) => ({ unidade: u.designacao, dados: (u.campos || []).map((c) => ({ campo: rotulos[c.id] || c.id, valor: c.valor, confianca: c.confianca })) })),
       falhas: lidas.filter((x) => !x.leitura).map((x) => ({ tipo: x.tipo, erro: x.erro })) };
-    const r = await api.ia.diagnostico({ fatos, divergencias: J.divergencias.map((d) => ({ campo: rotulos[d.campo] || d.campo, valores: d.valores })), modeloId, servico });
+    // a conferência do VICKE (regras em código) sobre o que acabou de ser lido: vai pronta para a IA explicar
+    let achados = [];
+    if (typeof conferir === "function") {
+      const mapa = (lista) => Object.fromEntries((lista || []).map((c) => [c.id, { valor: c.valor, confianca: c.confianca }]));
+      try { achados = conferir({ campos: mapa(J.campos), unidades: J.unidades.map((u) => ({ designacao: u.designacao, campos: mapa(u.campos) })) }) || []; } catch (e) { achados = []; }
+    }
+    const r = await api.ia.diagnostico({ fatos, divergencias: J.divergencias.map((d) => ({ campo: rotulos[d.campo] || d.campo, valores: d.valores })), achados, modeloId, servico });
     diag = (r && r.diagnostico) || diag;
   } catch (e) { diag = { diagnostico: J.notas.map((n) => n.nota && `${n.tipo}: ${n.nota}`).filter(Boolean).join("\n"), pasta: "", perguntas: [] }; }
   // as observações de cada leitura (parciais, de um documento só) vão para o diagnóstico; aqui fica só o que falhou
