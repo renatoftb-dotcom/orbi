@@ -89,6 +89,8 @@ const api = {
       ativar:  (cid, inv, ativo) => put(`/api/clientes/${cid}/investidores/${inv}/acesso`, { ativo }),
       emTeste: (cid, inv, emTeste) => put(`/api/clientes/${cid}/investidores/${inv}/acesso`, { emTeste: !!emTeste }),
       resetar: (cid, inv, senha) => put(`/api/clientes/${cid}/investidores/${inv}/acesso`, { resetarSenha: true, ...(senha ? { senha } : {}) }),
+      // apaga o login do investidor (simulação ou investidor excluído)
+      apagar:  (cid, inv) => del(`/api/clientes/${cid}/investidores/${inv}/acesso`),
     },
     // o portal exatamente como o investidor vê (só admin do escritório)
     portal: (cid, inv) => get(`/api/clientes/${cid}/investidores/${inv}/portal`),

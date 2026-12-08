@@ -18,7 +18,7 @@ const fatia = (de, ate) => { const i = src.indexOf(de), j = src.indexOf(ate, i);
 const P = new Function(fatia("function mtModulosFuturos", "// Os números e gráficos da última prestação") + fatia("function mtLinkParaBaixar", "// ── O portal do investidor")
   + fatia("function mtFFRealizado", "// A relação de custo por nota de uma conta")
   + fatia("const MT_DADOS_DO_INVESTIDOR", "// O link curto do papel")
-  + "\nreturn { mtVistaDoPainel, mtEscolhaInicial, mtLinkParaBaixar, mtFFRealizado, mtFFPorEtapa, mtModulosFuturos, mtSomarVistas, mtDadosQueFaltam, mtComDadosDoPortal, mtDadosNovos };")();
+  + "\nreturn { mtVistaDoPainel, mtEscolhaInicial, mtLinkParaBaixar, mtFFRealizado, mtFFPorEtapa, mtModulosFuturos, mtSomarVistas, mtDadosQueFaltam, mtComDadosDoPortal, mtComAcoesDoPortal, mtDadosNovos };")();
 
 const testes = [];
 const teste = (nome, fn) => testes.push([nome, fn]);
@@ -307,6 +307,16 @@ teste("escritório: destaque de dados novos até abrir o contrato", () => {
 teste("portal: o valor que o investidor informa entra no cadastro do escritório", () => {
   const r = P.mtComDadosDoPortal({ id: "i1", nome: "Fulano", valor: 0, dadosDoInvestidorEm: "" }, { valor: 50000, valorPeloInvestidorEm: "2026-12-07T10:00:00Z", dadosDoInvestidorEm: "2026-12-07T10:00:00Z" });
   assert.deepStrictEqual([r.valor, r.valorPeloInvestidorEm, r.nome], [50000, "2026-12-07T10:00:00Z", "Fulano"]);
+});
+
+teste("o que o escritório desfez (aprovação, depósito) não volta com o retrato antigo do servidor", () => {
+  const srv = { aprovacao: { status: "aprovado", em: "2026-12-08T10:00:00Z" }, deposito: { informadoEm: "2026-12-08T11:00:00Z", valor: 1 }, documentos: [{ tipo: "deposito", url: "u" }] };
+  const desfeito = { id: "i1", aprovacaoDesfeitaEm: "2026-12-08T12:00:00Z", depositoDesfeitoEm: "2026-12-08T12:00:00Z", documentos: [] };
+  const r = P.mtComAcoesDoPortal(desfeito, srv);
+  assert.ok(!r.aprovacao && !r.deposito && !r.documentos.length);
+  // o investidor aprovou de novo DEPOIS de o escritório desfazer: entra
+  const r2 = P.mtComAcoesDoPortal(desfeito, { ...srv, aprovacao: { status: "aprovado", em: "2026-12-08T13:00:00Z" } });
+  assert.strictEqual(r2.aprovacao.em, "2026-12-08T13:00:00Z");
 });
 
 for (const [nome, fn] of testes) {

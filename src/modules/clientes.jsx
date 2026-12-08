@@ -7473,6 +7473,29 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
         ? { ...x, quitadoEm: dia, valorQuitado: pago, resgateLancadoEm: agora, resgateDevolucao: devolucao, resgateJuros: juros, atualizadoEm: agora, atualizadoPor: quem } : x)) } : c)) }));
     return { ok: true };
   }
+  // Desfazer o crédito: sai a entrada do módulo e o lançamento do escritório
+  // (mês fechado no escritório não se mexe); o investidor volta a aguardar.
+  function desfazerCreditoDoMutuo(inv) {
+    if (inv.quitadoEm || inv.resgateLancadoEm) return { erro: "Desfaça a quitação antes." };
+    const refId = "mutuo_" + inv.id;
+    const meus = (data.lancamentos || []).filter(l => l && l.origem && l.origem.tipo === "entrada" && l.origem.refId === refId);
+    const fech = typeof fechamentosDoEscritorio === "function" ? fechamentosDoEscritorio(data) : {};
+    for (const l of meus) {
+      const trava = typeof bloqueioPorMesFechado === "function" ? bloqueioPorMesFechado(l.competencia, fech) : "";
+      if (trava) return { erro: `O crédito está num mês fechado no escritório: ${trava}` };
+    }
+    const agora = new Date().toISOString();
+    const quem = quemSou();
+    save((atual) => ({ ...atual,
+      obras: (atual.obras || []).map(o => (o && (o.entradas || []).some(e => e && e.id === refId) ? { ...o, entradas: (o.entradas || []).filter(e => !(e && e.id === refId)) } : o)),
+      lancamentos: (atual.lancamentos || []).filter(l => !(l && l.origem && l.origem.tipo === "entrada" && l.origem.refId === refId)),
+      clientes: (atual.clientes || []).map(c => (c && c.id === cliente.id ? { ...c, investidores: (c.investidores || []).map(x => {
+        if (!(x && x.id === inv.id)) return x;
+        const { creditoLancadoEm, creditoConfirmadoEm, creditoConfirmadoPor, ...r } = x;
+        return { ...r, dataCredito: "", atualizadoEm: agora, atualizadoPor: quem };
+      }) } : c)) }));
+    return { ok: true };
+  }
   function desfazerResgateDoMutuo(inv) {
     const ids = idsDoResgate(inv);
     const meus = (data.lancamentos || []).filter(l => l && ids.includes(l.id));
@@ -7502,6 +7525,7 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
           escritorio={data.escritorio || {}}
           aoRegistrarResgate={registrarResgateDoMutuo}
           aoDesfazerResgate={desfazerResgateDoMutuo}
+          aoDesfazerCredito={desfazerCreditoDoMutuo}
           aoGravarCliente={(novo) => save((atual) => ({ ...atual, clientes: (atual.clientes || []).map((c) => (c && c.id === cliente.id
             ? { ...c, investidores: novo.investidores || [], mutuoConfig: novo.mutuoConfig || c.mutuoConfig || null,
                 relatoriosInvestidores: novo.relatoriosInvestidores || [], prestacoesInvestidores: novo.prestacoesInvestidores || [],

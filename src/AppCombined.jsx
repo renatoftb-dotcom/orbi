@@ -3225,6 +3225,8 @@ const api = {
       ativar:  (cid, inv, ativo) => put(`/api/clientes/${cid}/investidores/${inv}/acesso`, { ativo }),
       emTeste: (cid, inv, emTeste) => put(`/api/clientes/${cid}/investidores/${inv}/acesso`, { emTeste: !!emTeste }),
       resetar: (cid, inv, senha) => put(`/api/clientes/${cid}/investidores/${inv}/acesso`, { resetarSenha: true, ...(senha ? { senha } : {}) }),
+      // apaga o login do investidor (simulação ou investidor excluído)
+      apagar:  (cid, inv) => del(`/api/clientes/${cid}/investidores/${inv}/acesso`),
     },
     // o portal exatamente como o investidor vê (só admin do escritório)
     portal: (cid, inv) => get(`/api/clientes/${cid}/investidores/${inv}/portal`),
@@ -66136,6 +66138,29 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
         ? { ...x, quitadoEm: dia, valorQuitado: pago, resgateLancadoEm: agora, resgateDevolucao: devolucao, resgateJuros: juros, atualizadoEm: agora, atualizadoPor: quem } : x)) } : c)) }));
     return { ok: true };
   }
+  // Desfazer o crédito: sai a entrada do módulo e o lançamento do escritório
+  // (mês fechado no escritório não se mexe); o investidor volta a aguardar.
+  function desfazerCreditoDoMutuo(inv) {
+    if (inv.quitadoEm || inv.resgateLancadoEm) return { erro: "Desfaça a quitação antes." };
+    const refId = "mutuo_" + inv.id;
+    const meus = (data.lancamentos || []).filter(l => l && l.origem && l.origem.tipo === "entrada" && l.origem.refId === refId);
+    const fech = typeof fechamentosDoEscritorio === "function" ? fechamentosDoEscritorio(data) : {};
+    for (const l of meus) {
+      const trava = typeof bloqueioPorMesFechado === "function" ? bloqueioPorMesFechado(l.competencia, fech) : "";
+      if (trava) return { erro: `O crédito está num mês fechado no escritório: ${trava}` };
+    }
+    const agora = new Date().toISOString();
+    const quem = quemSou();
+    save((atual) => ({ ...atual,
+      obras: (atual.obras || []).map(o => (o && (o.entradas || []).some(e => e && e.id === refId) ? { ...o, entradas: (o.entradas || []).filter(e => !(e && e.id === refId)) } : o)),
+      lancamentos: (atual.lancamentos || []).filter(l => !(l && l.origem && l.origem.tipo === "entrada" && l.origem.refId === refId)),
+      clientes: (atual.clientes || []).map(c => (c && c.id === cliente.id ? { ...c, investidores: (c.investidores || []).map(x => {
+        if (!(x && x.id === inv.id)) return x;
+        const { creditoLancadoEm, creditoConfirmadoEm, creditoConfirmadoPor, ...r } = x;
+        return { ...r, dataCredito: "", atualizadoEm: agora, atualizadoPor: quem };
+      }) } : c)) }));
+    return { ok: true };
+  }
   function desfazerResgateDoMutuo(inv) {
     const ids = idsDoResgate(inv);
     const meus = (data.lancamentos || []).filter(l => l && ids.includes(l.id));
@@ -66165,6 +66190,7 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
           escritorio={data.escritorio || {}}
           aoRegistrarResgate={registrarResgateDoMutuo}
           aoDesfazerResgate={desfazerResgateDoMutuo}
+          aoDesfazerCredito={desfazerCreditoDoMutuo}
           aoGravarCliente={(novo) => save((atual) => ({ ...atual, clientes: (atual.clientes || []).map((c) => (c && c.id === cliente.id
             ? { ...c, investidores: novo.investidores || [], mutuoConfig: novo.mutuoConfig || c.mutuoConfig || null,
                 relatoriosInvestidores: novo.relatoriosInvestidores || [], prestacoesInvestidores: novo.prestacoesInvestidores || [],
@@ -69118,7 +69144,7 @@ function DocumentosDoMutuo({ inv, cfg, isMobile, altura, aviso }) {
 }
 
 // ── Escritório: investidores do empreendimento ─────────────────
-function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar, podeAdministrar, isMobile, quem, aoGravarCliente, aoVoltar, aoConfirmarCredito, contasBancarias, escritorio, aoRegistrarResgate, aoDesfazerResgate }) {
+function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar, podeAdministrar, isMobile, quem, aoGravarCliente, aoVoltar, aoConfirmarCredito, contasBancarias, escritorio, aoRegistrarResgate, aoDesfazerResgate, aoDesfazerCredito }) {
   const S = typeof EF_ESTILO !== "undefined" ? EF_ESTILO : {};
   const hoje = mtHoje();
   // O investidor completa os dados dele no portal a qualquer hora: ao abrir
@@ -69229,8 +69255,48 @@ function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar
     if (podeEditar && mtDadosNovos(inv)) gravar(clienteComInvestidor(cliente, { ...inv, dadosVistosEm: new Date().toISOString() }));
   }
   async function excluirInvestidor(inv) {
-    const ok = await dialogo.confirmar({ titulo: "Excluir o investidor?", mensagem: `${inv.nome} · ${mtBRL(mtValor(inv.valor))}. Os papéis anexados saem junto. Se ele tiver acesso ao portal, desative antes.`, confirmar: "Excluir", destrutivo: true });
-    if (ok) gravar(clienteSemInvestidor(cliente, inv.id));
+    // o que já foi para o financeiro sai antes, pelo botão de desfazer — senão
+    // ficaria lançamento solto no extrato e entrada solta no módulo
+    if (inv.resgateLancadoEm || inv.creditoLancadoEm) {
+      dialogo.alertar({ titulo: "Desfaça antes de excluir", tipo: "aviso",
+        mensagem: `${inv.resgateLancadoEm ? "Desfaça a quitação (o resgate está no extrato do escritório)" : ""}${inv.resgateLancadoEm && inv.creditoLancadoEm ? " e depois " : ""}${inv.creditoLancadoEm ? "desfaça o crédito (está nas entradas do módulo e no extrato do escritório)" : ""}. Depois, exclua o investidor.` });
+      return;
+    }
+    const ok = await dialogo.confirmar({ titulo: "Excluir o investidor?", mensagem: `${inv.nome} · ${mtBRL(mtValor(inv.valor))}. Os papéis anexados saem junto, e o acesso dele ao portal é apagado.`, confirmar: "Excluir", destrutivo: true });
+    if (!ok) return;
+    try { if (podeAdministrar) await api.investidores.acesso.apagar(cliente.id, inv.id); }
+    catch (e) { dialogo.alertar({ titulo: "Não consegui apagar o acesso ao portal", mensagem: ((e && e.message) || "") + " O investidor não foi excluído; tente de novo.", tipo: "aviso" }); return; }
+    gravar(clienteSemInvestidor(cliente, inv.id));
+  }
+  // Desfazer o que o investidor fez no portal (para simular e voltar atrás):
+  // a marca de quando o escritório desfez impede que a gravação traga de volta
+  async function desfazerAprovacao(inv) {
+    const ok = await dialogo.confirmar({ titulo: "Desfazer a aprovação?", mensagem: `${inv.nome} volta a ver "Aprovar" e "Não aprovo" no portal.`, confirmar: "Desfazer" });
+    if (!ok) return;
+    const agora = new Date().toISOString();
+    const { aprovacao, ...r } = inv;
+    gravar(clienteComInvestidor(cliente, { ...r, aprovacoes: [...(inv.aprovacoes || []), { status: "desfeita", em: agora, por: quem || "" }].slice(-20), aprovacaoDesfeitaEm: agora, atualizadoEm: agora, atualizadoPor: quem || "" }));
+  }
+  async function desfazerDeposito(inv) {
+    const ok = await dialogo.confirmar({ titulo: "Desfazer o depósito informado?", mensagem: `O comprovante enviado por ${inv.nome} sai dos papéis e ele volta a ver o quadro do depósito no portal.`, confirmar: "Desfazer", destrutivo: true });
+    if (!ok) return;
+    const agora = new Date().toISOString();
+    const { deposito, ...r } = inv;
+    gravar(clienteComInvestidor(cliente, { ...r, documentos: (inv.documentos || []).filter((a) => a && a.tipo !== "deposito"), depositoDesfeitoEm: agora, atualizadoEm: agora, atualizadoPor: quem || "" }));
+  }
+  async function desfazerCredito(inv) {
+    if (inv.quitadoEm) { dialogo.alertar({ titulo: "Desfaça a quitação antes", mensagem: "O resgate depende do crédito.", tipo: "aviso" }); return; }
+    const ok = await dialogo.confirmar({ titulo: "Desfazer o crédito?", mensagem: `Sai a entrada "Mútuo de investidor" do módulo e o lançamento "Mútuo de investidores" do extrato do escritório. ${inv.nome} volta a "aguardando o crédito".`, confirmar: "Desfazer", destrutivo: true });
+    if (!ok) return;
+    const res = aoDesfazerCredito(inv);
+    if (res && res.erro) dialogo.alertar({ titulo: "Não deu para desfazer", mensagem: res.erro, tipo: "aviso" });
+  }
+  async function apagarAcesso(inv) {
+    const ok = await dialogo.confirmar({ titulo: "Apagar o acesso ao portal?", mensagem: "O login do investidor é apagado. Para ele entrar de novo, crie outro acesso.", confirmar: "Apagar", destrutivo: true });
+    if (!ok) return;
+    mudarAcesso(inv.id, { ocupado: true, erro: "" });
+    try { await api.investidores.acesso.apagar(cliente.id, inv.id); mudarAcesso(inv.id, { ocupado: false, carregado: true, dados: null, aviso: "Acesso apagado." }); }
+    catch (e) { mudarAcesso(inv.id, { ocupado: false, erro: (e && e.message) || "Não consegui apagar o acesso." }); }
   }
   async function anexar(inv, arquivo, tipo) {
     if (!arquivo) return;
@@ -69643,15 +69709,19 @@ function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar
                   Dados completados pelo investidor no portal em {mtDataBR(inv.dadosDoInvestidorEm)}: o contrato e a nota já saem com eles.</div>}
                 {/* o que o investidor fez no portal: aprovou (ou não) e informou o depósito */}
                 {inv.aprovacao && inv.aprovacao.status === "aprovado" && <div data-vk-inv-aprovado="1" style={{ fontSize: 12, fontWeight: 600, color: "#047857", marginTop: 4 }}>
-                  Contrato e nota aprovados pelo investidor em {mtDataBR(inv.aprovacao.em)}{(inv.documentos || []).some((a) => a && a.tipo === "contrato") ? "." : ": assine e anexe as vias assinadas."}</div>}
+                  Contrato e nota aprovados pelo investidor em {mtDataBR(inv.aprovacao.em)}{(inv.documentos || []).some((a) => a && a.tipo === "contrato") ? "." : ": assine e anexe as vias assinadas."}
+                  {podeEditar && <button type="button" data-vk-inv-desfazer-aprovacao="1" style={{ ...btn, padding: "2px 8px", fontSize: 11, marginLeft: 6, fontWeight: 500 }} onClick={() => desfazerAprovacao(inv)}>Desfazer</button>}</div>}
                 {inv.aprovacao && inv.aprovacao.status === "recusado" && <div data-vk-inv-recusado="1" style={{ fontSize: 12, color: "#92400e", background: "#fffbeb", border: "1px solid #fde68a", borderRadius: 8, padding: "6px 10px", marginTop: 6, lineHeight: 1.5 }}>
-                  <b style={{ fontWeight: 700 }}>Não aprovado pelo investidor</b> em {mtDataBR(inv.aprovacao.em)}: “{inv.aprovacao.mensagem}”</div>}
+                  <b style={{ fontWeight: 700 }}>Não aprovado pelo investidor</b> em {mtDataBR(inv.aprovacao.em)}: “{inv.aprovacao.mensagem}”
+                  {podeEditar && <button type="button" data-vk-inv-desfazer-aprovacao="1" style={{ ...btn, padding: "2px 8px", fontSize: 11, marginLeft: 6, fontWeight: 500 }} onClick={() => desfazerAprovacao(inv)}>Limpar</button>}</div>}
                 {inv.deposito && !mtIso(inv.dataCredito) && <div data-vk-inv-deposito="1" style={{ fontSize: 12, fontWeight: 600, color: MT_AZUL, marginTop: 4 }}>
-                  Depósito informado pelo investidor: {mtBRL(inv.deposito.valor)} em {mtDataBR(inv.deposito.data)} (comprovante nos papéis). Confira na conta e confirme o crédito.</div>}
+                  Depósito informado pelo investidor: {mtBRL(inv.deposito.valor)} em {mtDataBR(inv.deposito.data)} (comprovante nos papéis). Confira na conta e confirme o crédito.
+                  {podeEditar && <button type="button" data-vk-inv-desfazer-deposito="1" style={{ ...btn, padding: "2px 8px", fontSize: 11, marginLeft: 6, fontWeight: 500 }} onClick={() => desfazerDeposito(inv)}>Desfazer</button>}</div>}
                 {inv.resgateLancadoEm && <div data-vk-inv-resgate-lancado="1" style={{ fontSize: 11.5, color: "#047857", marginTop: 3 }}>
                   Resgate de {mtDataBR(inv.quitadoEm)} no extrato do escritório: {mtBRL(inv.resgateDevolucao)} em Devolução de mútuo e {mtBRL(inv.resgateJuros)} em Juros de mútuo.</div>}
                 {inv.creditoLancadoEm && <div data-vk-inv-credito-lancado="1" style={{ fontSize: 11.5, color: "#047857", marginTop: 3 }}>
-                  Crédito de {mtDataBR(inv.dataCredito)} confirmado: entrou no financeiro do empreendimento (Mútuo de investidor) e do escritório (Mútuo de investidores).</div>}
+                  Crédito de {mtDataBR(inv.dataCredito)} confirmado: entrou no financeiro do empreendimento (Mútuo de investidor) e do escritório (Mútuo de investidores).
+                  {podeEditar && typeof aoDesfazerCredito === "function" && !inv.quitadoEm && <button type="button" data-vk-inv-desfazer-credito="1" style={{ ...btn, padding: "2px 8px", fontSize: 11, marginLeft: 6, fontWeight: 500 }} onClick={() => desfazerCredito(inv)}>Desfazer</button>}</div>}
               </div>
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                 <button data-vk-inv-contrato="1" style={{ ...btn, color: MT_AZUL, borderColor: MT_AZUL }} onClick={() => abrirDocs(inv)}>Contrato e nota promissória</button>
@@ -69807,6 +69877,7 @@ function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar
                             <button data-vk-inv-copiar="1" style={btn} onClick={() => copiarLink(inv)}>Copiar link de acesso</button>
                             {!ac.trocando && <button style={btn} disabled={ac.ocupado} onClick={() => mudarAcesso(inv.id, { trocando: true, senhaNova: "", erro: "" })}>Trocar senha provisória</button>}
                             <button style={btn} disabled={ac.ocupado} onClick={() => ligarAcesso(inv, ac.dados.ativo === false)}>{ac.dados.ativo === false ? "Reativar" : "Desativar"}</button>
+                            <button data-vk-inv-acesso-apagar="1" style={{ ...btn, color: "#b91c1c" }} disabled={ac.ocupado} onClick={() => apagarAcesso(inv)}>Apagar acesso</button>
                           </div>
                           {ac.trocando && (
                             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
@@ -70581,8 +70652,10 @@ function mtComAcoesDoPortal(local, doServidor) {
   const novo = (x, y) => String(x || "") > String(y || "");
   let r = l;
   const c = () => (r === l ? (r = { ...l }) : r);
-  if (novo(srv.aprovacao && srv.aprovacao.em, l.aprovacao && l.aprovacao.em)) { c(); r.aprovacao = srv.aprovacao; r.aprovacoes = srv.aprovacoes; }
-  if (novo(srv.deposito && srv.deposito.informadoEm, l.deposito && l.deposito.informadoEm)) {
+  // o que o escritório desfez depois (Desfazer aprovação / depósito) não volta
+  const maior = (...v) => v.map((x) => String(x || "")).sort().pop();
+  if (novo(srv.aprovacao && srv.aprovacao.em, maior(l.aprovacao && l.aprovacao.em, l.aprovacaoDesfeitaEm))) { c(); r.aprovacao = srv.aprovacao; r.aprovacoes = srv.aprovacoes; }
+  if (novo(srv.deposito && srv.deposito.informadoEm, maior(l.deposito && l.deposito.informadoEm, l.depositoDesfeitoEm))) {
     c(); r.deposito = srv.deposito;
     r.documentos = (l.documentos || []).filter((x) => x && x.tipo !== "deposito").concat((srv.documentos || []).filter((x) => x && x.tipo === "deposito"));
   }
