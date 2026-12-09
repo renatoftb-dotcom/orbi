@@ -1096,7 +1096,7 @@ function resumoDaImportacao(previa) {
 // pelo endereço que está nos dados: o app pede ao backend um link curto
 // (15 min) para cada um, só de quem é do escritório dono. Logo e imagens de
 // projeto continuam abrindo direto.
-const _RE_PAPEL_PRIVADO = /^https:\/\/res\.cloudinary\.com\/[^/]+\/(raw|image)\/(upload|authenticated)\/(s--[^/]+--\/)?(v\d+\/)?vicke\/[^/]+\/(comprovantes|cotacoes|propostas)\//;
+const _RE_PAPEL_PRIVADO = /^https:\/\/res\.cloudinary\.com\/[^/]+\/(raw|image)\/(upload|authenticated)\/(s--[^/]+--\/)?(v\d+\/)?vicke\/[^/]+\/(comprovantes|cotacoes|propostas|projetos-obra)\//;
 function papelEhPrivado(url) { return _RE_PAPEL_PRIVADO.test(String(url || "")); }
 const _linksDePapel = new Map();   // url → { link, ate }
 // Pede de uma vez os links que faltam. Devolve { url: link } — o papel que

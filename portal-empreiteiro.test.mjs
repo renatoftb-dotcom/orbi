@@ -12,7 +12,8 @@ const corte = arquivo.indexOf("// UI — daqui para baixo");
 if (corte < 0) throw new Error("Marcador de início da UI não encontrado em portal-empreiteiro.jsx");
 const M = new Function("_API_URL", arquivo.slice(0, corte) + `
   return { peNum, peNumeroDigitado, peIdDaEtapa, peEtapasDoOrcamento, peDadosDaObra, peTituloPadrao, pePublicacaoInicial,
-           peEtapasAtualizadas, pePublicar, peTotais, peOrcamentosEnviados, peComparativo, peEhEmpreiteiro, peTelefoneWhats };`)("");
+           peEtapasAtualizadas, pePublicar, peTotais, peOrcamentosEnviados, peComparativo, peEhEmpreiteiro, peTelefoneWhats,
+           peEscolhasPadrao, peGruposDaEscolha, peCotacoesDoFechamento, peSomaDias };`)("");
 
 const testes = [];
 const teste = (nome, fn) => testes.push([nome, fn]);
@@ -116,6 +117,47 @@ teste("Comparativo: MO + material do VICKE contra empreitada com material; só o
   assert.strictEqual(c.totalMelhor, 16000);
   assert.strictEqual(c.materialTotal, 21200);
   assert.deepStrictEqual(c.totais.find((t) => t.fornecedorId === "a").mo, 5000);
+});
+
+teste("Fechar: escolha padrão é a mais barata; grupos por empreiteiro e modalidade viram cotações", () => {
+  const pub = { etapas: ETAPAS };
+  const orcs = {
+    a: { fornecedorId: "a", status: "enviado", enviadoEm: "2026-12-02T10:00:00Z", validadeDias: 30, prazoDias: 120, condicaoPagamento: "Medição quinzenal",
+      anexo: { url: "https://x/a.pdf", nome: "orc-a" }, etapas: { fundacao: { mo: 4000, mm: 15000 }, "muro-divisa": { mo: 1000, mm: 3000 }, "pisos-e-revestimentos": { mo: 2000 } } },
+    b: { fornecedorId: "b", status: "enviado", enviadoEm: "2026-12-01T10:00:00Z", etapas: { fundacao: { mo: 5000, mm: 13000 }, "muro-divisa": { naoFaco: true }, "pisos-e-revestimentos": { mo: 2500 } } },
+  };
+  const cmp = M.peComparativo(pub, orcs);
+  const esc = M.peEscolhasPadrao(cmp);
+  assert.deepStrictEqual(esc.fundacao, { fornecedorId: "b", modalidade: "mm" });
+  assert.deepStrictEqual(esc["muro-divisa"], { fornecedorId: "a", modalidade: "mm" });
+  assert.deepStrictEqual(esc["pisos-e-revestimentos"], { fornecedorId: "a", modalidade: "mo" });
+  // o escritório troca a fundação para a mão de obra do A
+  const grupos = M.peGruposDaEscolha({ ...esc, fundacao: { fornecedorId: "a", modalidade: "mo" } }, pub, orcs);
+  assert.deepStrictEqual(grupos.map((g) => [g.fornecedorId, g.modalidade, g.etapas.map((e) => e.id), g.total]),
+    [["a", "mo", ["fundacao", "pisos-e-revestimentos"], 6000], ["a", "mm", ["muro-divisa"], 3000]]);
+  const cots = M.peCotacoesDoFechamento(grupos, orcs, { obraId: "ob1", quem: "Renato", agora: "2026-12-09T12:00:00Z", nomeDe: (id) => "Emp " + id });
+  assert.strictEqual(cots.length, 2);
+  const mo = cots[0];
+  assert.strictEqual(mo.titulo, "Mão de obra — Fundação, Pisos e revestimentos");
+  assert.strictEqual(mo.contaId, "empreiteiro");
+  assert.strictEqual(mo.destino, "contrato");
+  assert.strictEqual(mo.obraId, "ob1");
+  // os dois orçaram as duas etapas em mão de obra: duas propostas, a do A escolhida
+  assert.deepStrictEqual(mo.propostas.map((p) => [p.fornecedorId, p.valor]), [["b", 7500], ["a", 6000]]);
+  assert.strictEqual(mo.escolhidaId, mo.propostas.find((p) => p.fornecedorId === "a").id);
+  const pa = mo.propostas.find((p) => p.fornecedorId === "a");
+  assert.strictEqual(pa.validade, "2027-01-01");
+  assert.strictEqual(pa.prazoDias, "120");
+  assert.strictEqual(pa.favorecido, "Emp a");
+  assert.ok(pa.observacao.includes("Fundação: R$ 4.000,00"));
+  assert.deepStrictEqual(pa.anexo, { url: "https://x/a.pdf", nome: "orc-a" });
+  assert.ok(mo.escopo.includes("o material é comprado pela obra"));
+  // muro com material: só o A orçou (o B não faz) — uma proposta
+  assert.deepStrictEqual(cots[1].propostas.map((p) => p.fornecedorId), ["a"]);
+  assert.strictEqual(cots[1].titulo, "Empreitada com material — Muro Divisa");
+  // etapa deixada para depois não entra
+  assert.strictEqual(M.peGruposDaEscolha({ fundacao: null }, pub, orcs).length, 0);
+  assert.strictEqual(M.peSomaDias("2026-12-02T10:00:00Z", ""), "");
 });
 
 teste("Empreiteiro e WhatsApp", () => {
