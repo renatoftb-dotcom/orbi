@@ -3301,6 +3301,15 @@ const api = {
 
   // Briefing do cliente (formulário por link). O preenchimento pelo cliente
   // é público e fica em briefing.jsx; aqui, o lado do escritório.
+  // Portal do empreiteiro: um link por empreiteiro, com as obras liberadas
+  portalEmpreiteiros: {
+    list:    ()               => get("/api/portal-empreiteiros"),
+    criar:   (fornecedorId)   => post("/api/portal-empreiteiros", { fornecedorId }),
+    obras:   (token, obras)   => put(`/api/portal-empreiteiros/${encodeURIComponent(token)}`, { obras }),
+    revogar: (token)          => del(`/api/portal-empreiteiros/${encodeURIComponent(token)}`),
+    orcamentosDaObra: (obraId) => get(`/api/portal-empreiteiros/obra/${encodeURIComponent(obraId)}`),
+  },
+
   briefings: {
     list:  ()             => get("/api/briefings"),
     criar: (orcId)        => post("/api/briefings", { orcId }),
@@ -4850,6 +4859,8 @@ function Obras({ data, save, obraInicialId }) {
   // O que a Entrada daqui lançou numa obra: a obra abre só o tempo de
   // gravar e a página volta para a Entrada, que mostra isto.
   const [confirmacaoEntrada, setConfirmacaoEntrada] = useState(null);
+  // Portal do empreiteiro: quais obras cada empreiteiro pode orçar
+  const [portalAberto, setPortalAberto] = useState(false);
   const perm = typeof getPermissoes === "function" ? getPermissoes("obras") : { podeGerenciarObra: true };
 
   function nomeCliente(clienteId) {
@@ -4914,6 +4925,14 @@ function Obras({ data, save, obraInicialId }) {
     );
   }
 
+  if (portalAberto && typeof PortalEmpreiteirosTela === "function") {
+    return (
+      <PageContainer padding={isMobile ? "12px 12px 24px" : undefined}>
+        <PortalEmpreiteirosTela data={data} isMobile={isMobile} onVoltar={() => setPortalAberto(false)} />
+      </PageContainer>
+    );
+  }
+
   // os módulos de um empreendimento, para escolher qual abrir
   const ehEmp = (c) => !!c && typeof ehEmpreendimento === "function" && ehEmpreendimento(c);
   const modulosDe = (clienteId, lista) => (lista || obras).filter(o => o && o.clienteId === clienteId);
@@ -4963,9 +4982,17 @@ function Obras({ data, save, obraInicialId }) {
 
   return (
     <PageContainer>
-      <div style={{ marginBottom:16 }}>
-        <h2 style={{ color:"#111827", fontWeight:700, fontSize:22, margin:0, letterSpacing:-0.5 }}>Obras</h2>
-        <div style={{ color:"#4b5563", fontSize:13, marginTop:4 }}>Gestão de obras em execução</div>
+      <div style={{ marginBottom:16, display:"flex", justifyContent:"space-between", alignItems:"flex-start", gap:12, flexWrap:"wrap" }}>
+        <div>
+          <h2 style={{ color:"#111827", fontWeight:700, fontSize:22, margin:0, letterSpacing:-0.5 }}>Obras</h2>
+          <div style={{ color:"#4b5563", fontSize:13, marginTop:4 }}>Gestão de obras em execução</div>
+        </div>
+        {perm.podeGerenciarObra && !perm.isCliente && typeof PortalEmpreiteirosTela === "function" && (
+          <button data-vk-portal-empreiteiro="1" onClick={() => setPortalAberto(true)}
+            style={{ padding:"8px 14px", borderRadius:9, border:"1.5px solid rgba(38,36,33,0.16)", background:"#fff", fontSize:13, fontWeight:600, cursor:"pointer", fontFamily:"inherit", color:"#111827" }}>
+            Portal do empreiteiro
+          </button>
+        )}
       </div>
 
       {/* A Entrada não é mais um botão que abre uma telinha: ela É o alto da
@@ -58331,6 +58358,845 @@ function CotacaoDecisao({ cotacao, status, registrando, dinheiro, onConfirmar, o
 
 
 // ════════════════════════════════════════════════════════════
+// portal-empreiteiro.jsx
+// ════════════════════════════════════════════════════════════
+
+// ══════════════════════════════════════════════════════════════
+// PORTAL DO EMPREITEIRO
+// ══════════════════════════════════════════════════════════════
+// Um link por empreiteiro (um prestador do cadastro). O escritório escolhe,
+// entre todas as obras dos clientes, quais cada empreiteiro pode orçar.
+//
+// Na obra, o escritório publica o que o empreiteiro vê (obra.portalEmpreiteiro):
+//   - os dados da obra em tabela (sem endereço nem proprietário);
+//   - as etapas com os quantitativos, tirados do Orçamento da obra;
+//   - prazo para responder, início previsto, pagamento proposto.
+// O empreiteiro dá o preço de cada etapa em duas modalidades — só mão de
+// obra e mão de obra + material — ou marca "Não faço". O orçamento dele cai
+// em obra.orcamentosEmpreiteiros[fornecedorId], campo que só o portal grava
+// (o servidor guarda o do banco quando o escritório grava a obra).
+//
+// O comparativo põe, em cada etapa, a mão de obra de cada um somada ao
+// material calculado pelo VICKE ao lado da empreitada com material, e marca
+// a opção mais barata. O custo de material do VICKE não vai para o portal.
+
+const PE_AREA_EXTERNA = ["Contrapisos Externos", "Muro Divisa", "Muro Arrimo", "Piscina"];
+// Etapas que não costumam ir para o empreiteiro: ficam desmarcadas, e o
+// escritório marca se quiser.
+const PE_FORA_POR_PADRAO = ["Locação Equipamentos"];
+const PE_GRUPOS = ["Bruto", "Acabamento", "Área externa"];
+
+function peNum(v) {
+  if (typeof v === "string") {
+    let t = v.replace(/[^\d,.-]/g, "");
+    if (t.indexOf(",") >= 0) t = t.replace(/\./g, "").replace(",", ".");
+    else if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, "");
+    v = t;
+  }
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+}
+const peR2 = (n) => Math.round(peNum(n) * 100) / 100;
+function peMoeda(v) {
+  return "R$ " + peNum(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+function peQtd(v) {
+  return peNum(v).toLocaleString("pt-BR", { maximumFractionDigits: 2 });
+}
+// Número digitado (pt-BR) → número, ou null quando vazio
+function peNumeroDigitado(v) {
+  if (v === "" || v == null) return null;
+  const t = String(v).trim();
+  if (!t) return null;
+  const n = peNum(t);
+  return n >= 0 ? peR2(n) : null;
+}
+function peIdDaEtapa(nome) {
+  return String(nome || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "etapa";
+}
+function peGrupoDaLinha(linha) {
+  if (PE_AREA_EXTERNA.includes(linha.etapa)) return "Área externa";
+  return linha.tipo === "Acabamento" ? "Acabamento" : "Bruto";
+}
+
+// Etapas do Orçamento da obra, com os materiais e quantidades de cada uma.
+// Os prestadores (mão de obra estimada) ficam de fora: é isso que se cota.
+function peEtapasDoOrcamento(orcamento) {
+  const itens = orcamento && Array.isArray(orcamento.itens) ? orcamento.itens : [];
+  const mapa = new Map();
+  for (const i of itens) {
+    if (!i || !i.etapa || i.tipo === "Prestadores de serviços") continue;
+    if (!(peNum(i.qtd) > 0)) continue;
+    const id = peIdDaEtapa(i.etapa);
+    let e = mapa.get(id);
+    if (!e) {
+      e = { id, nome: i.etapa, grupo: peGrupoDaLinha(i), ordem: peNum(i.ordem), itens: [], materialVicke: 0,
+        incluir: !PE_FORA_POR_PADRAO.includes(i.etapa) };
+      mapa.set(id, e);
+    }
+    e.ordem = Math.min(e.ordem, peNum(i.ordem));
+    const chave = (i.item || "") + "|" + (i.unidade || "");
+    const ja = e.itens.find((x) => x._k === chave);
+    if (ja) ja.qtd += peNum(i.qtd);
+    else e.itens.push({ _k: chave, nome: i.item || "", unidade: i.unidade || "", qtd: peNum(i.qtd) });
+    e.materialVicke += peNum(i.total);
+  }
+  return [...mapa.values()]
+    .sort((a, b) => (PE_GRUPOS.indexOf(a.grupo) - PE_GRUPOS.indexOf(b.grupo)) || (a.ordem - b.ordem))
+    .map((e) => ({ id: e.id, nome: e.nome, grupo: e.grupo, incluir: e.incluir, materialVicke: peR2(e.materialVicke),
+      itens: e.itens.map((x) => ({ nome: x.nome, unidade: x.unidade, qtd: peR2(x.qtd) })) }));
+}
+
+// Dados da obra em tabela, lidos do projeto do Orçamento
+function peDadosDaObra(obra) {
+  const pr = obra && obra.projeto;
+  if (!pr) return [];
+  // As mesmas leituras do normalizarProjeto (orcamento-obra.jsx), direto do projeto
+  const ex = pr.externa || {}, mu = ex.muroDivisa || {}, ar = pr.arrimo || {}, pi = pr.piscina || {};
+  const cp = {
+    tipoObra: pr.tipoObra === "reforma" ? "reforma" : "nova", tipologia: pr.tipologia === "Sobrado" ? "Sobrado" : "Térrea",
+    padrao: typeof padraoObra === "function" ? padraoObra(pr) : pr.padrao,
+    areaConstruida: peNum((pr.arquitetura || {}).areaConstruida), pavimentacaoExterna: peNum(ex.pavimentacao),
+    comprimentoMuroDivisa: peNum(mu.comprimento), alturaMuroDivisa: peNum(mu.altura),
+    comprimentoArrimo: peNum(ar.comprimento), alturaArrimo: peNum(ar.altura),
+    temPiscina: pr.temPiscina == null ? peNum(pi.areaConstruida) > 0 : !!pr.temPiscina, areaConstruidaPiscina: peNum(pi.areaConstruida),
+  };
+  const m2 = (v) => (peNum(v) > 0 ? `${peQtd(v)} m²` : "");
+  const linhas = [];
+  const reforma = cp.tipoObra === "reforma";
+  linhas.push(["Tipo", reforma ? "Reforma" : cp.tipologia === "Sobrado" ? "Sobrado" : "Casa térrea"]);
+  if (m2(cp.areaConstruida)) linhas.push(["Área construída", m2(cp.areaConstruida)]);
+  if (!reforma) linhas.push(["Pavimentos", cp.tipologia === "Sobrado" ? "2" : "1"]);
+  if (cp.padrao) linhas.push(["Padrão", String(cp.padrao)]);
+  const amb = pr.ambientes || {};
+  const n = (k) => Math.max(0, Math.round(peNum(amb[k])));
+  const suites = n("suite") + n("suiteMaster");
+  const dorm = n("dormitorio") + suites;
+  const banh = n("wc") + n("wcSuite") + n("wcSuiteMaster") + n("lavabo") + n("lavaboLazer");
+  if (dorm || banh) {
+    const partes = [];
+    if (dorm) partes.push(`${dorm} dormitório${dorm > 1 ? "s" : ""}${suites ? ` (${suites} suíte${suites > 1 ? "s" : ""})` : ""}`);
+    if (banh) partes.push(`${banh} banheiro${banh > 1 ? "s" : ""}`);
+    linhas.push(["Cômodos", partes.join(" · ")]);
+  }
+  if (m2(cp.pavimentacaoExterna)) linhas.push(["Pavimentação externa", m2(cp.pavimentacaoExterna)]);
+  const muro = (c, a) => (peNum(c) > 0 && peNum(a) > 0 ? `${peQtd(c)} m × ${peQtd(a)} m · ${m2(peNum(c) * peNum(a))}` : "");
+  if (muro(cp.comprimentoMuroDivisa, cp.alturaMuroDivisa)) linhas.push(["Muro de divisa", muro(cp.comprimentoMuroDivisa, cp.alturaMuroDivisa)]);
+  if (muro(cp.comprimentoArrimo, cp.alturaArrimo)) linhas.push(["Muro de arrimo", muro(cp.comprimentoArrimo, cp.alturaArrimo)]);
+  if (cp.temPiscina) linhas.push(["Piscina", m2(cp.areaConstruidaPiscina) || "Sim"]);
+  return linhas;
+}
+function peTituloPadrao(obra) {
+  const d = peDadosDaObra(obra);
+  const tipo = (d.find((l) => l[0] === "Tipo") || [])[1] || "Obra";
+  const area = (d.find((l) => l[0] === "Área construída") || [])[1];
+  return area ? `${tipo} · ${area}` : tipo;
+}
+
+// Rascunho da publicação: o que já foi publicado, ou um novo a partir da obra
+function pePublicacaoInicial(obra) {
+  const ant = obra && obra.portalEmpreiteiro;
+  if (ant && Array.isArray(ant.etapas)) return { ...ant, dados: Array.isArray(ant.dados) ? ant.dados : [] };
+  return {
+    titulo: peTituloPadrao(obra), cidade: (obra && obra.cidade) || "",
+    dados: peDadosDaObra(obra), prazoResposta: "", inicioPrevisto: "", pagamentoProposto: "Medição quinzenal", observacao: "",
+    etapas: peEtapasDoOrcamento(obra && obra.orcamento), publicadoEm: "",
+  };
+}
+// Refaz as etapas pelo Orçamento atual, mantendo o que o escritório desmarcou
+function peEtapasAtualizadas(pub, orcamento) {
+  const antes = new Map(((pub && pub.etapas) || []).map((e) => [e.id, e]));
+  return peEtapasDoOrcamento(orcamento).map((e) => (antes.has(e.id) ? { ...e, incluir: antes.get(e.id).incluir !== false } : e));
+}
+function pePublicar(pub, agoraIso, quem) {
+  return { ...pub, publicadoEm: agoraIso, publicadoPor: quem || "" };
+}
+
+// Totais de um orçamento sobre as etapas publicadas
+function peTotais(orc, etapas) {
+  const t = { mo: 0, mm: 0, comPreco: 0, naoFaz: 0, semResposta: 0 };
+  for (const e of (etapas || []).filter((x) => x.incluir !== false)) {
+    const r = orc && orc.etapas ? orc.etapas[e.id] : null;
+    if (r && r.naoFaco) { t.naoFaz++; continue; }
+    const mo = r ? peNumeroDigitado(r.mo) : null, mm = r ? peNumeroDigitado(r.mm) : null;
+    if (mo == null && mm == null) { t.semResposta++; continue; }
+    t.comPreco++;
+    t.mo += mo || 0; t.mm += mm || 0;
+  }
+  t.mo = peR2(t.mo); t.mm = peR2(t.mm);
+  return t;
+}
+
+// Orçamentos enviados, do mais antigo ao mais novo
+function peOrcamentosEnviados(orcamentos) {
+  return Object.values(orcamentos || {}).filter((o) => o && o.status === "enviado" && o.fornecedorId)
+    .sort((a, b) => String(a.enviadoEm || "").localeCompare(String(b.enviadoEm || "")));
+}
+
+// Comparativo por etapa. Em cada etapa, as opções são: mão de obra de cada
+// empreiteiro + o material do VICKE, e a empreitada com material de cada um.
+function peComparativo(pub, orcamentos) {
+  const enviados = peOrcamentosEnviados(orcamentos);
+  const etapas = ((pub && pub.etapas) || []).filter((e) => e.incluir !== false);
+  let totalMelhor = 0;
+  const linhas = etapas.map((e) => {
+    const material = peNum(e.materialVicke);
+    const opcoes = [];
+    const celulas = enviados.map((o) => {
+      const r = (o.etapas || {})[e.id] || null;
+      const c = { fornecedorId: o.fornecedorId, naoFaco: !!(r && r.naoFaco), mo: null, mm: null };
+      if (r && !r.naoFaco) {
+        c.mo = peNumeroDigitado(r.mo); c.mm = peNumeroDigitado(r.mm);
+        if (c.mo != null) opcoes.push({ fornecedorId: o.fornecedorId, modalidade: "mo", valor: peR2(c.mo + material) });
+        if (c.mm != null) opcoes.push({ fornecedorId: o.fornecedorId, modalidade: "mm", valor: c.mm });
+      }
+      return c;
+    });
+    const melhor = opcoes.length ? opcoes.reduce((a, b) => (b.valor < a.valor ? b : a)) : null;
+    if (melhor) totalMelhor += melhor.valor;
+    return { etapa: e, material, celulas, melhor };
+  });
+  const totais = enviados.map((o) => ({ fornecedorId: o.fornecedorId, ...peTotais(o, etapas) }));
+  return { enviados, linhas, totais, totalMelhor: peR2(totalMelhor), materialTotal: peR2(etapas.reduce((s, e) => s + peNum(e.materialVicke), 0)) };
+}
+
+function peLinkDoPortal(token) {
+  const base = typeof window !== "undefined" ? window.location.origin : "https://www.vicke.com.br";
+  return `${base}/empreiteiro/${token}`;
+}
+function peTelefoneWhats(f) {
+  const fone = String((f && (f.telefone || f.celular)) || "").replace(/\D/g, "");
+  return fone ? (fone.length <= 11 ? "55" + fone : fone) : "";
+}
+// Prestadores que costumam receber o link: empreiteiros e pedreiros primeiro
+function peEhEmpreiteiro(f) {
+  return /empreiteir|pedreir|constru/i.test(String((f && f.categoria) || ""));
+}
+
+// ── Rede do portal (sem login) ───────────────────────────────────
+async function pePublico(method, caminho, body) {
+  const res = await fetch(`${_API_URL}/api/empreiteiro-publico/${caminho}`, {
+    method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined,
+  });
+  let json = null;
+  try { json = await res.json(); } catch (e) { throw new Error("Sem conexão com o servidor"); }
+  if (!json.ok) { const e = new Error(json.error || "Erro"); e.status = res.status; throw e; }
+  return json.data;
+}
+
+// UI — daqui para baixo é tela (JSX). Os testes cortam neste marcador.
+const PE_AZUL = "#0474f4";
+const peS = {
+  card: { background: "#fff", border: "1px solid rgba(38,36,33,0.14)", borderRadius: 14, padding: 14, minWidth: 0 },
+  h2: { fontSize: 14, fontWeight: 700, margin: "0 0 8px", color: "#111827" },
+  rot: { fontSize: 11, fontWeight: 600, color: "#6b7280", textTransform: "uppercase", letterSpacing: 0.3 },
+  mut: { fontSize: 12.5, color: "#4b5563", lineHeight: 1.5 },
+  nota: { fontSize: 11.5, color: "#6b7280" },
+  input: { width: "100%", boxSizing: "border-box", padding: "9px 10px", border: "1px solid #d1d5db", borderRadius: 10, fontFamily: "inherit", fontSize: 14, background: "#fff", color: "#111827" },
+  btn: { padding: "8px 12px", borderRadius: 9, border: "1.5px solid #d1d5db", background: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer", fontFamily: "inherit", color: "#111827", textDecoration: "none", display: "inline-block" },
+  linha: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" },
+};
+peS.btnAzul = { ...peS.btn, background: PE_AZUL, borderColor: PE_AZUL, color: "#fff" };
+const PE_SITUACAO = {
+  aguardando: { t: "Aguardando seu orçamento", c: PE_AZUL, bg: "#eff6ff" },
+  rascunho: { t: "Rascunho salvo", c: "#92400e", bg: "#fef3c7" },
+  enviado: { t: "Orçamento enviado", c: "#047857", bg: "#ecfdf5" },
+};
+// No escritório o mesmo selo fala de quem recebe
+const PE_SITUACAO_ESCRITORIO = { aguardando: "Aguardando orçamento", rascunho: "Preenchendo", enviado: "Orçamento recebido" };
+function PeSelo({ s, escritorio }) {
+  const st = PE_SITUACAO[s] || PE_SITUACAO.aguardando;
+  const t = escritorio ? PE_SITUACAO_ESCRITORIO[s] || st.t : st.t;
+  return <span data-pe-situacao={s} style={{ fontSize: 11, fontWeight: 700, borderRadius: 999, padding: "2px 9px", color: st.c, background: st.bg, whiteSpace: "nowrap" }}>{t}</span>;
+}
+function peData(iso) {
+  if (!iso) return "";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) { const [a, m, d] = iso.split("-"); return `${d}/${m}/${a}`; }
+  const d = new Date(iso);
+  return isNaN(d) ? "" : d.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+function PeTabelaDados({ linhas }) {
+  return (
+    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+      <tbody>
+        {linhas.map(([a, b], i) => (
+          <tr key={i} style={{ borderBottom: "1px dashed #eceef1" }}>
+            <td style={{ padding: "5px 8px 5px 0", color: "#6b7280", width: "42%", verticalAlign: "top" }}>{a}</td>
+            <td style={{ padding: "5px 0", fontWeight: 600, color: "#111827", textAlign: "right" }}>{b}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+function PeItensDaEtapa({ itens }) {
+  return (
+    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12, marginTop: 6 }}>
+      <tbody>
+        {(itens || []).map((i, k) => (
+          <tr key={k} style={{ borderBottom: "1px dashed #eee" }}>
+            <td style={{ padding: "3px 8px 3px 0" }}>{i.nome}</td>
+            <td style={{ padding: "3px 0", textAlign: "right", color: "#4b5563", whiteSpace: "nowrap" }}>{peQtd(i.qtd)} {i.unidade}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+// ── Escritório: liberar obras para cada empreiteiro ─────────────
+function PortalEmpreiteirosTela({ data, isMobile, onVoltar }) {
+  const [portais, setPortais] = useState(null);
+  const [erro, setErro] = useState("");
+  const [novo, setNovo] = useState("");
+  const [ocupado, setOcupado] = useState("");
+  const [aviso, setAviso] = useState("");
+  const fornecedores = data.fornecedores || [];
+  const clientes = data.clientes || [];
+  const obras = (data.obras || []).filter((o) => o && o.status !== "concluida" && clientes.some((c) => c.id === o.clienteId));
+  useEffect(() => {
+    api.portalEmpreiteiros.list().then(setPortais).catch((e) => setErro(e.message || "Não foi possível carregar."));
+  }, []);
+  const nomeForn = (id) => (fornecedores.find((f) => f.id === id) || {}).nome || "Prestador removido";
+  const nomeObra = (o) => {
+    const cli = (clientes.find((c) => c.id === o.clienteId) || {}).nome || "";
+    const nome = o.nome || o.referencia || "Obra";
+    return cli && cli.trim().toLowerCase() !== String(nome).trim().toLowerCase() ? `${cli} · ${nome}` : nome;
+  };
+  const semPortal = fornecedores.filter((f) => f && f.ativo !== false && !(portais || []).some((p) => p.fornecedorId === f.id))
+    .sort((a, b) => (peEhEmpreiteiro(b) - peEhEmpreiteiro(a)) || String(a.nome || "").localeCompare(String(b.nome || "")));
+
+  async function criar() {
+    if (!novo) return;
+    setOcupado("criar"); setErro("");
+    try { const p = await api.portalEmpreiteiros.criar(novo); setPortais((l) => [...(l || []).filter((x) => x.token !== p.token), p]); setNovo(""); }
+    catch (e) { setErro(e.message || "Não foi possível criar o link."); }
+    setOcupado("");
+  }
+  async function marcar(p, obraId, sim) {
+    const lista = sim ? [...new Set([...(p.obras || []), obraId])] : (p.obras || []).filter((x) => x !== obraId);
+    setPortais((l) => l.map((x) => (x.token === p.token ? { ...x, obras: lista } : x)));
+    try { const n = await api.portalEmpreiteiros.obras(p.token, lista); setPortais((l) => l.map((x) => (x.token === p.token ? n : x))); }
+    catch (e) { setErro(e.message || "Não foi possível gravar."); setPortais((l) => l.map((x) => (x.token === p.token ? p : x))); }
+  }
+  async function revogar(p) {
+    const ok = await dialogo.confirmar({ titulo: "Revogar o link?", mensagem: `O link de ${nomeForn(p.fornecedorId)} deixa de funcionar. Os orçamentos que ele já mandou continuam nas obras. Para liberar de novo, gera-se um link novo.`, confirmar: "Revogar", destrutivo: true });
+    if (!ok) return;
+    try { await api.portalEmpreiteiros.revogar(p.token); setPortais((l) => l.filter((x) => x.token !== p.token)); }
+    catch (e) { setErro(e.message || "Não foi possível revogar."); }
+  }
+  async function copiar(p) {
+    const link = peLinkDoPortal(p.token);
+    try { await navigator.clipboard.writeText(link); setAviso(`Link de ${nomeForn(p.fornecedorId)} copiado.`); } catch (e) { setAviso(link); }
+  }
+
+  return (
+    <div data-pe-tela style={{ display: "grid", gap: 12 }}>
+      {onVoltar && <button onClick={onVoltar} style={{ background: "none", border: "none", padding: 0, fontSize: 13, color: "#4b5563", cursor: "pointer", fontFamily: "inherit", justifySelf: "start" }}>← Obras</button>}
+      <div>
+        <h2 style={{ color: "#111827", fontWeight: 700, fontSize: 22, margin: 0, letterSpacing: -0.5 }}>Portal do empreiteiro</h2>
+        <div style={{ ...peS.mut, marginTop: 4 }}>Cada empreiteiro recebe um link só dele, que mostra as obras marcadas aqui. O que ele vê de cada obra se publica dentro da obra, no card Empreiteiros. Endereço e dados do proprietário nunca aparecem.</div>
+      </div>
+      <div style={{ ...peS.card, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+        <select data-pe-novo value={novo} onChange={(e) => setNovo(e.target.value)} style={{ ...peS.input, flex: "1 1 220px", width: "auto", minWidth: 0, maxWidth: "100%" }}>
+          <option value="">Escolha o empreiteiro no cadastro de prestadores</option>
+          {semPortal.map((f) => <option key={f.id} value={f.id}>{f.nome}{f.categoria ? ` — ${f.categoria}` : ""}</option>)}
+        </select>
+        <button style={peS.btnAzul} disabled={!novo || !!ocupado} onClick={criar} data-pe-criar>{ocupado ? "Gerando…" : "Gerar link"}</button>
+      </div>
+      {erro && <div style={{ ...peS.card, color: "#b91c1c", fontSize: 13 }}>{erro}</div>}
+      {aviso && <div style={{ ...peS.card, fontSize: 13, overflowWrap: "anywhere" }}>{aviso}</div>}
+      {portais == null && !erro && <div style={peS.nota}>Carregando…</div>}
+      {portais && !portais.length && <div style={{ ...peS.card, ...peS.mut }}>Nenhum empreiteiro com link ainda. Escolha um acima.</div>}
+      <div style={{ display: "grid", gridTemplateColumns: isMobile ? "minmax(0,1fr)" : "repeat(auto-fill, minmax(360px, 1fr))", gap: 12 }}>
+        {(portais || []).map((p) => {
+          const f = fornecedores.find((x) => x.id === p.fornecedorId) || {};
+          const fone = peTelefoneWhats(f);
+          const msg = `Olá${f.nome ? ", " + String(f.nome).split(" ")[0] : ""}! Este é o seu link para ver as obras que liberamos e mandar seus orçamentos: ${peLinkDoPortal(p.token)}`;
+          return (
+            <div key={p.token} data-pe-portal={p.fornecedorId} style={{ ...peS.card, display: "grid", gap: 8, alignContent: "start" }}>
+              <div style={peS.linha}><b style={{ fontSize: 14 }}>{nomeForn(p.fornecedorId)}</b>
+                <span style={peS.nota}>{p.ultimoAcessoEm ? `último acesso ${peData(p.ultimoAcessoEm)}` : "ainda não abriu"}</span></div>
+              <div style={peS.rot}>Obras liberadas para ele</div>
+              {!obras.length && <div style={peS.nota}>Nenhuma obra em andamento.</div>}
+              {obras.map((o) => {
+                const sim = (p.obras || []).includes(o.id);
+                const pub = !!(o.portalEmpreiteiro && o.portalEmpreiteiro.publicadoEm);
+                return (
+                  <label key={o.id} style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, padding: "4px 0", borderBottom: "1px solid #f1f2f4", cursor: "pointer" }}>
+                    <input type="checkbox" checked={sim} onChange={(e) => marcar(p, o.id, e.target.checked)} data-pe-obra={o.id} />
+                    <span style={{ flex: 1, minWidth: 0 }}>{nomeObra(o)}</span>
+                    {!pub && <span style={{ ...peS.nota, color: "#92400e" }}>não publicada</span>}
+                  </label>
+                );
+              })}
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 4 }}>
+                <button style={peS.btn} onClick={() => copiar(p)}>Copiar link</button>
+                <a style={peS.btn} target="_blank" rel="noreferrer" href={`https://wa.me/${fone}?text=${encodeURIComponent(msg)}`}>WhatsApp</a>
+                <a style={peS.btn} target="_blank" rel="noreferrer" href={peLinkDoPortal(p.token)}>Abrir como ele</a>
+                <button style={{ ...peS.btn, color: "#b91c1c", marginLeft: "auto" }} onClick={() => revogar(p)}>Revogar</button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// ── Escritório: o portal dentro da obra ─────────────────────────
+function PortalEmpreiteiroDaObra({ obra, obras, data, save, onObraAtualizada, isMobile, onVoltar, quem }) {
+  const [pub, setPub] = useState(() => pePublicacaoInicial(obra));
+  const [portais, setPortais] = useState(null);
+  const [orcamentos, setOrcamentos] = useState(null);
+  const [erro, setErro] = useState("");
+  const [aviso, setAviso] = useState("");
+  const [aberta, setAberta] = useState("");
+  const [novo, setNovo] = useState("");
+  const fornecedores = data.fornecedores || [];
+  const temOrcamento = !!(obra.orcamento && Array.isArray(obra.orcamento.itens) && obra.orcamento.itens.length);
+  const publicada = !!(obra.portalEmpreiteiro && obra.portalEmpreiteiro.publicadoEm);
+  const mudou = JSON.stringify({ ...pub, publicadoEm: 0, publicadoPor: 0 }) !== JSON.stringify({ ...(obra.portalEmpreiteiro || pePublicacaoInicial({ ...obra, portalEmpreiteiro: null })), publicadoEm: 0, publicadoPor: 0 });
+
+  useEffect(() => {
+    api.portalEmpreiteiros.list().then(setPortais).catch(() => setPortais([]));
+    api.portalEmpreiteiros.orcamentosDaObra(obra.id).then(setOrcamentos).catch(() => setOrcamentos({}));
+  }, [obra.id]);
+
+  function gravar(obraNova) {
+    const fatia = (obras || []).map((o) => (o.id === obra.id ? obraNova : o));
+    const todas = typeof mesclarPorCliente === "function"
+      ? mesclarPorCliente(data.obras, obra.clienteId, fatia)
+      : (data.obras || []).map((o) => (o.id === obra.id ? obraNova : o));
+    save({ ...data, obras: todas });
+    if (onObraAtualizada) onObraAtualizada(obraNova);
+  }
+  function publicar() {
+    if (!pub.etapas.some((e) => e.incluir !== false)) { setErro("Marque pelo menos uma etapa para orçar."); return; }
+    setErro("");
+    const nova = pePublicar(pub, new Date().toISOString(), quem);
+    setPub(nova);
+    gravar({ ...obra, portalEmpreiteiro: nova });
+    setAviso(publicada ? "Publicação atualizada. Os empreiteiros já veem a versão nova." : "Obra publicada. Agora libere para os empreiteiros abaixo.");
+  }
+  function tirarDoPortal() {
+    const { portalEmpreiteiro, ...resto } = obra;
+    gravar(resto);
+    setPub(pePublicacaoInicial(resto));
+    setAviso("A obra saiu do portal. Os orçamentos já recebidos continuam aqui.");
+  }
+  const setCampo = (k, v) => setPub((p) => ({ ...p, [k]: v }));
+  const setLinha = (i, j, v) => setPub((p) => ({ ...p, dados: p.dados.map((l, k) => (k === i ? (j === 0 ? [v, l[1]] : [l[0], v]) : l)) }));
+  async function liberar(p, sim) {
+    const lista = sim ? [...new Set([...(p.obras || []), obra.id])] : (p.obras || []).filter((x) => x !== obra.id);
+    try { const n = await api.portalEmpreiteiros.obras(p.token, lista); setPortais((l) => l.map((x) => (x.token === p.token ? n : x))); }
+    catch (e) { setErro(e.message || "Não foi possível gravar."); }
+  }
+  async function criarELiberar() {
+    if (!novo) return;
+    try { const p = await api.portalEmpreiteiros.criar(novo); const n = await api.portalEmpreiteiros.obras(p.token, [...new Set([...(p.obras || []), obra.id])]); setPortais((l) => [...(l || []).filter((x) => x.token !== n.token), n]); setNovo(""); }
+    catch (e) { setErro(e.message || "Não foi possível criar o link."); }
+  }
+  async function copiar(p) {
+    const link = peLinkDoPortal(p.token);
+    try { await navigator.clipboard.writeText(link); setAviso("Link copiado."); } catch (e) { setAviso(link); }
+  }
+  const nomeForn = (id) => (fornecedores.find((f) => f.id === id) || {}).nome || "Prestador";
+  const cmp = orcamentos ? peComparativo(obra.portalEmpreiteiro || pub, orcamentos) : null;
+  const rascunhos = Object.values(orcamentos || {}).filter((o) => o && o.status !== "enviado");
+  const grupos = PE_GRUPOS.filter((g) => pub.etapas.some((e) => e.grupo === g));
+  const semPortal = fornecedores.filter((f) => f && f.ativo !== false && !(portais || []).some((p) => p.fornecedorId === f.id))
+    .sort((a, b) => (peEhEmpreiteiro(b) - peEhEmpreiteiro(a)) || String(a.nome || "").localeCompare(String(b.nome || "")));
+
+  return (
+    <div data-pe-obra-painel style={{ display: "grid", gap: 12 }}>
+      <div style={peS.linha}>
+        <button onClick={onVoltar} style={{ background: "none", border: "none", padding: 0, fontSize: 13, color: "#4b5563", cursor: "pointer", fontFamily: "inherit" }}>← Voltar</button>
+        {publicada ? <span style={{ ...peS.nota, color: "#047857", fontWeight: 600 }}>Publicada em {peData(obra.portalEmpreiteiro.publicadoEm)}</span> : <span style={{ ...peS.nota, color: "#92400e", fontWeight: 600 }}>Ainda não publicada</span>}
+      </div>
+      <div>
+        <div style={{ fontSize: 16, fontWeight: 700, color: "#111827" }}>Empreiteiros</div>
+        <div style={peS.mut}>O que o empreiteiro vê desta obra no portal, para quem ela está liberada e os orçamentos que chegaram.</div>
+      </div>
+      {erro && <div style={{ ...peS.card, color: "#b91c1c", fontSize: 13 }}>{erro}</div>}
+      {aviso && <div style={{ ...peS.card, fontSize: 13, overflowWrap: "anywhere" }}>{aviso}</div>}
+
+      {/* 1. Orçamentos recebidos */}
+      <div style={peS.card} data-pe-recebidos>
+        <h2 style={peS.h2}>Orçamentos recebidos</h2>
+        {orcamentos == null && <div style={peS.nota}>Carregando…</div>}
+        {cmp && !cmp.enviados.length && <div style={peS.mut}>Nenhum orçamento enviado ainda.{rascunhos.length ? ` ${rascunhos.length} empreiteiro(s) começaram a preencher.` : ""}</div>}
+        {cmp && cmp.enviados.length > 0 && (
+          <>
+            <div style={{ ...peS.mut, marginBottom: 8 }}>"Material VICKE" é o custo do material da etapa no Orçamento da obra. Em verde, a opção mais barata da etapa: a mão de obra do empreiteiro + o material comprado por você, ou a empreitada com material.</div>
+            {isMobile ? (
+              <div data-pe-cmp-cel style={{ display: "grid", gap: 8 }}>
+                {cmp.linhas.map((l) => (
+                  <div key={l.etapa.id} style={{ border: "1px solid #eef0f3", borderRadius: 10, padding: "8px 10px", fontSize: 12.5 }}>
+                    <div style={peS.linha}><b>{l.etapa.nome}</b><span style={peS.nota}>material VICKE {peMoeda(l.material)}</span></div>
+                    {l.celulas.map((c) => {
+                      const verde = (mod) => l.melhor && l.melhor.fornecedorId === c.fornecedorId && l.melhor.modalidade === mod;
+                      const cor = (mod) => (verde(mod) ? { color: "#047857", fontWeight: 700 } : {});
+                      return (
+                        <div key={c.fornecedorId} style={{ padding: "5px 0", borderTop: "1px dashed #eee" }}>
+                          <div style={peS.linha}><span style={{ color: "#374151", fontWeight: 600 }}>{nomeForn(c.fornecedorId)}</span>
+                            {c.naoFaco ? <span style={{ color: "#9ca3af" }}>não faz</span> : c.mo == null && c.mm == null ? <span style={{ color: "#9ca3af" }}>sem preço</span> : null}</div>
+                          {!c.naoFaco && (c.mo != null || c.mm != null) && (
+                            <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", gap: 8, marginTop: 2 }}>
+                              <div><div style={peS.nota}>Só MO</div><div style={cor("mo")}>{c.mo == null ? "—" : peMoeda(c.mo)}</div>
+                                {c.mo != null && <div style={{ fontSize: 10.5, color: "#6b7280" }}>+ material = {peMoeda(c.mo + l.material)}</div>}</div>
+                              <div style={{ textAlign: "right" }}><div style={peS.nota}>Com material</div><div style={cor("mm")}>{c.mm == null ? "—" : peMoeda(c.mm)}</div></div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                    <div style={{ ...peS.linha, borderTop: "1px solid #eef0f3", paddingTop: 5, marginTop: 2 }}>
+                      <span style={peS.nota}>Mais barato</span>
+                      {l.melhor ? <span style={{ textAlign: "right" }}><b style={{ color: "#047857" }}>{peMoeda(l.melhor.valor)}</b> <span style={peS.nota}>{nomeForn(l.melhor.fornecedorId)} · {l.melhor.modalidade === "mo" ? "MO + material" : "com material"}</span></span> : <span style={peS.nota}>ninguém orçou</span>}
+                    </div>
+                  </div>
+                ))}
+                <div style={{ ...peS.linha, fontWeight: 700, fontSize: 13, padding: "4px 2px" }}><span>Escolhendo o mais barato de cada etapa</span><span style={{ color: "#047857" }}>{peMoeda(cmp.totalMelhor)}</span></div>
+                {cmp.totais.map((t) => (
+                  <div key={t.fornecedorId} style={{ ...peS.linha, fontSize: 12.5, padding: "0 2px" }}><span>{nomeForn(t.fornecedorId)}</span><span>MO {peMoeda(t.mo)} · com material {peMoeda(t.mm)}</span></div>
+                ))}
+              </div>
+            ) : (
+            <div style={{ overflowX: "auto" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5 }}>
+                <thead>
+                  <tr>
+                    <th style={{ textAlign: "left", padding: "6px", fontSize: 11, color: "#6b7280" }}>Etapa</th>
+                    <th style={{ textAlign: "right", padding: "6px", fontSize: 11, color: "#6b7280" }}>Material VICKE</th>
+                    {cmp.enviados.map((o) => (
+                      <th key={o.fornecedorId} colSpan={2} style={{ textAlign: "center", padding: "6px", fontSize: 11, color: "#111827", borderLeft: "1px solid #eef0f3" }}>{nomeForn(o.fornecedorId)}<div style={{ fontWeight: 400, color: "#6b7280" }}>MO · MO+mat</div></th>
+                    ))}
+                    <th style={{ textAlign: "right", padding: "6px", fontSize: 11, color: "#6b7280" }}>Mais barato</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {cmp.linhas.map((l) => (
+                    <tr key={l.etapa.id} style={{ borderTop: "1px solid #eef0f3" }}>
+                      <td style={{ padding: "6px", fontWeight: 600 }}>{l.etapa.nome}</td>
+                      <td style={{ padding: "6px", textAlign: "right", whiteSpace: "nowrap" }}>{peMoeda(l.material)}</td>
+                      {l.celulas.map((c) => {
+                        const verde = (mod) => l.melhor && l.melhor.fornecedorId === c.fornecedorId && l.melhor.modalidade === mod;
+                        if (c.naoFaco) return <td key={c.fornecedorId} colSpan={2} style={{ padding: "6px", textAlign: "center", color: "#9ca3af", borderLeft: "1px solid #eef0f3" }}>não faz</td>;
+                        return [
+                          <td key={c.fornecedorId + "mo"} style={{ padding: "6px", textAlign: "right", whiteSpace: "nowrap", borderLeft: "1px solid #eef0f3", color: verde("mo") ? "#047857" : undefined, fontWeight: verde("mo") ? 700 : 400 }}>
+                            {c.mo == null ? "—" : peMoeda(c.mo)}{c.mo != null && <div style={{ fontSize: 10.5, color: "#6b7280", fontWeight: 400 }}>+ mat. {peMoeda(c.mo + l.material)}</div>}</td>,
+                          <td key={c.fornecedorId + "mm"} style={{ padding: "6px", textAlign: "right", whiteSpace: "nowrap", color: verde("mm") ? "#047857" : undefined, fontWeight: verde("mm") ? 700 : 400 }}>{c.mm == null ? "—" : peMoeda(c.mm)}</td>,
+                        ];
+                      })}
+                      <td style={{ padding: "6px", textAlign: "right", whiteSpace: "nowrap" }}>{l.melhor ? <><b style={{ color: "#047857" }}>{peMoeda(l.melhor.valor)}</b><div style={peS.nota}>{nomeForn(l.melhor.fornecedorId)} · {l.melhor.modalidade === "mo" ? "MO + material" : "com material"}</div></> : <span style={peS.nota}>ninguém orçou</span>}</td>
+                    </tr>
+                  ))}
+                  <tr style={{ borderTop: "2px solid #e5e7eb", fontWeight: 700 }}>
+                    <td style={{ padding: "6px" }}>Total</td>
+                    <td style={{ padding: "6px", textAlign: "right", whiteSpace: "nowrap" }}>{peMoeda(cmp.materialTotal)}</td>
+                    {cmp.totais.map((t) => [
+                      <td key={t.fornecedorId + "mo"} style={{ padding: "6px", textAlign: "right", whiteSpace: "nowrap", borderLeft: "1px solid #eef0f3" }}>{peMoeda(t.mo)}</td>,
+                      <td key={t.fornecedorId + "mm"} style={{ padding: "6px", textAlign: "right", whiteSpace: "nowrap" }}>{peMoeda(t.mm)}</td>,
+                    ])}
+                    <td style={{ padding: "6px", textAlign: "right", whiteSpace: "nowrap", color: "#047857" }}>{peMoeda(cmp.totalMelhor)}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            )}
+            <div style={{ display: "grid", gap: 8, marginTop: 12 }}>
+              {cmp.enviados.map((o) => (
+                <div key={o.fornecedorId} style={{ border: "1px solid #eef0f3", borderRadius: 10, padding: 10, fontSize: 12.5 }}>
+                  <div style={peS.linha}><b>{nomeForn(o.fornecedorId)}</b><span style={peS.nota}>enviado em {peData(o.enviadoEm)}</span></div>
+                  <PeTabelaDados linhas={[
+                    ["Prazo de execução", o.prazoDias !== "" && o.prazoDias != null ? `${o.prazoDias} dias` : "—"],
+                    ["Validade", o.validadeDias !== "" && o.validadeDias != null ? `${o.validadeDias} dias` : "—"],
+                    ["Pagamento", o.condicaoPagamento || "—"],
+                    ["Telefone", (o.contato && o.contato.telefone) || "—"],
+                    ["CPF/CNPJ", (o.contato && o.contato.documento) || "—"],
+                    ["Chave PIX", (o.contato && o.contato.pix) || "—"],
+                    ...(o.observacao ? [["Observações", o.observacao]] : []),
+                  ]} />
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* 2. Liberada para */}
+      <div style={peS.card} data-pe-liberada>
+        <h2 style={peS.h2}>Liberada para</h2>
+        {!publicada && <div style={{ ...peS.nota, color: "#92400e", marginBottom: 6 }}>O empreiteiro só vê a obra depois que ela for publicada (abaixo).</div>}
+        {portais == null && <div style={peS.nota}>Carregando…</div>}
+        {(portais || []).map((p) => {
+          const sim = (p.obras || []).includes(obra.id);
+          const o = (orcamentos || {})[p.fornecedorId];
+          return (
+            <div key={p.token} style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, padding: "6px 0", borderBottom: "1px solid #f1f2f4", flexWrap: "wrap" }}>
+              <label style={{ display: "flex", gap: 8, alignItems: "center", flex: "1 1 180px", cursor: "pointer" }}>
+                <input type="checkbox" checked={sim} onChange={(e) => liberar(p, e.target.checked)} data-pe-liberar={p.fornecedorId} />
+                {nomeForn(p.fornecedorId)}
+              </label>
+              {o ? <PeSelo escritorio s={o.status === "enviado" ? "enviado" : "rascunho"} /> : sim ? <PeSelo escritorio s="aguardando" /> : null}
+              <button style={{ ...peS.btn, padding: "5px 9px", fontSize: 12 }} onClick={() => copiar(p)}>Copiar link</button>
+            </div>
+          );
+        })}
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+          <select value={novo} onChange={(e) => setNovo(e.target.value)} style={{ ...peS.input, flex: "1 1 200px", width: "auto", minWidth: 0, maxWidth: "100%" }}>
+            <option value="">Outro empreiteiro do cadastro…</option>
+            {semPortal.map((f) => <option key={f.id} value={f.id}>{f.nome}{f.categoria ? ` — ${f.categoria}` : ""}</option>)}
+          </select>
+          <button style={peS.btn} disabled={!novo} onClick={criarELiberar}>Gerar link e liberar</button>
+        </div>
+      </div>
+
+      {/* 3. O que vai para o portal */}
+      <div style={{ ...peS.card, display: "grid", gap: 10 }} data-pe-publicacao>
+        <h2 style={{ ...peS.h2, margin: 0 }}>O que o empreiteiro vê</h2>
+        {!temOrcamento && <div style={{ ...peS.mut, color: "#92400e" }}>Gere o Orçamento da obra primeiro: as etapas e os quantitativos saem dele.</div>}
+        <div style={{ display: "grid", gridTemplateColumns: isMobile ? "minmax(0,1fr)" : "minmax(0,2fr) minmax(0,1fr)", gap: 8 }}>
+          <label style={{ display: "grid", gap: 4 }}><span style={peS.rot}>Nome da obra no portal</span><input style={peS.input} value={pub.titulo || ""} onChange={(e) => setCampo("titulo", e.target.value)} placeholder="Digite um nome sem o nome do cliente" data-pe-titulo /></label>
+          <label style={{ display: "grid", gap: 4 }}><span style={peS.rot}>Cidade</span><input style={peS.input} value={pub.cidade || ""} onChange={(e) => setCampo("cidade", e.target.value)} placeholder="Digite a cidade" /></label>
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: isMobile ? "minmax(0,1fr) minmax(0,1fr)" : "repeat(3, minmax(0,1fr))", gap: 8 }}>
+          <label style={{ display: "grid", gap: 4 }}><span style={peS.rot}>Responder até</span><input type="date" style={peS.input} value={pub.prazoResposta || ""} onChange={(e) => setCampo("prazoResposta", e.target.value)} /></label>
+          <label style={{ display: "grid", gap: 4 }}><span style={peS.rot}>Início previsto</span><input style={peS.input} value={pub.inicioPrevisto || ""} onChange={(e) => setCampo("inicioPrevisto", e.target.value)} placeholder="Digite o mês" /></label>
+          <label style={{ display: "grid", gap: 4, gridColumn: isMobile ? "1 / -1" : undefined }}><span style={peS.rot}>Pagamento proposto</span><input style={peS.input} value={pub.pagamentoProposto || ""} onChange={(e) => setCampo("pagamentoProposto", e.target.value)} placeholder="Digite a forma de pagamento" /></label>
+        </div>
+        <div>
+          <div style={{ ...peS.linha, marginBottom: 4 }}><span style={peS.rot}>Dados da obra</span>
+            <span style={{ display: "flex", gap: 6 }}>
+              <button style={{ ...peS.btn, padding: "4px 9px", fontSize: 12 }} onClick={() => setCampo("dados", peDadosDaObra(obra))}>Refazer pelo Orçamento</button>
+              <button style={{ ...peS.btn, padding: "4px 9px", fontSize: 12 }} onClick={() => setCampo("dados", [...(pub.dados || []), ["", ""]])}>+ Linha</button>
+            </span></div>
+          {(pub.dados || []).map((l, i) => (
+            <div key={i} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1.4fr) auto", gap: 6, marginBottom: 6 }}>
+              <input style={{ ...peS.input, padding: "7px 9px", fontSize: 13 }} value={l[0]} onChange={(e) => setLinha(i, 0, e.target.value)} placeholder="Digite o item" />
+              <input style={{ ...peS.input, padding: "7px 9px", fontSize: 13 }} value={l[1]} onChange={(e) => setLinha(i, 1, e.target.value)} placeholder="Digite o valor" />
+              <button aria-label="Tirar linha" style={{ ...peS.btn, padding: "4px 9px" }} onClick={() => setCampo("dados", pub.dados.filter((_, k) => k !== i))}>×</button>
+            </div>
+          ))}
+        </div>
+        <label style={{ display: "grid", gap: 4 }}><span style={peS.rot}>Observações para o empreiteiro</span><textarea rows={2} style={peS.input} value={pub.observacao || ""} onChange={(e) => setCampo("observacao", e.target.value)} placeholder="Digite o que ele precisa saber" /></label>
+        <div>
+          <div style={{ ...peS.linha, marginBottom: 4 }}><span style={peS.rot}>Etapas para orçar</span>
+            {temOrcamento && <button style={{ ...peS.btn, padding: "4px 9px", fontSize: 12 }} onClick={() => setCampo("etapas", peEtapasAtualizadas(pub, obra.orcamento))}>Atualizar pelo Orçamento</button>}</div>
+          {grupos.map((g) => (
+            <div key={g}>
+              <div style={{ ...peS.nota, fontWeight: 700, marginTop: 6 }}>{g}</div>
+              {pub.etapas.filter((e) => e.grupo === g).map((e) => (
+                <div key={e.id} style={{ borderBottom: "1px solid #f1f2f4", padding: "5px 0" }}>
+                  <div style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13 }}>
+                    <input type="checkbox" checked={e.incluir !== false} data-pe-etapa={e.id}
+                      onChange={(ev) => setCampo("etapas", pub.etapas.map((x) => (x.id === e.id ? { ...x, incluir: ev.target.checked } : x)))} />
+                    <span style={{ flex: 1, minWidth: 0, color: e.incluir === false ? "#9ca3af" : "#111827" }}>{e.nome}</span>
+                    <button style={{ background: "none", border: "none", color: PE_AZUL, cursor: "pointer", fontSize: 12, fontFamily: "inherit" }} onClick={() => setAberta(aberta === e.id ? "" : e.id)}>{e.itens.length} itens</button>
+                    <span style={{ ...peS.nota, whiteSpace: "nowrap" }}>{peMoeda(e.materialVicke)}</span>
+                  </div>
+                  {aberta === e.id && <PeItensDaEtapa itens={e.itens} />}
+                </div>
+              ))}
+            </div>
+          ))}
+          <div style={{ ...peS.nota, marginTop: 6 }}>O valor ao lado é o material pelo VICKE — fica só com o escritório, não vai para o portal.</div>
+        </div>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <button style={peS.btnAzul} disabled={!temOrcamento && !pub.etapas.length} onClick={publicar} data-pe-publicar>{publicada ? (mudou ? "Publicar as mudanças" : "Publicar de novo") : "Publicar no portal"}</button>
+          {publicada && <button style={{ ...peS.btn, color: "#b91c1c" }} onClick={tirarDoPortal}>Tirar do portal</button>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Página do empreiteiro (/empreiteiro/{token}) ────────────────
+function EmpreiteiroPublico({ token: tokenProp }) {
+  const token = tokenProp || (typeof window !== "undefined" ? decodeURIComponent((window.location.pathname.split("/empreiteiro/")[1] || "").split("/")[0]) : "");
+  const [lista, setLista] = useState(null);
+  const [erro, setErro] = useState("");
+  const [obraId, setObraId] = useState("");
+  const carregar = () => pePublico("GET", encodeURIComponent(token)).then((d) => { setLista(d); setErro(""); }).catch((e) => setErro(e.message || "Não foi possível abrir o link."));
+  useEffect(() => { carregar(); }, [token]);
+  const pagina = { minHeight: "100vh", background: "#f6f7f9", fontFamily: "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif", color: "#1f2937" };
+  const caixa = { maxWidth: 640, margin: "0 auto", padding: "0 0 40px" };
+  if (erro && !lista) return <div style={pagina}><div style={{ ...caixa, padding: 24 }}><div style={peS.card}>{erro}</div></div></div>;
+  if (!lista) return <div style={pagina}><div style={{ ...caixa, padding: 24, ...peS.nota }}>Carregando…</div></div>;
+  const topo = (
+    <div style={{ background: "#fff", borderBottom: "1px solid #e5e7eb", padding: "12px 16px", display: "flex", gap: 10, alignItems: "center" }}>
+      {lista.logo && <img src={lista.logo} alt="" style={{ height: 32, maxWidth: 90, objectFit: "contain" }} />}
+      <div style={{ minWidth: 0 }}>
+        <div style={{ fontWeight: 700, fontSize: 15 }}>Portal do empreiteiro</div>
+        <div style={{ fontSize: 12, color: "#4b5563" }}>{lista.escritorio}{lista.empreiteiro ? ` · ${lista.empreiteiro}` : ""}</div>
+      </div>
+    </div>
+  );
+  if (obraId) return <div style={pagina}><div style={caixa}>{topo}<EmpreiteiroObraPublica token={token} obraId={obraId} aoVoltar={() => { setObraId(""); carregar(); }} /></div></div>;
+  return (
+    <div style={pagina} data-pe-publico>
+      <div style={caixa}>
+        {topo}
+        <div style={{ padding: "14px 16px", display: "grid", gap: 12 }}>
+          <div style={peS.mut}>Estas são as obras que o escritório liberou para você orçar. Abra uma obra para ver os dados, os quantitativos de cada etapa e mandar o seu orçamento.</div>
+          {!lista.obras.length && <div style={{ ...peS.card, ...peS.mut }}>Nenhuma obra liberada no momento.</div>}
+          {lista.obras.map((o) => (
+            <button key={o.id} data-pe-abrir={o.id} onClick={() => setObraId(o.id)} style={{ ...peS.card, textAlign: "left", cursor: "pointer", fontFamily: "inherit", display: "grid", gap: 4 }}>
+              <div style={peS.linha}><b style={{ fontSize: 14, color: "#111827" }}>{o.titulo}</b><PeSelo s={o.situacao} /></div>
+              <div style={peS.mut}>{[o.resumo, o.cidade].filter(Boolean).join(" · ")}</div>
+              <div style={peS.nota}>{o.etapas} etapa{o.etapas !== 1 ? "s" : ""} para orçar{o.prazoResposta ? ` · responder até ${peData(o.prazoResposta)}` : ""}{o.enviadoEm ? ` · enviado em ${peData(o.enviadoEm)}` : ""}</div>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function EmpreiteiroObraPublica({ token, obraId, aoVoltar }) {
+  const [d, setD] = useState(null);
+  const [erro, setErro] = useState("");
+  const [f, setF] = useState(null);
+  const [aberta, setAberta] = useState("");
+  const [salvando, setSalvando] = useState("");
+  const [aviso, setAviso] = useState("");
+  const caminho = `${encodeURIComponent(token)}/obras/${encodeURIComponent(obraId)}`;
+  useEffect(() => {
+    pePublico("GET", caminho).then((r) => {
+      setD(r);
+      const o = r.orcamento || {};
+      const c = o.contato || {}, cad = r.contatoCadastro || {};
+      const txt = (v) => (v == null || v === "" ? "" : typeof v === "number" ? v.toLocaleString("pt-BR", { maximumFractionDigits: 2 }) : String(v));
+      const etapas = {};
+      for (const [k, v] of Object.entries(o.etapas || {})) etapas[k] = { naoFaco: !!v.naoFaco, mo: txt(v.mo), mm: txt(v.mm) };
+      setF({ etapas, prazoDias: txt(o.prazoDias), validadeDias: txt(o.validadeDias) || "30", condicaoPagamento: o.condicaoPagamento || "",
+        observacao: o.observacao || "", contato: { documento: c.documento || cad.documento || "", telefone: c.telefone || cad.telefone || "", pix: c.pix || cad.pix || "" } });
+    }).catch((e) => setErro(e.message || "Não foi possível abrir a obra."));
+  }, [caminho]);
+  if (erro) return <div style={{ padding: 16 }}><button onClick={aoVoltar} style={{ ...peS.btn, marginBottom: 10 }}>← Minhas obras</button><div style={peS.card}>{erro}</div></div>;
+  if (!d || !f) return <div style={{ padding: 16, ...peS.nota }}>Carregando…</div>;
+  const ob = d.obra;
+  const etapa = (id) => f.etapas[id] || { naoFaco: false, mo: "", mm: "" };
+  const setEtapa = (id, k, v) => setF((x) => ({ ...x, etapas: { ...x.etapas, [id]: { ...etapa(id), [k]: v } } }));
+  const tot = peTotais({ etapas: f.etapas }, ob.etapas);
+  const grupos = PE_GRUPOS.filter((g) => ob.etapas.some((e) => e.grupo === g)).concat(ob.etapas.some((e) => !PE_GRUPOS.includes(e.grupo)) ? [""] : []);
+  const enviado = d.orcamento && d.orcamento.status === "enviado";
+  async function gravar(enviar) {
+    setSalvando(enviar ? "enviar" : "salvar"); setAviso("");
+    const etapas = {};
+    for (const [k, v] of Object.entries(f.etapas)) etapas[k] = { naoFaco: !!v.naoFaco, mo: peNumeroDigitado(v.mo), mm: peNumeroDigitado(v.mm) };
+    try {
+      const r = await pePublico("PUT", caminho, { ...f, etapas, enviar });
+      setD((x) => ({ ...x, orcamento: r }));
+      setAviso(enviar ? "Orçamento enviado. O escritório já recebeu. Você pode corrigir e reenviar até eles decidirem." : "Rascunho salvo. Você pode continuar depois pelo mesmo link.");
+    } catch (e) { setAviso(e.message || "Não foi possível gravar."); }
+    setSalvando("");
+  }
+  const campo = (rot, k, ph, extra) => (
+    <label style={{ display: "grid", gap: 4 }}><span style={peS.rot}>{rot}</span>
+      <input style={peS.input} value={f[k]} placeholder={ph} onChange={(e) => setF((x) => ({ ...x, [k]: e.target.value }))} {...(extra || {})} /></label>
+  );
+  const contato = (rot, k, ph) => (
+    <label style={{ display: "grid", gap: 4 }}><span style={peS.rot}>{rot}</span>
+      <input style={peS.input} value={f.contato[k]} placeholder={ph} onChange={(e) => setF((x) => ({ ...x, contato: { ...x.contato, [k]: e.target.value } }))} /></label>
+  );
+  return (
+    <div data-pe-obra-publica>
+      <div style={{ background: "#fff", borderBottom: "1px solid #e5e7eb", padding: "10px 16px" }}>
+        <button onClick={aoVoltar} style={{ background: "none", border: "none", padding: 0, color: PE_AZUL, fontSize: 13, cursor: "pointer", fontFamily: "inherit" }}>← Minhas obras</button>
+        <div style={{ fontWeight: 700, fontSize: 15, marginTop: 4 }}>{ob.titulo || "Obra"}</div>
+        <div style={{ fontSize: 12, color: "#4b5563" }}>{[ob.cidade, ob.prazoResposta ? `responder até ${peData(ob.prazoResposta)}` : ""].filter(Boolean).join(" · ")}</div>
+        {d.orcamento && <div style={{ marginTop: 6 }}><PeSelo s={enviado ? "enviado" : "rascunho"} /></div>}
+      </div>
+      <div style={{ padding: "14px 16px", display: "grid", gap: 12 }}>
+        <div style={peS.card}>
+          <h2 style={peS.h2}>Dados da obra</h2>
+          <PeTabelaDados linhas={ob.dados} />
+          {(ob.inicioPrevisto || ob.pagamentoProposto || ob.prazoResposta) && <>
+            <div style={{ ...peS.rot, marginTop: 12, marginBottom: 2 }}>Prazos e pagamento</div>
+            <PeTabelaDados linhas={[
+              ...(ob.prazoResposta ? [["Responder até", peData(ob.prazoResposta)]] : []),
+              ...(ob.inicioPrevisto ? [["Início previsto", ob.inicioPrevisto]] : []),
+              ...(ob.pagamentoProposto ? [["Pagamento proposto", ob.pagamentoProposto]] : []),
+            ]} />
+          </>}
+          {ob.observacao && <div style={{ ...peS.mut, marginTop: 10, whiteSpace: "pre-wrap" }}>{ob.observacao}</div>}
+        </div>
+
+        <div style={{ ...peS.card, display: "grid", gap: 8 }}>
+          <h2 style={{ ...peS.h2, margin: 0 }}>Seu orçamento, por etapa</h2>
+          <div style={peS.mut}>Em cada etapa, dê o valor total <b>só da mão de obra</b> e o de <b>mão de obra + material</b>. Se fizer só uma modalidade, deixe a outra em branco. Se não faz a etapa, marque <b>Não faço</b>.</div>
+          {grupos.map((g) => (
+            <div key={g || "outras"} style={{ display: "grid", gap: 8 }}>
+              {g && <div style={{ ...peS.rot, marginTop: 4 }}>{g}</div>}
+              {ob.etapas.filter((e) => (g ? e.grupo === g : !PE_GRUPOS.includes(e.grupo))).map((e) => {
+                const r = etapa(e.id);
+                return (
+                  <div key={e.id} data-pe-etapa-publica={e.id} style={{ border: "1px solid rgba(38,36,33,0.14)", borderRadius: 12, padding: "10px 12px", background: r.naoFaco ? "#f6f7f9" : "#fff", display: "grid", gap: 8 }}>
+                    <div style={peS.linha}>
+                      <b style={{ fontSize: 13.5 }}>{e.nome}</b>
+                      <label style={{ fontSize: 12, color: "#6b7280", display: "inline-flex", gap: 5, alignItems: "center", cursor: "pointer" }}>
+                        <input type="checkbox" checked={r.naoFaco} onChange={(ev) => setEtapa(e.id, "naoFaco", ev.target.checked)} data-pe-naofaco={e.id} /> Não faço</label>
+                    </div>
+                    <button onClick={() => setAberta(aberta === e.id ? "" : e.id)} style={{ background: "none", border: "none", padding: 0, textAlign: "left", color: PE_AZUL, fontSize: 12, cursor: "pointer", fontFamily: "inherit" }}>
+                      {aberta === e.id ? "Esconder" : "Ver"} os quantitativos ({e.itens.length})</button>
+                    {aberta === e.id && <PeItensDaEtapa itens={e.itens} />}
+                    {!r.naoFaco && (
+                      <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", gap: 8 }}>
+                        <label style={{ display: "grid", gap: 4 }}><span style={peS.rot}>Só mão de obra</span>
+                          <input style={peS.input} inputMode="decimal" value={r.mo} placeholder="Digite o valor" onChange={(ev) => setEtapa(e.id, "mo", ev.target.value)} data-pe-mo={e.id} /></label>
+                        <label style={{ display: "grid", gap: 4 }}><span style={peS.rot}>MO + material</span>
+                          <input style={peS.input} inputMode="decimal" value={r.mm} placeholder="Digite o valor" onChange={(ev) => setEtapa(e.id, "mm", ev.target.value)} data-pe-mm={e.id} /></label>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+
+        <div style={{ ...peS.card, display: "grid", gap: 10 }}>
+          <h2 style={{ ...peS.h2, margin: 0 }}>Condições</h2>
+          <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", gap: 8 }}>
+            {campo("Prazo de execução (dias)", "prazoDias", "Digite em dias", { inputMode: "numeric" })}
+            {campo("Validade (dias)", "validadeDias", "Digite em dias", { inputMode: "numeric" })}
+          </div>
+          {campo("Forma de pagamento", "condicaoPagamento", "Digite como prefere receber")}
+          <label style={{ display: "grid", gap: 4 }}><span style={peS.rot}>Observações</span>
+            <textarea rows={3} style={peS.input} value={f.observacao} placeholder="Digite o que está incluso ou não" onChange={(e) => setF((x) => ({ ...x, observacao: e.target.value }))} /></label>
+        </div>
+        <div style={{ ...peS.card, display: "grid", gap: 8 }}>
+          <h2 style={{ ...peS.h2, margin: 0 }}>Seus dados</h2>
+          <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", gap: 8 }}>
+            {contato("CPF ou CNPJ", "documento", "Digite o CPF ou CNPJ")}
+            {contato("Telefone", "telefone", "Digite o telefone com DDD")}
+          </div>
+          {contato("Chave PIX", "pix", "Digite a chave PIX")}
+        </div>
+        {aviso && <div data-pe-aviso style={{ ...peS.card, fontSize: 13 }}>{aviso}</div>}
+      </div>
+      <div style={{ position: "sticky", bottom: 0, background: "#fff", borderTop: "1px solid #e5e7eb", padding: "10px 16px", display: "grid", gap: 6 }}>
+        <div style={peS.linha}><span style={peS.rot}>Só mão de obra</span><b data-pe-total-mo>{peMoeda(tot.mo)}</b></div>
+        <div style={peS.linha}><span style={peS.rot}>Mão de obra + material</span><b data-pe-total-mm>{peMoeda(tot.mm)}</b></div>
+        <div style={peS.nota}>{tot.comPreco} etapa(s) com preço · {tot.naoFaz} que você não faz · {tot.semResposta} sem resposta</div>
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,2fr)", gap: 8 }}>
+          <button style={peS.btn} disabled={!!salvando} onClick={() => gravar(false)} data-pe-salvar>{salvando === "salvar" ? "Salvando…" : "Salvar"}</button>
+          <button style={peS.btnAzul} disabled={!!salvando} onClick={() => gravar(true)} data-pe-enviar>{salvando === "enviar" ? "Enviando…" : enviado ? "Reenviar orçamento" : "Enviar orçamento"}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+if (typeof window !== "undefined") {
+  window.EmpreiteiroPublico = EmpreiteiroPublico;
+}
+
+
+// ════════════════════════════════════════════════════════════
 // cadastro-ia.jsx
 // ════════════════════════════════════════════════════════════
 
@@ -66229,6 +67095,15 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
     );
   }
 
+  if (view === "empreiteirosObra" && obraSelecionada && typeof PortalEmpreiteiroDaObra === "function" && perm.podeGerenciarObra && !perm.isCliente) {
+    return (
+      <div data-vk-ui="1" style={{ border: "1px solid rgba(38,36,33,0.14)", borderRadius: 16, padding: isMobile ? "12px" : "16px", marginBottom: 20 }}>
+        <PortalEmpreiteiroDaObra obra={obraAtual} obras={obras} data={data} save={save} onObraAtualizada={setObraSelecionada}
+          isMobile={isMobile} quem={quemSou()} onVoltar={() => setView("detalheObra")} />
+      </div>
+    );
+  }
+
   if (view === "vendasObra" && obraSelecionada && typeof VendasDoEmpreendimento === "function") {
     return (
       <div data-vk-ui="1" style={{ border: "1px solid rgba(38,36,33,0.14)", borderRadius: 16, padding: "16px", marginBottom: 20 }}>
@@ -66278,6 +67153,15 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
               style={{ border: "1px solid rgba(38,36,33,0.14)", borderRadius: 16, padding: "20px", background: "#fff", cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", gap: 4, transition: "all 0.2s ease", fontFamily: "inherit" }}>
               <div style={{ fontSize: 14, fontWeight: 700, color: "#111827", textAlign: "center" }}>Resultado (P&amp;L)</div>
               <div style={{ fontSize: 11, color: "#4b5563", textAlign: "center" }}>O empreendimento dá lucro?</div>
+            </button>
+          )}
+          {typeof PortalEmpreiteiroDaObra === "function" && perm.podeGerenciarObra && !perm.isCliente && (
+            <button data-vk-abrir-empreiteiros="1" onClick={() => setView("empreiteirosObra")}
+              style={{ border: "1px solid rgba(38,36,33,0.14)", borderRadius: 16, padding: "20px", background: "#fff", cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", gap: 4, transition: "all 0.2s ease", fontFamily: "inherit" }}>
+              <div style={{ fontSize: 14, fontWeight: 700, color: "#111827", textAlign: "center" }}>Empreiteiros</div>
+              <div style={{ fontSize: 11, color: "#4b5563", textAlign: "center" }}>
+                {obraAtual.portalEmpreiteiro && obraAtual.portalEmpreiteiro.publicadoEm ? "No portal · orçamentos por etapa" : "Portal para orçarem a obra"}
+              </div>
             </button>
           )}
           <button onClick={() => setView("contratosDaObra")}

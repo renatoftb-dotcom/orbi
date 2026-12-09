@@ -1,0 +1,134 @@
+// Testes do portal do empreiteiro — node puro, sem framework.
+//   node portal-empreiteiro.test.mjs
+// O módulo é cortado no marcador da UI: só as regras.
+import { readFileSync } from "fs";
+import { fileURLToPath } from "url";
+import { dirname, join } from "path";
+import assert from "assert";
+
+const raiz = dirname(fileURLToPath(import.meta.url));
+const arquivo = readFileSync(join(raiz, "src", "modules", "portal-empreiteiro.jsx"), "utf8");
+const corte = arquivo.indexOf("// UI — daqui para baixo");
+if (corte < 0) throw new Error("Marcador de início da UI não encontrado em portal-empreiteiro.jsx");
+const M = new Function("_API_URL", arquivo.slice(0, corte) + `
+  return { peNum, peNumeroDigitado, peIdDaEtapa, peEtapasDoOrcamento, peDadosDaObra, peTituloPadrao, pePublicacaoInicial,
+           peEtapasAtualizadas, pePublicar, peTotais, peOrcamentosEnviados, peComparativo, peEhEmpreiteiro, peTelefoneWhats };`)("");
+
+const testes = [];
+const teste = (nome, fn) => testes.push([nome, fn]);
+
+const ORC = { itens: [
+  { ordem: 0, tipo: "Prestadores de serviços", etapa: "Prestadores de serviços", item: "Empreiteiro - Casa", unidade: "m2", qtd: 142, total: 63900 },
+  { ordem: 2, tipo: "Bruto", etapa: "Fundação", item: "Concreto", unidade: "m3", qtd: 6, total: 3000 },
+  { ordem: 2, tipo: "Bruto", etapa: "Fundação", item: "Concreto", unidade: "m3", qtd: 3.8, total: 1900 },
+  { ordem: 2, tipo: "Bruto", etapa: "Fundação", item: "Aço CA-50", unidade: "kg", qtd: 410, total: 4900 },
+  { ordem: 25, tipo: "Acabamento", etapa: "Pisos e revestimentos", item: "Piso", unidade: "m2", qtd: 128, total: 9000 },
+  { ordem: 14, tipo: "Bruto", etapa: "Muro Divisa", item: "Bloco", unidade: "Unidades", qtd: 600, total: 2400 },
+  { ordem: 27, tipo: "Bruto", etapa: "Locação Equipamentos", item: "Betoneira", unidade: "Meses", qtd: 8, total: 1600 },
+  { ordem: 5, tipo: "Bruto", etapa: "Supra estrutura e paredes", item: "Bloco", unidade: "Unidades", qtd: 0, total: 0 },
+] };
+
+teste("Etapas saem do Orçamento: sem prestadores, juntando o mesmo item, com o material do VICKE", () => {
+  const e = M.peEtapasDoOrcamento(ORC);
+  assert.deepStrictEqual(e.map((x) => x.nome), ["Fundação", "Locação Equipamentos", "Pisos e revestimentos", "Muro Divisa"]);
+  const fund = e[0];
+  assert.strictEqual(fund.id, "fundacao");
+  assert.strictEqual(fund.grupo, "Bruto");
+  assert.deepStrictEqual(fund.itens, [{ nome: "Concreto", unidade: "m3", qtd: 9.8 }, { nome: "Aço CA-50", unidade: "kg", qtd: 410 }]);
+  assert.strictEqual(fund.materialVicke, 9800);
+  assert.strictEqual(e.find((x) => x.nome === "Muro Divisa").grupo, "Área externa");
+  assert.strictEqual(e.find((x) => x.nome === "Pisos e revestimentos").grupo, "Acabamento");
+  assert.strictEqual(e.find((x) => x.nome === "Locação Equipamentos").incluir, false, "locação vem desmarcada");
+  assert.ok(!e.some((x) => x.nome === "Supra estrutura e paredes"), "etapa só com quantidade zero não entra");
+  assert.deepStrictEqual(M.peEtapasDoOrcamento(null), []);
+});
+
+teste("Atualizar pelo Orçamento mantém o que o escritório desmarcou", () => {
+  const pub = { etapas: M.peEtapasDoOrcamento(ORC).map((x) => (x.id === "fundacao" ? { ...x, incluir: false } : x)) };
+  const n = M.peEtapasAtualizadas(pub, ORC);
+  assert.strictEqual(n.find((x) => x.id === "fundacao").incluir, false);
+  assert.strictEqual(n.find((x) => x.id === "muro-divisa").incluir, true);
+});
+
+teste("Dados da obra em tabela, sem endereço nem proprietário", () => {
+  const obra = { nome: "Casa do Fulano", endereco: "Rua X", projeto: {
+    tipologia: "Térrea", padrao: "Médio", arquitetura: { areaConstruida: 142 }, externa: { pavimentacao: 36, muroDivisa: { comprimento: 26.7, altura: 1.8 } },
+    ambientes: { dormitorio: 2, suite: 1, wc: 1, wcSuite: 1 } } };
+  const d = M.peDadosDaObra(obra);
+  const v = Object.fromEntries(d);
+  assert.strictEqual(v["Tipo"], "Casa térrea");
+  assert.strictEqual(v["Área construída"], "142 m²");
+  assert.strictEqual(v["Pavimentos"], "1");
+  assert.strictEqual(v["Cômodos"], "3 dormitórios (1 suíte) · 2 banheiros");
+  assert.strictEqual(v["Pavimentação externa"], "36 m²");
+  assert.strictEqual(v["Muro de divisa"], "26,7 m × 1,8 m · 48,06 m²");
+  assert.ok(!JSON.stringify(d).includes("Fulano") && !JSON.stringify(d).includes("Rua X"));
+  assert.strictEqual(M.peTituloPadrao(obra), "Casa térrea · 142 m²");
+  const pub = M.pePublicacaoInicial({ ...obra, orcamento: ORC });
+  assert.strictEqual(pub.titulo, "Casa térrea · 142 m²");
+  assert.strictEqual(pub.publicadoEm, "");
+  assert.strictEqual(pub.etapas.length, 4);
+  // já publicada: volta o que foi publicado
+  const ja = M.pePublicar({ ...pub, titulo: "Obra 014" }, "2026-12-09T10:00:00Z", "Renato");
+  assert.strictEqual(M.pePublicacaoInicial({ ...obra, portalEmpreiteiro: ja }).titulo, "Obra 014");
+  assert.strictEqual(ja.publicadoPor, "Renato");
+});
+
+teste("Número em português: milhar com ponto, decimal com vírgula", () => {
+  assert.strictEqual(M.peNumeroDigitado("1.250,50"), 1250.5);
+  assert.strictEqual(M.peNumeroDigitado("1.150"), 1150);
+  assert.strictEqual(M.peNumeroDigitado("62,5"), 62.5);
+  assert.strictEqual(M.peNumeroDigitado(""), null);
+  assert.strictEqual(M.peNumeroDigitado(null), null);
+  assert.strictEqual(M.peNumeroDigitado(800), 800);
+});
+
+const ETAPAS = M.peEtapasDoOrcamento(ORC);
+teste("Totais do orçamento: só as etapas publicadas; Não faço e sem resposta contados à parte", () => {
+  const t = M.peTotais({ etapas: { fundacao: { mo: "4.000", mm: "15.000" }, "pisos-e-revestimentos": { naoFaco: true }, "muro-divisa": { mo: "1200" },
+    "locacao-equipamentos": { mo: 999 } } }, ETAPAS);
+  assert.strictEqual(t.mo, 5200);
+  assert.strictEqual(t.mm, 15000);
+  assert.strictEqual(t.comPreco, 2);
+  assert.strictEqual(t.naoFaz, 1);
+  assert.strictEqual(t.semResposta, 0);
+});
+
+teste("Comparativo: MO + material do VICKE contra empreitada com material; só orçamentos enviados", () => {
+  const pub = { etapas: ETAPAS };
+  const orcs = {
+    a: { fornecedorId: "a", status: "enviado", enviadoEm: "2026-12-02", etapas: { fundacao: { mo: 4000, mm: 15000 }, "muro-divisa": { mo: 1000, mm: 3000 } } },
+    b: { fornecedorId: "b", status: "enviado", enviadoEm: "2026-12-01", etapas: { fundacao: { mo: 5000, mm: 13000 }, "muro-divisa": { naoFaco: true } } },
+    c: { fornecedorId: "c", status: "rascunho", etapas: { fundacao: { mo: 1 } } },
+  };
+  const c = M.peComparativo(pub, orcs);
+  assert.deepStrictEqual(c.enviados.map((o) => o.fornecedorId), ["b", "a"], "rascunho fica de fora; ordem de envio");
+  const fund = c.linhas.find((l) => l.etapa.id === "fundacao");
+  // a: 4000 + 9800 = 13800; b: 13000 com material → b com material
+  assert.deepStrictEqual(fund.melhor, { fornecedorId: "b", modalidade: "mm", valor: 13000 });
+  const muro = c.linhas.find((l) => l.etapa.id === "muro-divisa");
+  // a: 1000 + 2400 = 3400 contra 3000 com material
+  assert.deepStrictEqual(muro.melhor, { fornecedorId: "a", modalidade: "mm", valor: 3000 });
+  assert.strictEqual(muro.celulas.find((x) => x.fornecedorId === "b").naoFaco, true);
+  const pisos = c.linhas.find((l) => l.etapa.id === "pisos-e-revestimentos");
+  assert.strictEqual(pisos.melhor, null);
+  assert.ok(!c.linhas.some((l) => l.etapa.id === "locacao-equipamentos"), "etapa desmarcada não entra");
+  assert.strictEqual(c.totalMelhor, 16000);
+  assert.strictEqual(c.materialTotal, 21200);
+  assert.deepStrictEqual(c.totais.find((t) => t.fornecedorId === "a").mo, 5000);
+});
+
+teste("Empreiteiro e WhatsApp", () => {
+  assert.ok(M.peEhEmpreiteiro({ categoria: "Empreiteiro" }));
+  assert.ok(M.peEhEmpreiteiro({ categoria: "Pedreiro" }));
+  assert.ok(!M.peEhEmpreiteiro({ categoria: "Loja / Comércio" }));
+  assert.strictEqual(M.peTelefoneWhats({ telefone: "(14) 99999-0000" }), "5514999990000");
+  assert.strictEqual(M.peTelefoneWhats({}), "");
+});
+
+let falhas = 0;
+for (const [nome, fn] of testes) {
+  try { fn(); console.log("  ✓ " + nome); } catch (e) { falhas++; console.log("  ✗ " + nome + "\n    " + (e.stack || e.message).split("\n").slice(0, 3).join("\n    ")); }
+}
+console.log(`\n${testes.length - falhas}/${testes.length} passaram`);
+if (falhas) process.exit(1);

@@ -7556,6 +7556,15 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
     );
   }
 
+  if (view === "empreiteirosObra" && obraSelecionada && typeof PortalEmpreiteiroDaObra === "function" && perm.podeGerenciarObra && !perm.isCliente) {
+    return (
+      <div data-vk-ui="1" style={{ border: "1px solid rgba(38,36,33,0.14)", borderRadius: 16, padding: isMobile ? "12px" : "16px", marginBottom: 20 }}>
+        <PortalEmpreiteiroDaObra obra={obraAtual} obras={obras} data={data} save={save} onObraAtualizada={setObraSelecionada}
+          isMobile={isMobile} quem={quemSou()} onVoltar={() => setView("detalheObra")} />
+      </div>
+    );
+  }
+
   if (view === "vendasObra" && obraSelecionada && typeof VendasDoEmpreendimento === "function") {
     return (
       <div data-vk-ui="1" style={{ border: "1px solid rgba(38,36,33,0.14)", borderRadius: 16, padding: "16px", marginBottom: 20 }}>
@@ -7605,6 +7614,15 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
               style={{ border: "1px solid rgba(38,36,33,0.14)", borderRadius: 16, padding: "20px", background: "#fff", cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", gap: 4, transition: "all 0.2s ease", fontFamily: "inherit" }}>
               <div style={{ fontSize: 14, fontWeight: 700, color: "#111827", textAlign: "center" }}>Resultado (P&amp;L)</div>
               <div style={{ fontSize: 11, color: "#4b5563", textAlign: "center" }}>O empreendimento dá lucro?</div>
+            </button>
+          )}
+          {typeof PortalEmpreiteiroDaObra === "function" && perm.podeGerenciarObra && !perm.isCliente && (
+            <button data-vk-abrir-empreiteiros="1" onClick={() => setView("empreiteirosObra")}
+              style={{ border: "1px solid rgba(38,36,33,0.14)", borderRadius: 16, padding: "20px", background: "#fff", cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", gap: 4, transition: "all 0.2s ease", fontFamily: "inherit" }}>
+              <div style={{ fontSize: 14, fontWeight: 700, color: "#111827", textAlign: "center" }}>Empreiteiros</div>
+              <div style={{ fontSize: 11, color: "#4b5563", textAlign: "center" }}>
+                {obraAtual.portalEmpreiteiro && obraAtual.portalEmpreiteiro.publicadoEm ? "No portal · orçamentos por etapa" : "Portal para orçarem a obra"}
+              </div>
             </button>
           )}
           <button onClick={() => setView("contratosDaObra")}

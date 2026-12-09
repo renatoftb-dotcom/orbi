@@ -112,6 +112,9 @@ const isRenderRoute = path.startsWith("/render-pdf/");
 // /briefing/{token}: o formulário de briefing que o cliente preenche por
 // link, sem login (BriefingPublico, em src/modules/briefing.jsx).
 const isBriefingRoute = path.startsWith("/briefing/");
+// /empreiteiro/{token}: o portal do empreiteiro, sem login
+// (EmpreiteiroPublico, em src/modules/portal-empreiteiro.jsx).
+const isEmpreiteiroRoute = path.startsWith("/empreiteiro/");
 // /privacidade e /termos: páginas públicas (legal.jsx), sem login.
 const rotaLegal = path === "/privacidade" ? "privacidade" : path === "/termos" ? "termos" : "";
 
@@ -122,6 +125,11 @@ function RouteSwitch() {
     const PaginaLegal = window.PaginaLegal;
     if (!PaginaLegal) return <div style={{ padding: 20, fontFamily: 'sans-serif' }}>Não foi possível abrir a página. Recarregue.</div>;
     return <GuardaDeTela><PaginaLegal qual={rotaLegal} /></GuardaDeTela>;
+  }
+  if (isEmpreiteiroRoute) {
+    const EmpreiteiroPublico = window.EmpreiteiroPublico;
+    if (!EmpreiteiroPublico) return <div style={{ padding: 20, fontFamily: 'sans-serif' }}>Não foi possível abrir o portal. Recarregue a página.</div>;
+    return <GuardaDeTela><EmpreiteiroPublico /></GuardaDeTela>;
   }
   if (isBriefingRoute) {
     const BriefingPublico = window.BriefingPublico;

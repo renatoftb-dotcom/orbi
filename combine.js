@@ -52,6 +52,10 @@ const ORDER = [
   // plano de contas) e antes de clientes.jsx, que é quem renderiza a tela
   // dentro do painel da obra.
   "cotacoes-obra.jsx",
+  // portal-empreiteiro.jsx: o link do empreiteiro (rota pública
+  // /empreiteiro/{token}) e as telas do escritório — usa as etapas do
+  // Orçamento da obra e é renderizado por clientes.jsx e outros.jsx (Obras).
+  "portal-empreiteiro.jsx",
   // cadastro-ia.jsx: documentos do cliente (cartão CNPJ, RG, print) lidos
   // pela IA preenchem o cadastro — usado no formulário de clientes.jsx.
   "cadastro-ia.jsx",

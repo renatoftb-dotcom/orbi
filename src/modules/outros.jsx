@@ -585,6 +585,8 @@ function Obras({ data, save, obraInicialId }) {
   // O que a Entrada daqui lançou numa obra: a obra abre só o tempo de
   // gravar e a página volta para a Entrada, que mostra isto.
   const [confirmacaoEntrada, setConfirmacaoEntrada] = useState(null);
+  // Portal do empreiteiro: quais obras cada empreiteiro pode orçar
+  const [portalAberto, setPortalAberto] = useState(false);
   const perm = typeof getPermissoes === "function" ? getPermissoes("obras") : { podeGerenciarObra: true };
 
   function nomeCliente(clienteId) {
@@ -649,6 +651,14 @@ function Obras({ data, save, obraInicialId }) {
     );
   }
 
+  if (portalAberto && typeof PortalEmpreiteirosTela === "function") {
+    return (
+      <PageContainer padding={isMobile ? "12px 12px 24px" : undefined}>
+        <PortalEmpreiteirosTela data={data} isMobile={isMobile} onVoltar={() => setPortalAberto(false)} />
+      </PageContainer>
+    );
+  }
+
   // os módulos de um empreendimento, para escolher qual abrir
   const ehEmp = (c) => !!c && typeof ehEmpreendimento === "function" && ehEmpreendimento(c);
   const modulosDe = (clienteId, lista) => (lista || obras).filter(o => o && o.clienteId === clienteId);
@@ -698,9 +708,17 @@ function Obras({ data, save, obraInicialId }) {
 
   return (
     <PageContainer>
-      <div style={{ marginBottom:16 }}>
-        <h2 style={{ color:"#111827", fontWeight:700, fontSize:22, margin:0, letterSpacing:-0.5 }}>Obras</h2>
-        <div style={{ color:"#4b5563", fontSize:13, marginTop:4 }}>Gestão de obras em execução</div>
+      <div style={{ marginBottom:16, display:"flex", justifyContent:"space-between", alignItems:"flex-start", gap:12, flexWrap:"wrap" }}>
+        <div>
+          <h2 style={{ color:"#111827", fontWeight:700, fontSize:22, margin:0, letterSpacing:-0.5 }}>Obras</h2>
+          <div style={{ color:"#4b5563", fontSize:13, marginTop:4 }}>Gestão de obras em execução</div>
+        </div>
+        {perm.podeGerenciarObra && !perm.isCliente && typeof PortalEmpreiteirosTela === "function" && (
+          <button data-vk-portal-empreiteiro="1" onClick={() => setPortalAberto(true)}
+            style={{ padding:"8px 14px", borderRadius:9, border:"1.5px solid rgba(38,36,33,0.16)", background:"#fff", fontSize:13, fontWeight:600, cursor:"pointer", fontFamily:"inherit", color:"#111827" }}>
+            Portal do empreiteiro
+          </button>
+        )}
       </div>
 
       {/* A Entrada não é mais um botão que abre uma telinha: ela É o alto da

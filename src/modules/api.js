@@ -165,6 +165,15 @@ const api = {
 
   // Briefing do cliente (formulário por link). O preenchimento pelo cliente
   // é público e fica em briefing.jsx; aqui, o lado do escritório.
+  // Portal do empreiteiro: um link por empreiteiro, com as obras liberadas
+  portalEmpreiteiros: {
+    list:    ()               => get("/api/portal-empreiteiros"),
+    criar:   (fornecedorId)   => post("/api/portal-empreiteiros", { fornecedorId }),
+    obras:   (token, obras)   => put(`/api/portal-empreiteiros/${encodeURIComponent(token)}`, { obras }),
+    revogar: (token)          => del(`/api/portal-empreiteiros/${encodeURIComponent(token)}`),
+    orcamentosDaObra: (obraId) => get(`/api/portal-empreiteiros/obra/${encodeURIComponent(obraId)}`),
+  },
+
   briefings: {
     list:  ()             => get("/api/briefings"),
     criar: (orcId)        => post("/api/briefings", { orcId }),
