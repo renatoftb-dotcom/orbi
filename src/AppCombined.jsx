@@ -59564,12 +59564,16 @@ function PortalEmpreiteiroDaObra({ obra, obras, data, save, onObraAtualizada, is
             <label style={{ ...peS.btn, padding: "4px 9px", fontSize: 12, cursor: subindo ? "wait" : "pointer" }}>{subindo ? "Enviando…" : "+ Anexar"}
               <input type="file" multiple accept="application/pdf,image/png,image/jpeg,image/webp" style={{ display: "none" }} disabled={subindo}
                 onChange={(e) => { subirArquivos(e.target.files); e.target.value = ""; }} data-pe-subir /></label></div>
-          {!(pub.arquivos || []).length && <div style={peS.nota}>PDF das pranchas e imagens do 3D. O prestador abre pelo portal.</div>}
+          {!(pub.arquivos || []).length && <div style={peS.nota}>PDF das pranchas e imagens do 3D. O prestador abre pelo portal. Para gerar as pranchas pelo desenho, abra a obra no Projetar e use "Gerar as pranchas (PDF) para o portal".</div>}
           {(pub.arquivos || []).map((a, i) => (
-            <div key={a.id || i} style={{ display: "grid", gridTemplateColumns: "auto minmax(0,1fr) auto", gap: 6, alignItems: "center", marginBottom: 6 }}>
+            <div key={a.id || i} style={{ display: "grid", gridTemplateColumns: "auto minmax(0,1fr) auto auto", gap: 6, alignItems: "center", marginBottom: 6 }} data-pe-arquivo={a.geradaPeloVicke ? "vicke" : "anexo"}>
               <span style={{ fontSize: 11, fontWeight: 700, color: "#6b7280", width: 34 }}>{a.tipo === "pdf" ? "PDF" : "IMG"}</span>
-              <input style={{ ...peS.input, padding: "6px 9px", fontSize: 13 }} value={a.nome || ""} placeholder="Digite o nome do arquivo"
-                onChange={(e) => setPub((p) => ({ ...p, arquivos: p.arquivos.map((x, k) => (k === i ? { ...x, nome: e.target.value } : x)) }))} />
+              <span style={{ display: "grid", gap: 2, minWidth: 0 }}>
+                <input style={{ ...peS.input, padding: "6px 9px", fontSize: 13 }} value={a.nome || ""} placeholder="Digite o nome do arquivo"
+                  onChange={(e) => setPub((p) => ({ ...p, arquivos: p.arquivos.map((x, k) => (k === i ? { ...x, nome: e.target.value } : x)) }))} />
+                {a.geradaPeloVicke && <span style={peS.nota}>Gerado pelo Projetar em {peData(a.geradaEm)}</span>}
+              </span>
+              <button style={{ ...peS.btn, padding: "4px 9px", fontSize: 12 }} onClick={() => verAnexo(a)}>Abrir</button>
               <button aria-label="Tirar arquivo" style={{ ...peS.btn, padding: "4px 9px" }} onClick={() => setPub((p) => ({ ...p, arquivos: p.arquivos.filter((_, k) => k !== i) }))}>×</button>
             </div>
           ))}
@@ -113057,6 +113061,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   const [painelObra, setPainelObra] = useState(null); // null, confirmar ou feito
   // 3D mandado ao portal do empreiteiro: "", "enviando", ou o aviso do resultado
   const [portal3d, setPortal3d] = useState("");
+  // pranchas em PDF para o portal: { estado: ""|"gerando"|"pronto"|"erro", aviso, url }
+  const [pranchas, setPranchas] = useState({ estado: "", aviso: "", url: "" });
   const exportando = useRef(false);
   const [confirmarPav, setConfirmarPav] = useState(null);
   const [vis3d, setVis3d] = useState("todos");
@@ -114041,7 +114047,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     const xA = Math.floor(-v.ox / v.s), xB = Math.ceil((W - v.ox) / v.s), yA = Math.floor(-v.oy / v.s), yB = Math.ceil((H - v.oy) / v.s);
     ctx.lineWidth = 1;
     const corGrade = (k) => (Math.abs(k % 5) < 1e-6 ? "#cfd5dc" : (Math.abs(k % 1) < 1e-6 ? "#e3e7ec" : "#f1f3f6"));
-    if (mostrarGrade) {
+    if (mostrarGrade && !exportando.current) {
       for (let x = xA; x <= xB; x += passo) { const sx = Math.round(x * v.s + v.ox) + 0.5; ctx.strokeStyle = corGrade(x); ctx.beginPath(); ctx.moveTo(sx, 0); ctx.lineTo(sx, H); ctx.stroke(); }
       for (let y = yA; y <= yB; y += passo) { const sy = Math.round(y * v.s + v.oy) + 0.5; ctx.strokeStyle = corGrade(y); ctx.beginPath(); ctx.moveTo(0, sy); ctx.lineTo(W, sy); ctx.stroke(); }
     }
@@ -115827,7 +115833,38 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
 
   // canvases acompanham o tamanho do quadro
   const atual = useRef({});
-  atual.current = { ajustar, desenharPlanta, desenhar3d, desenharCorte, limites, topoUtil, esquerdaUtil };
+  // ---- pranchas: a planta do pavimento ativo e o corte como imagem ----
+  // Planta na escala da planta (1:50) a 150 dpi quando cabe na folha A3;
+  // senão reduzida para caber. Sem grade e sem seleção.
+  const plantaParaImagem = (W, H) => {
+    const c = planRef.current; if (!c) return null;
+    const antes = { w: c.width, h: c.height, v: vista.current };
+    const b = limites(), mg = 1.2, pxM = 5905.5 / (escala || 50);
+    const cabe = (b.x1 - b.x0 + 2 * mg) * pxM <= W && (b.y1 - b.y0 + 2 * mg) * pxM <= H;
+    const s = cabe ? pxM : Math.min(W / (b.x1 - b.x0 + 2 * mg), H / (b.y1 - b.y0 + 2 * mg));
+    exportando.current = true;
+    try {
+      c.width = W; c.height = H;
+      vista.current = { s, ox: W / 2 - ((b.x0 + b.x1) / 2) * s, oy: H / 2 - ((b.y0 + b.y1) / 2) * s };
+      desenharPlanta();
+      return { url: c.toDataURL("image/png"), escala: cabe ? (escala || 50) : null };
+    } finally {
+      exportando.current = false;
+      c.width = antes.w; c.height = antes.h; vista.current = antes.v;
+      if (antes.w) desenharPlanta();
+    }
+  };
+  const corteParaImagem = (Wc, Hc) => {
+    const c = corteRef.current; if (!c) return null;
+    const css = c.style.cssText, vv = corteVista.current;
+    corteVista.current = { ct: null, z: 1, dx: 0, dy: 0 };
+    try {
+      c.style.cssText = `position:fixed;left:-20000px;top:0;width:${Wc}px;height:${Hc}px`;
+      desenharCorte();
+      return c.toDataURL("image/png");
+    } finally { c.style.cssText = css; corteVista.current = vv; desenharCorte(); }
+  };
+  atual.current = { ajustar, desenharPlanta, desenhar3d, desenharCorte, limites, topoUtil, esquerdaUtil, irParaPav, plantaParaImagem, corteParaImagem };
   useEffect(() => {
     const ajustarCanvas = (canvas) => {
       if (!canvas) return false;
@@ -118361,6 +118398,73 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                 {portal3d === "enviando" ? "Mandando o 3D…" : "Mandar o 3D para o portal de cotação"}
               </button>
               {portal3d && portal3d !== "enviando" && <div data-tp-portal3d-aviso style={{ fontSize: 11.5, color: "#6b7280", marginTop: 4, lineHeight: 1.4 }}>{portal3d}</div>}
+              <button data-tp-pranchas style={{ ...btn, width: "100%", minHeight: 30, fontSize: 12.5, marginTop: 6 }} disabled={pranchas.estado === "gerando"}
+                onClick={async () => {
+                  const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+                  const antes = { pav: pavAtivo, modo, corte: verCorte };
+                  setPranchas({ estado: "gerando", aviso: "Montando as pranchas…", url: "" });
+                  const paginas = [];
+                  try {
+                    const jsPDF = await carregarJsPDF();
+                    trocarFerramenta("selecionar"); setSel([]); setHover(null);
+                    if (modo === "3d") setModo("planta");
+                    await espera(400);
+                    // uma planta por pavimento
+                    for (const p of pavsOrd) {
+                      atual.current.irParaPav(p.id); await espera(450);
+                      const im = atual.current.plantaParaImagem(2362, 1400);
+                      if (im) paginas.push({ titulo: `Planta baixa — ${p.nome || (p.nivel ? "Pavimento" : "Térreo")}`, img: im.url, escala: im.escala });
+                    }
+                    atual.current.irParaPav(antes.pav); await espera(300);
+                    // cada corte
+                    if (cortes.length) {
+                      setModo("corte"); await espera(600);
+                      for (const ct of cortes) {
+                        setVerCorte(ct.id); await espera(450);
+                        const u = atual.current.corteParaImagem(1700, 900);
+                        if (u) paginas.push({ titulo: `Corte ${tpNomeCorte(ct)}`, img: u, escala: null });
+                      }
+                    }
+                    // vistas do 3D numa folha
+                    const THREE = await tpCarregarThree();
+                    if (three.current) {
+                      exportando.current = true;
+                      let modelo;
+                      try { atual.current.desenhar3d(); modelo = tpSerializar3D(THREE, three.current.group); }
+                      finally { exportando.current = false; atual.current.desenhar3d(); }
+                      if (modelo.malhas.length) paginas.push({ titulo: "Vistas em 3D", imgs: tpVistas3D(THREE, modelo, 1400, 900), escala: null });
+                    }
+                    if (!paginas.length) throw new Error("O desenho ainda não tem o que pôr nas pranchas.");
+                    const pubAnt = obraLigada.portalEmpreiteiro || null;
+                    const blob = tpPdfDasPranchas(jsPDF, paginas, {
+                      obra: (pubAnt && pubAnt.titulo) || projeto.nome || "", escritorio: ((data && data.escritorio) || {}).nome || "",
+                      data: new Date().toLocaleDateString("pt-BR") });
+                    if (blob.size > 9.5 * 1024 * 1024) throw new Error("As pranchas passaram de 10 MB. Tire algum corte ou pavimento e tente de novo.");
+                    setPranchas({ estado: "gerando", aviso: "Mandando o PDF…", url: "" });
+                    const arq = new File([blob], "pranchas.pdf", { type: "application/pdf" });
+                    const r = await api.uploads.send(arq, "projeto_obra");
+                    // entra no portal da obra no lugar das pranchas geradas antes
+                    const pub = pubAnt || (typeof pePublicacaoInicial === "function" ? pePublicacaoInicial(obraLigada) : { etapas: [], dados: [] });
+                    const item = { id: r.public_id, url: r.url, public_id: r.public_id, nome: `Pranchas (${paginas.length} folhas)`, formato: "pdf", tipo: "pdf", bytes: r.bytes || blob.size, geradaPeloVicke: true, geradaEm: new Date().toISOString() };
+                    const novaPub = { ...pub, arquivos: [item, ...((pub.arquivos || []).filter((a) => !a.geradaPeloVicke))] };
+                    save({ ...data, obras: (data.obras || []).map((o) => (o.id === obraLigada.id ? { ...o, portalEmpreiteiro: novaPub } : o)) });
+                    setPranchas({ estado: "pronto", url: URL.createObjectURL(blob),
+                      aviso: `${paginas.length} folha(s) no portal de cotação da obra${pub.publicadoEm ? "" : " (aparecem quando a obra for publicada)"}.` });
+                  } catch (e) {
+                    setPranchas({ estado: "erro", aviso: e.message || "Não foi possível gerar as pranchas.", url: "" });
+                  } finally {
+                    setModo(antes.modo); setVerCorte(antes.corte);
+                    await espera(50); if (atual.current.irParaPav) atual.current.irParaPav(antes.pav);
+                  }
+                }}>
+                {pranchas.estado === "gerando" ? "Gerando as pranchas…" : "Gerar as pranchas (PDF) para o portal"}
+              </button>
+              {pranchas.aviso && pranchas.estado !== "gerando" && (
+                <div data-tp-pranchas-aviso style={{ fontSize: 11.5, color: pranchas.estado === "erro" ? "#b91c1c" : "#6b7280", marginTop: 4, lineHeight: 1.4 }}>
+                  {pranchas.aviso}{pranchas.url && <> <a href={pranchas.url} download="pranchas.pdf" style={{ color: TP_AZUL }}>Baixar o PDF</a></>}
+                </div>
+              )}
+              {pranchas.estado === "gerando" && <div style={{ fontSize: 11.5, color: "#6b7280", marginTop: 4 }}>{pranchas.aviso}</div>}
             </div>
           )}
           {obraLigada && (
@@ -119164,6 +119268,80 @@ function tpSerializar3D(THREE, raiz) {
   });
   const fechar = (m) => [...m.values()].map((x) => ({ c: x.c, o: x.o, p: tpBase64(new Uint8Array(new Int32Array(x.n).buffer)) }));
   return { v: 1, malhas: fechar(malhas), linhas: fechar(linhas) };
+}
+
+// Vistas do 3D para a prancha: as malhas serializadas, num renderizador à
+// parte (o do editor fica como está). Devolve as imagens em JPEG.
+function tpVistas3D(THREE, modelo, W, H) {
+  const canvas = document.createElement("canvas"); canvas.width = W; canvas.height = H;
+  const r = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+  r.setSize(W, H, false);
+  const cena = new THREE.Scene(); cena.background = new THREE.Color(0xffffff);
+  cena.add(new THREE.HemisphereLight(0xffffff, 0x888877, 0.9));
+  const sol = new THREE.DirectionalLight(0xffffff, 0.6); sol.position.set(6, 12, 4); cena.add(sol);
+  const caixa = new THREE.Box3();
+  const geo = (b64) => {
+    const bin = atob(b64 || ""), u8 = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    const n = new Int32Array(u8.buffer, 0, Math.floor(u8.length / 4)), fl = new Float32Array(n.length);
+    for (let i = 0; i < n.length; i++) fl[i] = n[i] / 1000;
+    const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(fl, 3)); g.computeBoundingBox();
+    if (g.boundingBox) caixa.union(g.boundingBox);
+    return g;
+  };
+  for (const x of modelo.malhas || []) { const g = geo(x.p); g.computeVertexNormals(); cena.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: x.c, side: THREE.DoubleSide, transparent: x.o < 1, opacity: x.o == null ? 1 : x.o }))); }
+  for (const x of modelo.linhas || []) cena.add(new THREE.LineSegments(geo(x.p), new THREE.LineBasicMaterial({ color: x.c })));
+  const c = caixa.getCenter(new THREE.Vector3()), t = caixa.getSize(new THREE.Vector3());
+  const cam = new THREE.PerspectiveCamera(35, W / H, 0.1, 2000);
+  const dist = Math.max(8, Math.max(t.x, t.y, t.z) * 2.1);
+  const vistas = [["Perspectiva", -0.7, 1.0], ["Perspectiva (fundo)", 2.4, 1.0], ["Frente", Math.PI / 2, 1.45], ["Lateral", 0, 1.45]];
+  const saida = vistas.map(([nome, th, ph]) => {
+    cam.position.set(c.x + dist * Math.sin(ph) * Math.cos(th), c.y + dist * Math.cos(ph), c.z + dist * Math.sin(ph) * Math.sin(th));
+    cam.lookAt(c.x, c.y, c.z); r.render(cena, cam);
+    return { nome, url: canvas.toDataURL("image/jpeg", 0.9) };
+  });
+  r.dispose();
+  return saida;
+}
+// As pranchas num PDF A3 deitado: uma folha por desenho, com o carimbo.
+// paginas: [{ titulo, img (dataURL) | imgs [{nome,url}], escala, formato }]
+function tpPdfDasPranchas(jsPDF, paginas, info) {
+  const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a3" });
+  const W = 420, H = 297, m = 10, carH = 26;
+  const area = { x: m + 4, y: m + 4, w: W - 2 * m - 8, h: H - 2 * m - carH - 10 };
+  const total = paginas.length;
+  paginas.forEach((pg, i) => {
+    if (i) doc.addPage("a3", "landscape");
+    doc.setDrawColor(17, 24, 39); doc.setLineWidth(0.5); doc.rect(m, m, W - 2 * m, H - 2 * m);
+    const caber = (url, x, y, w, h, fmt) => {
+      const p = doc.getImageProperties(url), k = Math.min(w / p.width, h / p.height), iw = p.width * k, ih = p.height * k;
+      doc.addImage(url, fmt || "PNG", x + (w - iw) / 2, y + (h - ih) / 2, iw, ih, undefined, "FAST");
+    };
+    if (pg.img) caber(pg.img, area.x, area.y, area.w, area.h, pg.formato);
+    if (pg.imgs) {
+      const cw = area.w / 2, ch = area.h / 2;
+      pg.imgs.forEach((im, k) => {
+        const x = area.x + (k % 2) * cw, y = area.y + Math.floor(k / 2) * ch;
+        caber(im.url, x + 2, y + 2, cw - 4, ch - 10, "JPEG");
+        doc.setFontSize(9); doc.setTextColor(75, 85, 99); doc.text(im.nome, x + cw / 2, y + ch - 3, { align: "center" });
+      });
+    }
+    // carimbo
+    const cx = W - m - 190, cy = H - m - carH;
+    doc.setLineWidth(0.3); doc.line(m, cy, W - m, cy); doc.line(cx, cy, cx, H - m); doc.line(cx + 120, cy, cx + 120, H - m);
+    doc.setTextColor(17, 24, 39);
+    doc.setFontSize(13); doc.text(String(pg.titulo || ""), cx + 4, cy + 8);
+    doc.setFontSize(9); doc.setTextColor(75, 85, 99);
+    doc.text(String(info.obra || ""), cx + 4, cy + 14);
+    doc.text(String(info.escritorio || ""), cx + 4, cy + 19);
+    doc.text(`Escala: ${pg.escala ? "1:" + pg.escala : "sem escala"}`, cx + 124, cy + 8);
+    doc.text(`Data: ${info.data || ""}`, cx + 124, cy + 14);
+    doc.setFontSize(13); doc.setTextColor(17, 24, 39); doc.text(`${String(i + 1).padStart(2, "0")}/${String(total).padStart(2, "0")}`, W - m - 4, cy + 20, { align: "right" });
+    doc.setFontSize(8); doc.setTextColor(107, 114, 128);
+    doc.text("Prancha para orçamento, gerada pelo VICKE a partir do desenho. Não substitui o projeto aprovado.", m + 4, cy + 8);
+    doc.text("Medidas em metros. Confira as medidas na obra.", m + 4, cy + 13);
+  });
+  return doc.output("blob");
 }
 
 function tpLigarObraEmData(data, projetoId, obraNova, obraAntiga) {

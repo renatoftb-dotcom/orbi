@@ -1194,12 +1194,16 @@ function PortalEmpreiteiroDaObra({ obra, obras, data, save, onObraAtualizada, is
             <label style={{ ...peS.btn, padding: "4px 9px", fontSize: 12, cursor: subindo ? "wait" : "pointer" }}>{subindo ? "Enviando…" : "+ Anexar"}
               <input type="file" multiple accept="application/pdf,image/png,image/jpeg,image/webp" style={{ display: "none" }} disabled={subindo}
                 onChange={(e) => { subirArquivos(e.target.files); e.target.value = ""; }} data-pe-subir /></label></div>
-          {!(pub.arquivos || []).length && <div style={peS.nota}>PDF das pranchas e imagens do 3D. O prestador abre pelo portal.</div>}
+          {!(pub.arquivos || []).length && <div style={peS.nota}>PDF das pranchas e imagens do 3D. O prestador abre pelo portal. Para gerar as pranchas pelo desenho, abra a obra no Projetar e use "Gerar as pranchas (PDF) para o portal".</div>}
           {(pub.arquivos || []).map((a, i) => (
-            <div key={a.id || i} style={{ display: "grid", gridTemplateColumns: "auto minmax(0,1fr) auto", gap: 6, alignItems: "center", marginBottom: 6 }}>
+            <div key={a.id || i} style={{ display: "grid", gridTemplateColumns: "auto minmax(0,1fr) auto auto", gap: 6, alignItems: "center", marginBottom: 6 }} data-pe-arquivo={a.geradaPeloVicke ? "vicke" : "anexo"}>
               <span style={{ fontSize: 11, fontWeight: 700, color: "#6b7280", width: 34 }}>{a.tipo === "pdf" ? "PDF" : "IMG"}</span>
-              <input style={{ ...peS.input, padding: "6px 9px", fontSize: 13 }} value={a.nome || ""} placeholder="Digite o nome do arquivo"
-                onChange={(e) => setPub((p) => ({ ...p, arquivos: p.arquivos.map((x, k) => (k === i ? { ...x, nome: e.target.value } : x)) }))} />
+              <span style={{ display: "grid", gap: 2, minWidth: 0 }}>
+                <input style={{ ...peS.input, padding: "6px 9px", fontSize: 13 }} value={a.nome || ""} placeholder="Digite o nome do arquivo"
+                  onChange={(e) => setPub((p) => ({ ...p, arquivos: p.arquivos.map((x, k) => (k === i ? { ...x, nome: e.target.value } : x)) }))} />
+                {a.geradaPeloVicke && <span style={peS.nota}>Gerado pelo Projetar em {peData(a.geradaEm)}</span>}
+              </span>
+              <button style={{ ...peS.btn, padding: "4px 9px", fontSize: 12 }} onClick={() => verAnexo(a)}>Abrir</button>
               <button aria-label="Tirar arquivo" style={{ ...peS.btn, padding: "4px 9px" }} onClick={() => setPub((p) => ({ ...p, arquivos: p.arquivos.filter((_, k) => k !== i) }))}>×</button>
             </div>
           ))}
