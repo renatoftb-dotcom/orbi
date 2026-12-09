@@ -58699,6 +58699,19 @@ function peCotacoesDoFechamento(grupos, orcamentos, opcoes) {
   });
 }
 
+// Prazo para responder: quantos dias faltam (negativo = venceu)
+function peDiasParaOPrazo(prazo, hojeIso) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(prazo || ""))) return null;
+  const hoje = hojeIso || new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  return Math.round((new Date(prazo + "T12:00:00Z") - new Date(hoje + "T12:00:00Z")) / 86400000);
+}
+// Mensagem de cobrança pelo WhatsApp (o escritório manda, do celular dele)
+function peMensagemLembrete(nome, titulo, prazo, link, hojeIso) {
+  const d = peDiasParaOPrazo(prazo, hojeIso);
+  const quando = d == null ? "" : d < 0 ? ` O prazo venceu em ${prazo.split("-").reverse().join("/")}, mas ainda dá para mandar.`
+    : d === 0 ? " O prazo termina hoje." : ` O prazo termina em ${prazo.split("-").reverse().join("/")}.`;
+  return `Olá${nome ? ", " + String(nome).split(" ")[0] : ""}! Lembrete do orçamento da obra ${titulo || ""}.${quando} É só abrir o seu link: ${link}`;
+}
 // previa: o escritório abre o portal como o prestador, só para ver (não
 // grava, não conta como acesso dele)
 function peLinkDoPortal(token, previa) {
@@ -59061,7 +59074,12 @@ function PortalEmpreiteirosTela({ data, isMobile, onVoltar, onAbrirObra }) {
                     color: fechada ? "#374151" : publicada ? "#047857" : "#92400e", background: fechada ? "#f3f4f6" : publicada ? "#ecfdf5" : "#fef3c7" }}>
                     {fechada ? "Fechada" : publicada ? `Publicada ${peData(pub.publicadoEm).slice(0, 10)}` : "Não publicada"}</span>
                 </div>
-                {publicada && <div style={peS.nota}>{nEtapas} etapa{nEtapas !== 1 ? "s" : ""} para orçar · {(pub.arquivos || []).length} arquivo(s) do projeto{pub.prazoResposta ? ` · responder até ${peData(pub.prazoResposta)}` : ""}</div>}
+                {publicada && (() => {
+                  const d = peDiasParaOPrazo(pub.prazoResposta);
+                  const faltam = liberados.some((p) => !(orcs[p.fornecedorId] && orcs[p.fornecedorId].status === "enviado"));
+                  return <div style={peS.nota}>{nEtapas} etapa{nEtapas !== 1 ? "s" : ""} para orçar · {(pub.arquivos || []).length} arquivo(s) do projeto{pub.prazoResposta ? ` · responder até ${peData(pub.prazoResposta)}` : ""}
+                    {d != null && !fechada && faltam && <b data-pe-prazo-obra={o.id} style={{ color: d < 0 ? "#b91c1c" : d <= 2 ? "#92400e" : "#4b5563" }}>{d < 0 ? " · prazo vencido" : d === 0 ? " · vence hoje" : ` · faltam ${d} dia${d > 1 ? "s" : ""}`}</b>}</div>;
+                })()}
                 <div style={peS.rot}>Prestadores</div>
                 {!liberados.length && <div style={peS.nota}>Nenhum prestador liberado nesta obra.</div>}
                 {liberados.map((p) => {
@@ -59078,7 +59096,15 @@ function PortalEmpreiteirosTela({ data, isMobile, onVoltar, onAbrirObra }) {
                       </div>
                       <div style={peS.nota}>Etapas: {ids && !ids.length ? <span style={{ color: "#b91c1c" }}>nenhuma — escolha na obra</span> : nomesEt.length ? nomesEt.join(", ") : "todas"}</div>
                       {orc && tot && (tot.mo > 0 || tot.mm > 0) && <div style={peS.nota}>{orc.status === "enviado" ? "Enviou" : "Preenchendo"}: {[tot.mo > 0 ? `mão de obra ${peMoeda(tot.mo)}` : "", tot.mm > 0 ? `com material ${peMoeda(tot.mm)}` : ""].filter(Boolean).join(" · ")}{orc.enviadoEm ? ` · ${peData(orc.enviadoEm)}` : ""}</div>}
-                      {orc && orc.anexo && orc.anexo.url && <div><button style={{ ...peS.btn, padding: "4px 9px", fontSize: 12 }} onClick={() => verAnexo(orc.anexo)}>Ver o orçamento anexado</button></div>}
+                      {(orc && orc.anexo && orc.anexo.url) || (publicada && !fechada && !(orc && orc.status === "enviado")) ? (
+                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                          {orc && orc.anexo && orc.anexo.url && <button style={{ ...peS.btn, padding: "4px 9px", fontSize: 12 }} onClick={() => verAnexo(orc.anexo)}>Ver o orçamento anexado</button>}
+                          {publicada && !fechada && !(orc && orc.status === "enviado") && (
+                            <a style={{ ...peS.btn, padding: "4px 9px", fontSize: 12 }} target="_blank" rel="noreferrer" data-pe-lembrar-central={p.fornecedorId}
+                              href={`https://wa.me/${peTelefoneWhats(fornDe(p.fornecedorId))}?text=${encodeURIComponent(peMensagemLembrete(nomeForn(p.fornecedorId), pub.titulo, pub.prazoResposta, peLinkDoPortal(p.token)))}`}>Lembrar pelo WhatsApp</a>
+                          )}
+                        </div>
+                      ) : null}
                     </div>
                   );
                 })}
@@ -59456,9 +59482,16 @@ function PortalEmpreiteiroDaObra({ obra, obras, data, save, onObraAtualizada, is
                 </label>
                 {o ? <PeSelo escritorio s={o.status === "enviado" ? "enviado" : "rascunho"} /> : sim ? <PeSelo escritorio s="aguardando" /> : null}
                 {sim && <button style={{ ...peS.btn, padding: "5px 9px", fontSize: 12 }} onClick={() => setEtapasDe(etapasDe === p.token ? "" : p.token)} data-pe-etapas-de={p.fornecedorId}>Etapas ({minhas.length})</button>}
+                {sim && publicada && !(o && o.status === "enviado") && !decisao && (
+                  <a style={{ ...peS.btn, padding: "5px 9px", fontSize: 12 }} target="_blank" rel="noreferrer" data-pe-lembrar={p.fornecedorId}
+                    href={`https://wa.me/${peTelefoneWhats(fornDe(p.fornecedorId))}?text=${encodeURIComponent(peMensagemLembrete(nomeForn(p.fornecedorId), (obra.portalEmpreiteiro || {}).titulo, (obra.portalEmpreiteiro || {}).prazoResposta, peLinkDoPortal(p.token)))}`}>Lembrar pelo WhatsApp</a>
+                )}
                 <button style={{ ...peS.btn, padding: "5px 9px", fontSize: 12 }} onClick={() => copiar(p)}>Copiar link</button>
               </div>
               {sim && <div style={{ ...peS.nota, marginTop: 2, marginLeft: 26 }}>{minhas.length ? minhas.map((e) => e.nome).join(", ") : <span style={{ color: "#b91c1c" }}>Nenhuma etapa: ele não vê esta obra. Escolha em "Etapas".</span>}</div>}
+              {sim && publicada && !(o && o.status === "enviado") && !decisao && (peDiasParaOPrazo((obra.portalEmpreiteiro || {}).prazoResposta) ?? 1) < 0 && (
+                <div data-pe-prazo-vencido={p.fornecedorId} style={{ ...peS.nota, marginLeft: 26, color: "#b91c1c", fontWeight: 600 }}>Prazo vencido sem orçamento</div>
+              )}
               {sim && etapasDe === p.token && (
                 <div style={{ marginLeft: 26, marginTop: 6, display: "grid", gap: 2 }}>
                   {ofertadas.map((e) => (
@@ -59489,10 +59522,11 @@ function PortalEmpreiteiroDaObra({ obra, obras, data, save, onObraAtualizada, is
           <label style={{ display: "grid", gap: 4 }}><span style={peS.rot}>Cidade</span><input style={peS.input} value={pub.cidade || ""} onChange={(e) => setCampo("cidade", e.target.value)} placeholder="Digite a cidade" /></label>
         </div>
         <div style={{ display: "grid", gridTemplateColumns: isMobile ? "minmax(0,1fr) minmax(0,1fr)" : "repeat(3, minmax(0,1fr))", gap: 8 }}>
-          <label style={{ display: "grid", gap: 4 }}><span style={peS.rot}>Responder até</span><input type="date" style={peS.input} value={pub.prazoResposta || ""} onChange={(e) => setCampo("prazoResposta", e.target.value)} /></label>
+          <label style={{ display: "grid", gap: 4 }}><span style={peS.rot}>Responder até</span><input type="date" style={peS.input} value={pub.prazoResposta || ""} onChange={(e) => setCampo("prazoResposta", e.target.value)} data-pe-prazo /></label>
           <label style={{ display: "grid", gap: 4 }}><span style={peS.rot}>Início previsto</span><input style={peS.input} value={pub.inicioPrevisto || ""} onChange={(e) => setCampo("inicioPrevisto", e.target.value)} placeholder="Digite o mês" /></label>
           <label style={{ display: "grid", gap: 4, gridColumn: isMobile ? "1 / -1" : undefined }}><span style={peS.rot}>Pagamento proposto</span><input style={peS.input} value={pub.pagamentoProposto || ""} onChange={(e) => setCampo("pagamentoProposto", e.target.value)} placeholder="Digite a forma de pagamento" /></label>
         </div>
+        {pub.prazoResposta && <div style={peS.nota}>Quem tem e-mail no cadastro recebe um lembrete 2 dias antes do prazo. No dia seguinte ao prazo, o escritório recebe por e-mail quem não mandou. Cada orçamento enviado também chega por e-mail.</div>}
         <div>
           <div style={{ ...peS.linha, marginBottom: 4 }}><span style={peS.rot}>Dados da obra</span>
             <span style={{ display: "flex", gap: 6 }}>

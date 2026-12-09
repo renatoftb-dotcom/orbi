@@ -14,7 +14,7 @@ const M = new Function("_API_URL", arquivo.slice(0, corte) + `
   return { peNum, peNumeroDigitado, peIdDaEtapa, peEtapasDoOrcamento, peDadosDaObra, peTituloPadrao, pePublicacaoInicial,
            peEtapasAtualizadas, pePublicar, peTotais, peOrcamentosEnviados, peComparativo, peEhEmpreiteiro, peTelefoneWhats,
            peEscolhasPadrao, peGruposDaEscolha, peCotacoesDoFechamento, peSomaDias,
-           peEtapaAvulsa, peOficio, peEtapasSugeridas, peContaDoPrestador, pePublicacaoParaPrestador, peOrdemPrestadores, peLinkDoPortal };`)("");
+           peEtapaAvulsa, peOficio, peEtapasSugeridas, peContaDoPrestador, pePublicacaoParaPrestador, peOrdemPrestadores, peLinkDoPortal, peDiasParaOPrazo, peMensagemLembrete };`)("");
 
 const testes = [];
 const teste = (nome, fn) => testes.push([nome, fn]);
@@ -205,6 +205,17 @@ teste("O que o prestador vê: só as etapas dele, sem o material do VICKE; avuls
   assert.ok(nova.some((e) => e.id === av.id), "o serviço avulso continua depois de atualizar pelo Orçamento");
   assert.ok(M.peLinkDoPortal("abc", true).endsWith("/empreiteiro/abc?previa=1"));
   assert.ok(M.peLinkDoPortal("abc").endsWith("/empreiteiro/abc"));
+});
+
+teste("Prazo para responder e a mensagem de lembrete", () => {
+  assert.strictEqual(M.peDiasParaOPrazo("2026-12-11", "2026-12-09"), 2);
+  assert.strictEqual(M.peDiasParaOPrazo("2026-12-09", "2026-12-09"), 0);
+  assert.strictEqual(M.peDiasParaOPrazo("2026-12-08", "2026-12-09"), -1);
+  assert.strictEqual(M.peDiasParaOPrazo("", "2026-12-09"), null);
+  assert.strictEqual(M.peMensagemLembrete("Pintor Delta", "Obra 14", "2026-12-11", "https://x/l", "2026-12-09"),
+    "Olá, Pintor! Lembrete do orçamento da obra Obra 14. O prazo termina em 11/12/2026. É só abrir o seu link: https://x/l");
+  assert.ok(M.peMensagemLembrete("", "Obra 14", "2026-12-01", "L", "2026-12-09").includes("venceu em 01/12/2026, mas ainda dá para mandar"));
+  assert.ok(M.peMensagemLembrete("", "Obra 14", "2026-12-09", "L", "2026-12-09").includes("termina hoje"));
 });
 
 teste("Empreiteiro e WhatsApp", () => {
