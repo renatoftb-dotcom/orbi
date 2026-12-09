@@ -656,7 +656,7 @@ function Obras({ data, save, obraInicialId }) {
   if (portalAberto && typeof PortalEmpreiteirosTela === "function") {
     return (
       <PageContainer padding={isMobile ? "12px 12px 24px" : undefined}>
-        <PortalEmpreiteirosTela data={data} isMobile={isMobile} onVoltar={() => setPortalAberto(false)}
+        <PortalEmpreiteirosTela data={data} save={save} isMobile={isMobile} onVoltar={() => setPortalAberto(false)}
           onAbrirObra={(id) => { setObraDoPortal(true); setPortalAberto(false); setObraAbertaId(id); }} />
       </PageContainer>
     );

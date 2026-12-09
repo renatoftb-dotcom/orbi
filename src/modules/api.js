@@ -165,6 +165,13 @@ const api = {
 
   // Briefing do cliente (formulário por link). O preenchimento pelo cliente
   // é público e fica em briefing.jsx; aqui, o lado do escritório.
+  // Convite para o prestador se cadastrar sozinho (um link por escritório)
+  prestadorConvites: {
+    atual:    () => get("/api/prestador-convites"),
+    gerar:    () => post("/api/prestador-convites", {}),
+    desligar: () => del("/api/prestador-convites"),
+  },
+
   // Portal do empreiteiro: um link por empreiteiro, com as obras liberadas
   portalEmpreiteiros: {
     list:    ()               => get("/api/portal-empreiteiros"),

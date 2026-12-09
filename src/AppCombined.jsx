@@ -3301,6 +3301,13 @@ const api = {
 
   // Briefing do cliente (formulário por link). O preenchimento pelo cliente
   // é público e fica em briefing.jsx; aqui, o lado do escritório.
+  // Convite para o prestador se cadastrar sozinho (um link por escritório)
+  prestadorConvites: {
+    atual:    () => get("/api/prestador-convites"),
+    gerar:    () => post("/api/prestador-convites", {}),
+    desligar: () => del("/api/prestador-convites"),
+  },
+
   // Portal do empreiteiro: um link por empreiteiro, com as obras liberadas
   portalEmpreiteiros: {
     list:    ()               => get("/api/portal-empreiteiros"),
@@ -4934,7 +4941,7 @@ function Obras({ data, save, obraInicialId }) {
   if (portalAberto && typeof PortalEmpreiteirosTela === "function") {
     return (
       <PageContainer padding={isMobile ? "12px 12px 24px" : undefined}>
-        <PortalEmpreiteirosTela data={data} isMobile={isMobile} onVoltar={() => setPortalAberto(false)}
+        <PortalEmpreiteirosTela data={data} save={save} isMobile={isMobile} onVoltar={() => setPortalAberto(false)}
           onAbrirObra={(id) => { setObraDoPortal(true); setPortalAberto(false); setObraAbertaId(id); }} />
       </PageContainer>
     );
@@ -58712,6 +58719,20 @@ function peMensagemLembrete(nome, titulo, prazo, link, hojeIso) {
     : d === 0 ? " O prazo termina hoje." : ` O prazo termina em ${prazo.split("-").reverse().join("/")}.`;
   return `Olá${nome ? ", " + String(nome).split(" ")[0] : ""}! Lembrete do orçamento da obra ${titulo || ""}.${quando} É só abrir o seu link: ${link}`;
 }
+// Ofícios que o prestador escolhe no convite (sem loja nem concreteira)
+const PE_CATEGORIAS_CONVITE = ["Empreiteiro", "Pedreiro", "Pintor", "Eletricista", "Encanador", "Gesseiro", "Carpinteiro", "Serralheiro",
+  "Esquadria de Alumínio", "Impermeabilizador", "Marceneiro", "Instalador de Ar Condicionado", "Instalador de Aquecedores",
+  "Instalador de Equipamentos de Piscina", "Terraplanagem", "Outro"];
+// Situação de uma parcela para o prestador
+function peSituacaoParcela(p, hojeIso) {
+  if (p && p.pago) return "paga";
+  const d = peDiasParaOPrazo(p && p.vencimento, hojeIso);
+  return d == null ? "a_vencer" : d < 0 ? "atrasada" : "a_vencer";
+}
+function peLinkDoConvite(token) {
+  const base = typeof window !== "undefined" ? window.location.origin : "https://www.vicke.com.br";
+  return `${base}/convite-prestador/${token}`;
+}
 // previa: o escritório abre o portal como o prestador, só para ver (não
 // grava, não conta como acesso dele)
 function peLinkDoPortal(token, previa) {
@@ -58980,7 +59001,7 @@ async function peLiberarObra(p, obra, sim, fornecedor) {
 }
 
 // ── Escritório: a central do portal ──────────────────────────────
-function PortalEmpreiteirosTela({ data, isMobile, onVoltar, onAbrirObra }) {
+function PortalEmpreiteirosTela({ data, save, isMobile, onVoltar, onAbrirObra }) {
   const [aba, setAba] = useState("obras");
   const [portais, setPortais] = useState(null);
   const [resumo, setResumo] = useState(null);
@@ -58989,14 +59010,49 @@ function PortalEmpreiteirosTela({ data, isMobile, onVoltar, onAbrirObra }) {
   const [ocupado, setOcupado] = useState("");
   const [aviso, setAviso] = useState("");
   const [previa, setPrevia] = useState(null);
-  const fornecedores = data.fornecedores || [];
+  const [convite, setConvite] = useState(undefined);
+  const [doServidor, setDoServidor] = useState(null);   // o cadastro de prestadores atual (os do convite chegam por lá)
+  const fornecedores = (() => {
+    const loc = data.fornecedores || [];
+    if (!doServidor) return loc;
+    const ids = new Set(loc.map((f) => f.id));
+    return loc.map((f) => doServidor.find((x) => x.id === f.id) || f).concat(doServidor.filter((f) => !ids.has(f.id)));
+  })();
   const clientes = data.clientes || [];
   const obras = (data.obras || []).filter((o) => o && o.status !== "concluida" && clientes.some((c) => c.id === o.clienteId))
     .sort((a, b) => (!!(b.portalEmpreiteiro && b.portalEmpreiteiro.publicadoEm) - !!(a.portalEmpreiteiro && a.portalEmpreiteiro.publicadoEm)));
   useEffect(() => {
     api.portalEmpreiteiros.list().then(setPortais).catch((e) => setErro(e.message || "Não foi possível carregar."));
     (api.portalEmpreiteiros.resumo ? api.portalEmpreiteiros.resumo() : Promise.resolve({})).then(setResumo).catch(() => setResumo({}));
+    if (api.prestadorConvites) api.prestadorConvites.atual().then(setConvite).catch(() => setConvite(null));
+    api.fornecedores.list().then(setDoServidor).catch(() => setDoServidor(null));
   }, []);
+  const aAprovar = fornecedores.filter((f) => f && f.pendenteAprovacao && f.ativo !== false);
+  async function gerarConvite() {
+    if (convite) {
+      const ok = await dialogo.confirmar({ titulo: "Trocar o link de convite?", mensagem: "O link atual deixa de funcionar. Quem já se cadastrou continua com o seu link do portal.", confirmar: "Trocar o link" });
+      if (!ok) return;
+    }
+    try { setConvite(await api.prestadorConvites.gerar()); } catch (e) { setErro(e.message || "Não foi possível gerar o convite."); }
+  }
+  async function desligarConvite() {
+    try { await api.prestadorConvites.desligar(); setConvite(null); } catch (e) { setErro(e.message || "Não foi possível desligar o convite."); }
+  }
+  async function decidirCadastro(f, aprovar) {
+    if (!aprovar) {
+      const ok = await dialogo.confirmar({ titulo: `Recusar ${f.nome}?`, mensagem: "O cadastro fica inativo e o link dele do portal deixa de funcionar.", confirmar: "Recusar", destrutivo: true });
+      if (!ok) return;
+    }
+    const agora = new Date().toISOString();
+    const novo = aprovar ? { ...f, pendenteAprovacao: false, aprovadoEm: agora } : { ...f, pendenteAprovacao: false, ativo: false, recusadoEm: agora };
+    try {
+      await api.fornecedores.update(f.id, novo);
+      if (!aprovar) { const p = (portais || []).find((x) => x.fornecedorId === f.id); if (p) { await api.portalEmpreiteiros.revogar(p.token); setPortais((l) => l.filter((x) => x.token !== p.token)); } }
+      setDoServidor((l) => (l || []).map((x) => (x.id === f.id ? novo : x)));
+      if (save) { const loc = data.fornecedores || []; save({ ...data, fornecedores: loc.some((x) => x.id === f.id) ? loc.map((x) => (x.id === f.id ? novo : x)) : [...loc, novo] }); }
+      setAviso(aprovar ? `${f.nome} aprovado. Libere as obras para ele na aba abaixo.` : `${f.nome} recusado.`);
+    } catch (e) { setErro(e.message || "Não foi possível gravar."); }
+  }
   const fornDe = (id) => fornecedores.find((f) => f.id === id) || null;
   const nomeForn = (id) => (fornDe(id) || {}).nome || "Prestador removido";
   const nomeObra = (o) => {
@@ -59120,6 +59176,39 @@ function PortalEmpreiteirosTela({ data, isMobile, onVoltar, onAbrirObra }) {
 
       {aba === "prestadores" && portais && (
         <>
+          <div style={{ ...peS.card, display: "grid", gap: 8 }} data-pe-convite-escritorio>
+            <div style={peS.linha}><b style={{ fontSize: 14 }}>Convite para novos prestadores</b>
+              {convite && <span style={peS.nota}>{convite.cadastros || 0} cadastro(s) por este link</span>}</div>
+            <div style={peS.mut}>Mande este link para quem você quer conhecer. O prestador se cadastra sozinho, recebe o link dele do portal e aparece aqui para você aprovar.</div>
+            {convite === undefined ? <div style={peS.nota}>Carregando…</div> : convite ? (
+              <>
+                <div data-pe-link-convite style={{ fontSize: 13, fontFamily: "ui-monospace, monospace", background: "#f3f4f6", borderRadius: 8, padding: "8px 10px", overflowWrap: "anywhere" }}>{peLinkDoConvite(convite.token)}</div>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  <button style={peS.btn} onClick={async () => { try { await navigator.clipboard.writeText(peLinkDoConvite(convite.token)); setAviso("Link de convite copiado."); } catch (e) { setAviso(peLinkDoConvite(convite.token)); } }}>Copiar link</button>
+                  <a style={peS.btn} target="_blank" rel="noreferrer" href={`https://wa.me/?text=${encodeURIComponent("Olá! Cadastre-se no nosso portal de cotação para receber as obras para orçar: " + peLinkDoConvite(convite.token))}`}>WhatsApp</a>
+                  <button style={peS.btn} onClick={gerarConvite}>Trocar o link</button>
+                  <button style={{ ...peS.btn, color: "#b91c1c", marginLeft: "auto" }} onClick={desligarConvite}>Desligar</button>
+                </div>
+              </>
+            ) : <div><button style={peS.btnAzul} onClick={gerarConvite} data-pe-gerar-convite>Gerar link de convite</button></div>}
+          </div>
+          {aAprovar.length > 0 && (
+            <div style={{ ...peS.card, display: "grid", gap: 8, borderColor: "#fde68a", background: "#fffbeb" }} data-pe-a-aprovar-escritorio>
+              <b style={{ fontSize: 14 }}>Cadastros pelo convite para aprovar ({aAprovar.length})</b>
+              {aAprovar.map((f) => (
+                <div key={f.id} style={{ borderTop: "1px solid #fde68a", paddingTop: 6, display: "grid", gap: 4, fontSize: 13 }} data-pe-cadastro={f.id}>
+                  <div style={peS.linha}><span><b>{f.nome}</b> <span style={peS.nota}>{f.categoria}</span></span><span style={peS.nota}>{peData(f.cadastradoEm)}</span></div>
+                  <div style={peS.nota}>{[f.cnpjCpf, f.telefone, f.email, [f.cidade, f.estado].filter(Boolean).join("/")].filter(Boolean).join(" · ")}{f.pixChave ? ` · PIX ${f.pixChave}` : ""}</div>
+                  {f.observacoes && <div style={peS.nota}>{f.observacoes}</div>}
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    <button style={peS.btnAzul} onClick={() => decidirCadastro(f, true)} data-pe-aprovar={f.id}>Aprovar</button>
+                    <button style={{ ...peS.btn, color: "#b91c1c" }} onClick={() => decidirCadastro(f, false)} data-pe-recusar={f.id}>Recusar</button>
+                    {peTelefoneWhats(f) && <a style={peS.btn} target="_blank" rel="noreferrer" href={`https://wa.me/${peTelefoneWhats(f)}`}>WhatsApp</a>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
           <div style={{ ...peS.card, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
             <select data-pe-novo value={novo} onChange={(e) => setNovo(e.target.value)} style={{ ...peS.input, flex: "1 1 220px", width: "auto", minWidth: 0, maxWidth: "100%" }}>
               <option value="">Escolha o prestador no cadastro</option>
@@ -59135,7 +59224,7 @@ function PortalEmpreiteirosTela({ data, isMobile, onVoltar, onAbrirObra }) {
               const msg = `Olá${f.nome ? ", " + String(f.nome).split(" ")[0] : ""}! Este é o seu link do nosso portal de cotação: nele você vê as obras que liberamos e manda seus orçamentos. ${peLinkDoPortal(p.token)}`;
               return (
                 <div key={p.token} data-pe-portal={p.fornecedorId} style={{ ...peS.card, display: "grid", gap: 8, alignContent: "start" }}>
-                  <div style={peS.linha}><span><b style={{ fontSize: 14 }}>{nomeForn(p.fornecedorId)}</b> <span style={peS.nota}>{f.categoria || ""}</span></span>
+                  <div style={peS.linha}><span><b style={{ fontSize: 14 }}>{nomeForn(p.fornecedorId)}</b> <span style={peS.nota}>{f.categoria || ""}</span>{f.pendenteAprovacao && <span style={{ ...peS.nota, color: "#92400e", fontWeight: 600 }}> · a aprovar</span>}</span>
                     <span style={peS.nota}>{p.ultimoAcessoEm ? `último acesso ${peData(p.ultimoAcessoEm)}` : "ainda não abriu"}</span></div>
                   <div style={peS.rot}>Obras liberadas para ele</div>
                   {!obras.length && <div style={peS.nota}>Nenhuma obra em andamento.</div>}
@@ -59646,8 +59735,10 @@ function EmpreiteiroPublico({ token: tokenProp }) {
   const [lista, setLista] = useState(null);
   const [erro, setErro] = useState("");
   const [obraId, setObraId] = useState("");
+  const [servicos, setServicos] = useState([]);
+  const [servAberto, setServAberto] = useState("");
   const carregar = () => pePublico("GET", encodeURIComponent(token) + (previa ? "?previa=1" : "")).then((d) => { setLista(d); setErro(""); }).catch((e) => setErro(e.message || "Não foi possível abrir o link."));
-  useEffect(() => { carregar(); }, [token]);
+  useEffect(() => { carregar(); pePublico("GET", encodeURIComponent(token) + "/servicos").then((x) => setServicos(Array.isArray(x) ? x : [])).catch(() => setServicos([])); }, [token]);
   const pagina = { minHeight: "100vh", background: "#f6f7f9", fontFamily: "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif", color: "#1f2937" };
   const caixa = { maxWidth: 640, margin: "0 auto", padding: "0 0 40px" };
   if (erro && !lista) return <div style={pagina}><div style={{ ...caixa, padding: 24 }}><div style={peS.card}>{erro}</div></div></div>;
@@ -59669,6 +59760,51 @@ function EmpreiteiroPublico({ token: tokenProp }) {
         {faixa}
         {topo}
         <div style={{ padding: "14px 16px", display: "grid", gap: 12 }}>
+          {lista.cadastroAAprovar && <div data-pe-a-aprovar style={{ ...peS.card, background: "#fffbeb", borderColor: "#fde68a", ...peS.mut }}>Seu cadastro chegou ao escritório e está sendo conferido. Guarde este link: as obras para orçar aparecem aqui.</div>}
+          {servicos.length > 0 && (
+            <div style={{ display: "grid", gap: 8 }} data-pe-servicos>
+              <div style={peS.rot}>Meus serviços</div>
+              {servicos.map((sv) => {
+                const aberto = servAberto === sv.obraId;
+                const prox = sv.parcelas.find((x) => !x.pago);
+                const atrasadas = sv.parcelas.filter((x) => peSituacaoParcela(x) === "atrasada").length;
+                return (
+                  <div key={sv.obraId} style={{ ...peS.card, display: "grid", gap: 6 }} data-pe-servico={sv.obraId}>
+                    <div style={peS.linha}><b style={{ fontSize: 14 }}>{sv.titulo}</b><span style={{ fontSize: 11, fontWeight: 700, borderRadius: 999, padding: "2px 9px", color: "#fff", background: "#047857" }}>Contratado</span></div>
+                    {sv.contratos.map((c) => (
+                      <div key={c.id} style={peS.mut}>{c.numero ? `Contrato ${c.numero} · ` : ""}{c.objeto || "Serviço contratado"}{c.endereco ? <><br />Endereço da obra: {c.endereco}</> : null}</div>
+                    ))}
+                    <PeTabelaDados linhas={[
+                      ["Total das parcelas", peMoeda(sv.totais.contratado)],
+                      ["Já recebido", peMoeda(sv.totais.pago)],
+                      ...(prox ? [["Próximo pagamento", `${peMoeda(prox.valor)}${prox.vencimento ? " em " + peData(prox.vencimento) : ""}`]] : []),
+                    ]} />
+                    {atrasadas > 0 && <div style={{ ...peS.nota, color: "#b91c1c", fontWeight: 600 }}>{atrasadas} pagamento(s) com o vencimento passado: fale com o escritório.</div>}
+                    <button onClick={() => setServAberto(aberto ? "" : sv.obraId)} style={{ background: "none", border: "none", padding: 0, textAlign: "left", color: PE_AZUL, fontSize: 12.5, cursor: "pointer", fontFamily: "inherit" }} data-pe-ver-parcelas={sv.obraId}>
+                      {aberto ? "Esconder" : "Ver"} os pagamentos ({sv.parcelas.length})</button>
+                    {aberto && (
+                      <div style={{ display: "grid", gap: 4 }}>
+                        {sv.parcelas.map((x) => {
+                          const st = peSituacaoParcela(x);
+                          return (
+                            <div key={x.id} style={{ borderTop: "1px dashed #eceef1", paddingTop: 4, fontSize: 12.5, display: "grid", gap: 2 }}>
+                              <div style={peS.linha}><span>{x.descricao || (x.parcela ? `Parcela ${x.parcela}${x.totalParcelas ? "/" + x.totalParcelas : ""}` : "Pagamento")}</span><b>{peMoeda(x.pago ? x.valorPago : x.valor)}</b></div>
+                              <div style={peS.linha}>
+                                <span style={{ ...peS.nota, color: st === "paga" ? "#047857" : st === "atrasada" ? "#b91c1c" : "#6b7280", fontWeight: st === "a_vencer" ? 400 : 600 }}>
+                                  {st === "paga" ? `Pago${x.pagoEm ? " em " + peData(x.pagoEm) : ""}` : `${st === "atrasada" ? "Venceu" : "Vence"}${x.vencimento ? " em " + peData(x.vencimento) : ""}`}</span>
+                                {x.comprovante && <a href={x.comprovante} target="_blank" rel="noreferrer" style={{ fontSize: 12, color: PE_AZUL }}>Comprovante</a>}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+              <div style={peS.rot}>Obras para orçar</div>
+            </div>
+          )}
           <div style={peS.mut}>Estas são as obras que o escritório liberou para você orçar. Abra uma obra para ver os dados, os quantitativos de cada etapa e mandar o seu orçamento.</div>
           {!lista.obras.length && <div style={{ ...peS.card, ...peS.mut }}>Nenhuma obra liberada no momento.</div>}
           {lista.obras.map((o) => (
@@ -59901,8 +60037,107 @@ function EmpreiteiroObraPublica({ token, obraId, aoVoltar, previa, dadosPrevia, 
   );
 }
 
+// ── Convite: o prestador se cadastra (/convite-prestador/{token}) ──
+function PrestadorConvite({ token: tokenProp }) {
+  const token = tokenProp || (typeof window !== "undefined" ? decodeURIComponent((window.location.pathname.split("/convite-prestador/")[1] || "").split("/")[0]) : "");
+  const [ctx, setCtx] = useState(null);
+  const [erro, setErro] = useState("");
+  const [f, setF] = useState({ nome: "", categoria: "", cnpjCpf: "", telefone: "", email: "", cidade: "", estado: "", pixTipo: "", pixChave: "", observacoes: "" });
+  const [enviando, setEnviando] = useState(false);
+  const [feito, setFeito] = useState(null);
+  const [aviso, setAviso] = useState("");
+  useEffect(() => {
+    fetch(`${_API_URL}/api/prestador-convite/${encodeURIComponent(token)}`).then((r) => r.json())
+      .then((j) => (j.ok ? setCtx(j.data) : setErro(j.error || "Convite não encontrado."))).catch(() => setErro("Sem conexão com o servidor"));
+  }, [token]);
+  const pagina = { minHeight: "100vh", background: "#f6f7f9", fontFamily: "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif", color: "#1f2937" };
+  const caixa = { maxWidth: 560, margin: "0 auto", padding: "0 0 40px" };
+  const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
+  const fone = (v) => { const d = String(v || "").replace(/\D/g, "").slice(0, 11); return d.length <= 2 ? d : d.length <= 6 ? `(${d.slice(0, 2)}) ${d.slice(2)}` : d.length <= 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`; };
+  const doc = (v) => {
+    const d = String(v || "").replace(/\D/g, "").slice(0, 14);
+    if (d.length <= 11) return d.replace(/^(\d{3})(\d)/, "$1.$2").replace(/^(\d{3})\.(\d{3})(\d)/, "$1.$2.$3").replace(/\.(\d{3})(\d)/, ".$1-$2");
+    return d.replace(/^(\d{2})(\d)/, "$1.$2").replace(/^(\d{2})\.(\d{3})(\d)/, "$1.$2.$3").replace(/\.(\d{3})(\d)/, ".$1/$2").replace(/(\d{4})(\d)/, "$1-$2");
+  };
+  async function enviar() {
+    setEnviando(true); setAviso("");
+    try {
+      const r = await fetch(`${_API_URL}/api/prestador-convite/${encodeURIComponent(token)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(f) });
+      const j = await r.json().catch(() => null);
+      if (!j) throw new Error("Sem conexão com o servidor");
+      if (!j.ok) throw new Error(j.error || "Não foi possível enviar.");
+      setFeito(j.data);
+    } catch (e) { setAviso(e.message || "Não foi possível enviar."); }
+    setEnviando(false);
+  }
+  async function copiar() { try { await navigator.clipboard.writeText(feito.link); setAviso("Link copiado."); } catch (e) { setAviso(feito.link); } }
+  if (erro) return <div style={pagina}><div style={{ ...caixa, padding: 24 }}><div style={peS.card}>{erro}</div></div></div>;
+  if (!ctx) return <div style={pagina}><div style={{ ...caixa, padding: 24, ...peS.nota }}>Carregando…</div></div>;
+  const campo = (rot, k, ph, extra) => (
+    <label style={{ display: "grid", gap: 4 }}><span style={peS.rot}>{rot}</span><input style={peS.input} value={f[k]} placeholder={ph} onChange={set(k)} {...(extra || {})} /></label>
+  );
+  return (
+    <div style={pagina} data-pe-convite>
+      <div style={caixa}>
+        <div style={{ background: "#fff", borderBottom: "1px solid #e5e7eb", padding: "12px 16px", display: "flex", gap: 10, alignItems: "center" }}>
+          {ctx.logo && <img src={ctx.logo} alt="" style={{ height: 32, maxWidth: 90, objectFit: "contain" }} />}
+          <div><div style={{ fontWeight: 700, fontSize: 15 }}>Portal de cotação</div><div style={{ fontSize: 12, color: "#4b5563" }}>{ctx.escritorio}</div></div>
+        </div>
+        <div style={{ padding: "14px 16px", display: "grid", gap: 12 }}>
+          {feito ? (
+            <div style={{ ...peS.card, display: "grid", gap: 8 }} data-pe-convite-feito>
+              <b style={{ color: "#047857" }}>Cadastro enviado, {String(feito.nome || "").split(" ")[0]}!</b>
+              <div style={peS.mut}>Este é o seu link do portal de cotação. Guarde-o: as obras que o escritório liberar para você orçar aparecem nele.</div>
+              <div style={{ fontSize: 13, fontFamily: "ui-monospace, monospace", background: "#f3f4f6", borderRadius: 8, padding: "8px 10px", overflowWrap: "anywhere" }}>{feito.link}</div>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button style={peS.btn} onClick={copiar}>Copiar o link</button>
+                <a style={peS.btnAzul} href={feito.link}>Abrir o portal</a>
+              </div>
+              {aviso && <div style={peS.nota}>{aviso}</div>}
+            </div>
+          ) : (
+            <>
+              <div style={peS.mut}>Cadastre-se para receber as obras de {ctx.escritorio || "o escritório"} para orçar. Leva dois minutos.</div>
+              <div style={{ ...peS.card, display: "grid", gap: 10 }}>
+                {campo("Nome ou empresa", "nome", "Digite o seu nome ou o da empresa")}
+                <label style={{ display: "grid", gap: 4 }}><span style={peS.rot}>Ofício</span>
+                  <select style={peS.input} value={f.categoria} onChange={set("categoria")} data-pe-convite-oficio>
+                    <option value="">Escolha o que você faz</option>
+                    {PE_CATEGORIAS_CONVITE.map((c) => <option key={c} value={c}>{c}</option>)}
+                  </select></label>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 8 }}>
+                  <label style={{ display: "grid", gap: 4 }}><span style={peS.rot}>CPF ou CNPJ</span><input style={peS.input} inputMode="numeric" value={f.cnpjCpf} placeholder="Digite o CPF ou CNPJ" onChange={(e) => setF((x) => ({ ...x, cnpjCpf: doc(e.target.value) }))} /></label>
+                  <label style={{ display: "grid", gap: 4 }}><span style={peS.rot}>Telefone (WhatsApp)</span><input style={peS.input} inputMode="tel" value={f.telefone} placeholder="Digite o telefone com DDD" onChange={(e) => setF((x) => ({ ...x, telefone: fone(e.target.value) }))} /></label>
+                </div>
+                {campo("E-mail", "email", "Digite o seu e-mail", { inputMode: "email" })}
+                <div style={{ display: "grid", gridTemplateColumns: "minmax(0,3fr) minmax(0,1fr)", gap: 8 }}>
+                  {campo("Cidade", "cidade", "Digite a cidade")}
+                  <label style={{ display: "grid", gap: 4 }}><span style={peS.rot}>UF</span><input style={peS.input} maxLength={2} value={f.estado} placeholder="UF" onChange={(e) => setF((x) => ({ ...x, estado: e.target.value.replace(/[^a-z]/gi, "").toUpperCase() }))} /></label>
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,2fr)", gap: 8 }}>
+                  <label style={{ display: "grid", gap: 4 }}><span style={peS.rot}>Tipo da chave PIX</span>
+                    <select style={peS.input} value={f.pixTipo} onChange={set("pixTipo")}>
+                      <option value="">Escolha</option><option value="cpf">CPF</option><option value="cnpj">CNPJ</option><option value="telefone">Telefone</option><option value="email">E-mail</option><option value="aleatoria">Aleatória</option>
+                    </select></label>
+                  {campo("Chave PIX", "pixChave", "Digite a chave PIX")}
+                </div>
+                <label style={{ display: "grid", gap: 4 }}><span style={peS.rot}>Sobre o seu trabalho</span>
+                  <textarea rows={3} style={peS.input} value={f.observacoes} placeholder="Digite a região que atende, equipe, o que faz" onChange={set("observacoes")} /></label>
+              </div>
+              {aviso && <div data-pe-convite-aviso style={{ ...peS.card, fontSize: 13, color: "#b91c1c" }}>{aviso}</div>}
+              <button style={peS.btnAzul} disabled={enviando} onClick={enviar} data-pe-convite-enviar>{enviando ? "Enviando…" : "Enviar cadastro"}</button>
+              <div style={peS.nota}>Seus dados ficam só com {ctx.escritorio || "o escritório"}, para contato e pagamento dos serviços.</div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 if (typeof window !== "undefined") {
   window.EmpreiteiroPublico = EmpreiteiroPublico;
+  window.PrestadorConvite = PrestadorConvite;
 }
 
 

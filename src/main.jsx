@@ -115,6 +115,8 @@ const isBriefingRoute = path.startsWith("/briefing/");
 // /empreiteiro/{token}: o portal do empreiteiro, sem login
 // (EmpreiteiroPublico, em src/modules/portal-empreiteiro.jsx).
 const isEmpreiteiroRoute = path.startsWith("/empreiteiro/");
+// /convite-prestador/{token}: o prestador se cadastra no portal de cotação
+const isConviteRoute = path.startsWith("/convite-prestador/");
 // /privacidade e /termos: páginas públicas (legal.jsx), sem login.
 const rotaLegal = path === "/privacidade" ? "privacidade" : path === "/termos" ? "termos" : "";
 
@@ -125,6 +127,11 @@ function RouteSwitch() {
     const PaginaLegal = window.PaginaLegal;
     if (!PaginaLegal) return <div style={{ padding: 20, fontFamily: 'sans-serif' }}>Não foi possível abrir a página. Recarregue.</div>;
     return <GuardaDeTela><PaginaLegal qual={rotaLegal} /></GuardaDeTela>;
+  }
+  if (isConviteRoute) {
+    const PrestadorConvite = window.PrestadorConvite;
+    if (!PrestadorConvite) return <div style={{ padding: 20, fontFamily: 'sans-serif' }}>Não foi possível abrir o convite. Recarregue a página.</div>;
+    return <GuardaDeTela><PrestadorConvite /></GuardaDeTela>;
   }
   if (isEmpreiteiroRoute) {
     const EmpreiteiroPublico = window.EmpreiteiroPublico;
