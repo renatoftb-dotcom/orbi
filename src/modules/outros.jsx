@@ -585,8 +585,10 @@ function Obras({ data, save, obraInicialId }) {
   // O que a Entrada daqui lançou numa obra: a obra abre só o tempo de
   // gravar e a página volta para a Entrada, que mostra isto.
   const [confirmacaoEntrada, setConfirmacaoEntrada] = useState(null);
-  // Portal do empreiteiro: quais obras cada empreiteiro pode orçar
+  // Portal de cotação: quais obras cada prestador pode orçar; da central se
+  // abre a obra direto no card do portal (e volta para a central)
   const [portalAberto, setPortalAberto] = useState(false);
+  const [obraDoPortal, setObraDoPortal] = useState(false);
   const perm = typeof getPermissoes === "function" ? getPermissoes("obras") : { podeGerenciarObra: true };
 
   function nomeCliente(clienteId) {
@@ -644,9 +646,9 @@ function Obras({ data, save, obraInicialId }) {
           <div style={{ color:"#4b5563", fontSize:13, marginTop:4 }}>{obraAberta.nome || obraAberta.referencia || "Obra"}</div>
         </div>
         <GestaoObraPanel key={obraAberta.id} cliente={clienteDaObra} data={data} save={save} isMobile={isMobile}
-          obraInicial={obraAberta} entradaInicial={entradaPendente}
+          obraInicial={obraAberta} entradaInicial={entradaPendente} vistaInicial={obraDoPortal ? "empreiteirosObra" : undefined}
           aoTerminarEntrada={(r) => { setEntradaPendente(null); setObraAbertaId(null); setConfirmacaoEntrada({ ...(r || {}), em: Date.now() }); }}
-          onSairDaObra={() => { setEntradaPendente(null); setObraAbertaId(null); }} />
+          onSairDaObra={() => { setEntradaPendente(null); setObraAbertaId(null); if (obraDoPortal) { setObraDoPortal(false); setPortalAberto(true); } }} />
       </PageContainer>
     );
   }
@@ -654,7 +656,8 @@ function Obras({ data, save, obraInicialId }) {
   if (portalAberto && typeof PortalEmpreiteirosTela === "function") {
     return (
       <PageContainer padding={isMobile ? "12px 12px 24px" : undefined}>
-        <PortalEmpreiteirosTela data={data} isMobile={isMobile} onVoltar={() => setPortalAberto(false)} />
+        <PortalEmpreiteirosTela data={data} isMobile={isMobile} onVoltar={() => setPortalAberto(false)}
+          onAbrirObra={(id) => { setObraDoPortal(true); setPortalAberto(false); setObraAbertaId(id); }} />
       </PageContainer>
     );
   }
@@ -716,7 +719,7 @@ function Obras({ data, save, obraInicialId }) {
         {perm.podeGerenciarObra && !perm.isCliente && typeof PortalEmpreiteirosTela === "function" && (
           <button data-vk-portal-empreiteiro="1" onClick={() => setPortalAberto(true)}
             style={{ padding:"8px 14px", borderRadius:9, border:"1.5px solid rgba(38,36,33,0.16)", background:"#fff", fontSize:13, fontWeight:600, cursor:"pointer", fontFamily:"inherit", color:"#111827" }}>
-            Portal do empreiteiro
+            Portal de cotação
           </button>
         )}
       </div>

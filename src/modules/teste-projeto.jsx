@@ -7197,10 +7197,10 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                     // desenho muito grande: vai sem os contornos, que são a parte mais pesada
                     if (JSON.stringify(modelo).length > 7 * 1024 * 1024) modelo.linhas = [];
                     await api.portalEmpreiteiros.mandarModelo3d(obraLigada.id, modelo, projeto.id);
-                    setPortal3d(`3D mandado ao portal às ${new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}. Na obra, card Empreiteiros, ele aparece para quem estiver liberado.`);
+                    setPortal3d(`3D mandado ao portal às ${new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}. Na obra, card Portal de cotação, ele aparece para os prestadores liberados.`);
                   } catch (e) { setPortal3d(e.message || "Não foi possível mandar o 3D."); }
                 }}>
-                {portal3d === "enviando" ? "Mandando o 3D…" : "Mandar o 3D para o portal do empreiteiro"}
+                {portal3d === "enviando" ? "Mandando o 3D…" : "Mandar o 3D para o portal de cotação"}
               </button>
               {portal3d && portal3d !== "enviando" && <div data-tp-portal3d-aviso style={{ fontSize: 11.5, color: "#6b7280", marginTop: 4, lineHeight: 1.4 }}>{portal3d}</div>}
             </div>

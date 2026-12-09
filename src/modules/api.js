@@ -169,7 +169,8 @@ const api = {
   portalEmpreiteiros: {
     list:    ()               => get("/api/portal-empreiteiros"),
     criar:   (fornecedorId)   => post("/api/portal-empreiteiros", { fornecedorId }),
-    obras:   (token, obras)   => put(`/api/portal-empreiteiros/${encodeURIComponent(token)}`, { obras }),
+    obras:   (token, obras, etapasPorObra) => put(`/api/portal-empreiteiros/${encodeURIComponent(token)}`, etapasPorObra ? { obras, etapasPorObra } : { obras }),
+    resumo:  ()               => get("/api/portal-empreiteiros/resumo"),
     revogar: (token)          => del(`/api/portal-empreiteiros/${encodeURIComponent(token)}`),
     orcamentosDaObra: (obraId) => get(`/api/portal-empreiteiros/obra/${encodeURIComponent(obraId)}`),
     modelo3d:        (obraId)  => get(`/api/portal-empreiteiros/obra/${encodeURIComponent(obraId)}/modelo3d`),

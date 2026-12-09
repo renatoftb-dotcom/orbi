@@ -13,7 +13,8 @@ if (corte < 0) throw new Error("Marcador de início da UI não encontrado em por
 const M = new Function("_API_URL", arquivo.slice(0, corte) + `
   return { peNum, peNumeroDigitado, peIdDaEtapa, peEtapasDoOrcamento, peDadosDaObra, peTituloPadrao, pePublicacaoInicial,
            peEtapasAtualizadas, pePublicar, peTotais, peOrcamentosEnviados, peComparativo, peEhEmpreiteiro, peTelefoneWhats,
-           peEscolhasPadrao, peGruposDaEscolha, peCotacoesDoFechamento, peSomaDias };`)("");
+           peEscolhasPadrao, peGruposDaEscolha, peCotacoesDoFechamento, peSomaDias,
+           peEtapaAvulsa, peOficio, peEtapasSugeridas, peContaDoPrestador, pePublicacaoParaPrestador, peOrdemPrestadores, peLinkDoPortal };`)("");
 
 const testes = [];
 const teste = (nome, fn) => testes.push([nome, fn]);
@@ -140,6 +141,7 @@ teste("Fechar: escolha padrão é a mais barata; grupos por empreiteiro e modali
   const mo = cots[0];
   assert.strictEqual(mo.titulo, "Mão de obra — Fundação, Pisos e revestimentos");
   assert.strictEqual(mo.contaId, "empreiteiro");
+  assert.strictEqual(M.peCotacoesDoFechamento(grupos, orcs, { contaDe: (id) => (id === "a" ? "pintor" : "") })[0].contaId, "pintor");
   assert.strictEqual(mo.destino, "contrato");
   assert.strictEqual(mo.obraId, "ob1");
   // os dois orçaram as duas etapas em mão de obra: duas propostas, a do A escolhida
@@ -158,6 +160,51 @@ teste("Fechar: escolha padrão é a mais barata; grupos por empreiteiro e modali
   // etapa deixada para depois não entra
   assert.strictEqual(M.peGruposDaEscolha({ fundacao: null }, pub, orcs).length, 0);
   assert.strictEqual(M.peSomaDias("2026-12-02T10:00:00Z", ""), "");
+});
+
+teste("Prestadores: cada ofício recebe as etapas dele e a conta certa", () => {
+  const et = [
+    { id: "fundacao", nome: "Fundação", incluir: true }, { id: "pintura", nome: "Pintura", incluir: true },
+    { id: "eletrica", nome: "Elétrica e iluminação", incluir: true }, { id: "hidraulica", nome: "Hidráulica (água fria e quente)", incluir: true },
+    { id: "esgoto", nome: "Esgoto e pluvial", incluir: true }, { id: "forros", nome: "Forros", incluir: true },
+    { id: "cob", nome: "Cobertura", incluir: true }, { id: "locacao", nome: "Locação Equipamentos", incluir: false },
+    { id: "av-1", nome: "Portão de garagem", incluir: true, avulsa: true },
+  ];
+  assert.deepStrictEqual(M.peEtapasSugeridas({ categoria: "Pintor" }, et), ["pintura"]);
+  assert.deepStrictEqual(M.peEtapasSugeridas({ categoria: "Eletricista" }, et), ["eletrica"]);
+  assert.deepStrictEqual(M.peEtapasSugeridas({ categoria: "Encanador" }, et), ["hidraulica", "esgoto"]);
+  assert.deepStrictEqual(M.peEtapasSugeridas({ categoria: "Gesseiro" }, et), ["forros"]);
+  assert.deepStrictEqual(M.peEtapasSugeridas({ categoria: "Carpinteiro" }, et), ["cob"]);
+  assert.deepStrictEqual(M.peEtapasSugeridas({ categoria: "Serralheiro" }, et), ["av-1"]);
+  // empreiteiro (sem ofício): todas as publicadas, menos as desmarcadas
+  assert.deepStrictEqual(M.peEtapasSugeridas({ categoria: "Empreiteiro" }, et), ["fundacao", "pintura", "eletrica", "hidraulica", "esgoto", "forros", "cob", "av-1"]);
+  assert.strictEqual(M.peContaDoPrestador({ categoria: "Pintor" }), "pintor");
+  assert.strictEqual(M.peContaDoPrestador({ categoria: "Esquadria de Alumínio" }), "serralheiro");
+  assert.strictEqual(M.peContaDoPrestador({ categoria: "Empreiteiro" }), "empreiteiro");
+  assert.strictEqual(M.peContaDoPrestador(null), "empreiteiro");
+  const lista = [{ nome: "Loja X", categoria: "Loja / Comércio" }, { nome: "Pintor Y", categoria: "Pintor" }, { nome: "Emp Z", categoria: "Empreiteiro" }].sort(M.peOrdemPrestadores);
+  assert.deepStrictEqual(lista.map((x) => x.nome), ["Emp Z", "Pintor Y", "Loja X"]);
+});
+
+teste("O que o prestador vê: só as etapas dele, sem o material do VICKE; avulsos ficam ao atualizar", () => {
+  const pub = { titulo: "Obra 14", dados: [["Tipo", "Casa"], ["", ""]], etapas: [
+    { id: "fundacao", nome: "Fundação", grupo: "Bruto", incluir: true, materialVicke: 9800, itens: [{ nome: "Concreto", unidade: "m3", qtd: 9.8 }] },
+    { id: "pintura", nome: "Pintura", grupo: "Acabamento", incluir: true, materialVicke: 5300, itens: [{ nome: "Tinta", unidade: "un", qtd: 14 }] },
+    { id: "locacao", nome: "Locação", grupo: "Bruto", incluir: false, itens: [] },
+  ], arquivos: [{ id: "a1", nome: "Planta", tipo: "pdf", url: "https://x" }] };
+  const v = M.pePublicacaoParaPrestador(pub, ["pintura"]);
+  assert.deepStrictEqual(v.etapas.map((e) => e.id), ["pintura"]);
+  assert.ok(!JSON.stringify(v).includes("materialVicke") && !JSON.stringify(v).includes("5300"));
+  assert.deepStrictEqual(v.dados, [["Tipo", "Casa"]]);
+  assert.strictEqual(v.arquivos.length, 1);
+  assert.deepStrictEqual(M.pePublicacaoParaPrestador(pub, null).etapas.map((e) => e.id), ["fundacao", "pintura"]);
+  assert.deepStrictEqual(M.pePublicacaoParaPrestador(pub, []).etapas, []);
+  const av = M.peEtapaAvulsa("Portão");
+  assert.ok(av.id.startsWith("av-") && av.avulsa && av.grupo === "Outros serviços" && av.itens.length === 1);
+  const nova = M.peEtapasAtualizadas({ etapas: [...ETAPAS, av] }, ORC);
+  assert.ok(nova.some((e) => e.id === av.id), "o serviço avulso continua depois de atualizar pelo Orçamento");
+  assert.ok(M.peLinkDoPortal("abc", true).endsWith("/empreiteiro/abc?previa=1"));
+  assert.ok(M.peLinkDoPortal("abc").endsWith("/empreiteiro/abc"));
 });
 
 teste("Empreiteiro e WhatsApp", () => {

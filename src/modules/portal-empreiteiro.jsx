@@ -1,8 +1,13 @@
 // ══════════════════════════════════════════════════════════════
-// PORTAL DO EMPREITEIRO
+// PORTAL DE COTAÇÃO — PRESTADORES DE SERVIÇOS
 // ══════════════════════════════════════════════════════════════
-// Um link por empreiteiro (um prestador do cadastro). O escritório escolhe,
-// entre todas as obras dos clientes, quais cada empreiteiro pode orçar.
+// (nasceu como "portal do empreiteiro": os nomes internos — pe*, rota
+// /empreiteiro/, obra.portalEmpreiteiro — ficaram, para não quebrar os
+// links já mandados nem os dados gravados)
+// Um link por prestador do cadastro (empreiteiro, pintor, eletricista,
+// serralheiro…). O escritório escolhe, entre todas as obras dos clientes,
+// quais cada um pode orçar — e, em cada obra, quais etapas: o pintor vê a
+// pintura, o eletricista a elétrica (etapasPorObra no link dele).
 //
 // Na obra, o escritório publica o que o empreiteiro vê (obra.portalEmpreiteiro):
 //   - os dados da obra em tabela (sem endereço nem proprietário);
@@ -21,7 +26,7 @@ const PE_AREA_EXTERNA = ["Contrapisos Externos", "Muro Divisa", "Muro Arrimo", "
 // Etapas que não costumam ir para o empreiteiro: ficam desmarcadas, e o
 // escritório marca se quiser.
 const PE_FORA_POR_PADRAO = ["Locação Equipamentos"];
-const PE_GRUPOS = ["Bruto", "Acabamento", "Área externa"];
+const PE_GRUPOS = ["Bruto", "Acabamento", "Área externa", "Outros serviços"];
 
 function peNum(v) {
   if (typeof v === "string") {
@@ -142,9 +147,63 @@ function pePublicacaoInicial(obra) {
   };
 }
 // Refaz as etapas pelo Orçamento atual, mantendo o que o escritório desmarcou
+// e os serviços avulsos (que não saem do Orçamento)
 function peEtapasAtualizadas(pub, orcamento) {
   const antes = new Map(((pub && pub.etapas) || []).map((e) => [e.id, e]));
-  return peEtapasDoOrcamento(orcamento).map((e) => (antes.has(e.id) ? { ...e, incluir: antes.get(e.id).incluir !== false } : e));
+  const avulsas = ((pub && pub.etapas) || []).filter((e) => e && e.avulsa);
+  return peEtapasDoOrcamento(orcamento).map((e) => (antes.has(e.id) ? { ...e, incluir: antes.get(e.id).incluir !== false } : e)).concat(avulsas);
+}
+// Serviço avulso: o que o Orçamento da obra não calcula (portão do
+// serralheiro, ar-condicionado, marcenaria). O escritório escreve os itens.
+function peEtapaAvulsa(nome) {
+  return { id: "av-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), nome: nome || "", grupo: "Outros serviços",
+    incluir: true, avulsa: true, materialVicke: 0, itens: [{ nome: "", unidade: "un", qtd: 1 }] };
+}
+
+// ── Ofício do prestador ──────────────────────────────────────────
+// Pela categoria do cadastro: que etapas ele costuma orçar e em que conta do
+// plano o serviço cai quando vira cotação. Categoria sem ofício conhecido
+// (empreiteiro, pedreiro, construtora…) recebe todas as etapas.
+const PE_OFICIOS = [
+  { re: /pintor/i, conta: "pintor", etapas: /pintura/i },
+  { re: /eletric/i, conta: "eletricista", etapas: /el[eé]tric|ilumina/i },
+  { re: /encanad|hidr[aá]ul/i, conta: "encanador", etapas: /hidr[aá]ul|esgoto|pluvial|lou[çc]a|aquecimento|pressuriza/i },
+  { re: /gesseir/i, conta: "gesseiro", etapas: /forro|gesso/i },
+  { re: /carpint/i, conta: "carpinteiro", etapas: /cobertura|madeiram/i },
+  { re: /serralh/i, conta: "serralheiro", etapas: /serralh|port[aã]o|grade|gradil|corrim/i },
+  { re: /esquadria/i, conta: "serralheiro", etapas: /esquadria/i },
+  { re: /impermeab/i, conta: "impermeabilizacao", etapas: /impermeab/i },
+  { re: /marcen/i, conta: "marceneiro", etapas: /portas internas|marcen|m[oó]veis/i },
+  { re: /ar condicionado/i, conta: "instalador_ar", etapas: /ar.condicionado|climatiza/i },
+  { re: /piso|assentador/i, conta: "assentador_pisos", etapas: /piso|revestiment/i },
+];
+function peOficio(f) {
+  const cat = String((f && f.categoria) || "");
+  return PE_OFICIOS.find((o) => o.re.test(cat)) || null;
+}
+// As etapas que o prestador recebe quando é liberado na obra
+function peEtapasSugeridas(f, etapas) {
+  const lista = (etapas || []).filter((e) => e && e.incluir !== false);
+  const of = peOficio(f);
+  if (!of) return lista.map((e) => e.id);
+  return lista.filter((e) => of.etapas.test(e.nome)).map((e) => e.id);
+}
+function peContaDoPrestador(f) {
+  const of = peOficio(f);
+  return of ? of.conta : "empreiteiro";
+}
+// O que um prestador vê da publicação: só as etapas dele, sem o custo de
+// material do VICKE (o mesmo corte que o servidor faz no portal)
+function pePublicacaoParaPrestador(pub, ids) {
+  const p = pub || {};
+  const so = Array.isArray(ids) ? new Set(ids) : null;
+  return {
+    titulo: p.titulo || "", cidade: p.cidade || "", dados: (p.dados || []).filter((l) => l && l[0] && l[1]),
+    prazoResposta: p.prazoResposta || "", inicioPrevisto: p.inicioPrevisto || "", pagamentoProposto: p.pagamentoProposto || "", observacao: p.observacao || "",
+    etapas: (p.etapas || []).filter((e) => e && e.incluir !== false && (!so || so.has(e.id)))
+      .map((e) => ({ id: e.id, nome: e.nome, grupo: e.grupo, itens: (e.itens || []).filter((i) => i && i.nome).map((i) => ({ nome: i.nome, unidade: i.unidade || "", qtd: i.qtd })) })),
+    arquivos: (p.arquivos || []).map((a) => ({ id: a.id, nome: a.nome, tipo: a.tipo, formato: a.formato, url: a.url })),
+  };
 }
 function pePublicar(pub, agoraIso, quem) {
   return { ...pub, publicadoEm: agoraIso, publicadoPor: quem || "" };
@@ -263,24 +322,32 @@ function peCotacoesDoFechamento(grupos, orcamentos, opcoes) {
       propostas.push(p);
       if (o.fornecedorId === g.fornecedorId) escolhidaId = p.id;
     }
-    return { ...vazia(op.obraId), titulo, contaId: "empreiteiro", destino: "contrato", quantidade: "1", unidade: "vb",
-      escopo: `${rotulo} das etapas: ${nomes.join(", ")}. Orçado pelo portal do empreiteiro${g.modalidade === "mo" ? "; o material é comprado pela obra" : ""}.`,
+    return { ...vazia(op.obraId), titulo, contaId: (op.contaDe && op.contaDe(g.fornecedorId)) || "empreiteiro", destino: "contrato", quantidade: "1", unidade: "vb",
+      escopo: `${rotulo} das etapas: ${nomes.join(", ")}. Orçado pelo portal de cotação${g.modalidade === "mo" ? "; o material é comprado pela obra" : ""}.`,
       propostas, escolhidaId, escolhidoPor: op.quem || "", escolhidoEm: op.agora || "", criadaEm: op.agora || "",
       origemPortal: { modalidade: g.modalidade, etapas: g.etapas.map((e) => e.id), fornecedorId: g.fornecedorId } };
   });
 }
 
-function peLinkDoPortal(token) {
+// previa: o escritório abre o portal como o prestador, só para ver (não
+// grava, não conta como acesso dele)
+function peLinkDoPortal(token, previa) {
   const base = typeof window !== "undefined" ? window.location.origin : "https://www.vicke.com.br";
-  return `${base}/empreiteiro/${token}`;
+  return `${base}/empreiteiro/${token}${previa ? "?previa=1" : ""}`;
 }
 function peTelefoneWhats(f) {
   const fone = String((f && (f.telefone || f.celular)) || "").replace(/\D/g, "");
   return fone ? (fone.length <= 11 ? "55" + fone : fone) : "";
 }
-// Prestadores que costumam receber o link: empreiteiros e pedreiros primeiro
+// Prestadores de serviço vêm antes das lojas na escolha
 function peEhEmpreiteiro(f) {
   return /empreiteir|pedreir|constru/i.test(String((f && f.categoria) || ""));
+}
+function pePrestadorDeServico(f) {
+  return !/loja|com[eé]rcio|concreteira/i.test(String((f && f.categoria) || ""));
+}
+function peOrdemPrestadores(a, b) {
+  return (pePrestadorDeServico(b) - pePrestadorDeServico(a)) || (peEhEmpreiteiro(b) - peEhEmpreiteiro(a)) || String(a.nome || "").localeCompare(String(b.nome || ""));
 }
 
 // ── Rede do portal (sem login) ───────────────────────────────────
@@ -470,40 +537,102 @@ function PeItensDaEtapa({ itens }) {
   );
 }
 
-// ── Escritório: liberar obras para cada empreiteiro ─────────────
-function PortalEmpreiteirosTela({ data, isMobile, onVoltar }) {
+// ── Prévia: o portal como o prestador vê ────────────────────────
+// Monta a mesma tela do portal com a publicação que está na mão (mesmo a
+// que ainda não foi publicada), cortada nas etapas do prestador escolhido.
+// Nada é gravado.
+function PePrevia({ obra, pub, portais, fornecedores, modelo3d, aoFechar, isMobile }) {
+  const liberados = (portais || []).filter((p) => (p.obras || []).includes(obra.id));
+  const [fid, setFid] = useState(liberados[0] ? liberados[0].fornecedorId : "");
+  const [links, setLinks] = useState(null);
+  const urls = ((pub && pub.arquivos) || []).map((a) => a.url).filter(Boolean);
+  useEffect(() => {
+    let vivo = true;
+    if (!urls.length || typeof linksDosPapeis !== "function") { setLinks({}); return undefined; }
+    linksDosPapeis(urls).then((m) => vivo && setLinks(m || {})).catch(() => vivo && setLinks({}));
+    return () => { vivo = false; };
+  }, [urls.join("|")]);
+  const p = liberados.find((x) => x.fornecedorId === fid);
+  const ids = p && p.etapasPorObra && Array.isArray(p.etapasPorObra[obra.id]) ? p.etapasPorObra[obra.id] : null;
+  const f = (fornecedores || []).find((x) => x.id === fid) || {};
+  const ob = pePublicacaoParaPrestador(pub, ids);
+  const dados = links && {
+    obra: { ...ob, arquivos: ob.arquivos.map((a) => ({ ...a, url: links[a.url] || "" })).filter((a) => a.url) },
+    orcamento: null, decisao: null, leituraIA: false, tem3d: !!(modelo3d && modelo3d.modelo && pub.mostrar3d !== false),
+    contatoCadastro: { documento: f.cnpjCpf || "", telefone: f.telefone || "", pix: f.pixChave || "" },
+  };
+  return (
+    <div onClick={aoFechar} style={{ position: "fixed", inset: 0, background: "rgba(17,24,39,0.55)", zIndex: 300, display: "flex", alignItems: "flex-start", justifyContent: "center", padding: isMobile ? 0 : "20px 12px", overflowY: "auto" }}>
+      <div onClick={(e) => e.stopPropagation()} data-pe-previa style={{ background: "#f6f7f9", width: "100%", maxWidth: 640, borderRadius: isMobile ? 0 : 16, overflow: "hidden", boxShadow: "0 10px 40px rgba(0,0,0,0.25)" }}>
+        <div style={{ background: "#111827", color: "#fff", padding: "10px 14px", display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <b style={{ fontSize: 13, flex: "1 1 160px" }}>Como o prestador vê</b>
+          <select value={fid} onChange={(e) => setFid(e.target.value)} data-pe-previa-prestador
+            style={{ ...peS.input, width: "auto", flex: "1 1 200px", minWidth: 0, maxWidth: "100%", padding: "6px 8px", fontSize: 13 }}>
+            <option value="">Todas as etapas publicadas</option>
+            {liberados.map((x) => <option key={x.fornecedorId} value={x.fornecedorId}>{((fornecedores || []).find((y) => y.id === x.fornecedorId) || {}).nome || "Prestador"}</option>)}
+          </select>
+          <button onClick={aoFechar} style={{ ...peS.btn, padding: "5px 10px" }}>Fechar</button>
+        </div>
+        <div style={{ background: "#fff", borderBottom: "1px solid #e5e7eb", padding: "12px 16px" }}>
+          <div style={{ fontWeight: 700, fontSize: 15 }}>Portal de cotação</div>
+          <div style={{ fontSize: 12, color: "#4b5563" }}>{f.nome || "Prestador"}</div>
+        </div>
+        {dados ? <EmpreiteiroObraPublica key={fid} previa dadosPrevia={dados} modelo3dPrevia={modelo3d && modelo3d.modelo} aoVoltar={aoFechar} />
+          : <div style={{ padding: 16, ...peS.nota }}>Carregando…</div>}
+      </div>
+    </div>
+  );
+}
+
+// Liberar (ou não) uma obra para um prestador. Ao liberar, ele recebe as
+// etapas do ofício dele (pintor → pintura); sem ofício, todas.
+async function peLiberarObra(p, obra, sim, fornecedor) {
+  const obras = sim ? [...new Set([...(p.obras || []), obra.id])] : (p.obras || []).filter((x) => x !== obra.id);
+  const etapasPorObra = { ...(p.etapasPorObra || {}) };
+  if (sim) {
+    const pub = obra.portalEmpreiteiro || pePublicacaoInicial(obra);
+    etapasPorObra[obra.id] = peEtapasSugeridas(fornecedor, pub.etapas);
+  } else delete etapasPorObra[obra.id];
+  return api.portalEmpreiteiros.obras(p.token, obras, etapasPorObra);
+}
+
+// ── Escritório: a central do portal ──────────────────────────────
+function PortalEmpreiteirosTela({ data, isMobile, onVoltar, onAbrirObra }) {
+  const [aba, setAba] = useState("obras");
   const [portais, setPortais] = useState(null);
+  const [resumo, setResumo] = useState(null);
   const [erro, setErro] = useState("");
   const [novo, setNovo] = useState("");
   const [ocupado, setOcupado] = useState("");
   const [aviso, setAviso] = useState("");
+  const [previa, setPrevia] = useState(null);
   const fornecedores = data.fornecedores || [];
   const clientes = data.clientes || [];
-  const obras = (data.obras || []).filter((o) => o && o.status !== "concluida" && clientes.some((c) => c.id === o.clienteId));
+  const obras = (data.obras || []).filter((o) => o && o.status !== "concluida" && clientes.some((c) => c.id === o.clienteId))
+    .sort((a, b) => (!!(b.portalEmpreiteiro && b.portalEmpreiteiro.publicadoEm) - !!(a.portalEmpreiteiro && a.portalEmpreiteiro.publicadoEm)));
   useEffect(() => {
     api.portalEmpreiteiros.list().then(setPortais).catch((e) => setErro(e.message || "Não foi possível carregar."));
+    (api.portalEmpreiteiros.resumo ? api.portalEmpreiteiros.resumo() : Promise.resolve({})).then(setResumo).catch(() => setResumo({}));
   }, []);
-  const nomeForn = (id) => (fornecedores.find((f) => f.id === id) || {}).nome || "Prestador removido";
+  const fornDe = (id) => fornecedores.find((f) => f.id === id) || null;
+  const nomeForn = (id) => (fornDe(id) || {}).nome || "Prestador removido";
   const nomeObra = (o) => {
     const cli = (clientes.find((c) => c.id === o.clienteId) || {}).nome || "";
     const nome = o.nome || o.referencia || "Obra";
     return cli && cli.trim().toLowerCase() !== String(nome).trim().toLowerCase() ? `${cli} · ${nome}` : nome;
   };
-  const semPortal = fornecedores.filter((f) => f && f.ativo !== false && !(portais || []).some((p) => p.fornecedorId === f.id))
-    .sort((a, b) => (peEhEmpreiteiro(b) - peEhEmpreiteiro(a)) || String(a.nome || "").localeCompare(String(b.nome || "")));
+  const semPortal = fornecedores.filter((f) => f && f.ativo !== false && !(portais || []).some((p) => p.fornecedorId === f.id)).sort(peOrdemPrestadores);
 
   async function criar() {
     if (!novo) return;
     setOcupado("criar"); setErro("");
-    try { const p = await api.portalEmpreiteiros.criar(novo); setPortais((l) => [...(l || []).filter((x) => x.token !== p.token), p]); setNovo(""); }
+    try { const p = await api.portalEmpreiteiros.criar(novo); setPortais((l) => [...(l || []).filter((x) => x.token !== p.token), p]); setNovo(""); setAba("prestadores"); }
     catch (e) { setErro(e.message || "Não foi possível criar o link."); }
     setOcupado("");
   }
-  async function marcar(p, obraId, sim) {
-    const lista = sim ? [...new Set([...(p.obras || []), obraId])] : (p.obras || []).filter((x) => x !== obraId);
-    setPortais((l) => l.map((x) => (x.token === p.token ? { ...x, obras: lista } : x)));
-    try { const n = await api.portalEmpreiteiros.obras(p.token, lista); setPortais((l) => l.map((x) => (x.token === p.token ? n : x))); }
-    catch (e) { setErro(e.message || "Não foi possível gravar."); setPortais((l) => l.map((x) => (x.token === p.token ? p : x))); }
+  async function marcar(p, obra, sim) {
+    try { const n = await peLiberarObra(p, obra, sim, fornDe(p.fornecedorId)); setPortais((l) => l.map((x) => (x.token === p.token ? n : x))); }
+    catch (e) { setErro(e.message || "Não foi possível gravar."); }
   }
   async function revogar(p) {
     const ok = await dialogo.confirmar({ titulo: "Revogar o link?", mensagem: `O link de ${nomeForn(p.fornecedorId)} deixa de funcionar. Os orçamentos que ele já mandou continuam nas obras. Para liberar de novo, gera-se um link novo.`, confirmar: "Revogar", destrutivo: true });
@@ -515,57 +644,130 @@ function PortalEmpreiteirosTela({ data, isMobile, onVoltar }) {
     const link = peLinkDoPortal(p.token);
     try { await navigator.clipboard.writeText(link); setAviso(`Link de ${nomeForn(p.fornecedorId)} copiado.`); } catch (e) { setAviso(link); }
   }
+  async function verAnexo(a) {
+    try { const l = typeof linkDoPapel === "function" ? await linkDoPapel(a.url, a.nome) : a.url; window.open(l, "_blank", "noopener"); }
+    catch (e) { setErro("Não consegui abrir o anexo."); }
+  }
+  async function abrirPrevia(o) {
+    let modelo = null;
+    try { modelo = api.portalEmpreiteiros.modelo3d ? await api.portalEmpreiteiros.modelo3d(o.id) : null; } catch (e) { modelo = null; }
+    setPrevia({ obra: o, modelo });
+  }
+  const aba_ = (k, t) => (
+    <button onClick={() => setAba(k)} data-pe-aba={k} style={{ padding: "6px 14px", borderRadius: 7, fontSize: 12.5, fontFamily: "inherit", cursor: "pointer", background: "#fff",
+      border: "1.5px solid " + (aba === k ? PE_AZUL : "rgba(38,36,33,0.16)"), color: aba === k ? PE_AZUL : "#4b5563", fontWeight: aba === k ? 600 : 400 }}>{t}</button>
+  );
 
   return (
     <div data-pe-tela style={{ display: "grid", gap: 12 }}>
       {onVoltar && <button onClick={onVoltar} style={{ background: "none", border: "none", padding: 0, fontSize: 13, color: "#4b5563", cursor: "pointer", fontFamily: "inherit", justifySelf: "start" }}>← Obras</button>}
       <div>
-        <h2 style={{ color: "#111827", fontWeight: 700, fontSize: 22, margin: 0, letterSpacing: -0.5 }}>Portal do empreiteiro</h2>
-        <div style={{ ...peS.mut, marginTop: 4 }}>Cada empreiteiro recebe um link só dele, que mostra as obras marcadas aqui. O que ele vê de cada obra se publica dentro da obra, no card Empreiteiros. Endereço e dados do proprietário nunca aparecem.</div>
+        <h2 style={{ color: "#111827", fontWeight: 700, fontSize: 22, margin: 0, letterSpacing: -0.5 }}>Portal de cotação</h2>
+        <div style={{ ...peS.mut, marginTop: 4 }}>Prestadores de serviços — empreiteiros, pintores, eletricistas, serralheiros e os demais do cadastro. Cada um recebe um link só dele, com as obras e as etapas que você liberar. Endereço e dados do proprietário nunca aparecem.</div>
       </div>
-      <div style={{ ...peS.card, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-        <select data-pe-novo value={novo} onChange={(e) => setNovo(e.target.value)} style={{ ...peS.input, flex: "1 1 220px", width: "auto", minWidth: 0, maxWidth: "100%" }}>
-          <option value="">Escolha o empreiteiro no cadastro de prestadores</option>
-          {semPortal.map((f) => <option key={f.id} value={f.id}>{f.nome}{f.categoria ? ` — ${f.categoria}` : ""}</option>)}
-        </select>
-        <button style={peS.btnAzul} disabled={!novo || !!ocupado} onClick={criar} data-pe-criar>{ocupado ? "Gerando…" : "Gerar link"}</button>
-      </div>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>{aba_("obras", "Obras no portal")}{aba_("prestadores", "Prestadores e links")}</div>
       {erro && <div style={{ ...peS.card, color: "#b91c1c", fontSize: 13 }}>{erro}</div>}
       {aviso && <div style={{ ...peS.card, fontSize: 13, overflowWrap: "anywhere" }}>{aviso}</div>}
-      {portais == null && !erro && <div style={peS.nota}>Carregando…</div>}
-      {portais && !portais.length && <div style={{ ...peS.card, ...peS.mut }}>Nenhum empreiteiro com link ainda. Escolha um acima.</div>}
-      <div style={{ display: "grid", gridTemplateColumns: isMobile ? "minmax(0,1fr)" : "repeat(auto-fill, minmax(360px, 1fr))", gap: 12 }}>
-        {(portais || []).map((p) => {
-          const f = fornecedores.find((x) => x.id === p.fornecedorId) || {};
-          const fone = peTelefoneWhats(f);
-          const msg = `Olá${f.nome ? ", " + String(f.nome).split(" ")[0] : ""}! Este é o seu link para ver as obras que liberamos e mandar seus orçamentos: ${peLinkDoPortal(p.token)}`;
-          return (
-            <div key={p.token} data-pe-portal={p.fornecedorId} style={{ ...peS.card, display: "grid", gap: 8, alignContent: "start" }}>
-              <div style={peS.linha}><b style={{ fontSize: 14 }}>{nomeForn(p.fornecedorId)}</b>
-                <span style={peS.nota}>{p.ultimoAcessoEm ? `último acesso ${peData(p.ultimoAcessoEm)}` : "ainda não abriu"}</span></div>
-              <div style={peS.rot}>Obras liberadas para ele</div>
-              {!obras.length && <div style={peS.nota}>Nenhuma obra em andamento.</div>}
-              {obras.map((o) => {
-                const sim = (p.obras || []).includes(o.id);
-                const pub = !!(o.portalEmpreiteiro && o.portalEmpreiteiro.publicadoEm);
-                return (
-                  <label key={o.id} style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, padding: "4px 0", borderBottom: "1px solid #f1f2f4", cursor: "pointer" }}>
-                    <input type="checkbox" checked={sim} onChange={(e) => marcar(p, o.id, e.target.checked)} data-pe-obra={o.id} />
-                    <span style={{ flex: 1, minWidth: 0 }}>{nomeObra(o)}</span>
-                    {!pub && <span style={{ ...peS.nota, color: "#92400e" }}>não publicada</span>}
-                  </label>
-                );
-              })}
-              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 4 }}>
-                <button style={peS.btn} onClick={() => copiar(p)}>Copiar link</button>
-                <a style={peS.btn} target="_blank" rel="noreferrer" href={`https://wa.me/${fone}?text=${encodeURIComponent(msg)}`}>WhatsApp</a>
-                <a style={peS.btn} target="_blank" rel="noreferrer" href={peLinkDoPortal(p.token)}>Abrir como ele</a>
-                <button style={{ ...peS.btn, color: "#b91c1c", marginLeft: "auto" }} onClick={() => revogar(p)}>Revogar</button>
+      {(portais == null || resumo == null) && !erro && <div style={peS.nota}>Carregando…</div>}
+
+      {aba === "obras" && portais && resumo && (
+        <div style={{ display: "grid", gap: 12 }} data-pe-obras-portal>
+          {!obras.length && <div style={{ ...peS.card, ...peS.mut }}>Nenhuma obra em andamento.</div>}
+          {obras.map((o) => {
+            const pub = o.portalEmpreiteiro || null;
+            const publicada = !!(pub && pub.publicadoEm);
+            const fechada = !!(o.decisoesEmpreiteiros && o.decisoesEmpreiteiros.fechadoEm);
+            const orcs = resumo[o.id] || {};
+            const liberados = portais.filter((p) => (p.obras || []).includes(o.id));
+            const nEtapas = pub ? (pub.etapas || []).filter((e) => e.incluir !== false).length : 0;
+            return (
+              <div key={o.id} data-pe-obra-central={o.id} style={{ ...peS.card, display: "grid", gap: 8 }}>
+                <div style={peS.linha}>
+                  <div style={{ minWidth: 0 }}>
+                    <b style={{ fontSize: 14 }}>{nomeObra(o)}</b>
+                    {pub && pub.titulo && <div style={peS.nota}>No portal: {pub.titulo}{pub.cidade ? ` · ${pub.cidade}` : ""}</div>}
+                  </div>
+                  <span style={{ fontSize: 11, fontWeight: 700, borderRadius: 999, padding: "2px 9px", whiteSpace: "nowrap",
+                    color: fechada ? "#374151" : publicada ? "#047857" : "#92400e", background: fechada ? "#f3f4f6" : publicada ? "#ecfdf5" : "#fef3c7" }}>
+                    {fechada ? "Fechada" : publicada ? `Publicada ${peData(pub.publicadoEm).slice(0, 10)}` : "Não publicada"}</span>
+                </div>
+                {publicada && <div style={peS.nota}>{nEtapas} etapa{nEtapas !== 1 ? "s" : ""} para orçar · {(pub.arquivos || []).length} arquivo(s) do projeto{pub.prazoResposta ? ` · responder até ${peData(pub.prazoResposta)}` : ""}</div>}
+                <div style={peS.rot}>Prestadores</div>
+                {!liberados.length && <div style={peS.nota}>Nenhum prestador liberado nesta obra.</div>}
+                {liberados.map((p) => {
+                  const orc = orcs[p.fornecedorId];
+                  const ids = p.etapasPorObra && Array.isArray(p.etapasPorObra[o.id]) ? p.etapasPorObra[o.id] : null;
+                  const nomesEt = pub ? (pub.etapas || []).filter((e) => e.incluir !== false && (!ids || ids.includes(e.id))).map((e) => e.nome) : [];
+                  const tot = orc && pub ? peTotais(orc, (pub.etapas || []).filter((e) => !ids || ids.includes(e.id))) : null;
+                  const dec = o.decisoesEmpreiteiros && o.decisoesEmpreiteiros.fechadoEm ? Object.values(o.decisoesEmpreiteiros.escolhas || {}).some((e) => e && e.fornecedorId === p.fornecedorId) : null;
+                  return (
+                    <div key={p.token} style={{ borderTop: "1px solid #f1f2f4", paddingTop: 6, display: "grid", gap: 4, fontSize: 13 }}>
+                      <div style={peS.linha}>
+                        <span><b>{nomeForn(p.fornecedorId)}</b> <span style={peS.nota}>{(fornDe(p.fornecedorId) || {}).categoria || ""}</span></span>
+                        {dec != null ? <PeSelo escritorio s={dec ? "escolhido" : "encerrado"} /> : <PeSelo escritorio s={orc ? (orc.status === "enviado" ? "enviado" : "rascunho") : "aguardando"} />}
+                      </div>
+                      <div style={peS.nota}>Etapas: {ids && !ids.length ? <span style={{ color: "#b91c1c" }}>nenhuma — escolha na obra</span> : nomesEt.length ? nomesEt.join(", ") : "todas"}</div>
+                      {orc && tot && (tot.mo > 0 || tot.mm > 0) && <div style={peS.nota}>{orc.status === "enviado" ? "Enviou" : "Preenchendo"}: {[tot.mo > 0 ? `mão de obra ${peMoeda(tot.mo)}` : "", tot.mm > 0 ? `com material ${peMoeda(tot.mm)}` : ""].filter(Boolean).join(" · ")}{orc.enviadoEm ? ` · ${peData(orc.enviadoEm)}` : ""}</div>}
+                      {orc && orc.anexo && orc.anexo.url && <div><button style={{ ...peS.btn, padding: "4px 9px", fontSize: 12 }} onClick={() => verAnexo(orc.anexo)}>Ver o orçamento anexado</button></div>}
+                    </div>
+                  );
+                })}
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 4 }}>
+                  {onAbrirObra && <button style={peS.btnAzul} onClick={() => onAbrirObra(o.id)} data-pe-abrir-obra={o.id}>{publicada ? "Editar e ver os orçamentos" : "Publicar esta obra"}</button>}
+                  {(publicada || (o.orcamento && (o.orcamento.itens || []).length)) && <button style={peS.btn} onClick={() => abrirPrevia(o)} data-pe-ver-como={o.id}>Ver como o prestador vê</button>}
+                </div>
               </div>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      )}
+
+      {aba === "prestadores" && portais && (
+        <>
+          <div style={{ ...peS.card, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            <select data-pe-novo value={novo} onChange={(e) => setNovo(e.target.value)} style={{ ...peS.input, flex: "1 1 220px", width: "auto", minWidth: 0, maxWidth: "100%" }}>
+              <option value="">Escolha o prestador no cadastro</option>
+              {semPortal.map((f) => <option key={f.id} value={f.id}>{f.nome}{f.categoria ? ` — ${f.categoria}` : ""}</option>)}
+            </select>
+            <button style={peS.btnAzul} disabled={!novo || !!ocupado} onClick={criar} data-pe-criar>{ocupado ? "Gerando…" : "Gerar link"}</button>
+          </div>
+          {!portais.length && <div style={{ ...peS.card, ...peS.mut }}>Nenhum prestador com link ainda. Escolha um acima.</div>}
+          <div style={{ display: "grid", gridTemplateColumns: isMobile ? "minmax(0,1fr)" : "repeat(auto-fill, minmax(360px, 1fr))", gap: 12 }}>
+            {portais.map((p) => {
+              const f = fornDe(p.fornecedorId) || {};
+              const fone = peTelefoneWhats(f);
+              const msg = `Olá${f.nome ? ", " + String(f.nome).split(" ")[0] : ""}! Este é o seu link do nosso portal de cotação: nele você vê as obras que liberamos e manda seus orçamentos. ${peLinkDoPortal(p.token)}`;
+              return (
+                <div key={p.token} data-pe-portal={p.fornecedorId} style={{ ...peS.card, display: "grid", gap: 8, alignContent: "start" }}>
+                  <div style={peS.linha}><span><b style={{ fontSize: 14 }}>{nomeForn(p.fornecedorId)}</b> <span style={peS.nota}>{f.categoria || ""}</span></span>
+                    <span style={peS.nota}>{p.ultimoAcessoEm ? `último acesso ${peData(p.ultimoAcessoEm)}` : "ainda não abriu"}</span></div>
+                  <div style={peS.rot}>Obras liberadas para ele</div>
+                  {!obras.length && <div style={peS.nota}>Nenhuma obra em andamento.</div>}
+                  {obras.map((o) => {
+                    const sim = (p.obras || []).includes(o.id);
+                    const pub = !!(o.portalEmpreiteiro && o.portalEmpreiteiro.publicadoEm);
+                    return (
+                      <label key={o.id} style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, padding: "4px 0", borderBottom: "1px solid #f1f2f4", cursor: "pointer" }}>
+                        <input type="checkbox" checked={sim} onChange={(e) => marcar(p, o, e.target.checked)} data-pe-obra={o.id} />
+                        <span style={{ flex: 1, minWidth: 0 }}>{nomeObra(o)}</span>
+                        {!pub && <span style={{ ...peS.nota, color: "#92400e" }}>não publicada</span>}
+                      </label>
+                    );
+                  })}
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 4 }}>
+                    <button style={peS.btn} onClick={() => copiar(p)}>Copiar link</button>
+                    <a style={peS.btn} target="_blank" rel="noreferrer" href={`https://wa.me/${fone}?text=${encodeURIComponent(msg)}`}>WhatsApp</a>
+                    <a style={peS.btn} target="_blank" rel="noreferrer" href={peLinkDoPortal(p.token, true)} data-pe-abrir-como={p.fornecedorId}>Ver como ele vê</a>
+                    <button style={{ ...peS.btn, color: "#b91c1c", marginLeft: "auto" }} onClick={() => revogar(p)}>Revogar</button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
+      {previa && <PePrevia obra={previa.obra} pub={previa.obra.portalEmpreiteiro || pePublicacaoInicial(previa.obra)} portais={portais} fornecedores={fornecedores}
+        modelo3d={previa.modelo} isMobile={isMobile} aoFechar={() => setPrevia(null)} />}
     </div>
   );
 }
@@ -583,7 +785,10 @@ function PortalEmpreiteiroDaObra({ obra, obras, data, save, onObraAtualizada, is
   const [subindo, setSubindo] = useState(false);
   const [modelo3d, setModelo3d] = useState(undefined);
   const [ver3d, setVer3d] = useState(false);
+  const [previa, setPrevia] = useState(false);
+  const [etapasDe, setEtapasDe] = useState("");   // prestador com a lista de etapas aberta
   const fornecedores = data.fornecedores || [];
+  const fornDe = (id) => fornecedores.find((f) => f.id === id) || null;
   const decisao = obra.decisoesEmpreiteiros && obra.decisoesEmpreiteiros.fechadoEm ? obra.decisoesEmpreiteiros : null;
   const temOrcamento = !!(obra.orcamento && Array.isArray(obra.orcamento.itens) && obra.orcamento.itens.length);
   const publicada = !!(obra.portalEmpreiteiro && obra.portalEmpreiteiro.publicadoEm);
@@ -605,11 +810,12 @@ function PortalEmpreiteiroDaObra({ obra, obras, data, save, onObraAtualizada, is
   }
   function publicar() {
     if (!pub.etapas.some((e) => e.incluir !== false)) { setErro("Marque pelo menos uma etapa para orçar."); return; }
+    if (pub.etapas.some((e) => e.avulsa && e.incluir !== false && !String(e.nome || "").trim())) { setErro("Dê um nome a cada serviço avulso."); return; }
     setErro("");
     const nova = pePublicar(pub, new Date().toISOString(), quem);
     setPub(nova);
     gravar({ ...obra, portalEmpreiteiro: nova });
-    setAviso(publicada ? "Publicação atualizada. Os empreiteiros já veem a versão nova." : "Obra publicada. Agora libere para os empreiteiros abaixo.");
+    setAviso(publicada ? "Publicação atualizada. Os prestadores já veem a versão nova." : "Obra publicada. Agora libere para os prestadores acima.");
   }
   function tirarDoPortal() {
     const { portalEmpreiteiro, ...resto } = obra;
@@ -619,14 +825,23 @@ function PortalEmpreiteiroDaObra({ obra, obras, data, save, onObraAtualizada, is
   }
   const setCampo = (k, v) => setPub((p) => ({ ...p, [k]: v }));
   const setLinha = (i, j, v) => setPub((p) => ({ ...p, dados: p.dados.map((l, k) => (k === i ? (j === 0 ? [v, l[1]] : [l[0], v]) : l)) }));
+  const obraComPub = { ...obra, portalEmpreiteiro: obra.portalEmpreiteiro || pub };
   async function liberar(p, sim) {
-    const lista = sim ? [...new Set([...(p.obras || []), obra.id])] : (p.obras || []).filter((x) => x !== obra.id);
-    try { const n = await api.portalEmpreiteiros.obras(p.token, lista); setPortais((l) => l.map((x) => (x.token === p.token ? n : x))); }
+    try { const n = await peLiberarObra(p, obraComPub, sim, fornDe(p.fornecedorId)); setPortais((l) => l.map((x) => (x.token === p.token ? n : x))); }
+    catch (e) { setErro(e.message || "Não foi possível gravar."); }
+  }
+  async function trocarEtapa(p, etapaId, sim) {
+    const atuais = p.etapasPorObra && Array.isArray(p.etapasPorObra[obra.id]) ? p.etapasPorObra[obra.id]
+      : pub.etapas.filter((e) => e.incluir !== false).map((e) => e.id);
+    const novas = sim ? [...new Set([...atuais, etapaId])] : atuais.filter((x) => x !== etapaId);
+    const etapasPorObra = { ...(p.etapasPorObra || {}), [obra.id]: novas };
+    setPortais((l) => l.map((x) => (x.token === p.token ? { ...x, etapasPorObra } : x)));
+    try { const n = await api.portalEmpreiteiros.obras(p.token, p.obras || [], etapasPorObra); setPortais((l) => l.map((x) => (x.token === p.token ? n : x))); }
     catch (e) { setErro(e.message || "Não foi possível gravar."); }
   }
   async function criarELiberar() {
     if (!novo) return;
-    try { const p = await api.portalEmpreiteiros.criar(novo); const n = await api.portalEmpreiteiros.obras(p.token, [...new Set([...(p.obras || []), obra.id])]); setPortais((l) => [...(l || []).filter((x) => x.token !== n.token), n]); setNovo(""); }
+    try { const p = await api.portalEmpreiteiros.criar(novo); const n = await peLiberarObra(p, obraComPub, true, fornDe(novo)); setPortais((l) => [...(l || []).filter((x) => x.token !== n.token), n]); setNovo(""); }
     catch (e) { setErro(e.message || "Não foi possível criar o link."); }
   }
   async function copiar(p) {
@@ -641,11 +856,11 @@ function PortalEmpreiteiroDaObra({ obra, obras, data, save, onObraAtualizada, is
     if (!gruposFechar.length) { setErro("Escolha pelo menos uma etapa para fechar."); return; }
     const resumo = gruposFechar.map((g) => `• ${nomeForn(g.fornecedorId)} — ${g.modalidade === "mm" ? "com material" : "mão de obra"}: ${g.etapas.map((e) => e.nome).join(", ")} (${peMoeda(g.total)})`).join("\n");
     const ok = await dialogo.confirmar({ titulo: "Fechar e levar para Cotações?",
-      mensagem: `Vão ser criadas ${gruposFechar.length} cotação(ões), já com a proposta escolhida:\n${resumo}\n\nEm Cotações segue o fluxo de sempre: aval do cliente, contrato e contas a pagar. Os empreiteiros veem que a obra foi fechada e não mudam mais o orçamento.`,
+      mensagem: `Vão ser criadas ${gruposFechar.length} cotação(ões), já com a proposta escolhida:\n${resumo}\n\nEm Cotações segue o fluxo de sempre: aval do cliente, contrato e contas a pagar. Os prestadores veem que a obra foi fechada e não mudam mais o orçamento.`,
       confirmar: "Fechar e criar as cotações" });
     if (!ok) return;
     const agora = new Date().toISOString();
-    const novas = peCotacoesDoFechamento(gruposFechar, orcamentos, { obraId: obra.id, quem, agora, nomeDe: nomeForn });
+    const novas = peCotacoesDoFechamento(gruposFechar, orcamentos, { obraId: obra.id, quem, agora, nomeDe: nomeForn, contaDe: (id) => peContaDoPrestador(fornDe(id)) });
     const escolhasFinais = {};
     for (const g of gruposFechar) for (const e of g.etapas) escolhasFinais[e.id] = { fornecedorId: g.fornecedorId, modalidade: g.modalidade };
     gravar({ ...obra, cotacoes: [...(obra.cotacoes || []), ...novas],
@@ -654,7 +869,7 @@ function PortalEmpreiteiroDaObra({ obra, obras, data, save, onObraAtualizada, is
   }
   async function reabrir() {
     const ok = await dialogo.confirmar({ titulo: "Reabrir o portal desta obra?",
-      mensagem: "Os empreiteiros voltam a poder mudar o orçamento. As cotações já criadas continuam em Cotações — apague por lá as que não valerem mais.", confirmar: "Reabrir" });
+      mensagem: "Os prestadores voltam a poder mudar o orçamento. As cotações já criadas continuam em Cotações — apague por lá as que não valerem mais.", confirmar: "Reabrir" });
     if (!ok) return;
     const { decisoesEmpreiteiros, ...resto } = obra;
     gravar(resto);
@@ -681,8 +896,8 @@ function PortalEmpreiteiroDaObra({ obra, obras, data, save, onObraAtualizada, is
   }
   const rascunhos = Object.values(orcamentos || {}).filter((o) => o && o.status !== "enviado");
   const grupos = PE_GRUPOS.filter((g) => pub.etapas.some((e) => e.grupo === g));
-  const semPortal = fornecedores.filter((f) => f && f.ativo !== false && !(portais || []).some((p) => p.fornecedorId === f.id))
-    .sort((a, b) => (peEhEmpreiteiro(b) - peEhEmpreiteiro(a)) || String(a.nome || "").localeCompare(String(b.nome || "")));
+  const semPortal = fornecedores.filter((f) => f && f.ativo !== false && !(portais || []).some((p) => p.fornecedorId === f.id)).sort(peOrdemPrestadores);
+  const setEtapa = (id, muda) => setCampo("etapas", pub.etapas.map((x) => (x.id === id ? muda(x) : x)));
 
   return (
     <div data-pe-obra-painel style={{ display: "grid", gap: 12 }}>
@@ -691,8 +906,11 @@ function PortalEmpreiteiroDaObra({ obra, obras, data, save, onObraAtualizada, is
         {publicada ? <span style={{ ...peS.nota, color: "#047857", fontWeight: 600 }}>Publicada em {peData(obra.portalEmpreiteiro.publicadoEm)}</span> : <span style={{ ...peS.nota, color: "#92400e", fontWeight: 600 }}>Ainda não publicada</span>}
       </div>
       <div>
-        <div style={{ fontSize: 16, fontWeight: 700, color: "#111827" }}>Empreiteiros</div>
-        <div style={peS.mut}>O que o empreiteiro vê desta obra no portal, para quem ela está liberada e os orçamentos que chegaram.</div>
+        <div style={peS.linha}>
+          <div style={{ fontSize: 16, fontWeight: 700, color: "#111827" }}>Portal de cotação</div>
+          <button style={{ ...peS.btn, padding: "5px 10px", fontSize: 12.5 }} onClick={() => setPrevia(true)} data-pe-ver-como-obra>Ver como o prestador vê</button>
+        </div>
+        <div style={peS.mut}>O que os prestadores veem desta obra, para quem ela está liberada e os orçamentos que chegaram.</div>
       </div>
       {erro && <div style={{ ...peS.card, color: "#b91c1c", fontSize: 13 }}>{erro}</div>}
       {aviso && <div style={{ ...peS.card, fontSize: 13, overflowWrap: "anywhere" }}>{aviso}</div>}
@@ -701,10 +919,10 @@ function PortalEmpreiteiroDaObra({ obra, obras, data, save, onObraAtualizada, is
       <div style={peS.card} data-pe-recebidos>
         <h2 style={peS.h2}>Orçamentos recebidos</h2>
         {orcamentos == null && <div style={peS.nota}>Carregando…</div>}
-        {cmp && !cmp.enviados.length && <div style={peS.mut}>Nenhum orçamento enviado ainda.{rascunhos.length ? ` ${rascunhos.length} empreiteiro(s) começaram a preencher.` : ""}</div>}
+        {cmp && !cmp.enviados.length && <div style={peS.mut}>Nenhum orçamento enviado ainda.{rascunhos.length ? ` ${rascunhos.length} prestador(es) começaram a preencher.` : ""}</div>}
         {cmp && cmp.enviados.length > 0 && (
           <>
-            <div style={{ ...peS.mut, marginBottom: 8 }}>"Material VICKE" é o custo do material da etapa no Orçamento da obra. Em verde, a opção mais barata da etapa: a mão de obra do empreiteiro + o material comprado por você, ou a empreitada com material.</div>
+            <div style={{ ...peS.mut, marginBottom: 8 }}>"Material VICKE" é o custo do material da etapa no Orçamento da obra. Em verde, a opção mais barata da etapa: a mão de obra do prestador + o material comprado por você, ou a empreitada com material.</div>
             {isMobile ? (
               <div data-pe-cmp-cel style={{ display: "grid", gap: 8 }}>
                 {cmp.linhas.map((l) => (
@@ -805,7 +1023,7 @@ function PortalEmpreiteiroDaObra({ obra, obras, data, save, onObraAtualizada, is
       {/* Fechar: a escolha de cada etapa vira cotação */}
       {cmp && cmp.enviados.length > 0 && (
         <div style={{ ...peS.card, display: "grid", gap: 8 }} data-pe-fechar>
-          <h2 style={{ ...peS.h2, margin: 0 }}>{decisao ? "Fechado" : "Fechar com os empreiteiros"}</h2>
+          <h2 style={{ ...peS.h2, margin: 0 }}>{decisao ? "Fechado" : "Fechar com os prestadores"}</h2>
           {decisao ? (
             <>
               <div style={peS.mut}>Fechado em {peData(decisao.fechadoEm)}{decisao.fechadoPor ? ` por ${decisao.fechadoPor}` : ""}. As cotações estão em Cotações, já com a proposta escolhida — lá seguem o aval do cliente, o contrato e as contas a pagar.</div>
@@ -814,7 +1032,7 @@ function PortalEmpreiteiroDaObra({ obra, obras, data, save, onObraAtualizada, is
             </>
           ) : (
             <>
-              <div style={peS.mut}>Escolha com quem fechar cada etapa. Já vem marcada a opção mais barata. As etapas com o mesmo empreiteiro e a mesma modalidade viram uma cotação só.</div>
+              <div style={peS.mut}>Escolha com quem fechar cada etapa. Já vem marcada a opção mais barata. As etapas com o mesmo prestador e a mesma modalidade viram uma cotação só.</div>
               {cmp.linhas.map((l) => {
                 const ops = [];
                 for (const c of l.celulas) {
@@ -850,25 +1068,42 @@ function PortalEmpreiteiroDaObra({ obra, obras, data, save, onObraAtualizada, is
       {/* 2. Liberada para */}
       <div style={peS.card} data-pe-liberada>
         <h2 style={peS.h2}>Liberada para</h2>
-        {!publicada && <div style={{ ...peS.nota, color: "#92400e", marginBottom: 6 }}>O empreiteiro só vê a obra depois que ela for publicada (abaixo).</div>}
+        {!publicada && <div style={{ ...peS.nota, color: "#92400e", marginBottom: 6 }}>O prestador só vê a obra depois que ela for publicada (abaixo).</div>}
+        <div style={{ ...peS.nota, marginBottom: 4 }}>Cada prestador vê só as etapas dele. Ao liberar, já vêm as do ofício (pintor → pintura, eletricista → elétrica); ajuste em "Etapas".</div>
         {portais == null && <div style={peS.nota}>Carregando…</div>}
         {(portais || []).map((p) => {
           const sim = (p.obras || []).includes(obra.id);
           const o = (orcamentos || {})[p.fornecedorId];
+          const ids = p.etapasPorObra && Array.isArray(p.etapasPorObra[obra.id]) ? p.etapasPorObra[obra.id] : null;
+          const ofertadas = pub.etapas.filter((e) => e.incluir !== false);
+          const minhas = ofertadas.filter((e) => !ids || ids.includes(e.id));
           return (
-            <div key={p.token} style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, padding: "6px 0", borderBottom: "1px solid #f1f2f4", flexWrap: "wrap" }}>
-              <label style={{ display: "flex", gap: 8, alignItems: "center", flex: "1 1 180px", cursor: "pointer" }}>
-                <input type="checkbox" checked={sim} onChange={(e) => liberar(p, e.target.checked)} data-pe-liberar={p.fornecedorId} />
-                {nomeForn(p.fornecedorId)}
-              </label>
-              {o ? <PeSelo escritorio s={o.status === "enviado" ? "enviado" : "rascunho"} /> : sim ? <PeSelo escritorio s="aguardando" /> : null}
-              <button style={{ ...peS.btn, padding: "5px 9px", fontSize: 12 }} onClick={() => copiar(p)}>Copiar link</button>
+            <div key={p.token} data-pe-liberado={p.fornecedorId} style={{ fontSize: 13, padding: "6px 0", borderBottom: "1px solid #f1f2f4" }}>
+              <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                <label style={{ display: "flex", gap: 8, alignItems: "center", flex: "1 1 180px", cursor: "pointer" }}>
+                  <input type="checkbox" checked={sim} onChange={(e) => liberar(p, e.target.checked)} data-pe-liberar={p.fornecedorId} />
+                  <span>{nomeForn(p.fornecedorId)} <span style={peS.nota}>{(fornDe(p.fornecedorId) || {}).categoria || ""}</span></span>
+                </label>
+                {o ? <PeSelo escritorio s={o.status === "enviado" ? "enviado" : "rascunho"} /> : sim ? <PeSelo escritorio s="aguardando" /> : null}
+                {sim && <button style={{ ...peS.btn, padding: "5px 9px", fontSize: 12 }} onClick={() => setEtapasDe(etapasDe === p.token ? "" : p.token)} data-pe-etapas-de={p.fornecedorId}>Etapas ({minhas.length})</button>}
+                <button style={{ ...peS.btn, padding: "5px 9px", fontSize: 12 }} onClick={() => copiar(p)}>Copiar link</button>
+              </div>
+              {sim && <div style={{ ...peS.nota, marginTop: 2, marginLeft: 26 }}>{minhas.length ? minhas.map((e) => e.nome).join(", ") : <span style={{ color: "#b91c1c" }}>Nenhuma etapa: ele não vê esta obra. Escolha em "Etapas".</span>}</div>}
+              {sim && etapasDe === p.token && (
+                <div style={{ marginLeft: 26, marginTop: 6, display: "grid", gap: 2 }}>
+                  {ofertadas.map((e) => (
+                    <label key={e.id} style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12.5, cursor: "pointer" }}>
+                      <input type="checkbox" checked={!ids || ids.includes(e.id)} onChange={(ev) => trocarEtapa(p, e.id, ev.target.checked)} data-pe-etapa-prestador={e.id} />{e.nome}
+                    </label>
+                  ))}
+                </div>
+              )}
             </div>
           );
         })}
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
           <select value={novo} onChange={(e) => setNovo(e.target.value)} style={{ ...peS.input, flex: "1 1 200px", width: "auto", minWidth: 0, maxWidth: "100%" }}>
-            <option value="">Outro empreiteiro do cadastro…</option>
+            <option value="">Outro prestador do cadastro…</option>
             {semPortal.map((f) => <option key={f.id} value={f.id}>{f.nome}{f.categoria ? ` — ${f.categoria}` : ""}</option>)}
           </select>
           <button style={peS.btn} disabled={!novo} onClick={criarELiberar}>Gerar link e liberar</button>
@@ -877,7 +1112,7 @@ function PortalEmpreiteiroDaObra({ obra, obras, data, save, onObraAtualizada, is
 
       {/* 3. O que vai para o portal */}
       <div style={{ ...peS.card, display: "grid", gap: 10 }} data-pe-publicacao>
-        <h2 style={{ ...peS.h2, margin: 0 }}>O que o empreiteiro vê</h2>
+        <h2 style={{ ...peS.h2, margin: 0 }}>O que o prestador vê</h2>
         {!temOrcamento && <div style={{ ...peS.mut, color: "#92400e" }}>Gere o Orçamento da obra primeiro: as etapas e os quantitativos saem dele.</div>}
         <div style={{ display: "grid", gridTemplateColumns: isMobile ? "minmax(0,1fr)" : "minmax(0,2fr) minmax(0,1fr)", gap: 8 }}>
           <label style={{ display: "grid", gap: 4 }}><span style={peS.rot}>Nome da obra no portal</span><input style={peS.input} value={pub.titulo || ""} onChange={(e) => setCampo("titulo", e.target.value)} placeholder="Digite um nome sem o nome do cliente" data-pe-titulo /></label>
@@ -907,7 +1142,7 @@ function PortalEmpreiteiroDaObra({ obra, obras, data, save, onObraAtualizada, is
             {modelo3d && <span style={{ display: "flex", gap: 6 }}>
               <button style={{ ...peS.btn, padding: "4px 9px", fontSize: 12 }} onClick={() => setVer3d(!ver3d)}>{ver3d ? "Esconder" : "Ver"}</button>
               <button style={{ ...peS.btn, padding: "4px 9px", fontSize: 12, color: "#b91c1c" }} onClick={async () => {
-                const ok = await dialogo.confirmar({ titulo: "Tirar o 3D do portal?", mensagem: "O empreiteiro deixa de ver o 3D desta obra. Para voltar, mande de novo pelo Projetar.", confirmar: "Tirar o 3D", destrutivo: true });
+                const ok = await dialogo.confirmar({ titulo: "Tirar o 3D do portal?", mensagem: "Os prestadores deixam de ver o 3D desta obra. Para voltar, mande de novo pelo Projetar.", confirmar: "Tirar o 3D", destrutivo: true });
                 if (!ok) return;
                 try { await api.portalEmpreiteiros.apagarModelo3d(obra.id); setModelo3d(null); setVer3d(false); } catch (e) { setErro(e.message || "Não foi possível tirar o 3D."); }
               }}>Tirar</button></span>}</div>
@@ -918,14 +1153,14 @@ function PortalEmpreiteiroDaObra({ obra, obras, data, save, onObraAtualizada, is
                 Mostrar o 3D no portal <span style={peS.nota}>· mandado do Projetar em {peData(modelo3d.enviadoEm)}{modelo3d.enviadoPor ? ` por ${modelo3d.enviadoPor}` : ""}</span></label>
               {ver3d && <div style={{ marginTop: 8 }}><Pe3D obter={() => Promise.resolve(modelo3d.modelo)} altura={isMobile ? 260 : 360} /></div>}
             </>
-          ) : <div style={peS.nota}>Abra o desenho desta obra no Projetar e use "Mandar o 3D para o portal do empreiteiro", no quadro da obra.</div>}
+          ) : <div style={peS.nota}>Abra o desenho desta obra no Projetar e use "Mandar o 3D para o portal de cotação", no quadro da obra.</div>}
         </div>
         <div data-pe-arquivos>
           <div style={{ ...peS.linha, marginBottom: 4 }}><span style={peS.rot}>Projeto: pranchas e vistas do 3D</span>
             <label style={{ ...peS.btn, padding: "4px 9px", fontSize: 12, cursor: subindo ? "wait" : "pointer" }}>{subindo ? "Enviando…" : "+ Anexar"}
               <input type="file" multiple accept="application/pdf,image/png,image/jpeg,image/webp" style={{ display: "none" }} disabled={subindo}
                 onChange={(e) => { subirArquivos(e.target.files); e.target.value = ""; }} data-pe-subir /></label></div>
-          {!(pub.arquivos || []).length && <div style={peS.nota}>PDF das pranchas e imagens do 3D. O empreiteiro abre pelo portal.</div>}
+          {!(pub.arquivos || []).length && <div style={peS.nota}>PDF das pranchas e imagens do 3D. O prestador abre pelo portal.</div>}
           {(pub.arquivos || []).map((a, i) => (
             <div key={a.id || i} style={{ display: "grid", gridTemplateColumns: "auto minmax(0,1fr) auto", gap: 6, alignItems: "center", marginBottom: 6 }}>
               <span style={{ fontSize: 11, fontWeight: 700, color: "#6b7280", width: 34 }}>{a.tipo === "pdf" ? "PDF" : "IMG"}</span>
@@ -935,10 +1170,13 @@ function PortalEmpreiteiroDaObra({ obra, obras, data, save, onObraAtualizada, is
             </div>
           ))}
         </div>
-        <label style={{ display: "grid", gap: 4 }}><span style={peS.rot}>Observações para o empreiteiro</span><textarea rows={2} style={peS.input} value={pub.observacao || ""} onChange={(e) => setCampo("observacao", e.target.value)} placeholder="Digite o que ele precisa saber" /></label>
+        <label style={{ display: "grid", gap: 4 }}><span style={peS.rot}>Observações para os prestadores</span><textarea rows={2} style={peS.input} value={pub.observacao || ""} onChange={(e) => setCampo("observacao", e.target.value)} placeholder="Digite o que ele precisa saber" /></label>
         <div>
           <div style={{ ...peS.linha, marginBottom: 4 }}><span style={peS.rot}>Etapas para orçar</span>
-            {temOrcamento && <button style={{ ...peS.btn, padding: "4px 9px", fontSize: 12 }} onClick={() => setCampo("etapas", peEtapasAtualizadas(pub, obra.orcamento))}>Atualizar pelo Orçamento</button>}</div>
+            <span style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              {temOrcamento && <button style={{ ...peS.btn, padding: "4px 9px", fontSize: 12 }} onClick={() => setCampo("etapas", peEtapasAtualizadas(pub, obra.orcamento))}>Atualizar pelo Orçamento</button>}
+              <button style={{ ...peS.btn, padding: "4px 9px", fontSize: 12 }} onClick={() => { const nova = peEtapaAvulsa(""); setCampo("etapas", [...pub.etapas, nova]); setAberta(nova.id); }} data-pe-avulsa>+ Serviço avulso</button>
+            </span></div>
           {grupos.map((g) => (
             <div key={g}>
               <div style={{ ...peS.nota, fontWeight: 700, marginTop: 6 }}>{g}</div>
@@ -946,12 +1184,32 @@ function PortalEmpreiteiroDaObra({ obra, obras, data, save, onObraAtualizada, is
                 <div key={e.id} style={{ borderBottom: "1px solid #f1f2f4", padding: "5px 0" }}>
                   <div style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13 }}>
                     <input type="checkbox" checked={e.incluir !== false} data-pe-etapa={e.id}
-                      onChange={(ev) => setCampo("etapas", pub.etapas.map((x) => (x.id === e.id ? { ...x, incluir: ev.target.checked } : x)))} />
-                    <span style={{ flex: 1, minWidth: 0, color: e.incluir === false ? "#9ca3af" : "#111827" }}>{e.nome}</span>
-                    <button style={{ background: "none", border: "none", color: PE_AZUL, cursor: "pointer", fontSize: 12, fontFamily: "inherit" }} onClick={() => setAberta(aberta === e.id ? "" : e.id)}>{e.itens.length} itens</button>
-                    <span style={{ ...peS.nota, whiteSpace: "nowrap" }}>{peMoeda(e.materialVicke)}</span>
+                      onChange={(ev) => setEtapa(e.id, (x) => ({ ...x, incluir: ev.target.checked }))} />
+                    {e.avulsa
+                      ? <input style={{ ...peS.input, padding: "5px 8px", fontSize: 13, flex: 1, minWidth: 0 }} value={e.nome} placeholder="Digite o nome do serviço" data-pe-avulsa-nome={e.id}
+                          onChange={(ev) => setEtapa(e.id, (x) => ({ ...x, nome: ev.target.value }))} />
+                      : <span style={{ flex: 1, minWidth: 0, color: e.incluir === false ? "#9ca3af" : "#111827" }}>{e.nome}</span>}
+                    <button style={{ background: "none", border: "none", color: PE_AZUL, cursor: "pointer", fontSize: 12, fontFamily: "inherit" }} onClick={() => setAberta(aberta === e.id ? "" : e.id)}>{e.itens.length} {e.itens.length === 1 ? "item" : "itens"}</button>
+                    {e.avulsa ? <button aria-label="Tirar serviço" style={{ ...peS.btn, padding: "2px 8px" }} onClick={() => setCampo("etapas", pub.etapas.filter((x) => x.id !== e.id))}>×</button>
+                      : <span style={{ ...peS.nota, whiteSpace: "nowrap" }}>{peMoeda(e.materialVicke)}</span>}
                   </div>
-                  {aberta === e.id && <PeItensDaEtapa itens={e.itens} />}
+                  {aberta === e.id && !e.avulsa && <PeItensDaEtapa itens={e.itens} />}
+                  {aberta === e.id && e.avulsa && (
+                    <div style={{ display: "grid", gap: 4, marginTop: 6, marginLeft: 22 }}>
+                      {e.itens.map((it, k) => (
+                        <div key={k} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 70px 64px auto", gap: 4 }}>
+                          <input style={{ ...peS.input, padding: "5px 8px", fontSize: 12.5 }} value={it.nome} placeholder="Digite o item" data-pe-avulsa-item={e.id}
+                            onChange={(ev) => setEtapa(e.id, (x) => ({ ...x, itens: x.itens.map((y, j) => (j === k ? { ...y, nome: ev.target.value } : y)) }))} />
+                          <input style={{ ...peS.input, padding: "5px 8px", fontSize: 12.5 }} value={it.qtd == null ? "" : String(it.qtd).replace(".", ",")} placeholder="Qtd." inputMode="decimal"
+                            onChange={(ev) => setEtapa(e.id, (x) => ({ ...x, itens: x.itens.map((y, j) => (j === k ? { ...y, qtd: peNumeroDigitado(ev.target.value) } : y)) }))} />
+                          <input style={{ ...peS.input, padding: "5px 8px", fontSize: 12.5 }} value={it.unidade || ""} placeholder="Un."
+                            onChange={(ev) => setEtapa(e.id, (x) => ({ ...x, itens: x.itens.map((y, j) => (j === k ? { ...y, unidade: ev.target.value } : y)) }))} />
+                          <button aria-label="Tirar item" style={{ ...peS.btn, padding: "2px 8px" }} onClick={() => setEtapa(e.id, (x) => ({ ...x, itens: x.itens.filter((_, j) => j !== k) }))}>×</button>
+                        </div>
+                      ))}
+                      <div><button style={{ ...peS.btn, padding: "3px 9px", fontSize: 12 }} onClick={() => setEtapa(e.id, (x) => ({ ...x, itens: [...x.itens, { nome: "", unidade: "un", qtd: 1 }] }))}>+ Item</button></div>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -960,20 +1218,27 @@ function PortalEmpreiteiroDaObra({ obra, obras, data, save, onObraAtualizada, is
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <button style={peS.btnAzul} disabled={!temOrcamento && !pub.etapas.length} onClick={publicar} data-pe-publicar>{publicada ? (mudou ? "Publicar as mudanças" : "Publicar de novo") : "Publicar no portal"}</button>
+          <button style={peS.btn} onClick={() => setPrevia(true)}>Ver como o prestador vê</button>
           {publicada && <button style={{ ...peS.btn, color: "#b91c1c" }} onClick={tirarDoPortal}>Tirar do portal</button>}
         </div>
+        {publicada && mudou && <div style={{ ...peS.nota, color: "#92400e" }}>Há mudanças ainda não publicadas: a prévia já mostra como vai ficar.</div>}
       </div>
+      {previa && <PePrevia obra={obra} pub={pub} portais={portais} fornecedores={fornecedores} modelo3d={modelo3d || null} isMobile={isMobile} aoFechar={() => setPrevia(false)} />}
     </div>
   );
 }
 
-// ── Página do empreiteiro (/empreiteiro/{token}) ────────────────
+// ── Página do prestador (/empreiteiro/{token}) ──────────────────
+// ?previa=1: o escritório olhando como o prestador vê — não grava nada e
+// não conta como acesso dele.
+const PE_PREVIA_AVISO = "Prévia do escritório: é assim que o prestador vê. Nada aqui é gravado.";
 function EmpreiteiroPublico({ token: tokenProp }) {
   const token = tokenProp || (typeof window !== "undefined" ? decodeURIComponent((window.location.pathname.split("/empreiteiro/")[1] || "").split("/")[0]) : "");
+  const previa = typeof window !== "undefined" && /[?&]previa=1/.test(window.location.search || "");
   const [lista, setLista] = useState(null);
   const [erro, setErro] = useState("");
   const [obraId, setObraId] = useState("");
-  const carregar = () => pePublico("GET", encodeURIComponent(token)).then((d) => { setLista(d); setErro(""); }).catch((e) => setErro(e.message || "Não foi possível abrir o link."));
+  const carregar = () => pePublico("GET", encodeURIComponent(token) + (previa ? "?previa=1" : "")).then((d) => { setLista(d); setErro(""); }).catch((e) => setErro(e.message || "Não foi possível abrir o link."));
   useEffect(() => { carregar(); }, [token]);
   const pagina = { minHeight: "100vh", background: "#f6f7f9", fontFamily: "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif", color: "#1f2937" };
   const caixa = { maxWidth: 640, margin: "0 auto", padding: "0 0 40px" };
@@ -983,15 +1248,17 @@ function EmpreiteiroPublico({ token: tokenProp }) {
     <div style={{ background: "#fff", borderBottom: "1px solid #e5e7eb", padding: "12px 16px", display: "flex", gap: 10, alignItems: "center" }}>
       {lista.logo && <img src={lista.logo} alt="" style={{ height: 32, maxWidth: 90, objectFit: "contain" }} />}
       <div style={{ minWidth: 0 }}>
-        <div style={{ fontWeight: 700, fontSize: 15 }}>Portal do empreiteiro</div>
+        <div style={{ fontWeight: 700, fontSize: 15 }}>Portal de cotação</div>
         <div style={{ fontSize: 12, color: "#4b5563" }}>{lista.escritorio}{lista.empreiteiro ? ` · ${lista.empreiteiro}` : ""}</div>
       </div>
     </div>
   );
-  if (obraId) return <div style={pagina}><div style={caixa}>{topo}<EmpreiteiroObraPublica token={token} obraId={obraId} aoVoltar={() => { setObraId(""); carregar(); }} /></div></div>;
+  const faixa = previa ? <div data-pe-faixa-previa style={{ background: "#111827", color: "#fff", fontSize: 12.5, padding: "8px 16px" }}>{PE_PREVIA_AVISO}</div> : null;
+  if (obraId) return <div style={pagina}><div style={caixa}>{faixa}{topo}<EmpreiteiroObraPublica token={token} obraId={obraId} previa={previa} aoVoltar={() => { setObraId(""); carregar(); }} /></div></div>;
   return (
     <div style={pagina} data-pe-publico>
       <div style={caixa}>
+        {faixa}
         {topo}
         <div style={{ padding: "14px 16px", display: "grid", gap: 12 }}>
           <div style={peS.mut}>Estas são as obras que o escritório liberou para você orçar. Abra uma obra para ver os dados, os quantitativos de cada etapa e mandar o seu orçamento.</div>
@@ -1009,7 +1276,8 @@ function EmpreiteiroPublico({ token: tokenProp }) {
   );
 }
 
-function EmpreiteiroObraPublica({ token, obraId, aoVoltar }) {
+// dadosPrevia: a prévia montada no escritório (nada vem do servidor)
+function EmpreiteiroObraPublica({ token, obraId, aoVoltar, previa, dadosPrevia, modelo3dPrevia }) {
   const [d, setD] = useState(null);
   const [erro, setErro] = useState("");
   const [f, setF] = useState(null);
@@ -1018,9 +1286,9 @@ function EmpreiteiroObraPublica({ token, obraId, aoVoltar }) {
   const [aviso, setAviso] = useState("");
   const [lendo, setLendo] = useState(false);
   const [soltas, setSoltas] = useState([]);
-  const caminho = `${encodeURIComponent(token)}/obras/${encodeURIComponent(obraId)}`;
+  const caminho = `${encodeURIComponent(token || "")}/obras/${encodeURIComponent(obraId || "")}`;
   useEffect(() => {
-    pePublico("GET", caminho).then((r) => {
+    (dadosPrevia ? Promise.resolve(dadosPrevia) : pePublico("GET", caminho)).then((r) => {
       setD(r);
       const o = r.orcamento || {};
       const c = o.contato || {}, cad = r.contatoCadastro || {};
@@ -1091,7 +1359,7 @@ function EmpreiteiroObraPublica({ token, obraId, aoVoltar }) {
   return (
     <div data-pe-obra-publica>
       <div style={{ background: "#fff", borderBottom: "1px solid #e5e7eb", padding: "10px 16px" }}>
-        <button onClick={aoVoltar} style={{ background: "none", border: "none", padding: 0, color: PE_AZUL, fontSize: 13, cursor: "pointer", fontFamily: "inherit" }}>← Minhas obras</button>
+        <button onClick={aoVoltar} style={{ background: "none", border: "none", padding: 0, color: PE_AZUL, fontSize: 13, cursor: "pointer", fontFamily: "inherit" }}>{dadosPrevia ? "← Fechar a prévia" : "← Minhas obras"}</button>
         <div style={{ fontWeight: 700, fontSize: 15, marginTop: 4 }}>{ob.titulo || "Obra"}</div>
         <div style={{ fontSize: 12, color: "#4b5563" }}>{[ob.cidade, ob.prazoResposta ? `responder até ${peData(ob.prazoResposta)}` : ""].filter(Boolean).join(" · ")}</div>
         {d.orcamento && <div style={{ marginTop: 6 }}><PeSelo s={fechado ? (d.decisao.escolhido ? "escolhido" : "encerrado") : enviado ? "enviado" : "rascunho"} /></div>}
@@ -1110,7 +1378,7 @@ function EmpreiteiroObraPublica({ token, obraId, aoVoltar }) {
         {d.tem3d && (
           <div style={peS.card}>
             <h2 style={peS.h2}>Projeto em 3D</h2>
-            <Pe3D obter={() => pePublico("GET", caminho + "/modelo3d")} />
+            <Pe3D obter={() => (modelo3dPrevia ? Promise.resolve(modelo3dPrevia) : pePublico("GET", caminho + "/modelo3d"))} />
           </div>
         )}
         {(ob.arquivos || []).length > 0 && (
@@ -1196,13 +1464,14 @@ function EmpreiteiroObraPublica({ token, obraId, aoVoltar }) {
           </div>
           {contato("Chave PIX", "pix", "Digite a chave PIX")}
         </div>
+        {previa && <div data-pe-aviso-previa style={{ ...peS.card, background: "#111827", color: "#fff", fontSize: 12.5 }}>{PE_PREVIA_AVISO}</div>}
         {!fechado && (
           <div style={{ ...peS.card, display: "grid", gap: 6 }} data-pe-anexo>
             <h2 style={{ ...peS.h2, margin: 0 }}>Seu orçamento em papel ou PDF</h2>
             <div style={peS.mut}>{d.leituraIA ? "Anexe o seu orçamento: o VICKE lê e preenche as etapas para você conferir." : "Se tiver o orçamento em papel ou PDF, anexe aqui para o escritório ver junto."}</div>
             {d.orcamento && d.orcamento.anexo && <div style={peS.nota}>Anexado: {d.orcamento.anexo.nome}{d.orcamento.anexo.enviadoEm ? ` · ${peData(d.orcamento.anexo.enviadoEm)}` : ""}</div>}
             <label style={{ ...peS.btn, textAlign: "center", cursor: lendo ? "wait" : "pointer" }}>{lendo ? (d.leituraIA ? "Lendo o orçamento… pode levar 1 a 2 minutos" : "Enviando…") : d.orcamento && d.orcamento.anexo ? "Trocar o anexo" : "Anexar orçamento (PDF ou foto)"}
-              <input type="file" accept="application/pdf,image/png,image/jpeg,image/webp" style={{ display: "none" }} disabled={lendo}
+              <input type="file" accept="application/pdf,image/png,image/jpeg,image/webp" style={{ display: "none" }} disabled={lendo || previa}
                 onChange={(e) => { anexar(e.target.files && e.target.files[0]); e.target.value = ""; }} data-pe-anexar /></label>
             {soltas.length > 0 && (
               <div style={peS.nota}>Linhas do seu orçamento que não liguei a nenhuma etapa: {soltas.map((x) => `${x.d} (${peMoeda(x.mo || x.mm)})`).join("; ")}. Some nas etapas certas, se for o caso.</div>
@@ -1216,8 +1485,8 @@ function EmpreiteiroObraPublica({ token, obraId, aoVoltar }) {
         <div style={peS.linha}><span style={peS.rot}>Mão de obra + material</span><b data-pe-total-mm>{peMoeda(tot.mm)}</b></div>
         <div style={peS.nota}>{tot.comPreco} etapa(s) com preço · {tot.naoFaz} que você não faz · {tot.semResposta} sem resposta</div>
         <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,2fr)", gap: 8 }}>
-          <button style={peS.btn} disabled={!!salvando || fechado} onClick={() => gravar(false)} data-pe-salvar>{salvando === "salvar" ? "Salvando…" : "Salvar"}</button>
-          <button style={{ ...peS.btnAzul, opacity: fechado ? 0.5 : 1 }} disabled={!!salvando || fechado} onClick={() => gravar(true)} data-pe-enviar>{salvando === "enviar" ? "Enviando…" : enviado ? "Reenviar orçamento" : "Enviar orçamento"}</button>
+          <button style={{ ...peS.btn, opacity: previa ? 0.5 : 1 }} disabled={!!salvando || fechado || previa} onClick={() => gravar(false)} data-pe-salvar>{salvando === "salvar" ? "Salvando…" : "Salvar"}</button>
+          <button style={{ ...peS.btnAzul, opacity: fechado || previa ? 0.5 : 1 }} disabled={!!salvando || fechado || previa} onClick={() => gravar(true)} data-pe-enviar>{salvando === "enviar" ? "Enviando…" : enviado ? "Reenviar orçamento" : "Enviar orçamento"}</button>
         </div>
       </div>
     </div>

@@ -7435,7 +7435,7 @@ function CotacoesObraView({ obra, obras, data, save, onObraAtualizada, isMobile,
       <button onClick={onVoltar} style={{ background: "none", border: "none", color: "#4b5563", cursor: "pointer", fontFamily: "inherit", fontSize: 12, marginBottom: 16 }}>← Voltar</button>
       <div style={{ display: "flex", alignItems: "flex-start", gap: 12, flexWrap: "wrap", marginBottom: 16 }}>
         <div style={{ flex: 1, minWidth: 200 }}>
-          <div style={{ fontSize: 15, fontWeight: 700, color: "#111827" }}>Compras</div>
+          <div style={{ fontSize: 15, fontWeight: 700, color: "#111827" }}>Cotações</div>
           <div style={{ fontSize: 12, color: "#4b5563", marginTop: 2 }}>{obra.nome}</div>
         </div>
         {podeGerenciar && (

@@ -2904,7 +2904,7 @@ function PainelPedidoDaObra(props) {
   return <PainelPedidoLoja {...props} iaDisponivel={!!ia} />;
 }
 
-function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaObra, entradaInicial, aoTerminarEntrada }) {
+function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaObra, entradaInicial, aoTerminarEntrada, vistaInicial }) {
   const perm = getPermissoes("obras");
   // Chegando com uma Entrada já lida (veio da lista de Obras), a tela abre
   // direto em Cotações: é lá que as três portas de saída moram.
@@ -2913,7 +2913,8 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
   // quem lança uma nota quer voltar para a Entrada, não cair nas cotações.
   const entradaDireta = !!(entradaInicial && aoTerminarEntrada
     && (entradaInicial.destino === "lancar" || entradaInicial.destino === "despesa"));
-  const [view, setView] = useState(entradaDireta ? "detalheObra" : entradaInicial ? "cotacoesObra" : obraInicial ? "detalheObra" : "lista");
+  // vistaInicial: aberta direto numa parte da obra (o portal de cotação abre o card dele)
+  const [view, setView] = useState(vistaInicial && obraInicial ? vistaInicial : entradaDireta ? "detalheObra" : entradaInicial ? "cotacoesObra" : obraInicial ? "detalheObra" : "lista");
   // Pedido de abrir a caixa da Entrada vindo do card do painel da obra.
   const [abrirEntrada, setAbrirEntrada] = useState(false);
   // a cotação que a tela de compras abre já no lugar (vinda do contrato)
@@ -7619,9 +7620,9 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
           {typeof PortalEmpreiteiroDaObra === "function" && perm.podeGerenciarObra && !perm.isCliente && (
             <button data-vk-abrir-empreiteiros="1" onClick={() => setView("empreiteirosObra")}
               style={{ border: "1px solid rgba(38,36,33,0.14)", borderRadius: 16, padding: "20px", background: "#fff", cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", gap: 4, transition: "all 0.2s ease", fontFamily: "inherit" }}>
-              <div style={{ fontSize: 14, fontWeight: 700, color: "#111827", textAlign: "center" }}>Empreiteiros</div>
+              <div style={{ fontSize: 14, fontWeight: 700, color: "#111827", textAlign: "center" }}>Portal de cotação</div>
               <div style={{ fontSize: 11, color: "#4b5563", textAlign: "center" }}>
-                {obraAtual.portalEmpreiteiro && obraAtual.portalEmpreiteiro.publicadoEm ? "No portal · orçamentos por etapa" : "Portal para orçarem a obra"}
+                {obraAtual.portalEmpreiteiro && obraAtual.portalEmpreiteiro.publicadoEm ? "No portal · prestadores orçando por etapa" : "Prestadores de serviços orçam a obra"}
               </div>
             </button>
           )}
@@ -7677,7 +7678,7 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
           </button>
           <button onClick={() => setView("cotacoesObra")}
             style={{ border: "1px solid rgba(38,36,33,0.14)", borderRadius: 16, padding: "20px", background: "#fff", cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", gap: 4, transition: "all 0.2s ease", fontFamily: "inherit" }}>
-            <div style={{ fontSize: 14, fontWeight: 700, color: "#111827", textAlign: "center" }}>Compras</div>
+            <div style={{ fontSize: 14, fontWeight: 700, color: "#111827", textAlign: "center" }}>Cotações</div>
             <div style={{ fontSize: 11, color: "#4b5563", textAlign: "center" }}>
               {(() => {
                 const r = resumoCotacoes(obraAtual.cotacoes || [], obraAtual.aprovacoesCotacao || []);
