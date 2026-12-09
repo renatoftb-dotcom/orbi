@@ -8436,7 +8436,8 @@ function tpEmpresaAtual() {
 }
 
 // servico: dentro da página do serviço, só os desenhos ligados a ele (e o novo já nasce ligado)
-function TpProjetosDoCliente({ cliente, data, save, servico }) {
+// obra: só os desenhos ligados a esta obra (o card Projeto da obra)
+function TpProjetosDoCliente({ cliente, data, save, servico, obra }) {
   const empresaId = tpEmpresaAtual();
   const [todos, setTodos] = useState(() => tpLer(empresaId));
   const [abertoId, setAbertoId] = useState(null);
@@ -8450,9 +8451,10 @@ function TpProjetosDoCliente({ cliente, data, save, servico }) {
   if (empresaId !== TP_EMPRESA_PILOTO || !cliente) return null;
 
   const doCliente = todos.filter((p) => p.clienteId === cliente.id);
-  const meus = servico ? doCliente.filter((p) => p.servicoId === servico.id) : doCliente;
+  const meus = obra ? doCliente.filter((p) => p.obraId === obra.id || (obra.projetoDesenhoId && p.id === obra.projetoDesenhoId))
+    : servico ? doCliente.filter((p) => p.servicoId === servico.id) : doCliente;
   const aberto = meus.find((p) => p.id === abertoId);
-  const abrirNovo = () => { setNovoNome(""); setObraNovo(tpObrasDoCliente(data, cliente.id).length ? "" : "nova"); setServNovo(servico ? servico.id : null); };
+  const abrirNovo = () => { setNovoNome(""); setObraNovo(obra ? obra.id : tpObrasDoCliente(data, cliente.id).length ? "" : "nova"); setServNovo(servico ? servico.id : null); };
 
   const btn = { padding: "8px 14px", borderRadius: 8, border: "1px solid #d1d5db", background: "#fff", color: "#111827", fontSize: 14, fontWeight: 500, cursor: "pointer", minHeight: 38, fontFamily: "inherit" };
   const btnAzul = { ...btn, background: TP_AZUL, borderColor: TP_AZUL, color: "#fff" };
@@ -8484,14 +8486,25 @@ function TpProjetosDoCliente({ cliente, data, save, servico }) {
     <div style={{ marginTop: 20, background: "#fff", border: "1.5px solid rgba(38,36,33,0.16)", borderRadius: 16, padding: 16 }}>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", justifyContent: "space-between", marginBottom: meus.length ? 10 : 0 }}>
         <div>
-          <div style={{ fontSize: 15, fontWeight: 700, color: "#111827" }}>{servico ? "Desenhos deste serviço" : "Projetos desenhados"} <span style={{ fontSize: 11, fontWeight: 600, color: TP_AZUL, background: "#eef5ff", borderRadius: 999, padding: "2px 8px", marginLeft: 6 }}>teste</span></div>
+          <div style={{ fontSize: 15, fontWeight: 700, color: "#111827" }}>{obra ? "Desenhos desta obra (Projetar)" : servico ? "Desenhos deste serviço" : "Projetos desenhados"} <span style={{ fontSize: 11, fontWeight: 600, color: TP_AZUL, background: "#eef5ff", borderRadius: 999, padding: "2px 8px", marginLeft: 6 }}>teste</span></div>
           <div style={{ fontSize: 12, color: "#6b7280", marginTop: 2 }}>{meus.length ? `${meus.length} projeto${meus.length === 1 ? "" : "s"}` : "Nenhum desenho para este cliente ainda."}</div>
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {servico && doCliente.some((p) => p.servicoId !== servico.id) && <button style={btn} onClick={() => setLigandoExistente(true)}>Ligar desenho existente</button>}
+          {obra && doCliente.some((p) => p.obraId !== obra.id) && <button style={btn} onClick={() => setLigandoExistente(true)}>Ligar desenho existente</button>}
           <button style={btnAzul} onClick={abrirNovo}>+ Novo projeto</button>
         </div>
       </div>
+      {ligandoExistente && obra && !servico && (
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", margin: "4px 0 10px" }}>
+          <select aria-label="Desenho do cliente" defaultValue="" style={{ flex: "1 1 220px", padding: "8px 10px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 14, background: "#fff", fontFamily: "inherit" }}
+            onChange={(e) => { const p = doCliente.find((x) => x.id === e.target.value); if (!p) return; if (save) save(tpLigarObraEmData(data, p.id, obra.id, p.obraId || null)); setTodos(tpSalvarProjeto(empresaId, { ...p, obraId: obra.id })); setLigandoExistente(false); }}>
+            <option value="" disabled>Escolha o desenho</option>
+            {doCliente.filter((p) => p.obraId !== obra.id).map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
+          </select>
+          <button style={btn} onClick={() => setLigandoExistente(false)}>Cancelar</button>
+        </div>
+      )}
       {ligandoExistente && servico && (
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", margin: "4px 0 10px" }}>
           <select aria-label="Desenho do cliente" defaultValue="" style={{ flex: "1 1 220px", padding: "8px 10px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 14, background: "#fff", fontFamily: "inherit" }}

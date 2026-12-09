@@ -56,6 +56,9 @@ const ORDER = [
   // /empreiteiro/{token}) e as telas do escritório — usa as etapas do
   // Orçamento da obra e é renderizado por clientes.jsx e outros.jsx (Obras).
   "portal-empreiteiro.jsx",
+  // projeto-obra.jsx: o card Projeto da obra (desenhos do Projetar e os IFC,
+  // por fase na reforma). Usa tpLerIfc (ifc-import.jsx) e TpProjetosDoCliente.
+  "projeto-obra.jsx",
   // cadastro-ia.jsx: documentos do cliente (cartão CNPJ, RG, print) lidos
   // pela IA preenchem o cadastro — usado no formulário de clientes.jsx.
   "cadastro-ia.jsx",

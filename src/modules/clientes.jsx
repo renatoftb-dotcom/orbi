@@ -7557,6 +7557,15 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
     );
   }
 
+  if (view === "projetoObra" && obraSelecionada && typeof ProjetoDaObra === "function" && perm.podeGerenciarObra && !perm.isCliente) {
+    return (
+      <div data-vk-ui="1" style={{ border: "1px solid rgba(38,36,33,0.14)", borderRadius: 16, padding: isMobile ? "12px" : "16px", marginBottom: 20 }}>
+        <ProjetoDaObra obra={obraAtual} obras={obras} cliente={cliente} data={data} save={save} onObraAtualizada={setObraSelecionada}
+          isMobile={isMobile} quem={quemSou()} onVoltar={() => setView("detalheObra")} />
+      </div>
+    );
+  }
+
   if (view === "empreiteirosObra" && obraSelecionada && typeof PortalEmpreiteiroDaObra === "function" && perm.podeGerenciarObra && !perm.isCliente) {
     return (
       <div data-vk-ui="1" style={{ border: "1px solid rgba(38,36,33,0.14)", borderRadius: 16, padding: isMobile ? "12px" : "16px", marginBottom: 20 }}>
@@ -7615,6 +7624,18 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
               style={{ border: "1px solid rgba(38,36,33,0.14)", borderRadius: 16, padding: "20px", background: "#fff", cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", gap: 4, transition: "all 0.2s ease", fontFamily: "inherit" }}>
               <div style={{ fontSize: 14, fontWeight: 700, color: "#111827", textAlign: "center" }}>Resultado (P&amp;L)</div>
               <div style={{ fontSize: 11, color: "#4b5563", textAlign: "center" }}>O empreendimento dá lucro?</div>
+            </button>
+          )}
+          {typeof ProjetoDaObra === "function" && perm.podeGerenciarObra && !perm.isCliente && (
+            <button data-vk-abrir-projeto="1" onClick={() => setView("projetoObra")}
+              style={{ border: "1px solid rgba(38,36,33,0.14)", borderRadius: 16, padding: "20px", background: "#fff", cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", gap: 4, transition: "all 0.2s ease", fontFamily: "inherit" }}>
+              <div style={{ fontSize: 14, fontWeight: 700, color: "#111827", textAlign: "center" }}>Projeto</div>
+              <div style={{ fontSize: 11, color: "#4b5563", textAlign: "center" }}>
+                {(() => { const a = obraAtual.projetoArquivos || {}; const nf = Object.keys(a.fases || {}).length;
+                  const ref = obraAtual.projeto && obraAtual.projeto.tipoObra === "reforma";
+                  if (ref) return nf ? `Reforma · ${nf} de 3 fases em IFC` : "Reforma · IFC por fase";
+                  return a.ifc ? "Desenho e IFC do projeto" : "Desenho do Projetar e IFC"; })()}
+              </div>
             </button>
           )}
           {typeof PortalEmpreiteiroDaObra === "function" && perm.podeGerenciarObra && !perm.isCliente && (

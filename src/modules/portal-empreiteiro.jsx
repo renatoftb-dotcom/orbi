@@ -984,7 +984,10 @@ function PortalEmpreiteiroDaObra({ obra, obras, data, save, onObraAtualizada, is
     setAviso("Portal reaberto para esta obra.");
   }
   async function verAnexo(a) {
-    try { const l = typeof linkDoPapel === "function" ? await linkDoPapel(a.url, a.nome) : a.url; window.open(l, "_blank", "noopener"); }
+    try {
+      if (a.partes && a.partes.length > 1 && typeof poBaixarPartes === "function") { await poBaixarPartes(a.partes.map((p) => p.url), a.nomeZip || "projeto.zip", (u) => linkDoPapel(u)); return; }
+      const l = typeof linkDoPapel === "function" ? await linkDoPapel(a.url, a.nome) : a.url; window.open(l, "_blank", "noopener");
+    }
     catch (e) { setErro("Não consegui abrir o anexo."); }
   }
   async function subirArquivos(lista) {
@@ -1279,7 +1282,7 @@ function PortalEmpreiteiroDaObra({ obra, obras, data, save, onObraAtualizada, is
           {!(pub.arquivos || []).length && <div style={peS.nota}>PDF das pranchas e imagens do 3D. O prestador abre pelo portal. Para gerar as pranchas pelo desenho, abra a obra no Projetar e use "Gerar as pranchas (PDF) para o portal".</div>}
           {(pub.arquivos || []).map((a, i) => (
             <div key={a.id || i} style={{ display: "grid", gridTemplateColumns: "auto minmax(0,1fr) auto auto", gap: 6, alignItems: "center", marginBottom: 6 }} data-pe-arquivo={a.geradaPeloVicke ? "vicke" : "anexo"}>
-              <span style={{ fontSize: 11, fontWeight: 700, color: "#6b7280", width: 34 }}>{a.tipo === "pdf" ? "PDF" : "IMG"}</span>
+              <span style={{ fontSize: 11, fontWeight: 700, color: "#6b7280", width: 34 }}>{a.tipo === "pdf" ? "PDF" : a.tipo === "ifc" ? "IFC" : "IMG"}</span>
               <span style={{ display: "grid", gap: 2, minWidth: 0 }}>
                 <input style={{ ...peS.input, padding: "6px 9px", fontSize: 13 }} value={a.nome || ""} placeholder="Digite o nome do arquivo"
                   onChange={(e) => setPub((p) => ({ ...p, arquivos: p.arquivos.map((x, k) => (k === i ? { ...x, nome: e.target.value } : x)) }))} />
@@ -1552,16 +1555,27 @@ function EmpreiteiroObraPublica({ token, obraId, aoVoltar, previa, dadosPrevia, 
           <div style={peS.card} data-pe-projeto>
             <h2 style={peS.h2}>Projeto</h2>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))", gap: 8 }}>
-              {ob.arquivos.filter((a) => a.tipo !== "pdf").map((a) => (
+              {ob.arquivos.filter((a) => a.tipo === "imagem").map((a) => (
                 <a key={a.id} href={a.url} target="_blank" rel="noreferrer" style={{ display: "grid", gap: 4, textDecoration: "none", color: "#111827", fontSize: 12 }}>
                   <img src={a.url} alt={a.nome} style={{ width: "100%", aspectRatio: "4 / 3", objectFit: "cover", borderRadius: 8, border: "1px solid #e5e7eb", background: "#f3f4f6" }} />
                   {a.nome}</a>
               ))}
             </div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
-              {ob.arquivos.filter((a) => a.tipo === "pdf").map((a) => (
-                <a key={a.id} href={a.url} target="_blank" rel="noreferrer" style={{ ...peS.btn, fontSize: 12.5, padding: "6px 10px" }}>📐 {a.nome} <span style={{ color: "#9ca3af", fontWeight: 400 }}>PDF</span></a>
-              ))}
+              {ob.arquivos.filter((a) => a.tipo !== "imagem").map((a) => (a.partes && a.partes.length > 1 ? (
+                <button key={a.id} style={{ ...peS.btn, fontSize: 12.5, padding: "6px 10px" }} data-pe-baixar-partes={a.id}
+                  onClick={async () => {
+                    // na prévia do escritório as partes vêm sem link pronto
+                    const urls = a.partes.map((p) => (typeof p === "string" ? p : p.url));
+                    const linkDe = previa && typeof linkDoPapel === "function" ? (u) => linkDoPapel(u) : null;
+                    setAviso("Juntando as partes do arquivo…");
+                    try { await poBaixarPartes(urls, a.nomeZip || "projeto.zip", linkDe); setAviso(""); }
+                    catch (e) { setAviso("Não consegui baixar o arquivo. Abra a obra de novo e tente outra vez."); }
+                  }}>
+                  📐 {a.nome} <span style={{ color: "#9ca3af", fontWeight: 400 }}>IFC (zip)</span></button>
+              ) : (
+                <a key={a.id} href={a.url + (a.tipo === "ifc" ? (a.url.indexOf("?") >= 0 ? "&" : "?") + "baixar=1" : "")} target="_blank" rel="noreferrer" style={{ ...peS.btn, fontSize: 12.5, padding: "6px 10px" }}>📐 {a.nome} <span style={{ color: "#9ca3af", fontWeight: 400 }}>{a.tipo === "ifc" ? "IFC (zip)" : "PDF"}</span></a>
+              )))}
             </div>
             <div style={{ ...peS.nota, marginTop: 6 }}>Os links valem por 15 minutos; se vencer, volte a abrir a obra.</div>
           </div>
