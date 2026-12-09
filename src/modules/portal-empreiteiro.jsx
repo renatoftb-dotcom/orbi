@@ -327,6 +327,120 @@ function peData(iso) {
   const d = new Date(iso);
   return isNaN(d) ? "" : d.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 }
+// ── 3D do projeto (as malhas que o Projetar mandou) ─────────────
+function peDecodificar(b64) {
+  const bin = atob(b64 || "");
+  const u8 = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  return new Int32Array(u8.buffer, 0, Math.floor(u8.length / 4));
+}
+let _peThree = null;
+function peCarregarThree() {
+  if (typeof tpCarregarThree === "function") return tpCarregarThree();
+  if (typeof window !== "undefined" && window.THREE) return Promise.resolve(window.THREE);
+  if (_peThree) return _peThree;
+  _peThree = new Promise((ok, erro) => {
+    const s = document.createElement("script");
+    s.src = "https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js";
+    s.onload = () => ok(window.THREE);
+    s.onerror = () => { _peThree = null; erro(new Error("Não foi possível carregar o 3D.")); };
+    document.head.appendChild(s);
+  });
+  return _peThree;
+}
+const PE_VISTAS_3D = [["3D", -0.7, 1.0], ["Frente", Math.PI / 2, 1.45], ["Lateral", 0, 1.45], ["Topo", Math.PI / 2, 0.02]];
+function Pe3D({ obter, altura }) {
+  const cv = useRef(null), T = useRef(null), toques = useRef(new Map()), arraste = useRef(null);
+  const [estado, setEstado] = useState("carregando");
+  const [vista, setVista] = useState("3D");
+  const desenhar = () => {
+    const t = T.current, c = cv.current; if (!t || !c) return;
+    const w = c.clientWidth || 300, h = c.clientHeight || 240;
+    t.renderer.setSize(w, h, false);
+    t.camera.aspect = w / h; t.camera.updateProjectionMatrix();
+    const a = t.centro;
+    t.camera.position.set(a.x + t.dist * Math.sin(t.phi) * Math.cos(t.theta), a.y + t.dist * Math.cos(t.phi), a.z + t.dist * Math.sin(t.phi) * Math.sin(t.theta));
+    t.camera.lookAt(a.x, a.y, a.z);
+    t.renderer.render(t.scene, t.camera);
+  };
+  useEffect(() => {
+    let vivo = true;
+    Promise.all([peCarregarThree(), obter()]).then(([THREE, m]) => {
+      if (!vivo || !cv.current) return;
+      if (!m || !(m.malhas || []).length) { setEstado("vazio"); return; }
+      const renderer = new THREE.WebGLRenderer({ canvas: cv.current, antialias: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      const scene = new THREE.Scene(); scene.background = new THREE.Color(0xf3f5f8);
+      const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 2000);
+      scene.add(new THREE.HemisphereLight(0xffffff, 0x888877, 0.9));
+      const sol = new THREE.DirectionalLight(0xffffff, 0.6); sol.position.set(6, 12, 4); scene.add(sol);
+      const caixa = new THREE.Box3();
+      const geometria = (b64) => {
+        const n = peDecodificar(b64), f = new Float32Array(n.length);
+        for (let i = 0; i < n.length; i++) f[i] = n[i] / 1000;
+        const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(f, 3)); g.computeBoundingBox();
+        if (g.boundingBox) caixa.union(g.boundingBox);
+        return g;
+      };
+      for (const x of m.malhas || []) {
+        const g = geometria(x.p); g.computeVertexNormals();
+        scene.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: x.c, side: THREE.DoubleSide, transparent: x.o < 1, opacity: x.o == null ? 1 : x.o })));
+      }
+      for (const x of m.linhas || []) scene.add(new THREE.LineSegments(geometria(x.p), new THREE.LineBasicMaterial({ color: x.c })));
+      const centro = caixa.getCenter(new THREE.Vector3()), tam = caixa.getSize(new THREE.Vector3());
+      const dist = Math.max(8, Math.max(tam.x, tam.z, tam.y) * 1.9);
+      T.current = { renderer, scene, camera, centro, theta: -0.7, phi: 1.0, dist, distBase: dist };
+      setEstado("pronto");
+      desenhar();
+    }).catch((e) => vivo && setEstado(e.message || "Não foi possível abrir o 3D."));
+    const redimensionar = () => desenhar();
+    window.addEventListener("resize", redimensionar);
+    return () => { vivo = false; window.removeEventListener("resize", redimensionar); if (T.current) { T.current.renderer.dispose(); T.current = null; } };
+  }, []);
+  const irPara = (nome) => { const v = PE_VISTAS_3D.find((x) => x[0] === nome); const t = T.current; if (!v || !t) return; t.theta = v[1]; t.phi = v[2]; t.dist = t.distBase; setVista(nome); desenhar(); };
+  const zoom = (fator) => { const t = T.current; if (!t) return; t.dist = Math.min(t.distBase * 4, Math.max(t.distBase * 0.15, t.dist * fator)); desenhar(); };
+  const aoTocar = (e) => {
+    toques.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch (er) {}
+    const t = T.current; if (!t) return;
+    arraste.current = { x: e.clientX, y: e.clientY, theta: t.theta, phi: t.phi, pinca: toques.current.size === 2 ? null : undefined };
+  };
+  const aoMover = (e) => {
+    const t = T.current; if (!t || !toques.current.has(e.pointerId)) return;
+    toques.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (toques.current.size === 2) {
+      const [a, b] = [...toques.current.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (arraste.current && arraste.current.pinca) zoom(arraste.current.pinca / d);
+      if (arraste.current) arraste.current.pinca = d;
+      return;
+    }
+    const r = arraste.current; if (!r) return;
+    t.theta = r.theta + (e.clientX - r.x) * 0.008;
+    t.phi = Math.min(1.55, Math.max(0.02, r.phi - (e.clientY - r.y) * 0.008));
+    setVista(""); desenhar();
+  };
+  const aoSoltar = (e) => { toques.current.delete(e.pointerId); if (!toques.current.size) arraste.current = null; };
+  const bt = { border: "1px solid rgba(38,36,33,0.14)", background: "#fff", borderRadius: 8, padding: "4px 9px", fontFamily: "inherit", fontSize: 12, cursor: "pointer", color: "#111827" };
+  return (
+    <div data-pe-3d>
+      <div style={{ position: "relative", height: altura || 300, borderRadius: 12, overflow: "hidden", background: "#f3f5f8", touchAction: "none" }}>
+        <canvas ref={cv} style={{ width: "100%", height: "100%", display: "block", cursor: "grab" }}
+          onPointerDown={aoTocar} onPointerMove={aoMover} onPointerUp={aoSoltar} onPointerCancel={aoSoltar}
+          onWheel={(e) => { e.preventDefault && e.preventDefault(); zoom(e.deltaY > 0 ? 1.1 : 0.9); }} />
+        {estado !== "pronto" && <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", fontSize: 12.5, color: "#6b7280", padding: 12, textAlign: "center" }}>
+          {estado === "carregando" ? "Carregando o 3D…" : estado === "vazio" ? "O 3D ainda não foi mandado." : estado}</div>}
+      </div>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8, alignItems: "center" }}>
+        {PE_VISTAS_3D.map(([n]) => <button key={n} style={{ ...bt, ...(vista === n ? { borderColor: PE_AZUL, color: PE_AZUL, fontWeight: 700 } : {}) }} onClick={() => irPara(n)}>{n}</button>)}
+        <span style={{ flex: 1 }} />
+        <button style={bt} aria-label="Aproximar" onClick={() => zoom(0.8)}>+</button>
+        <button style={bt} aria-label="Afastar" onClick={() => zoom(1.25)}>−</button>
+      </div>
+      <div style={{ ...peS.nota, marginTop: 4 }}>Arraste para girar; dois dedos ou a rodinha do mouse para aproximar.</div>
+    </div>
+  );
+}
+
 function PeTabelaDados({ linhas }) {
   return (
     <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
@@ -467,6 +581,8 @@ function PortalEmpreiteiroDaObra({ obra, obras, data, save, onObraAtualizada, is
   const [novo, setNovo] = useState("");
   const [escolhas, setEscolhas] = useState(null);
   const [subindo, setSubindo] = useState(false);
+  const [modelo3d, setModelo3d] = useState(undefined);
+  const [ver3d, setVer3d] = useState(false);
   const fornecedores = data.fornecedores || [];
   const decisao = obra.decisoesEmpreiteiros && obra.decisoesEmpreiteiros.fechadoEm ? obra.decisoesEmpreiteiros : null;
   const temOrcamento = !!(obra.orcamento && Array.isArray(obra.orcamento.itens) && obra.orcamento.itens.length);
@@ -476,6 +592,7 @@ function PortalEmpreiteiroDaObra({ obra, obras, data, save, onObraAtualizada, is
   useEffect(() => {
     api.portalEmpreiteiros.list().then(setPortais).catch(() => setPortais([]));
     api.portalEmpreiteiros.orcamentosDaObra(obra.id).then(setOrcamentos).catch(() => setOrcamentos({}));
+    if (api.portalEmpreiteiros.modelo3d) api.portalEmpreiteiros.modelo3d(obra.id).then(setModelo3d).catch(() => setModelo3d(null));
   }, [obra.id]);
 
   function gravar(obraNova) {
@@ -785,6 +902,24 @@ function PortalEmpreiteiroDaObra({ obra, obras, data, save, onObraAtualizada, is
             </div>
           ))}
         </div>
+        <div data-pe-3d-escritorio>
+          <div style={{ ...peS.linha, marginBottom: 4 }}><span style={peS.rot}>3D do projeto</span>
+            {modelo3d && <span style={{ display: "flex", gap: 6 }}>
+              <button style={{ ...peS.btn, padding: "4px 9px", fontSize: 12 }} onClick={() => setVer3d(!ver3d)}>{ver3d ? "Esconder" : "Ver"}</button>
+              <button style={{ ...peS.btn, padding: "4px 9px", fontSize: 12, color: "#b91c1c" }} onClick={async () => {
+                const ok = await dialogo.confirmar({ titulo: "Tirar o 3D do portal?", mensagem: "O empreiteiro deixa de ver o 3D desta obra. Para voltar, mande de novo pelo Projetar.", confirmar: "Tirar o 3D", destrutivo: true });
+                if (!ok) return;
+                try { await api.portalEmpreiteiros.apagarModelo3d(obra.id); setModelo3d(null); setVer3d(false); } catch (e) { setErro(e.message || "Não foi possível tirar o 3D."); }
+              }}>Tirar</button></span>}</div>
+          {modelo3d === undefined ? <div style={peS.nota}>Carregando…</div> : modelo3d ? (
+            <>
+              <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13 }}>
+                <input type="checkbox" checked={pub.mostrar3d !== false} onChange={(e) => setCampo("mostrar3d", e.target.checked)} data-pe-mostrar3d />
+                Mostrar o 3D no portal <span style={peS.nota}>· mandado do Projetar em {peData(modelo3d.enviadoEm)}{modelo3d.enviadoPor ? ` por ${modelo3d.enviadoPor}` : ""}</span></label>
+              {ver3d && <div style={{ marginTop: 8 }}><Pe3D obter={() => Promise.resolve(modelo3d.modelo)} altura={isMobile ? 260 : 360} /></div>}
+            </>
+          ) : <div style={peS.nota}>Abra o desenho desta obra no Projetar e use "Mandar o 3D para o portal do empreiteiro", no quadro da obra.</div>}
+        </div>
         <div data-pe-arquivos>
           <div style={{ ...peS.linha, marginBottom: 4 }}><span style={peS.rot}>Projeto: pranchas e vistas do 3D</span>
             <label style={{ ...peS.btn, padding: "4px 9px", fontSize: 12, cursor: subindo ? "wait" : "pointer" }}>{subindo ? "Enviando…" : "+ Anexar"}
@@ -970,6 +1105,12 @@ function EmpreiteiroObraPublica({ token, obraId, aoVoltar }) {
                 <div style={{ ...peS.mut, marginTop: 4 }}>Etapas: {d.decisao.etapas.map((x) => `${(ob.etapas.find((e) => e.id === x.etapaId) || {}).nome || x.etapaId} (${x.modalidade === "mm" ? "com material" : "mão de obra"})`).join(", ")}. O escritório vai entrar em contato para o contrato.</div>
               </>
             ) : <div style={peS.mut}>O escritório já fechou esta obra com outro orçamento. Obrigado por orçar — novas obras aparecem neste mesmo link.</div>}
+          </div>
+        )}
+        {d.tem3d && (
+          <div style={peS.card}>
+            <h2 style={peS.h2}>Projeto em 3D</h2>
+            <Pe3D obter={() => pePublico("GET", caminho + "/modelo3d")} />
           </div>
         )}
         {(ob.arquivos || []).length > 0 && (

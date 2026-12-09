@@ -172,6 +172,9 @@ const api = {
     obras:   (token, obras)   => put(`/api/portal-empreiteiros/${encodeURIComponent(token)}`, { obras }),
     revogar: (token)          => del(`/api/portal-empreiteiros/${encodeURIComponent(token)}`),
     orcamentosDaObra: (obraId) => get(`/api/portal-empreiteiros/obra/${encodeURIComponent(obraId)}`),
+    modelo3d:        (obraId)  => get(`/api/portal-empreiteiros/obra/${encodeURIComponent(obraId)}/modelo3d`),
+    mandarModelo3d:  (obraId, modelo, projetoId) => post(`/api/portal-empreiteiros/obra/${encodeURIComponent(obraId)}/modelo3d`, { modelo, projetoId }),
+    apagarModelo3d:  (obraId)  => del(`/api/portal-empreiteiros/obra/${encodeURIComponent(obraId)}/modelo3d`),
   },
 
   briefings: {

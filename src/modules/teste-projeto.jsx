@@ -1897,6 +1897,9 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   const [servicoId, setServicoId] = useState(projeto.servicoId || null);
   const [ultimaSinc, setUltimaSinc] = useState(null);
   const [painelObra, setPainelObra] = useState(null); // null, confirmar ou feito
+  // 3D mandado ao portal do empreiteiro: "", "enviando", ou o aviso do resultado
+  const [portal3d, setPortal3d] = useState("");
+  const exportando = useRef(false);
   const [confirmarPav, setConfirmarPav] = useState(null);
   const [vis3d, setVis3d] = useState("todos");
   const [cortes, setCortes] = useState(() => (Array.isArray(projeto.cortes) ? projeto.cortes : [])); // cortes AA, BB… (linha na planta)
@@ -4113,8 +4116,10 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   // ---------- 3D ----------
   const desenhar3d = () => {
     // 3D escondido (só planta ou planta + corte): não refaz a cena; refaz ao aparecer
-    if (modo === "planta" || modo === "corte") return;
-    const T = three.current, c = v3dRef.current; if (!T || !window.THREE || !c || !c.width) return;
+    // exportando: a cena inteira, sem seleção, para o portal do empreiteiro
+    const exp = exportando.current;
+    if (!exp && (modo === "planta" || modo === "corte")) return;
+    const T = three.current, c = v3dRef.current; if (!T || !window.THREE || (!exp && (!c || !c.width))) return;
     const THREE = window.THREE;
     // limpa tudo (agora há um grupo por pavimento)
     const limpar = (o) => { for (const ch of [...o.children]) { limpar(ch); o.remove(ch); if (ch.geometry) ch.geometry.dispose(); if (ch.material) ch.material.dispose(); } };
@@ -4123,7 +4128,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     T.centro = { cx, cz };
     const tam = Math.max(12, Math.ceil(Math.max(b.x1 - b.x0, b.y1 - b.y0) + 6));
     const grade = new THREE.GridHelper(tam, tam, 0xd1d5db, 0xeef0f3); grade.position.y = -0.001; T.group.add(grade);
-    const marcadas0 = new Set(sel);
+    const marcadas0 = new Set(exp ? [] : sel);
     // cada pavimento num grupo no seu nível; só o ativo fica selecionável
     // filtro: "semTel" tira os telhados (pavimento escolhido); "soTel" deixa só eles (Cobertura)
     const camada = (paredes, areas, G, marcadas, analise, filtro, estP) => {
@@ -4340,17 +4345,19 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       }
     }
     };
+    const vis = exp ? "todos" : vis3d;
     for (const p of pavsOrd) {
-      if (vis3d === "so" && p.id !== pavAtivo) continue;
-      if (vis3d === "ate" && p.nivel > pavAt.nivel + 1e-6) continue;
-      if (vis3d === "cob" && !(dadosDe(p.id).areas || []).some((a) => a.tipo === "telhado")) continue;
+      if (vis === "so" && p.id !== pavAtivo) continue;
+      if (vis === "ate" && p.nivel > pavAt.nivel + 1e-6) continue;
+      if (vis === "cob" && !(dadosDe(p.id).areas || []).some((a) => a.tipo === "telhado")) continue;
       const G = new THREE.Group(); G.position.y = p.nivel || 0; G.userData.pav = p.id; T.group.add(G);
       const ativo = p.id === pavAtivo, d = dadosDe(p.id);
       if (ativo) T.grupoAtivo = G;
       const estP = estrutura.ativa && estrutura.mostrar !== false ? estPorPav[p.id] : null;
-      camada(d.paredes || [], d.areas || [], G, ativo ? marcadas0 : new Set(selOutros[p.id] || []), ativo ? analise : tpAnaliseAreas(d.areas || [], d.paredes || []),
-        estP && estrutura.so3d ? "soEst" : vis3d === "so" ? "semTel" : vis3d === "cob" ? "soTel" : null, estP);
+      camada(d.paredes || [], d.areas || [], G, ativo || exp ? marcadas0 : new Set(selOutros[p.id] || []), ativo ? analise : tpAnaliseAreas(d.areas || [], d.paredes || []),
+        estP && estrutura.so3d && !exp ? "soEst" : vis === "so" ? "semTel" : vis === "cob" ? "soTel" : null, estP);
     }
+    if (exp) return;
     T.camera.aspect = c.width / c.height; T.camera.updateProjectionMatrix();
     const alvo = T.alvo || { x: 0, y: 1, z: 0 };
     T.camera.position.set(alvo.x + T.dist * Math.sin(T.phi) * Math.cos(T.theta), alvo.y + T.dist * Math.cos(T.phi), alvo.z + T.dist * Math.sin(T.phi) * Math.sin(T.theta));
@@ -7174,6 +7181,30 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
           <div style={{ fontSize: 11.5, color: "#6b7280", marginTop: 6, lineHeight: 1.4 }}>
             {obraLigada ? `Ligado à obra "${obraLigada.nome}". O botão recalcula o orçamento com o desenho atual.` : `Cria a obra "${projeto.nome}" em ${nomeCliente || "o cliente"} com o orçamento calculado pelo desenho.`}
           </div>
+          {obraLigada && typeof api !== "undefined" && api.portalEmpreiteiros && (
+            <div style={{ marginTop: 8 }}>
+              <button data-tp-portal3d style={{ ...btn, width: "100%", minHeight: 30, fontSize: 12.5, marginTop: 0 }} disabled={portal3d === "enviando"}
+                onClick={async () => {
+                  setPortal3d("enviando");
+                  try {
+                    const THREE = await tpCarregarThree();
+                    if (!three.current) throw new Error("Abra a vista 3D uma vez e tente de novo.");
+                    exportando.current = true;
+                    let modelo;
+                    try { atual.current.desenhar3d(); modelo = tpSerializar3D(THREE, three.current.group); }
+                    finally { exportando.current = false; atual.current.desenhar3d(); }
+                    if (!modelo.malhas.length) throw new Error("O desenho ainda não tem nada em 3D.");
+                    // desenho muito grande: vai sem os contornos, que são a parte mais pesada
+                    if (JSON.stringify(modelo).length > 7 * 1024 * 1024) modelo.linhas = [];
+                    await api.portalEmpreiteiros.mandarModelo3d(obraLigada.id, modelo, projeto.id);
+                    setPortal3d(`3D mandado ao portal às ${new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}. Na obra, card Empreiteiros, ele aparece para quem estiver liberado.`);
+                  } catch (e) { setPortal3d(e.message || "Não foi possível mandar o 3D."); }
+                }}>
+                {portal3d === "enviando" ? "Mandando o 3D…" : "Mandar o 3D para o portal do empreiteiro"}
+              </button>
+              {portal3d && portal3d !== "enviando" && <div data-tp-portal3d-aviso style={{ fontSize: 11.5, color: "#6b7280", marginTop: 4, lineHeight: 1.4 }}>{portal3d}</div>}
+            </div>
+          )}
           {obraLigada && (
             <label style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 12.5, color: "#374151", marginTop: 8, cursor: "pointer", lineHeight: 1.4 }}>
               <input type="checkbox" id="tp-sinc" checked={sincronizar} onChange={(e) => setSincronizar(e.target.checked)} style={{ marginTop: 2 }} />
@@ -7940,6 +7971,43 @@ function tpRotuloServico(o) {
   return `${o.id} · ${t}${o.referencia && o.referencia !== "(sem referência)" ? ` · ${o.referencia}` : ""}${st ? ` (${st})` : ""}`;
 }
 // data com a obra nova apontando para o desenho e a antiga solta dele
+// ── 3D para o portal do empreiteiro ─────────────────────────────
+// As malhas da cena já montadas (posição no mundo, em milímetros), juntas por
+// cor: o portal só desenha, sem precisar do editor. A grade fica de fora.
+function tpBase64(bytes) {
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+function tpSerializar3D(THREE, raiz) {
+  raiz.updateMatrixWorld(true);
+  const malhas = new Map(), linhas = new Map();
+  const hex = (c) => "#" + c.getHexString();
+  raiz.traverse((o) => {
+    if (!o.geometry || o.type === "GridHelper" || o.visible === false) return;
+    const mat = Array.isArray(o.material) ? o.material[0] : o.material;
+    if (!mat || !mat.color) return;
+    let g = o.geometry;
+    if (o.isMesh && g.index) g = g.toNonIndexed();
+    const pos = g.getAttribute && g.getAttribute("position");
+    if (!pos) return;
+    const v = new THREE.Vector3(), out = [];
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+      out.push(Math.round(v.x * 1000), Math.round(v.y * 1000), Math.round(v.z * 1000));
+    }
+    const op = mat.transparent ? Math.round((mat.opacity == null ? 1 : mat.opacity) * 100) / 100 : 1;
+    const destino = o.isMesh ? malhas : (o.isLineSegments ? linhas : null);
+    if (!destino) return;
+    const k = hex(mat.color) + "|" + op;
+    if (!destino.has(k)) destino.set(k, { c: hex(mat.color), o: op, n: [] });
+    const d = destino.get(k);
+    for (const x of out) d.n.push(x);
+  });
+  const fechar = (m) => [...m.values()].map((x) => ({ c: x.c, o: x.o, p: tpBase64(new Uint8Array(new Int32Array(x.n).buffer)) }));
+  return { v: 1, malhas: fechar(malhas), linhas: fechar(linhas) };
+}
+
 function tpLigarObraEmData(data, projetoId, obraNova, obraAntiga) {
   return { ...data, obras: ((data && data.obras) || []).map((o) => {
     if (obraNova && o.id === obraNova) return { ...o, projetoDesenhoId: projetoId };
