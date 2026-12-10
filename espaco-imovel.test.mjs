@@ -14,7 +14,7 @@ const pedaco = (arq, ini, fim) => { const s = readFileSync(join(raiz, "src", "mo
 const F = new Function(
   pedaco("documentacao-modelos.jsx", "// ── Modelos da documentação: parte pura", "// ── Modelos da documentação: fim da parte pura")
   + pedaco("espaco-imovel.jsx", "// ── Espaço: parte pura", "// ── Espaço: fim da parte pura")
-  + "\nreturn { epClassificar, epIntencao, epArquivosParaLeitura, epResumo, epFaltam, epDuvidas, epNomeProvisorio, epNomeNovaPasta, epPedidoParaPecas, epTextoDoPedido, epTextoDoQueFalta, epOutrosParaLeitura, epPrecisaLer, epSepararFaltas, epDocsParaLeitura, epPrecisaReduzir, epPassosDeReducao, epTamanho, epEhNota, epAchadosDosDocumentos, DC_CAMPOS };")();
+  + "\nreturn { epClassificar, epIntencao, epArquivosParaLeitura, epResumo, epFaltam, epDuvidas, epNomeProvisorio, epNomeNovaPasta, epPedidoParaPecas, epTextoDoPedido, epTextoDoQueFalta, epOutrosParaLeitura, epPrecisaLer, epSepararFaltas, epDocsParaLeitura, epPrecisaReduzir, epPassosDeReducao, epTamanho, epEhNota, epAchadosDosDocumentos, epListaParaExportar, epTextoDaLista, dcDocsDoModelo, DC_CAMPOS };")();
 const caminho = join(raiz, "..", "vicke-backend", "documentacao.js");
 const S = existsSync(caminho) ? createRequire(import.meta.url)(caminho) : null;
 
@@ -205,6 +205,12 @@ teste("servidor: arquivo na pasta vai para o documento do mesmo tipo (cria se n�
   r = S.aplicarNaDocumentacao(r.doc, { acao: "aplicarModelo", itemId: "pasta0001", modelo: "instituicao", nomeModelo: "Instituição de condomínio",
     documentos: [{ ...proj, nivel: "geral" }, { modeloId: "alvara_construcao", nome: "Alvará de construção", quem: "cliente", nivel: "geral" }] }, ctxE);
   assert.deepStrictEqual(r.doc.itens.find((i) => i.id === "pasta0001").entradas.map((e) => e.modeloId), ["projeto_aprovado", "alvara_construcao"]);
+  // aplicar de novo com o nome novo do modelo: o documento fica (com os arquivos) e muda de nome
+  r = S.aplicarNaDocumentacao(r.doc, { acao: "aplicarModelo", itemId: "pasta0001", modelo: "instituicao", nomeModelo: "Instituição de condomínio",
+    documentos: [{ ...proj, nome: "Projeto aprovado (nome novo)", nivel: "geral" }] }, ctxE);
+  const e0 = r.doc.itens.find((i) => i.id === "pasta0001").entradas[0];
+  assert.strictEqual(e0.nome, "Projeto aprovado (nome novo)");
+  assert.strictEqual(e0.arquivos.length, 2);
   // arquivo de fora da empresa, pasta errada, cliente: não
   assert.strictEqual(S.aplicarNaDocumentacao(r.doc, { acao: "anexarNaPasta", itemId: "pasta0001", documento: proj, arquivo: { url: "https://x.com/a.pdf" } }, ctxE).status, 400);
   assert.strictEqual(S.aplicarNaDocumentacao(r.doc, { acao: "anexarNaPasta", itemId: "geral", documento: proj, arquivo: arq("a.pdf") }, ctxE).status, 400);
@@ -231,6 +237,39 @@ teste("nota de devolução: reconhece pela mensagem, pelo arquivo ou pelo texto 
   assert.ok(!F.epEhNota("gerar as peças", [{ name: "projeto.pdf" }]));
   const ped = { faltamDocs: [{ rotulo: "RRT ou ART", para: "nome e CAU" }], avisos: [{ rotulo: "Escritura de aquisição do terreno", noProtocolo: "art. 32, alínea a" }, { rotulo: "Procuração" }] };
   assert.deepStrictEqual(F.epAchadosDosDocumentos(ped).map((a) => a.gravidade), ["bloqueia", "bloqueia", "alerta"]);
+});
+
+teste("lista para exportar (instituição): o que o proprietário e o cartório providenciam, sem as peças do escritório", () => {
+  const item = { id: "g", nome: "Galpão Cerqueira César", servico: { id: "instituicao" }, entradas: [
+    { id: "e1", nome: "Matrícula", modeloId: "matricula_atualizada", arquivos: [{ id: "a1", nome: "matricula.pdf" }] }] };
+  const ped = F.epPedidoParaPecas(item, "instituicao", {});
+  const L = F.epListaParaExportar(item, ped, "instituicao", "Instituição de condomínio");
+  assert.strictEqual(L.titulo, "Documentos para instituição de condomínio — Galpão Cerqueira César");
+  const nomes = (g) => L.grupos.find((x) => x.titulo.startsWith(g)).itens.map((x) => x.nome);
+  const prop = nomes("Com o proprietário"), cart = nomes("No cartório");
+  assert.ok(prop.some((n) => n.startsWith("Projeto aprovado")));
+  assert.ok(prop.some((n) => n.startsWith("Memorial descritivo aprovado")));
+  assert.ok(prop.some((n) => n.startsWith("Anuência do credor")));          // vem do catálogo
+  assert.ok(cart.some((n) => n.startsWith("Matrícula atualizada")));
+  assert.ok(cart.some((n) => n === "Averbação da construção na matrícula"));
+  const todos = [...prop, ...cart].join(" | ");
+  assert.ok(!/Convenção|Quadros|Memorial descritivo das especificações|Requerimento|Histórico vintenário/.test(todos), todos);
+  const mat = L.grupos.flatMap((g) => g.itens).find((x) => x.nome.startsWith("Matrícula atualizada"));
+  assert.strictEqual(mat.ok, true);
+  const txt = F.epTextoDaLista(L, "10/12/2026");
+  assert.ok(txt.startsWith("Documentos para instituição de condomínio — Galpão Cerqueira César (10/12/2026)"));
+  assert.ok(txt.includes("✓ Matrícula atualizada") && txt.includes("☐ Projeto aprovado") && txt.includes("(se ainda não averbada)"));
+});
+
+teste("nomes por serviço: na instituição vai a convenção definitiva e os quadros assinados pelos proprietários", () => {
+  const inst = [...F.dcDocsDoModelo("instituicao").gerais].map((d) => d.nome).join(" | ");
+  const inc = [...F.dcDocsDoModelo("incorporacao").gerais].map((d) => d.nome).join(" | ");
+  assert.ok(inst.includes("Convenção de condomínio (definitiva)") && !inst.includes("Minuta da convenção"));
+  assert.ok(inc.includes("Minuta da convenção de condomínio"));
+  assert.ok(inst.includes("assinados pelos proprietários") && !inst.includes("pelo incorporador"));
+  assert.ok(inst.includes("Histórico vintenário dos títulos de domínio"));
+  assert.ok(inst.includes("Requerimento de registro da instituição"));
+  assert.ok(!inc.includes("Requerimento de registro da instituição"));
 });
 
 for (const [nome, fn] of testes) {

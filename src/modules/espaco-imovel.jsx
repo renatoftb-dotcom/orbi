@@ -95,7 +95,8 @@ function epFaltam(item) {
   const f = { cliente: [], cartorio: [], escritorio: [] };
   ((item && item.entradas) || []).forEach((e) => {
     if (e.feito || (e.arquivos || []).length) return;
-    const nome = e.obrigatorio === false ? `${e.nome} (se houver)` : e.nome;
+    // o nome que já diz quando vale ("(se ainda não averbada)") não leva o "(se houver)"
+    const nome = e.obrigatorio === false && !/\(se /.test(e.nome || "") ? `${e.nome} (se houver)` : e.nome;
     if (e.fonte === "cartorio") f.cartorio.push(nome); else if (e.quem === "cliente") f.cliente.push(nome); else f.escritorio.push(nome);
   });
   return f;
@@ -296,6 +297,48 @@ function epPassosDeReducao(ehProjeto) {
     : [[2200, 0.75, false], [1800, 0.68, false], [1500, 0.6, false], [1200, 0.55, false]];
 }
 function epTamanho(bytes) { return `${(Number(bytes) / (1024 * 1024)).toFixed(1).replace(".", ",")} MB`; }
+// A lista de documentos para mandar por fora (WhatsApp, e-mail, PDF): tudo
+// o que as peças pedem e alguém tem de providenciar — o proprietário ou o
+// cartório/Prefeitura. O que o escritório produz fica de fora.
+// ped: epPedidoParaPecas · modelo: "instituicao" | "incorporacao"
+function epListaParaExportar(item, ped, modelo, servicoNome) {
+  const it = item || {};
+  const cat = typeof DC_CATALOGO !== "undefined" ? DC_CATALOGO : [];
+  const quemDe = (id) => { const c = cat.find((x) => x.id === id); return c ? c.quem : "cliente"; };
+  const recebidos = new Set();
+  (it.entradas || []).forEach((e) => (e.arquivos || []).forEach((a) => { recebidos.add(epIdDoArquivo(e, a)); recebidos.add(epClassificar(a.nome).modeloId); }));
+  const grupos = { cliente: [], cartorio_orgao: [] };
+  const cobertos = new Set();
+  ((ped && ped.docs) || []).forEach((d) => {
+    d.ids.forEach((id) => cobertos.add(id));
+    const g = quemDe(d.ids[0]) === "cartorio_orgao" ? "cartorio_orgao" : "cliente";
+    grupos[g].push({ nome: d.rotulo, nota: d.opcional || "", para: d.detalhe || d.para || "", ok: !!d.ok });
+  });
+  // o que o catálogo do serviço pede e o quadro "para elaborar" não mostra
+  const doModelo = typeof dcDocsDoModelo === "function" && modelo ? dcDocsDoModelo(modelo) : { gerais: [], porUnidade: [] };
+  [...doModelo.gerais, ...doModelo.porUnidade].forEach((d) => {
+    const q = quemDe(d.modeloId);
+    if (q === "escritorio" || cobertos.has(d.modeloId)) return;
+    cobertos.add(d.modeloId);
+    grupos[q === "cartorio_orgao" ? "cartorio_orgao" : "cliente"].push({ nome: d.nome.replace(/\s*\((se [^)]*)\)\s*$/, ""), nota: d.obrigatorio ? (/\((se [^)]*)\)\s*$/.exec(d.nome) || [])[1] || "" : ((/\((se [^)]*)\)\s*$/.exec(d.nome) || [])[1] || "se houver"), para: "", ok: recebidos.has(d.modeloId) });
+  });
+  const titulo = `Documentos para ${servicoNome ? servicoNome.toLowerCase() : "o serviço"}${it.nome ? " — " + it.nome : ""}`;
+  return { titulo, grupos: [
+    { titulo: "Com o proprietário", itens: grupos.cliente },
+    { titulo: "No cartório de registro de imóveis ou na Prefeitura", itens: grupos.cartorio_orgao },
+  ].filter((g) => g.itens.length) };
+}
+function epTextoDaLista(lista, dataBR) {
+  const L = lista || { titulo: "", grupos: [] };
+  const linhas = [L.titulo + (dataBR ? ` (${dataBR})` : ""), ""];
+  L.grupos.forEach((g) => {
+    linhas.push(g.titulo + ":");
+    g.itens.forEach((i) => linhas.push(`${i.ok ? "✓" : "☐"} ${i.nome}${i.nota ? ` (${i.nota})` : ""}${i.para ? ` — ${i.para}` : ""}`));
+    linhas.push("");
+  });
+  if (L.grupos.some((g) => g.itens.some((i) => i.ok))) linhas.push("✓ = já recebido");
+  return linhas.join("\n").trim();
+}
 // ── Espaço: fim da parte pura ──────────────────────────────────
 
 async function epCanvasEmJpeg(cv, qualidade, colorido) {
@@ -836,6 +879,57 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
     if (!(await confirmar(`Excluir a pasta ${it.nome}?`, "Saem os documentos, os arquivos, a leitura e a conversa desta pasta.", "Excluir"))) return;
     try { await agir({ acao: "removerItem", itemId: it.id }); delete convRef.current[it.id]; setSel(null); setVerDocs(false); } catch (x) { setErro((x && x.message) || "Não consegui excluir."); }
   };
+  // a lista de documentos para mandar por fora: copiar o texto ou baixar em PDF
+  const [exportado, setExportado] = useState("");
+  const listaDe = (it) => { const ped = pedidoDa(it.id); return epListaParaExportar(it, ped, ped && ped.modelo, ped && ped.servico); };
+  const hojeBR = () => new Date().toLocaleDateString("pt-BR");
+  const copiarLista = async (it) => {
+    const txt = epTextoDaLista(listaDe(it), hojeBR());
+    try { await navigator.clipboard.writeText(txt); }
+    catch (e) {
+      const ta = document.createElement("textarea"); ta.value = txt; ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select(); try { document.execCommand("copy"); } catch (x) { /* sem cópia */ } ta.remove();
+    }
+    setExportado("copiado"); setTimeout(() => setExportado(""), 2500);
+  };
+  const baixarListaPdf = async (it) => {
+    try {
+      setExportado("gerando");
+      const JsPDF = await carregarJsPDF();
+      const L = listaDe(it);
+      const pdf = new JsPDF({ unit: "mm", format: "a4" });
+      const M = 18, larg = 210 - 2 * M, fim = 297 - 18;
+      let y = M;
+      const pagina = (h) => { if (y + h > fim) { pdf.addPage(); y = M; } };
+      const esc = (escritorio && escritorio.nome) || "";
+      if (esc) { pdf.setFont("helvetica", "normal"); pdf.setFontSize(9); pdf.setTextColor(107, 114, 128); pdf.text(esc, M, y); y += 6; }
+      pdf.setFont("helvetica", "bold"); pdf.setFontSize(14); pdf.setTextColor(17, 24, 39);
+      pdf.splitTextToSize(L.titulo, larg).forEach((l) => { pdf.text(l, M, y); y += 6.5; });
+      pdf.setFont("helvetica", "normal"); pdf.setFontSize(9); pdf.setTextColor(107, 114, 128); pdf.text(hojeBR(), M, y); y += 8;
+      L.grupos.forEach((g) => {
+        pagina(14);
+        pdf.setFont("helvetica", "bold"); pdf.setFontSize(11); pdf.setTextColor(17, 24, 39); pdf.text(g.titulo, M, y); y += 6;
+        g.itens.forEach((i) => {
+          pdf.setFont("helvetica", "normal"); pdf.setFontSize(10.5);
+          const nome = pdf.splitTextToSize(i.nome + (i.nota ? ` (${i.nota})` : ""), larg - 7);
+          pdf.setFontSize(9); const para = i.para ? pdf.splitTextToSize(i.para, larg - 7) : [];
+          pagina(nome.length * 5 + para.length * 4.2 + 3);
+          pdf.setDrawColor(156, 163, 175); pdf.setLineWidth(0.3); pdf.rect(M, y - 3.2, 3.6, 3.6);
+          if (i.ok) { pdf.setDrawColor(4, 120, 87); pdf.setLineWidth(0.6); pdf.line(M + 0.7, y - 1.4, M + 1.6, y - 0.2); pdf.line(M + 1.6, y - 0.2, M + 3.2, y - 2.8); }
+          pdf.setFontSize(10.5); pdf.setTextColor(17, 24, 39); nome.forEach((l) => { pdf.text(l, M + 7, y); y += 5; });
+          if (para.length) { pdf.setFontSize(9); pdf.setTextColor(107, 114, 128); para.forEach((l) => { pdf.text(l, M + 7, y - 0.6); y += 4.2; }); }
+          y += 2;
+        });
+        y += 3;
+      });
+      if (L.grupos.some((g) => g.itens.some((i) => i.ok))) { pagina(6); pdf.setFontSize(9); pdf.setTextColor(107, 114, 128); pdf.text("Marcados: já recebidos pelo escritório.", M, y); }
+      // baixa pelo próprio link (o save do jsPDF perde o nome em alguns navegadores)
+      const url = URL.createObjectURL(pdf.output("blob"));
+      const a = document.createElement("a"); a.href = url; a.download = `Documentos - ${String(it.nome || "imovel").replace(/[\\/:*?"<>|]/g, " ")}.pdf`;
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+      setExportado("");
+    } catch (e) { setExportado(""); setErro((e && e.message) || "Não consegui gerar o PDF."); }
+  };
   const trocarServico = async (it, sid) => {
     const s = sid && typeof dcServico === "function" ? dcServico(sid) : null;
     try { await agir({ acao: "servicoDoItem", itemId: it.id, servico: s ? s.id : "", nome: s ? s.nome : "" }); }
@@ -913,7 +1007,7 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
           <div key={e.id} data-vk-espaco-doc={e.modeloId || e.id} style={{ padding: "7px 0", borderTop: "1px solid #f1f2f4", fontSize: 12.5 }}>
             <div style={{ display: "flex", gap: 8, alignItems: "baseline" }}>
               <span style={{ color: ok ? "#047857" : "#9ca3af", fontWeight: 700, width: 14, flexShrink: 0 }}>{ok ? "✓" : "○"}</span>
-              <span style={{ color: "#111827", minWidth: 0, flex: 1, overflowWrap: "anywhere" }}>{e.nome}{e.obrigatorio === false ? <span style={{ color: "#9ca3af" }}> (se houver)</span> : null}</span>
+              <span style={{ color: "#111827", minWidth: 0, flex: 1, overflowWrap: "anywhere" }}>{e.nome}{e.obrigatorio === false && !/\(se /.test(e.nome || "") ? <span style={{ color: "#9ca3af" }}> (se houver)</span> : null}</span>
               {!ok && <span style={{ fontSize: 11, color: "#6b7280", whiteSpace: "nowrap" }}>{e.fonte === "cartorio" ? "cartório" : e.quem === "cliente" ? "cliente" : "escritório"}</span>}
             </div>
             {e.arquivos.map((a) => (
@@ -925,7 +1019,6 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
           </div>
         );
       })}
-      {pode && <div style={{ padding: "8px 0", borderTop: "1px solid #f1f2f4" }}><button type="button" data-vk-espaco-excluir="1" style={{ ...btnLink, color: "#b91c1c", padding: 0 }} onClick={() => excluirPasta(it)}>Excluir esta pasta</button></div>}
     </div>
   );
 
@@ -1023,6 +1116,7 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
                 <div style={{ display: "flex", gap: 6, alignItems: "baseline", flexWrap: "wrap" }}>
                   <span data-vk-espaco-titulo="1" style={{ fontSize: 15.5, fontWeight: 700, color: "#111827", overflowWrap: "anywhere" }}>{aberta.nome}</span>
                   {pode && <button type="button" style={{ ...btnLink, fontSize: 12 }} onClick={() => setRenomeando({ id: aberta.id, nome: aberta.nome })}>renomear</button>}
+                  {pode && <button type="button" data-vk-espaco-excluir="1" disabled={ocupadaAberta} style={{ ...btnLink, fontSize: 12, color: "#b91c1c" }} onClick={() => excluirPasta(aberta)}>excluir</button>}
                 </div>
               )}
               <div data-vk-espaco-resumo="1" style={{ fontSize: 12, color: "#4b5563", marginTop: 3, display: "flex", gap: 6, flexWrap: "wrap" }}>
@@ -1052,6 +1146,15 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
                   <span style={{ fontSize: 13, fontWeight: 700, color: "#111827" }}>Documentação</span>
                   <span style={{ fontSize: 12, color: pedDoc && completo ? "#047857" : "#6b7280", whiteSpace: "nowrap" }}>{pedDoc ? `${nOk} de ${pedDoc.docs.length} documentos` : `${res.arquivos} ${res.arquivos === 1 ? "arquivo" : "arquivos"}`} {fechado ? "▸" : "▾"}</span>
                 </button>
+                {pedDoc && (
+                  <div data-vk-espaco-exportar="1" style={{ display: "flex", gap: 4, alignItems: "center", flexWrap: "wrap", marginTop: 4, fontSize: 12, color: "#6b7280" }}>
+                    <span>Exportar a lista:</span>
+                    <button type="button" data-vk-espaco-copiar-lista="1" style={{ ...btnLink, fontSize: 12 }} onClick={() => copiarLista(aberta)}>copiar o texto</button>
+                    <span>·</span>
+                    <button type="button" data-vk-espaco-pdf-lista="1" disabled={exportado === "gerando"} style={{ ...btnLink, fontSize: 12 }} onClick={() => baixarListaPdf(aberta)}>{exportado === "gerando" ? "gerando…" : "baixar PDF"}</button>
+                    {exportado === "copiado" && <span style={{ color: "#047857", fontWeight: 600 }}>copiado — é só colar no WhatsApp ou no e-mail</span>}
+                  </div>
+                )}
                 {!fechado && (
                   <div style={{ display: "grid", gap: 2, marginTop: 6 }}>
                     {pedDoc && (

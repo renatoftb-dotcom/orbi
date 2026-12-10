@@ -53,7 +53,7 @@ const DC_CATALOGO = [
     obs: "Art. 32 'a'. O RI pode exigir o traslado da escritura mesmo com o registro já lançado na matrícula. Pedir sempre, com livro e folhas." },
   { id: "historico_vintenario", nome: "Histórico vintenário dos títulos de domínio", tipos: ["incorporacao","instituicao"], nivel: "geral", quem: "escritorio", obrigatorio: true, validadeDias: null,
     obs: "Art. 32 'b'. Elaborado a partir da certidão de filiação vintenária; deve cobrir no mínimo 20 anos e citar o título de aquisição atual. Fechar com parágrafo declarando a conferência ato a ato e a inexistência de ato posterior." },
-  { id: "certidao_filiacao_vintenaria", nome: "Certidão de filiação vintenária do RI", tipos: ["incorporacao","instituicao"], nivel: "geral", quem: "cartorio_orgao", obrigatorio: true, validadeDias: 30,
+  { id: "certidao_filiacao_vintenaria", nome: "Certidão de filiação vintenária do RI", nomePorModelo: { instituicao: "Certidão de filiação vintenária do RI (se a matrícula atual tiver menos de 20 anos)" }, tipos: ["incorporacao","instituicao"], nivel: "geral", quem: "cartorio_orgao", obrigatorio: true, validadeDias: 30,
     obs: "Base do histórico vintenário. É a fonte, não a peça; guardar junto para conferência do registrador." },
   { id: "cnd_tributos_federais", nome: "Certidão negativa de tributos federais (RFB/PGFN)", tipos: ["incorporacao"], nivel: "geral", quem: "cliente", obrigatorio: true, validadeDias: 180,
     obs: "Art. 32 'b'. Em nome do incorporador, na razão social ATUAL. Certidão em denominação anterior é devolvida pelo RI." },
@@ -77,7 +77,7 @@ const DC_CATALOGO = [
     obs: "Art. 32 'c'. Original, cópia autenticada ou arquivo com assinatura digital. É a fonte de verdade para áreas, composição dos cômodos, vagas e confrontações. Conferir CAU/CREA e CNPJ do carimbo." },
   { id: "alvara_construcao", nome: "Alvará de construção", tipos: ["incorporacao","instituicao"], nivel: "geral", quem: "cliente", obrigatorio: true, validadeDias: null,
     obs: "Número e data de deferimento. A área coberta do Quadro I tem de ser idêntica à área licenciada." },
-  { id: "quadros_nbr_12721", nome: "Quadros da ABNT NBR 12721, assinados pelo incorporador e pelo responsável técnico", tipos: ["incorporacao","instituicao"], nivel: "geral", quem: "escritorio", obrigatorio: true, validadeDias: null,
+  { id: "quadros_nbr_12721", nome: "Quadros da ABNT NBR 12721, assinados pelo incorporador e pelo responsável técnico", nomePorModelo: { instituicao: "Quadros de áreas da ABNT NBR 12721 (Quadros II e IV-B), assinados pelos proprietários e pelo responsável técnico" }, tipos: ["incorporacao","instituicao"], nivel: "geral", quem: "escritorio", obrigatorio: true, validadeDias: null,
     obs: "Art. 32 'e' e 'h'. Na incorporação, o conjunto completo (Informações Preliminares e Quadros I a VIII). Na instituição, o quadro de áreas (Quadro II e Quadro IV-B), sem avaliação de custo. Sem as assinaturas digitais de ambos a qualificação fica prejudicada e o título volta." },
   { id: "art_rrt", nome: "ART ou RRT do responsável técnico pelos cálculos e memoriais", tipos: ["incorporacao","instituicao"], nivel: "geral", quem: "cliente", obrigatorio: true, validadeDias: null,
     obs: "Conferir número, CAU/CREA, CEP e logradouro da obra contra o carimbo do projeto e contra o SICCAU. Divergências entre RRT, carimbo e planilha são exigência certa." },
@@ -89,7 +89,9 @@ const DC_CATALOGO = [
     obs: "Uma peça por unidade, com dados de área, fração ideal, composição e confrontações. Falta de uma só unidade já gerou devolução." },
   { id: "discriminacao_fracoes_ideais", nome: "Discriminação das frações ideais do terreno por unidade", tipos: ["incorporacao","instituicao"], nivel: "geral", quem: "escritorio", obrigatorio: true, validadeDias: null,
     obs: "Art. 32 'i' e art. 1.332, II, do Código Civil. Sai do Quadro II (coluna 31) e tem de bater com o memorial e a convenção." },
-  { id: "minuta_convencao", nome: "Minuta da convenção de condomínio", tipos: ["incorporacao","instituicao"], nivel: "geral", quem: "escritorio", obrigatorio: true, validadeDias: null,
+  // na incorporação vai a minuta (art. 32 'j'); na instituição, a convenção
+  // definitiva, que se registra assinada por 2/3 das frações (art. 1.333 do CC)
+  { id: "minuta_convencao", nome: "Minuta da convenção de condomínio", nomePorModelo: { instituicao: "Convenção de condomínio (definitiva), assinada pelos titulares de no mínimo 2/3 das frações ideais" }, tipos: ["incorporacao","instituicao"], nivel: "geral", quem: "escritorio", obrigatorio: true, validadeDias: null,
     obs: "Art. 32 'j' e arts. 1.333 e 1.334 do Código Civil. Na instituição, assinada por titulares de no mínimo 2/3 das frações ideais. Vagas em área comum não podem ser declaradas alienáveis em separado." },
   { id: "declaracao_vagas", nome: "Declaração sobre o número de veículos e as vagas de garagem", tipos: ["incorporacao"], nivel: "geral", quem: "escritorio", obrigatorio: true, validadeDias: null,
     obs: "Art. 32 'k'. Localização, identificação, dimensões, tipo, forma de utilização e quantidade total." },
@@ -107,6 +109,10 @@ const DC_CATALOGO = [
     obs: "Arts. 31-A e 31-B da Lei 4.591/64, incluídos pela Lei 10.931/2004. Opcional, mas se a proposta prevê afetação a averbação é feita junto com o registro." },
   { id: "ata_comissao_representantes", nome: "Ata de constituição da comissão de representantes", tipos: ["incorporacao"], nivel: "geral", quem: "escritorio", obrigatorio: false, validadeDias: null,
     obs: "Art. 50. Sem adquirentes, não afirmar que 'todos os adquirentes se reuniram': declarar a constituição provisória pelo incorporador, com substituição automática na primeira venda. Confirmar com o registrador se aceita a forma provisória." },
+  { id: "requerimento_averbacao_construcao", nome: "Requerimento de averbação da construção (se ainda não averbada)", tipos: ["instituicao"], nivel: "geral", quem: "escritorio", obrigatorio: false, validadeDias: null,
+    obs: "Art. 167, II, 4, da Lei 6.015/73. Acompanha o habite-se, a CND de obra e a ART/RRT; a averbação antecede a instituição." },
+  { id: "requerimento_registro_instituicao", nome: "Requerimento de registro da instituição e especificação do condomínio", tipos: ["instituicao"], nivel: "geral", quem: "escritorio", obrigatorio: true, validadeDias: null,
+    obs: "Pede o registro da instituição (art. 167, I, 17, da Lei 6.015/73), o registro da convenção no Livro 3 e, se pedido, a abertura das matrículas das unidades." },
   { id: "instrumento_instituicao", nome: "Instrumento de instituição e especificação de condomínio", tipos: ["instituicao"], nivel: "geral", quem: "escritorio", obrigatorio: true, validadeDias: null,
     obs: "Art. 1.332 do Código Civil e art. 7º da Lei 4.591/64. Escritura pública ou instrumento particular com firma reconhecida, assinado por todos os proprietários. Deve conter a individualização das unidades e partes comuns, a fração ideal de cada uma e a destinação. Confirmar a forma aceita pelo RI antes de redigir." },
   { id: "memorial_descritivo_prefeitura", nome: "Memorial descritivo aprovado na Prefeitura", tipos: ["instituicao"], nivel: "geral", quem: "cliente", obrigatorio: false, validadeDias: null,
@@ -117,7 +123,7 @@ const DC_CATALOGO = [
     obs: "Art. 47 da Lei 8.212/91. Costuma ser o item mais demorado: sem CNO aberto e aferido, leva semanas. Pedir no início." },
   { id: "avcb", nome: "AVCB do Corpo de Bombeiros", tipos: ["instituicao"], nivel: "geral", quem: "cliente", obrigatorio: false, validadeDias: null,
     obs: "Exigível quando a Prefeitura condiciona o habite-se a ele. Para galpões, praticamente sempre." },
-  { id: "averbacao_construcao", nome: "Averbação da construção na matrícula", tipos: ["instituicao"], nivel: "geral", quem: "cartorio_orgao", obrigatorio: true, validadeDias: null,
+  { id: "averbacao_construcao", nome: "Averbação da construção na matrícula (se ainda não averbada)", tipos: ["instituicao"], nivel: "geral", quem: "cartorio_orgao", obrigatorio: true, validadeDias: null,
     obs: "Art. 167, II, nº 4, da Lei 6.015/73. Tem de estar lançada antes do registro da instituição. Se a matrícula não a trouxer, é a primeira etapa do serviço." },
   { id: "anuencia_credor", nome: "Anuência do credor hipotecário ou fiduciário", tipos: ["incorporacao","instituicao"], nivel: "geral", quem: "cliente", obrigatorio: false, validadeDias: null,
     obs: "Exigida quando a matrícula registra hipoteca, alienação fiduciária ou penhora: o gravame se sub-roga nas unidades." },
@@ -332,7 +338,7 @@ function dcDocsDoModelo(modeloId) {
   const ordem = { cliente: 0, cartorio_orgao: 1, escritorio: 2 };
   const docs = DC_CATALOGO.filter((d) => d.tipos.includes(modeloId))
     .map((d, i) => ({ d, i })).sort((x, y) => (ordem[x.d.quem] - ordem[y.d.quem]) || (x.i - y.i)).map(({ d }) => ({
-      modeloId: d.id, nome: d.nome, nivel: d.nivel, quem: d.quem === "cliente" ? "cliente" : "escritorio",
+      modeloId: d.id, nome: (d.nomePorModelo && d.nomePorModelo[modeloId]) || d.nome, nivel: d.nivel, quem: d.quem === "cliente" ? "cliente" : "escritorio",
       fonte: d.quem === "cartorio_orgao" ? "cartorio" : "", obrigatorio: d.obrigatorio !== false, validadeDias: d.validadeDias || 0, obs: d.obs || "" }));
   return { gerais: docs.filter((d) => d.nivel !== "unidade"), porUnidade: docs.filter((d) => d.nivel === "unidade") };
 }
