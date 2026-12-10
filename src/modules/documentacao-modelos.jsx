@@ -123,14 +123,19 @@ const DC_CATALOGO = [
     obs: "Art. 47 da Lei 8.212/91. Costuma ser o item mais demorado: sem CNO aberto e aferido, leva semanas. Pedir no início." },
   { id: "avcb", nome: "AVCB do Corpo de Bombeiros", tipos: ["instituicao"], nivel: "geral", quem: "cliente", obrigatorio: false, validadeDias: null,
     obs: "Exigível quando a Prefeitura condiciona o habite-se a ele. Para galpões, praticamente sempre." },
-  { id: "averbacao_construcao", nome: "Averbação da construção na matrícula (se ainda não averbada)", tipos: ["instituicao"], nivel: "geral", quem: "cartorio_orgao", obrigatorio: true, validadeDias: null,
-    obs: "Art. 167, II, nº 4, da Lei 6.015/73. Tem de estar lançada antes do registro da instituição. Se a matrícula não a trouxer, é a primeira etapa do serviço." },
+  // averbação da construção: não é documento a pedir — a matrícula atualizada mostra se já está averbada;
+  // se não estiver, o escritório faz o requerimento de averbação (acima)
   { id: "anuencia_credor", nome: "Anuência do credor hipotecário ou fiduciário", tipos: ["incorporacao","instituicao"], nivel: "geral", quem: "cliente", obrigatorio: false, validadeDias: null,
     obs: "Exigida quando a matrícula registra hipoteca, alienação fiduciária ou penhora: o gravame se sub-roga nas unidades." },
   { id: "certidao_valor_venal", nome: "Certidão de valor venal do imóvel", tipos: ["incorporacao","instituicao"], nivel: "geral", quem: "cliente", obrigatorio: true, validadeDias: 180,
     obs: "Base dos emolumentos. Conferir o endereço: a certidão municipal já veio com logradouro diferente do da matrícula." },
   { id: "certidao_iptu", nome: "Certidão negativa de débitos de IPTU", tipos: ["incorporacao","instituicao"], nivel: "geral", quem: "cliente", obrigatorio: true, validadeDias: 180,
     obs: "Mesmo cuidado com o endereço." },
+  // lote de loteamento: as restrições convencionais (uso, recuos, proibição de galpão/indústria…)
+  // ficam no registro do loteamento, na matrícula de origem; a matrícula do lote só remete a elas
+  { id: "matricula_mae_loteamento", nome: "Matrícula-mãe do loteamento, com as restrições (se o imóvel for lote de loteamento)", para: "certidão de inteiro teor no Registro de Imóveis, com o registro do loteamento e as restrições de uso — confirma se o uso pretendido (galpão, comércio) é permitido",
+    tipos: ["incorporacao","instituicao"], nivel: "geral", quem: "cartorio_orgao", obrigatorio: false, validadeDias: 30,
+    obs: "Lei 6.766/79, arts. 18 e 26: as restrições urbanísticas convencionais do loteamento ficam no registro dele e obrigam todos os lotes, além do zoneamento municipal. A matrícula do lote costuma só remeter ao registro do loteamento (\"conforme restrições do R.x da matrícula nº…\"): pedir a certidão dessa matrícula de origem e conferir se admite o uso pretendido." },
   { id: "certidao_denominacao", nome: "Certidão de inexistência de denominação do condomínio", tipos: ["instituicao"], nivel: "geral", quem: "cartorio_orgao", obrigatorio: false, validadeDias: 30,
     obs: "Exigida pelos Registros de Imóveis do Paraná: nenhum condomínio da comarca com o mesmo nome." },
   { id: "cadastro_imobiliario", nome: "Boletim de cadastro imobiliário (BCI)", tipos: ["instituicao"], nivel: "geral", quem: "cliente", obrigatorio: false, validadeDias: 180,
@@ -338,7 +343,7 @@ function dcDocsDoModelo(modeloId) {
   const ordem = { cliente: 0, cartorio_orgao: 1, escritorio: 2 };
   const docs = DC_CATALOGO.filter((d) => d.tipos.includes(modeloId))
     .map((d, i) => ({ d, i })).sort((x, y) => (ordem[x.d.quem] - ordem[y.d.quem]) || (x.i - y.i)).map(({ d }) => ({
-      modeloId: d.id, nome: (d.nomePorModelo && d.nomePorModelo[modeloId]) || d.nome, nivel: d.nivel, quem: d.quem === "cliente" ? "cliente" : "escritorio",
+      modeloId: d.id, nome: (d.nomePorModelo && d.nomePorModelo[modeloId]) || d.nome, para: d.para || "", nivel: d.nivel, quem: d.quem === "cliente" ? "cliente" : "escritorio",
       fonte: d.quem === "cartorio_orgao" ? "cartorio" : "", obrigatorio: (d.obrigatorioPorModelo && modeloId in d.obrigatorioPorModelo ? d.obrigatorioPorModelo[modeloId] : d.obrigatorio) !== false, validadeDias: d.validadeDias || 0, obs: d.obs || "" }));
   return { gerais: docs.filter((d) => d.nivel !== "unidade"), porUnidade: docs.filter((d) => d.nivel === "unidade") };
 }

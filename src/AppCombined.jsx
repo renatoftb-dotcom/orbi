@@ -79658,14 +79658,19 @@ const DC_CATALOGO = [
     obs: "Art. 47 da Lei 8.212/91. Costuma ser o item mais demorado: sem CNO aberto e aferido, leva semanas. Pedir no início." },
   { id: "avcb", nome: "AVCB do Corpo de Bombeiros", tipos: ["instituicao"], nivel: "geral", quem: "cliente", obrigatorio: false, validadeDias: null,
     obs: "Exigível quando a Prefeitura condiciona o habite-se a ele. Para galpões, praticamente sempre." },
-  { id: "averbacao_construcao", nome: "Averbação da construção na matrícula (se ainda não averbada)", tipos: ["instituicao"], nivel: "geral", quem: "cartorio_orgao", obrigatorio: true, validadeDias: null,
-    obs: "Art. 167, II, nº 4, da Lei 6.015/73. Tem de estar lançada antes do registro da instituição. Se a matrícula não a trouxer, é a primeira etapa do serviço." },
+  // averbação da construção: não é documento a pedir — a matrícula atualizada mostra se já está averbada;
+  // se não estiver, o escritório faz o requerimento de averbação (acima)
   { id: "anuencia_credor", nome: "Anuência do credor hipotecário ou fiduciário", tipos: ["incorporacao","instituicao"], nivel: "geral", quem: "cliente", obrigatorio: false, validadeDias: null,
     obs: "Exigida quando a matrícula registra hipoteca, alienação fiduciária ou penhora: o gravame se sub-roga nas unidades." },
   { id: "certidao_valor_venal", nome: "Certidão de valor venal do imóvel", tipos: ["incorporacao","instituicao"], nivel: "geral", quem: "cliente", obrigatorio: true, validadeDias: 180,
     obs: "Base dos emolumentos. Conferir o endereço: a certidão municipal já veio com logradouro diferente do da matrícula." },
   { id: "certidao_iptu", nome: "Certidão negativa de débitos de IPTU", tipos: ["incorporacao","instituicao"], nivel: "geral", quem: "cliente", obrigatorio: true, validadeDias: 180,
     obs: "Mesmo cuidado com o endereço." },
+  // lote de loteamento: as restrições convencionais (uso, recuos, proibição de galpão/indústria…)
+  // ficam no registro do loteamento, na matrícula de origem; a matrícula do lote só remete a elas
+  { id: "matricula_mae_loteamento", nome: "Matrícula-mãe do loteamento, com as restrições (se o imóvel for lote de loteamento)", para: "certidão de inteiro teor no Registro de Imóveis, com o registro do loteamento e as restrições de uso — confirma se o uso pretendido (galpão, comércio) é permitido",
+    tipos: ["incorporacao","instituicao"], nivel: "geral", quem: "cartorio_orgao", obrigatorio: false, validadeDias: 30,
+    obs: "Lei 6.766/79, arts. 18 e 26: as restrições urbanísticas convencionais do loteamento ficam no registro dele e obrigam todos os lotes, além do zoneamento municipal. A matrícula do lote costuma só remeter ao registro do loteamento (\"conforme restrições do R.x da matrícula nº…\"): pedir a certidão dessa matrícula de origem e conferir se admite o uso pretendido." },
   { id: "certidao_denominacao", nome: "Certidão de inexistência de denominação do condomínio", tipos: ["instituicao"], nivel: "geral", quem: "cartorio_orgao", obrigatorio: false, validadeDias: 30,
     obs: "Exigida pelos Registros de Imóveis do Paraná: nenhum condomínio da comarca com o mesmo nome." },
   { id: "cadastro_imobiliario", nome: "Boletim de cadastro imobiliário (BCI)", tipos: ["instituicao"], nivel: "geral", quem: "cliente", obrigatorio: false, validadeDias: 180,
@@ -79873,7 +79878,7 @@ function dcDocsDoModelo(modeloId) {
   const ordem = { cliente: 0, cartorio_orgao: 1, escritorio: 2 };
   const docs = DC_CATALOGO.filter((d) => d.tipos.includes(modeloId))
     .map((d, i) => ({ d, i })).sort((x, y) => (ordem[x.d.quem] - ordem[y.d.quem]) || (x.i - y.i)).map(({ d }) => ({
-      modeloId: d.id, nome: (d.nomePorModelo && d.nomePorModelo[modeloId]) || d.nome, nivel: d.nivel, quem: d.quem === "cliente" ? "cliente" : "escritorio",
+      modeloId: d.id, nome: (d.nomePorModelo && d.nomePorModelo[modeloId]) || d.nome, para: d.para || "", nivel: d.nivel, quem: d.quem === "cliente" ? "cliente" : "escritorio",
       fonte: d.quem === "cartorio_orgao" ? "cartorio" : "", obrigatorio: (d.obrigatorioPorModelo && modeloId in d.obrigatorioPorModelo ? d.obrigatorioPorModelo[modeloId] : d.obrigatorio) !== false, validadeDias: d.validadeDias || 0, obs: d.obs || "" }));
   return { gerais: docs.filter((d) => d.nivel !== "unidade"), porUnidade: docs.filter((d) => d.nivel === "unidade") };
 }
@@ -83861,6 +83866,7 @@ const EP_TIPOS = [
   { re: /\bbci\b|cadastro imobiliario|boletim de cadastro/, id: "cadastro_imobiliario", curto: "Cadastro imobiliário" },
   { re: /licenca ambiental|cetesb|sedest|\biat\b/, id: "licenca_ambiental", curto: "Licença ambiental" },
   { re: /alvar/, id: "alvara_construcao", curto: "Alvará" },
+  { re: /loteamento|matricula.?(mae|de origem)/, id: "matricula_mae_loteamento", curto: "Matrícula-mãe do loteamento" },
   { re: /matric/, id: "matricula_atualizada", curto: "Matrícula" },
   { re: /vintenari|filiacao/, id: "certidao_filiacao_vintenaria", curto: "Certidão vintenária" },
   { re: /escritura|traslado/, id: "titulo_aquisitivo", curto: "Escritura" },
@@ -83991,7 +83997,7 @@ const EP_PEDIDO_DOCS = [
   { chave: "procuracao", ids: ["procuracao"], rotulo: "Procuração", para: "quando alguém assina por procuração", opcional: "se houver" },
 ];
 // [campo(s), texto, "cliente" quando é o proprietário quem define — vai na lista exportada]
-const EP_NOME_USO = [["nome_empreendimento", "destinacao_empreendimento"], "Nome do condomínio e especificação de uso: destinação (residencial, comercial, misto…) e os usos permitidos nas unidades", "cliente"];
+const EP_NOME_USO = [["nome_empreendimento", "destinacao_usos"], "Nome do condomínio e especificação de uso: destinação (residencial, comercial, misto…) e os usos permitidos nas unidades", "cliente"];
 const EP_PERGUNTAS = {
   incorporacao: [
     EP_NOME_USO,
@@ -84002,7 +84008,8 @@ const EP_PERGUNTAS = {
     ["projeto_padrao_nbr", "Projeto-padrão da NBR 12721 adotado?"],
     ["cub_valor", "CUB do mês: sindicato, mês de referência e valor por m²?"],
   ],
-  instituicao: [EP_NOME_USO, ["forma_instrumento", "O instrumento será por escritura pública ou instrumento particular?", "cliente"]],
+  // a forma do instrumento o escritório decide (fica nos dados das peças, não vai para o cliente)
+  instituicao: [EP_NOME_USO, ["forma_instrumento", "O instrumento será por escritura pública ou instrumento particular?"]],
 };
 // os nomes dos documentos extras na leitura (a IA pede de novo por esse nome)
 const EP_NOME_LEITURA = { art_rrt: "RRT", docs_titular_pj: "TITULAR", docs_titular_pf: "PESSOA", procuracao: "PROCURACAO", habite_se: "HABITESE",
@@ -84031,7 +84038,10 @@ function epPedidoParaPecas(item, modelo, conj) {
   });
   const perguntas = (EP_PERGUNTAS[modelo] || []).map(([campos, texto, quem]) => {
     const l = Array.isArray(campos) ? campos : [campos];
-    return { campo: l[0], campos: l, texto, cliente: quem === "cliente", ok: l.every((k) => epTem(valor(k))) };
+    // o que o proprietário define só conta quando foi confirmado (digitado ou dito na conversa):
+    // sugestão do VICKE (pelo título da pasta, lida do projeto) não marca
+    const confirmado = (k) => (C[k] && typeof C[k] === "object" && "valor" in C[k] ? (!C[k].fonte || C[k].fonte === "voce") && epTem(C[k].valor) : epTem(C[k]));
+    return { campo: l[0], campos: l, texto, cliente: quem === "cliente", ok: l.every((k) => (quem === "cliente" ? confirmado(k) : epTem(valor(k)))) };
   });
   return { docs, perguntas, faltamDocs: docs.filter((d) => !d.ok && !d.opcional && !d.suprido), avisos: docs.filter((d) => d.suprido), faltamPerguntas: perguntas.filter((p) => !p.ok) };
 }
@@ -84168,7 +84178,7 @@ function epListaParaExportar(item, ped, modelo, servicoNome) {
     const q = quemDe(d.modeloId);
     if (q === "escritorio" || cobertos.has(d.modeloId)) return;
     cobertos.add(d.modeloId);
-    grupos[q === "cartorio_orgao" ? "cartorio_orgao" : "cliente"].push({ nome: d.nome.replace(/\s*\((se [^)]*)\)\s*$/, ""), nota: d.obrigatorio ? (/\((se [^)]*)\)\s*$/.exec(d.nome) || [])[1] || "" : ((/\((se [^)]*)\)\s*$/.exec(d.nome) || [])[1] || "se houver"), para: "", ok: recebidos.has(d.modeloId) });
+    grupos[q === "cartorio_orgao" ? "cartorio_orgao" : "cliente"].push({ nome: d.nome.replace(/\s*\((se [^)]*)\)\s*$/, ""), nota: d.obrigatorio ? (/\((se [^)]*)\)\s*$/.exec(d.nome) || [])[1] || "" : ((/\((se [^)]*)\)\s*$/.exec(d.nome) || [])[1] || "se houver"), para: d.para || "", ok: recebidos.has(d.modeloId) });
   });
   // o que o proprietário define (nome e uso do condomínio, forma do instrumento…)
   const infos = ((ped && ped.perguntas) || []).filter((p) => p.cliente).map((p) => ({ nome: p.texto, nota: "", para: "", ok: !!p.ok }));

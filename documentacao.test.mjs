@@ -199,7 +199,7 @@ teste("modelo sugerido pelo serviço fechado; documentos do modelo", () => {
   assert.deepStrictEqual([mat.quem, mat.fonte, mat.validadeDias], ["escritorio", "cartorio", 30]);
   assert.ok(!inst.gerais.some((d) => d.modeloId === "memorial_incorporacao"));
   const inc = M.dcDocsDoModelo("incorporacao");
-  assert.strictEqual(inc.gerais.length + inc.porUnidade.length, 36);   // sem o atestado de idoneidade (art. 32 'o', revogado)
+  assert.strictEqual(inc.gerais.length + inc.porUnidade.length, 37);   // sem o atestado de idoneidade (art. 32 'o', revogado)
 });
 
 teste("validade da certidão: vence em, vencendo, vencida", () => {

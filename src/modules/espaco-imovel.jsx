@@ -19,6 +19,7 @@ const EP_TIPOS = [
   { re: /\bbci\b|cadastro imobiliario|boletim de cadastro/, id: "cadastro_imobiliario", curto: "Cadastro imobiliário" },
   { re: /licenca ambiental|cetesb|sedest|\biat\b/, id: "licenca_ambiental", curto: "Licença ambiental" },
   { re: /alvar/, id: "alvara_construcao", curto: "Alvará" },
+  { re: /loteamento|matricula.?(mae|de origem)/, id: "matricula_mae_loteamento", curto: "Matrícula-mãe do loteamento" },
   { re: /matric/, id: "matricula_atualizada", curto: "Matrícula" },
   { re: /vintenari|filiacao/, id: "certidao_filiacao_vintenaria", curto: "Certidão vintenária" },
   { re: /escritura|traslado/, id: "titulo_aquisitivo", curto: "Escritura" },
@@ -149,7 +150,7 @@ const EP_PEDIDO_DOCS = [
   { chave: "procuracao", ids: ["procuracao"], rotulo: "Procuração", para: "quando alguém assina por procuração", opcional: "se houver" },
 ];
 // [campo(s), texto, "cliente" quando é o proprietário quem define — vai na lista exportada]
-const EP_NOME_USO = [["nome_empreendimento", "destinacao_empreendimento"], "Nome do condomínio e especificação de uso: destinação (residencial, comercial, misto…) e os usos permitidos nas unidades", "cliente"];
+const EP_NOME_USO = [["nome_empreendimento", "destinacao_usos"], "Nome do condomínio e especificação de uso: destinação (residencial, comercial, misto…) e os usos permitidos nas unidades", "cliente"];
 const EP_PERGUNTAS = {
   incorporacao: [
     EP_NOME_USO,
@@ -160,7 +161,8 @@ const EP_PERGUNTAS = {
     ["projeto_padrao_nbr", "Projeto-padrão da NBR 12721 adotado?"],
     ["cub_valor", "CUB do mês: sindicato, mês de referência e valor por m²?"],
   ],
-  instituicao: [EP_NOME_USO, ["forma_instrumento", "O instrumento será por escritura pública ou instrumento particular?", "cliente"]],
+  // a forma do instrumento o escritório decide (fica nos dados das peças, não vai para o cliente)
+  instituicao: [EP_NOME_USO, ["forma_instrumento", "O instrumento será por escritura pública ou instrumento particular?"]],
 };
 // os nomes dos documentos extras na leitura (a IA pede de novo por esse nome)
 const EP_NOME_LEITURA = { art_rrt: "RRT", docs_titular_pj: "TITULAR", docs_titular_pf: "PESSOA", procuracao: "PROCURACAO", habite_se: "HABITESE",
@@ -189,7 +191,10 @@ function epPedidoParaPecas(item, modelo, conj) {
   });
   const perguntas = (EP_PERGUNTAS[modelo] || []).map(([campos, texto, quem]) => {
     const l = Array.isArray(campos) ? campos : [campos];
-    return { campo: l[0], campos: l, texto, cliente: quem === "cliente", ok: l.every((k) => epTem(valor(k))) };
+    // o que o proprietário define só conta quando foi confirmado (digitado ou dito na conversa):
+    // sugestão do VICKE (pelo título da pasta, lida do projeto) não marca
+    const confirmado = (k) => (C[k] && typeof C[k] === "object" && "valor" in C[k] ? (!C[k].fonte || C[k].fonte === "voce") && epTem(C[k].valor) : epTem(C[k]));
+    return { campo: l[0], campos: l, texto, cliente: quem === "cliente", ok: l.every((k) => (quem === "cliente" ? confirmado(k) : epTem(valor(k)))) };
   });
   return { docs, perguntas, faltamDocs: docs.filter((d) => !d.ok && !d.opcional && !d.suprido), avisos: docs.filter((d) => d.suprido), faltamPerguntas: perguntas.filter((p) => !p.ok) };
 }
@@ -326,7 +331,7 @@ function epListaParaExportar(item, ped, modelo, servicoNome) {
     const q = quemDe(d.modeloId);
     if (q === "escritorio" || cobertos.has(d.modeloId)) return;
     cobertos.add(d.modeloId);
-    grupos[q === "cartorio_orgao" ? "cartorio_orgao" : "cliente"].push({ nome: d.nome.replace(/\s*\((se [^)]*)\)\s*$/, ""), nota: d.obrigatorio ? (/\((se [^)]*)\)\s*$/.exec(d.nome) || [])[1] || "" : ((/\((se [^)]*)\)\s*$/.exec(d.nome) || [])[1] || "se houver"), para: "", ok: recebidos.has(d.modeloId) });
+    grupos[q === "cartorio_orgao" ? "cartorio_orgao" : "cliente"].push({ nome: d.nome.replace(/\s*\((se [^)]*)\)\s*$/, ""), nota: d.obrigatorio ? (/\((se [^)]*)\)\s*$/.exec(d.nome) || [])[1] || "" : ((/\((se [^)]*)\)\s*$/.exec(d.nome) || [])[1] || "se houver"), para: d.para || "", ok: recebidos.has(d.modeloId) });
   });
   // o que o proprietário define (nome e uso do condomínio, forma do instrumento…)
   const infos = ((ped && ped.perguntas) || []).filter((p) => p.cliente).map((p) => ({ nome: p.texto, nota: "", para: "", ok: !!p.ok }));

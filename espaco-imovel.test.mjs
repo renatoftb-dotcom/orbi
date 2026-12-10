@@ -250,18 +250,25 @@ teste("lista para exportar (instituição): o que o proprietário e o cartório 
   const L = F.epListaParaExportar(item, ped, "instituicao", "Instituição de condomínio");
   assert.strictEqual(L.titulo, "Documentos e informações para instituição de condomínio — Galpão Cerqueira César");
   const infos = L.grupos.find((g) => g.titulo.startsWith("Informações")).itens.map((x) => x.nome);
-  assert.ok(infos[0].startsWith("Nome do condomínio e especificação de uso") && infos.some((n) => /escritura pública ou instrumento particular/.test(n)));
+  assert.ok(infos[0].startsWith("Nome do condomínio e especificação de uso") && !infos.some((n) => /escritura pública ou instrumento particular/.test(n)));
   // nome e uso só ficam ✓ com os dois dados
-  const so = F.epPedidoParaPecas(item, "instituicao", { nome_empreendimento: { valor: "Condomínio X" } }).perguntas[0];
+  const so = F.epPedidoParaPecas(item, "instituicao", { nome_empreendimento: { valor: "Condomínio X", fonte: "voce" } }).perguntas[0];
   assert.deepStrictEqual([so.campo, so.ok], ["nome_empreendimento", false]);
-  assert.strictEqual(F.epPedidoParaPecas(item, "instituicao", { nome_empreendimento: "Condomínio X", destinacao_empreendimento: "comercial" }).perguntas[0].ok, true);
+  // sugerido pelo VICKE (título da pasta, leitura do projeto) não marca; confirmado marca
+  const sug = { nome_empreendimento: { valor: "Galpão", fonte: "lido" }, destinacao_usos: { valor: "comercial", fonte: "projeto" } };
+  assert.strictEqual(F.epPedidoParaPecas(item, "instituicao", sug).perguntas[0].ok, false);
+  assert.strictEqual(F.epPedidoParaPecas(item, "instituicao", { nome_empreendimento: { valor: "Condomínio X", fonte: "voce" }, destinacao_usos: { valor: "comercial", fonte: "voce" } }).perguntas[0].ok, true);
   const nomes = (g) => L.grupos.find((x) => x.titulo.startsWith(g)).itens.map((x) => x.nome);
   const prop = nomes("Documentos com o proprietário"), cart = nomes("Documentos no cartório");
   assert.ok(prop.some((n) => n.startsWith("Projeto aprovado")));
   assert.ok(prop.some((n) => n.startsWith("Memorial descritivo aprovado")));
   assert.ok(prop.some((n) => n.startsWith("Anuência do credor")));          // vem do catálogo
   assert.ok(cart.some((n) => n.startsWith("Matrícula atualizada")));
-  assert.ok(cart.some((n) => n === "Averbação da construção na matrícula"));
+  assert.ok(!cart.some((n) => /Averbação da construção/.test(n)));   // a matrícula mostra
+  const mae = L.grupos.flatMap((g) => g.itens).find((x) => x.nome.startsWith("Matrícula-mãe do loteamento"));
+  assert.ok(mae && mae.nota === "se o imóvel for lote de loteamento" && /restrições de uso/.test(mae.para));
+  assert.strictEqual(F.epClassificar("Matricula mae loteamento Jardim X.pdf").modeloId, "matricula_mae_loteamento");
+  assert.strictEqual(F.epClassificar("MATRICULA 12345.pdf").modeloId, "matricula_atualizada");
   const todos = [...prop, ...cart].join(" | ");
   assert.ok(!/Convenção|Quadros|Memorial descritivo das especificações|Requerimento|Histórico vintenário/.test(todos), todos);
   const mat = L.grupos.flatMap((g) => g.itens).find((x) => x.nome.startsWith("Matrícula atualizada"));
@@ -269,7 +276,7 @@ teste("lista para exportar (instituição): o que o proprietário e o cartório 
   const txt = F.epTextoDaLista(L, "10/12/2026");
   assert.ok(txt.startsWith("Documentos e informações para instituição de condomínio — Galpão Cerqueira César (10/12/2026)"));
   assert.ok(txt.includes("Informações que o proprietário define:\n☐ Nome do condomínio e especificação de uso"));
-  assert.ok(txt.includes("✓ Matrícula atualizada") && txt.includes("☐ Projeto aprovado") && txt.includes("(se ainda não averbada)"));
+  assert.ok(txt.includes("✓ Matrícula atualizada") && txt.includes("☐ Projeto aprovado") && !txt.includes("Averbação da construção na matrícula"));
 });
 
 teste("nomes por serviço: na instituição vai a convenção definitiva e os quadros assinados pelos proprietários", () => {
