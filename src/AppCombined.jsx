@@ -84283,7 +84283,7 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
   const [erro, setErro] = useState("");
   const [reduzindo, setReduzindo] = useState("");  // arquivos grandes sendo reduzidos
   const [verDocs, setVerDocs] = useState(false);
-  const [conversaFechada, setConversaFechada] = useState({}); // itemId → true (a conversa recolhida)
+  const [conversaFechada, setConversaFechada] = useState({}); // itemId → true/false; sem valor: recolhida (abre ao chegar mensagem)
   const [renomeando, setRenomeando] = useState(null);
   const [pecas, setPecas] = useState(null);       // { montado, conf, modeloId }
   const [quadros, setQuadros] = useState(null);   // { montado, modeloId, nome }
@@ -84330,6 +84330,8 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
   const guardarConversa = (id) => agir({ acao: "conversaItem", itemId: id, mensagens: (convRef.current[id] || []).filter((m) => !m.local).map((m) => ({ autor: m.autor === "voce" ? "voce" : "ia", texto: m.texto })) }).catch(() => {});
   const postar = (id, m, guardar) => {
     convRef.current[id] = [...(convRef.current[id] || []), m];
+    // mensagem nova (sua ou do VICKE): a conversa abre para mostrar
+    setConversaFechada((x) => (x[id] === false ? x : { ...x, [id]: false }));
     setVersao((v) => v + 1);
     if (guardar !== false) guardarConversa(id);
   };
@@ -84999,7 +85001,8 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
             const pedDoc = pedidoDa(aberta.id);
             const nOk = pedDoc ? pedDoc.docs.filter((d) => d.ok).length : res.arquivos;
             const completo = pedDoc ? !pedDoc.faltamDocs.length && !pedDoc.avisos.length : true;
-            const fechado = pedidoFechado[aberta.id] != null ? pedidoFechado[aberta.id] : completo;
+            // ao entrar na pasta, a documentação vem aberta (o resto recolhido)
+            const fechado = pedidoFechado[aberta.id] != null ? pedidoFechado[aberta.id] : false;
             return (
               <div data-vk-espaco-pedido={aberta.id} style={{ border: "1px solid #e5e7eb", background: "#f7f9fc", borderRadius: 10, padding: "8px 12px" }}>
                 <button type="button" data-vk-espaco-pedido-abrir="1" onClick={() => setPedidoFechado((x) => ({ ...x, [aberta.id]: !fechado }))}
@@ -85062,7 +85065,7 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
 
           {/* a conversa (recolhível; abre sozinha quando o VICKE está trabalhando) */}
           {(() => {
-            const fechada = !trab && !!conversaFechada[aberta.id];
+            const fechada = !trab && (conversaFechada[aberta.id] != null ? !!conversaFechada[aberta.id] : true);
             return (
               <div data-vk-espaco-conversa-bloco={aberta.id} style={{ border: "1px solid #e5e7eb", background: "#fff", borderRadius: 10, padding: "8px 12px" }}>
                 <button type="button" data-vk-espaco-conversa-abrir="1" onClick={() => setConversaFechada((x) => ({ ...x, [aberta.id]: !fechada }))}
@@ -85798,7 +85801,8 @@ function DadosParaPecas({ orc, item, doc, modeloId, cliente, escritorio, pode, i
   const hoje = () => { const d = new Date(); return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`; };
   const valorDe = (k, id, unidade, padrao) => (Object.prototype.hasOwnProperty.call(vals, k) ? vals[k] : (mostrar(id, unidade) || padrao || ""));
   const muda = (k, v) => { setVals((x) => ({ ...x, [k]: v })); setAviso(""); };
-  const fechado = aberto != null ? !aberto : P.completo;
+  // entra recolhido; abre quando você clicar
+  const fechado = aberto != null ? !aberto : true;
   const padraoAtual = valorDe("padrao_acabamento", "padrao_acabamento");
   // tipo de edificação e usos na tela (o que está marcado agora, ou a sugestão)
   const vivo = (id) => (Object.prototype.hasOwnProperty.call(vals, id) ? vals[id] : dpValor(C, id));

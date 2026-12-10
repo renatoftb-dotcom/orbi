@@ -686,7 +686,8 @@ function DadosParaPecas({ orc, item, doc, modeloId, cliente, escritorio, pode, i
   const hoje = () => { const d = new Date(); return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`; };
   const valorDe = (k, id, unidade, padrao) => (Object.prototype.hasOwnProperty.call(vals, k) ? vals[k] : (mostrar(id, unidade) || padrao || ""));
   const muda = (k, v) => { setVals((x) => ({ ...x, [k]: v })); setAviso(""); };
-  const fechado = aberto != null ? !aberto : P.completo;
+  // entra recolhido; abre quando você clicar
+  const fechado = aberto != null ? !aberto : true;
   const padraoAtual = valorDe("padrao_acabamento", "padrao_acabamento");
   // tipo de edificação e usos na tela (o que está marcado agora, ou a sugestão)
   const vivo = (id) => (Object.prototype.hasOwnProperty.call(vals, id) ? vals[id] : dpValor(C, id));
