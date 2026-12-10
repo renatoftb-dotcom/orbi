@@ -238,7 +238,7 @@ async function poLerIfcGuardado(item) {
 }
 
 // Um campo de IFC: enviar, ver o resumo, baixar, tirar (e, no Projetar, usar no desenho)
-function PoCampoIfc({ rotulo, texto, cor, item, ocupado, travado, aoEnviar, aoTirar, aoBaixar, aoPortal, noPortal, aoUsar }) {
+function PoCampoIfc({ rotulo, texto, cor, item, ocupado, travado, aoEnviar, aoTirar, aoBaixar, aoPortal, noPortal, aoUsar, erro }) {
   const q = item && item.quantidades;
   return (
     <div data-po-fase={rotulo} style={{ border: "1px solid #eef0f3", borderRadius: 12, padding: 10, display: "grid", gap: 6 }}>
@@ -249,6 +249,7 @@ function PoCampoIfc({ rotulo, texto, cor, item, ocupado, travado, aoEnviar, aoTi
           <input type="file" accept=".ifc,.IFC" style={{ display: "none" }} disabled={!!(ocupado || travado)} data-po-enviar={rotulo} data-po-substituir={item ? rotulo : undefined}
             onChange={(e) => { const f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) aoEnviar(f); }} /></label>
       </div>
+      {erro && <div data-po-erro={rotulo} style={{ fontSize: 12.5, color: "#b91c1c", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 8, padding: "6px 8px" }}>{erro}</div>}
       {item ? (
         <>
           <div style={poS.nota}>{item.nome} · {poNumero(item.bytesIfc / 1048576)} MB · enviado em {poData(item.enviadoEm)}{item.enviadoPor ? ` por ${item.enviadoPor}` : ""}{item.programa ? ` · ${item.programa}` : ""}</div>
@@ -279,6 +280,7 @@ function ProjetoDaObra({ obra, obras, cliente, data, save, onObraAtualizada, isM
   const [ocupado, setOcupado] = useState("");
   const lidos = useRef({});   // fase → o que o leitor achou no envio (evita baixar de novo para usar no desenho)
   const [erro, setErro] = useState("");
+  const [erroFase, setErroFase] = useState(null); // { fase, msg }: o erro aparece no campo da fase
   const [aviso, setAviso] = useState("");
   const [previa, setPrevia] = useState(null);   // linhas a levar para o Orçamento
   const reforma = poEhReforma(obra);
@@ -300,7 +302,7 @@ function ProjetoDaObra({ obra, obras, cliente, data, save, onObraAtualizada, isM
   }
   // lê, compacta e guarda um IFC (fase = "existente" | "demolir" | "construir" | "projeto")
   async function enviar(fase, file) {
-    setOcupado(fase); setErro(""); setAviso("");
+    setOcupado(fase); setErro(""); setAviso(""); setErroFase(null);
     try {
       if (!/\.ifc$/i.test(file.name)) throw new Error("Escolha um arquivo .ifc.");
       // o nome do arquivo diz outra fase (ex.: "…EXISTENTE.ifc" em Construir): confirma
@@ -315,7 +317,9 @@ function ProjetoDaObra({ obra, obras, cliente, data, save, onObraAtualizada, isM
       const txt = await poLerArquivoTexto(file);
       await new Promise((r) => setTimeout(r, 30));
       let res = null;
-      try { res = tpLerIfc(txt, { aceitarSemPavimento: true }); } catch (e) { res = { erro: "O arquivo não pôde ser lido como IFC." }; }
+      try { res = tpLerIfc(txt, { aceitarSemPavimento: true }); } catch (e) { res = { erro: `O arquivo não pôde ser lido como IFC (${(e && e.message) || "erro na leitura"}).` }; }
+      if (res && res.erro && fase !== "projeto" && /Não achei paredes/.test(res.erro))
+        res = { erro: "Não achei nada para medir neste arquivo (paredes, portas, janelas, pisos, forro ou revestimento). Confira se ele saiu da vista 3D da fase, com o filtro de fase e \"Exportar somente elementos visíveis\"." };
       if (!res || res.erro) throw new Error((res && res.erro) || "O arquivo não pôde ser lido como IFC.");
       const JSZip = await carregarJSZip();
       const zip = new JSZip();
@@ -343,7 +347,11 @@ function ProjetoDaObra({ obra, obras, cliente, data, save, onObraAtualizada, isM
       const sobrou = antigo ? await poApagarArquivo(antigo) : 0;
       setAviso(`${file.name} lido e guardado${antigo ? (sobrou ? `. O arquivo anterior saiu da obra, mas não consegui apagá-lo do armazenamento (só administrador apaga)` : `, no lugar de ${antigo.nome}`) : ""}.`
         + `${aoUsarNoDesenho ? " Para levar as paredes para o desenho, use \"Usar no desenho\"." : antigo ? " O desenho e o Orçamento não mudam sozinhos: use \"Usar no desenho\" no Projetar e \"Levar para o Orçamento\" de novo." : ""}`);
-    } catch (e) { setErro(e.message || "Não foi possível enviar o IFC."); }
+    } catch (e) {
+      const msg = (e && e.message) || "Não foi possível enviar o IFC.";
+      setErro(msg); setErroFase({ fase, msg: `${file.name}: ${msg}` });
+      if (typeof console !== "undefined") console.error("[projeto-obra] IFC", fase, e);
+    }
     setOcupado("");
   }
   const rotuloDaFase = (fase) => (fase === "projeto" ? "" : (PO_FASES.find((f) => f.id === fase) || {}).nome || "");
@@ -431,6 +439,7 @@ function ProjetoDaObra({ obra, obras, cliente, data, save, onObraAtualizada, isM
         <div style={poS.nota}>Exporte do Revit ou do ArchiCAD{reforma ? " com o filtro de fase (uma exportação por fase)" : ""}. O VICKE lê o arquivo e guarda compactado com a obra.</div>
         {reforma ? PO_FASES.map((f) => (
           <PoCampoIfc key={f.id} rotulo={f.nome} texto={f.texto} cor={f.cor} item={fases[f.id]} ocupado={ocupado === f.id} travado={!!ocupado}
+            erro={erroFase && erroFase.fase === f.id ? erroFase.msg : ""}
             aoEnviar={(file) => enviar(f.id, file)} aoTirar={() => tirar(f.id)} aoBaixar={() => baixar(fases[f.id])}
             aoPortal={() => porNoPortal(fases[f.id], f.nome)} noPortal={fases[f.id] ? noPortal(fases[f.id]) : false}
             aoUsar={aoUsarNoDesenho ? () => usar(f.id, fases[f.id]) : null} />

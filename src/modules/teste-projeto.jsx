@@ -960,9 +960,10 @@ function tpManterLinhaEsquadrias(novas, antigas) {
   for (const e of (Array.isArray(antigas) ? antigas : [])) if (e && e.linha) linhas.set(chave(e), e.linha);
   return novas.map((e) => (linhas.has(chave(e)) ? { ...e, linha: linhas.get(chave(e)) } : e));
 }
-function tpMesclarProjetoObra(ant, conv, projetoId) {
+function tpMesclarProjetoObra(ant, conv, projetoId, vars) {
   ant = ant || {};
-  return { ...ant, tipologia: conv.projeto.tipologia,
+  // a tipologia definida antes de projetar vale até o desenho ter dois pavimentos
+  return { ...ant, tipologia: conv.projeto.tipologia === "Sobrado" ? "Sobrado" : ((vars && vars.tipologia) || conv.projeto.tipologia),
     arquitetura: { ...(ant.arquitetura || {}), ...conv.projeto.arquitetura },
     terreo: { ...(ant.terreo || {}), ...conv.projeto.terreo },
     ...(conv.projeto.pav1 ? { pav1: { ...(ant.pav1 || {}), ...conv.projeto.pav1 } } : {}),
@@ -1887,6 +1888,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   const [menuCtx, setMenuCtx] = useState(null); // menu do botão direito { x, y }
   const [digitado, setDigitado] = useState("");  // comprimento digitado durante o traço
   const [verAtalhos, setVerAtalhos] = useState(false);
+  const [varsOrc, setVarsOrc] = useState(() => projeto.orcamento || null); // variáveis do orçamento da obra
+  const [varsAberto, setVarsAberto] = useState(false);
   const [ifcAberto, setIfcAberto] = useState(false);   // janela "Arquivos IFC" (os da obra ligada, por fase)
   const [ifcSolto, setIfcSolto] = useState(null);      // sem obra ligada: o IFC lido, para usar no desenho
   const [aviso, setAviso] = useState("");
@@ -1953,14 +1956,14 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     if (primeiraVez.current) { primeiraVez.current = false; return; }
     const lista = [...pavimentos].sort((a, b) => a.nivel - b.nivel).map((p) => ({ ...p, ...(p.id === pavAtivo ? { paredes, areas } : (dadosPav[p.id] || { paredes: [], areas: [] })) }));
     const terreo = lista[0] || { paredes, areas };
-    const dados = { ...projeto, obraId, servicoId, sincronizar, paredes: terreo.paredes, areas: terreo.areas, escala, atualizadoEm: new Date().toISOString() };
+    const dados = { ...projeto, obraId, servicoId, sincronizar, paredes: terreo.paredes, areas: terreo.areas, escala, atualizadoEm: new Date().toISOString(), ...(varsOrc ? { orcamento: varsOrc } : {}) };
     if (lista.length > 1) dados.pavimentos = lista; else delete dados.pavimentos;
     if (cortes.length) dados.cortes = cortes; else delete dados.cortes;
     if (estrutura.ativa) dados.estrutura = estrutura; else delete dados.estrutura;
     gravarPendente.current = () => { gravarPendente.current = null; onAlterar(dados); };
     const t = setTimeout(() => gravarPendente.current && gravarPendente.current(), 400);
     return () => clearTimeout(t);
-  }, [paredes, areas, obraId, servicoId, sincronizar, escala, pavimentos, dadosPav, pavAtivo, cortes, estrutura]);
+  }, [paredes, areas, obraId, servicoId, sincronizar, escala, pavimentos, dadosPav, pavAtivo, cortes, estrutura, varsOrc]);
   useEffect(() => {
     const sair = () => gravarPendente.current && gravarPendente.current();
     window.addEventListener("beforeunload", sair);
@@ -2503,6 +2506,12 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   // a obra só segue este desenho se apontar para ele (ou para nenhum): se outro
   // desenho foi ligado a ela depois, este deixa de mexer nela
   const obraLigada = (() => { const o = obraId && data && Array.isArray(data.obras) ? data.obras.find((x) => x.id === obraId) : null; return o && (!o.projetoDesenhoId || o.projetoDesenhoId === projeto.id) ? o : null; })();
+  // variáveis do orçamento: mudam no projeto e, com a obra ligada, já no orçamento dela
+  const varsAtuais = varsOrc || (obraLigada ? tpVarsDaObra(obraLigada) : { ...TP_ORC_PADRAO });
+  const mudarVars = (v) => {
+    setVarsOrc(v);
+    if (obraLigada && data && save) { save(tpVarsEmData(data, obraLigada.id, v)); avisar("Variáveis gravadas no orçamento da obra. Recalcule o orçamento para ver o efeito."); }
+  };
   const ligarObra = (novaId) => {
     if (!data || !save) return;
     save(tpLigarObraEmData(data, projeto.id, novaId, obraId));
@@ -2518,7 +2527,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   sincronizarAgora.current = () => {
     if (!sincronizar || !obraLigada || !data || !save) return;
     const conv = convObra();
-    const mesclado = tpMesclarProjetoObra(obraLigada.projeto, conv, projeto.id);
+    const mesclado = tpMesclarProjetoObra(obraLigada.projeto, conv, projeto.id, varsOrc);
     if (tpAssinaturaDesenho(mesclado) === tpAssinaturaDesenho(obraLigada.projeto)) return;
     const atualizada = { ...obraLigada, projeto: mesclado };
     save({ ...data, obras: (data.obras || []).map((o) => (o.id === atualizada.id ? atualizada : o)) });
@@ -2539,7 +2548,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       status: "planejamento", dataInicio: "", dataFim: "", responsavel: "", descricao: "Criada a partir do Projetar.", ativo: true, clientePagaDireto: false,
       enderecoProprio: false, cep: "", logradouro: "", numero: "", complemento: "", bairro: "", cidade: "", estado: "",
     };
-    const projetoObra = tpMesclarProjetoObra(base.projeto, conv, projeto.id);
+    const projetoObra = tpMesclarProjetoObra(base.projeto || (varsOrc ? tpAplicarVarsNaObra(null, varsOrc) : undefined), conv, projeto.id, varsOrc);
     const r = gerarOrcamentoObra(projetoObra, data);
     const orcamento = { geradoEm: new Date().toISOString(), versao: ((base.orcamento && base.orcamento.versao) || 0) + 1,
       itens: r.itens.map(({ memoria, ...i }) => i), totais: r.totais, qualidade: r.qualidade, avisos: r.avisos };
@@ -7235,6 +7244,22 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
             onObra={ligarObra} onServico={(id) => { setServicoId(id); avisar(id ? `Ligado ao serviço ${id}.` : "Desligado do serviço."); }} />
         </div>
       )}
+      {obraAberta && (
+        <div style={{ marginTop: 10, padding: 8, border: "1px solid #e5e7eb", borderRadius: 8, background: "#fff" }}>
+          <button type="button" data-tp-vars-abrir="1" onClick={() => setVarsAberto((x) => !x)}
+            style={{ background: "none", border: "none", padding: 0, width: "100%", display: "flex", justifyContent: "space-between", gap: 6, cursor: "pointer", fontFamily: "inherit", textAlign: "left" }}>
+            <span style={{ fontSize: 12.5, fontWeight: 600, color: "#111827" }}>Variáveis do orçamento</span>
+            <span style={{ fontSize: 11.5, color: "#6b7280" }}>{varsAberto ? "▾" : "▸"}</span>
+          </button>
+          {!varsAberto && <div style={{ fontSize: 11.5, color: "#6b7280", marginTop: 3, lineHeight: 1.4 }}>{[varsAtuais.tipoObra === "reforma" ? "Reforma" : "Obra nova", varsAtuais.tipologia, `padrão ${varsAtuais.padrao}`, `cômodos ${String(varsAtuais.tamanhoComodos).toLowerCase()}`, varsAtuais.temPiscina ? "com piscina" : null].filter(Boolean).join(" · ")}</div>}
+          {varsAberto && (
+            <div style={{ marginTop: 8 }}>
+              <TpVariaveisOrcamento compacto v={varsAtuais} onChange={mudarVars} />
+              <div style={{ fontSize: 11.5, color: "#6b7280", marginTop: 6, lineHeight: 1.4 }}>{obraLigada ? "Cada mudança já vai para o orçamento da obra (bloco Geral e Instalações)." : "Ligue uma obra para levar estas variáveis ao orçamento."}</div>
+            </div>
+          )}
+        </div>
+      )}
       {podeOrcar && obraAberta && (
         <div style={{ marginTop: 12, padding: 8, border: "1px solid #e5e7eb", borderRadius: 8, background: "#fff" }}>
           <button style={{ ...btn, width: "100%", minHeight: 32, fontSize: 12.5, marginTop: 0, background: "#111827", borderColor: "#111827", color: "#fff" }} onClick={() => setPainelObra("confirmar")}>
@@ -7988,12 +8013,69 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
 // ───────────────────────────────────────────────────────────────
 // Obra criada junto com o projeto: mesmo nome, mesmo cliente, ainda sem
 // orçamento — o botão "Atualizar orçamento da obra" do editor preenche.
+// ── Variáveis do orçamento da obra, definidas antes de projetar ──
+// (tipo de obra, tipologia, padrão, tamanho dos cômodos, piscina, aquecimento,
+// pressurizador, canteiro): cada uma muda o orçamento. Ficam no projeto
+// (projeto.orcamento) e vão para a obra ligada (obra.projeto), os mesmos
+// campos do bloco Geral e de Instalações do Orçamento da obra.
+const TP_ORC_PADRAO = { tipoObra: "nova", tipologia: "Térrea", padrao: "Médio", tamanhoComodos: "Médio", temPiscina: false, aquecimento: "nenhum", pressurizador: false, canteiroNovo: true };
+function tpVarsDaObra(obra) {
+  const p = (obra && obra.projeto) || null;
+  if (!p) return { ...TP_ORC_PADRAO };
+  const inst = p.instalacoes || {};
+  return { tipoObra: p.tipoObra === "reforma" ? "reforma" : "nova", tipologia: p.tipologia === "Sobrado" ? "Sobrado" : "Térrea",
+    padrao: p.padrao || "Médio", tamanhoComodos: p.tamanhoComodos || "Médio", temPiscina: !!p.temPiscina,
+    aquecimento: inst.aquecimento || "nenhum", pressurizador: !!inst.pressurizador,
+    canteiroNovo: p.canteiroNovo == null ? p.tipoObra !== "reforma" : !!p.canteiroNovo };
+}
+function tpAplicarVarsNaObra(projetoObra, v) {
+  const base = projetoObra || (typeof projetoVazio === "function" ? projetoVazio() : {});
+  if (!v) return base;
+  return { ...base, tipoObra: v.tipoObra, tipologia: v.tipologia, padrao: v.padrao, tamanhoComodos: v.tamanhoComodos, temPiscina: !!v.temPiscina,
+    canteiroNovo: !!v.canteiroNovo, instalacoes: { ...(base.instalacoes || {}), aquecimento: v.aquecimento || "nenhum", pressurizador: !!v.pressurizador } };
+}
+// liga o projeto a uma obra que já existe e grava nela as variáveis
+function tpVarsEmData(data, obraId, v) {
+  return { ...data, obras: (data.obras || []).map((o) => (o.id === obraId ? { ...o, projeto: tpAplicarVarsNaObra(o.projeto, v) } : o)) };
+}
+function TpVariaveisOrcamento({ v, onChange, compacto }) {
+  const val = { ...TP_ORC_PADRAO, ...(v || {}) };
+  const mudar = (k, x) => onChange({ ...val, [k]: x });
+  const padroes = typeof PADROES_OBRA !== "undefined" ? PADROES_OBRA : ["MCMV", "Baixo", "Médio", "Alto", "Altíssimo"];
+  const tamanhos = typeof TAMANHOS_COMODOS !== "undefined" ? TAMANHOS_COMODOS : ["Grande", "Médio", "Pequeno", "Compacta"];
+  const aquec = (typeof SISTEMAS_AQUECIMENTO !== "undefined" ? SISTEMAS_AQUECIMENTO : [{ id: "nenhum", nome: "Nenhum" }]).map((x) => [x.id, x.nome]);
+  const campos = [
+    ["tipoObra", "Tipo de obra", [["nova", "Obra nova"], ["reforma", "Reforma"]]],
+    ["tipologia", "Tipologia", [["Térrea", "Térrea"], ["Sobrado", "Sobrado"]]],
+    ["padrao", "Padrão", padroes.map((x) => [x, x])],
+    ["tamanhoComodos", "Tamanho dos cômodos", tamanhos.map((x) => [x, x])],
+    ["temPiscina", "Piscina", [[false, "Não"], [true, "Sim"]]],
+    ["aquecimento", "Aquecimento de água", aquec],
+    ["pressurizador", "Pressurizador", [[false, "Não"], [true, "Sim"]]],
+    ["canteiroNovo", "Canteiro novo (poste e ferramentas)", [[true, "Sim"], [false, "Não — já existe no local"]]],
+  ];
+  const sel = { width: "100%", boxSizing: "border-box", padding: compacto ? "6px 8px" : "8px 10px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: compacto ? 13 : 14, fontFamily: "inherit", background: "#fff", minWidth: 0 };
+  return (
+    <div data-tp-vars-orc="1" style={{ display: "grid", gridTemplateColumns: compacto ? "1fr" : "repeat(auto-fit, minmax(150px, 1fr))", gap: compacto ? 6 : 10 }}>
+      {campos.map(([k, rot, ops]) => (
+        <label key={k} style={{ display: "grid", gap: 3, fontSize: 12, fontWeight: 600, color: "#374151", minWidth: 0 }}>{rot}
+          <select data-tp-var={k} style={sel} value={String(val[k])} onChange={(e) => { const o = ops.find(([x]) => String(x) === e.target.value); mudar(k, o ? o[0] : e.target.value); }}>
+            {ops.map(([x, t]) => <option key={String(x)} value={String(x)}>{t}</option>)}
+          </select>
+        </label>
+      ))}
+    </div>
+  );
+}
+
 function tpObraDoProjeto(p) {
   return {
     id: "obra_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), clienteId: p.clienteId, nome: p.nome,
     status: "planejamento", dataInicio: "", dataFim: "", responsavel: "", descricao: "Criada a partir do Projetar.", ativo: true, clientePagaDireto: false,
     enderecoProprio: false, cep: "", logradouro: "", numero: "", complemento: "", bairro: "", cidade: "", estado: "",
     projetoDesenhoId: p.id,
+    // as variáveis definidas antes de projetar já entram no orçamento da obra
+    ...(p.orcamento ? { projeto: tpAplicarVarsNaObra(null, p.orcamento) } : {}),
   };
 }
 function tpChave(empresaId) { return "vicke-teste-projetos-" + (empresaId || "x"); }
@@ -8368,10 +8450,11 @@ function TesteProjeto({ data, usuario, save }) {
     if (!nome || !novo.clienteId) return;
     const agora = new Date().toISOString();
     const p = { id: "tp_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), nome, clienteId: novo.clienteId, paredes: [], criadoEm: agora, atualizadoEm: agora, ...(novo.ifc ? tpProjetoDoIfc(novo.ifc) : {}), ...(novo.servico ? { servicoId: novo.servico } : {}) };
+    if (novo.vars) p.orcamento = novo.vars;
     if (novo.obra === "nova" && data && save) {
       const obra = tpObraDoProjeto(p); p.obraId = obra.id;
       save({ ...data, obras: [...(data.obras || []), obra] });
-    } else if (novo.obra && data && save) { p.obraId = novo.obra; save(tpLigarObraEmData(data, p.id, novo.obra, null)); }
+    } else if (novo.obra && data && save) { p.obraId = novo.obra; save(tpVarsEmData(tpLigarObraEmData(data, p.id, novo.obra, null), novo.obra, novo.vars)); }
     // base = o que está gravado agora, não a lista lida ao abrir a tela: outra
     // aba pode ter desenhado nesse meio-tempo (igual a TpProjetosDoCliente)
     setProjetos(tpSalvarProjeto(empresaId, p, 0));
@@ -8399,7 +8482,7 @@ function TesteProjeto({ data, usuario, save }) {
           <div style={{ fontSize: 13, color: "#6b7280", marginTop: 2 }}>Projetos desenhados no VICKE. Fase de teste.</div>
           <TpEstadoServidor />
         </div>
-        <button style={btnAzul} onClick={() => setNovo({ nome: "", clienteId: "", obra: "nova", servico: null })}>+ Novo projeto</button>
+        <button style={btnAzul} onClick={() => setNovo({ nome: "", clienteId: "", obra: "nova", servico: null, vars: { ...TP_ORC_PADRAO } })}>+ Novo projeto</button>
       </div>
 
       {projetos.length > 0 && (
@@ -8410,7 +8493,7 @@ function TesteProjeto({ data, usuario, save }) {
         <div style={{ background: "#fff", border: "1px dashed #d1d5db", borderRadius: 12, padding: "36px 20px", textAlign: "center" }}>
           <div style={{ fontSize: 15, fontWeight: 600, color: "#111827" }}>Nenhum projeto ainda</div>
           <div style={{ fontSize: 13, color: "#6b7280", margin: "6px 0 14px" }}>Crie um projeto, escolha o cliente e comece a traçar as paredes.</div>
-          <button style={btnAzul} onClick={() => setNovo({ nome: "", clienteId: "", obra: "nova", servico: null })}>+ Novo projeto</button>
+          <button style={btnAzul} onClick={() => setNovo({ nome: "", clienteId: "", obra: "nova", servico: null, vars: { ...TP_ORC_PADRAO } })}>+ Novo projeto</button>
         </div>
       ) : (
         <div style={{ background: "#fff", border: "1px solid #e5e7eb", borderRadius: 12, overflow: "hidden" }}>
@@ -8447,9 +8530,15 @@ function TesteProjeto({ data, usuario, save }) {
                 </select>
                 {clientes.length === 0 && <div style={{ fontSize: 12, color: "#6b7280", marginTop: 4 }}>Nenhum cliente cadastrado. Cadastre em Clientes primeiro.</div>}
               </div>
-              <TpCampoIfc res={novo.ifc} onLido={(r, nomeArq) => setNovo((n) => ({ ...n, ifc: r || null, nome: r && !String(n.nome || "").trim() && nomeArq ? nomeArq : n.nome }))} />
+              <TpCampoIfc res={novo.ifc} onLido={(r, nomeArq) => setNovo((n) => ({ ...n, ifc: r || null, nome: r && !String(n.nome || "").trim() && nomeArq ? nomeArq : n.nome,
+                vars: r && r.quantidades && r.quantidades.tipologia ? { ...(n.vars || TP_ORC_PADRAO), tipologia: r.quantidades.tipologia } : n.vars }))} />
               <TpVinculos comNova data={data} clienteId={novo.clienteId} projetoId={null} obra={novo.obra} servico={novo.servico}
-                onObra={(v) => setNovo((n) => ({ ...n, obra: v }))} onServico={(v) => setNovo((n) => ({ ...n, servico: v }))} />
+                onObra={(v) => setNovo((n) => ({ ...n, obra: v, vars: v && v !== "nova" ? tpVarsDaObra((data.obras || []).find((o) => o.id === v)) : n.vars }))} onServico={(v) => setNovo((n) => ({ ...n, servico: v }))} />
+              <div>
+                <div style={{ fontSize: 13, fontWeight: 700, color: "#111827", marginBottom: 2 }}>Variáveis do orçamento da obra</div>
+                <div style={{ fontSize: 12, color: "#6b7280", marginBottom: 8 }}>Cada uma muda o orçamento. Dá para mudar depois, no painel Obra do projeto.</div>
+                <TpVariaveisOrcamento v={novo.vars} onChange={(v) => setNovo((n) => ({ ...n, vars: v }))} />
+              </div>
               {novo.obra === "nova" && <div style={{ fontSize: 12, color: "#6b7280", marginTop: -6 }}>A obra <strong>{String(novo.nome || "").trim() || "com o nome do projeto"}</strong> é criada nas Obras do cliente, para o orçamento de obra.</div>}
             </div>
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 18 }}>
@@ -8498,6 +8587,7 @@ function TpProjetosDoCliente({ cliente, data, save, servico, obra }) {
   const [servNovo, setServNovo] = useState(null);
   const [ligandoExistente, setLigandoExistente] = useState(false);
   const [ifcNovo, setIfcNovo] = useState(null); // resultado do IFC escolhido na janela de novo projeto
+  const [varsNovo, setVarsNovo] = useState(null); // variáveis do orçamento da obra do projeto novo
   const [excluir, setExcluir] = useState(null);
   useEffect(() => { if (empresaId !== TP_EMPRESA_PILOTO) return; let vivo = true; tpSincronizar(empresaId).then((l) => { if (vivo) setTodos(l); }); return () => { vivo = false; }; }, [empresaId]);
   if (empresaId !== TP_EMPRESA_PILOTO || !cliente) return null;
@@ -8506,7 +8596,7 @@ function TpProjetosDoCliente({ cliente, data, save, servico, obra }) {
   const meus = obra ? doCliente.filter((p) => p.obraId === obra.id || (obra.projetoDesenhoId && p.id === obra.projetoDesenhoId))
     : servico ? doCliente.filter((p) => p.servicoId === servico.id) : doCliente;
   const aberto = meus.find((p) => p.id === abertoId);
-  const abrirNovo = () => { setNovoNome(""); setObraNovo(obra ? obra.id : tpObrasDoCliente(data, cliente.id).length ? "" : "nova"); setServNovo(servico ? servico.id : null); };
+  const abrirNovo = () => { setNovoNome(""); setObraNovo(obra ? obra.id : tpObrasDoCliente(data, cliente.id).length ? "" : "nova"); setServNovo(servico ? servico.id : null); setVarsNovo(obra ? tpVarsDaObra(obra) : { ...TP_ORC_PADRAO }); };
 
   const btn = { padding: "8px 14px", borderRadius: 8, border: "1px solid #d1d5db", background: "#fff", color: "#111827", fontSize: 14, fontWeight: 500, cursor: "pointer", minHeight: 38, fontFamily: "inherit" };
   const btnAzul = { ...btn, background: TP_AZUL, borderColor: TP_AZUL, color: "#fff" };
@@ -8526,10 +8616,11 @@ function TpProjetosDoCliente({ cliente, data, save, servico, obra }) {
     const nome = String(novoNome || "").trim(); if (!nome) return;
     const agora = new Date().toISOString();
     const p = { id: "tp_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), nome, clienteId: cliente.id, paredes: [], criadoEm: agora, atualizadoEm: agora, ...(ifcNovo ? tpProjetoDoIfc(ifcNovo) : {}), ...(servNovo ? { servicoId: servNovo } : {}) };
+    if (varsNovo) p.orcamento = varsNovo;
     if (obraNovo === "nova" && data && save) {
       const obra = tpObraDoProjeto(p); p.obraId = obra.id;
       save({ ...data, obras: [...(data.obras || []), obra] });
-    } else if (obraNovo && data && save) { p.obraId = obraNovo; save(tpLigarObraEmData(data, p.id, obraNovo, null)); }
+    } else if (obraNovo && data && save) { p.obraId = obraNovo; save(tpVarsEmData(tpLigarObraEmData(data, p.id, obraNovo, null), obraNovo, varsNovo)); }
     setTodos(tpSalvarProjeto(empresaId, p, 0));
     setNovoNome(null); setIfcNovo(null); setAbertoId(p.id);
   };
@@ -8587,10 +8678,16 @@ function TpProjetosDoCliente({ cliente, data, save, servico, obra }) {
             <input id="tp-cli-nome" autoFocus value={novoNome} onChange={(e) => setNovoNome(e.target.value)} placeholder="Ex.: Residência Silva"
               onKeyDown={(e) => { if (e.key === "Enter") criar(); }}
               style={{ width: "100%", boxSizing: "border-box", padding: "9px 10px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 14 }} />
-            <div style={{ marginTop: 12 }}><TpCampoIfc res={ifcNovo} onLido={(r, nomeArq) => { setIfcNovo(r || null); if (r && !String(novoNome || "").trim() && nomeArq) setNovoNome(nomeArq); }} /></div>
+            <div style={{ marginTop: 12 }}><TpCampoIfc res={ifcNovo} onLido={(r, nomeArq) => { setIfcNovo(r || null); if (r && !String(novoNome || "").trim() && nomeArq) setNovoNome(nomeArq); if (r && r.quantidades && r.quantidades.tipologia) setVarsNovo((v) => ({ ...(v || TP_ORC_PADRAO), tipologia: r.quantidades.tipologia })); }} /></div>
             <div style={{ marginTop: 12 }}>
-              <TpVinculos comNova data={data} clienteId={cliente.id} projetoId={null} obra={obraNovo} servico={servNovo} onObra={setObraNovo} onServico={setServNovo} />
+              <TpVinculos comNova data={data} clienteId={cliente.id} projetoId={null} obra={obraNovo} servico={servNovo}
+                onObra={(v) => { setObraNovo(v); if (v && v !== "nova") setVarsNovo(tpVarsDaObra((data.obras || []).find((o) => o.id === v))); }} onServico={setServNovo} />
               {obraNovo === "nova" && <div style={{ fontSize: 12, color: "#6b7280", marginTop: 6 }}>A obra <strong>{String(novoNome || "").trim() || "com o nome do projeto"}</strong> é criada nas Obras deste cliente, para o orçamento de obra.</div>}
+            </div>
+            <div style={{ marginTop: 14 }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: "#111827", marginBottom: 2 }}>Variáveis do orçamento da obra</div>
+              <div style={{ fontSize: 12, color: "#6b7280", marginBottom: 8 }}>Cada uma muda o orçamento. Dá para mudar depois, no painel Obra do projeto.</div>
+              <TpVariaveisOrcamento v={varsNovo} onChange={setVarsNovo} />
             </div>
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 18 }}>
               <button style={btn} onClick={() => { setNovoNome(null); setIfcNovo(null); }}>Cancelar</button>
