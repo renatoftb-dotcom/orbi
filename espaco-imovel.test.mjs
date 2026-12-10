@@ -211,6 +211,10 @@ teste("servidor: arquivo na pasta vai para o documento do mesmo tipo (cria se n�
   const e0 = r.doc.itens.find((i) => i.id === "pasta0001").entradas[0];
   assert.strictEqual(e0.nome, "Projeto aprovado (nome novo)");
   assert.strictEqual(e0.arquivos.length, 2);
+  // o modelo deixou de pedir o alvará: sai da pasta (vazio); o projeto, com arquivo, fica
+  r = S.aplicarNaDocumentacao(r.doc, { acao: "aplicarModelo", itemId: "pasta0001", modelo: "instituicao", nomeModelo: "Instituição de condomínio",
+    documentos: [{ modeloId: "matricula_atualizada", nome: "Matrícula", quem: "escritorio", nivel: "geral" }] }, ctxE);
+  assert.deepStrictEqual(r.doc.itens.find((i) => i.id === "pasta0001").entradas.map((e) => e.modeloId), ["projeto_aprovado", "matricula_atualizada"]);
   // arquivo de fora da empresa, pasta errada, cliente: não
   assert.strictEqual(S.aplicarNaDocumentacao(r.doc, { acao: "anexarNaPasta", itemId: "pasta0001", documento: proj, arquivo: { url: "https://x.com/a.pdf" } }, ctxE).status, 400);
   assert.strictEqual(S.aplicarNaDocumentacao(r.doc, { acao: "anexarNaPasta", itemId: "geral", documento: proj, arquivo: arq("a.pdf") }, ctxE).status, 400);
@@ -267,7 +271,9 @@ teste("nomes por serviço: na instituição vai a convenção definitiva e os qu
   assert.ok(inst.includes("Convenção de condomínio (definitiva)") && !inst.includes("Minuta da convenção"));
   assert.ok(inc.includes("Minuta da convenção de condomínio"));
   assert.ok(inst.includes("assinados pelos proprietários") && !inst.includes("pelo incorporador"));
-  assert.ok(inst.includes("Histórico vintenário dos títulos de domínio"));
+  // vintenário só na incorporação (art. 32 'c'); atestado de idoneidade (alínea 'o') revogado
+  assert.ok(!inst.includes("vintenári") && inc.includes("Histórico vintenário dos títulos de domínio") && inc.includes("Certidão de filiação vintenária"));
+  assert.ok(!inc.includes("idoneidade"));
   assert.ok(inst.includes("Requerimento de registro da instituição"));
   assert.ok(!inc.includes("Requerimento de registro da instituição"));
 });

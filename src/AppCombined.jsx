@@ -79584,12 +79584,13 @@ function dcModeloDoItem(item) {
 const DC_CATALOGO = [
   { id: "matricula_atualizada", nome: "Certidão de matrícula atualizada com negativa de ônus", tipos: ["incorporacao","instituicao"], nivel: "geral", quem: "cartorio_orgao", obrigatorio: true, validadeDias: 30,
     obs: "Título de propriedade, art. 32 'a'. Na instituição é o primeiro documento a pedir: indica se a construção já está averbada. A descrição do terreno usada nas peças deve ser copiada dela caractere a caractere." },
-  { id: "titulo_aquisitivo", nome: "Certidão ou traslado digital da escritura de aquisição", tipos: ["incorporacao","instituicao"], nivel: "geral", quem: "cliente", obrigatorio: true, validadeDias: null,
-    obs: "Art. 32 'a'. O RI pode exigir o traslado da escritura mesmo com o registro já lançado na matrícula. Pedir sempre, com livro e folhas." },
-  { id: "historico_vintenario", nome: "Histórico vintenário dos títulos de domínio", tipos: ["incorporacao","instituicao"], nivel: "geral", quem: "escritorio", obrigatorio: true, validadeDias: null,
-    obs: "Art. 32 'b'. Elaborado a partir da certidão de filiação vintenária; deve cobrir no mínimo 20 anos e citar o título de aquisição atual. Fechar com parágrafo declarando a conferência ato a ato e a inexistência de ato posterior." },
-  { id: "certidao_filiacao_vintenaria", nome: "Certidão de filiação vintenária do RI", nomePorModelo: { instituicao: "Certidão de filiação vintenária do RI (se a matrícula atual tiver menos de 20 anos)" }, tipos: ["incorporacao","instituicao"], nivel: "geral", quem: "cartorio_orgao", obrigatorio: true, validadeDias: 30,
-    obs: "Base do histórico vintenário. É a fonte, não a peça; guardar junto para conferência do registrador." },
+  { id: "titulo_aquisitivo", nome: "Certidão ou traslado digital da escritura de aquisição", tipos: ["incorporacao","instituicao"], obrigatorioPorModelo: { instituicao: false }, nivel: "geral", quem: "cliente", obrigatorio: true, validadeDias: null,
+    obs: "Na incorporação, art. 32 'a': o RI pode exigir o traslado da escritura mesmo com o registro já lançado na matrícula; pedir com livro e folhas. Na instituição, a matrícula atualizada prova o domínio." },
+  // vintenário: só na incorporação (art. 32 'c'); na instituição a lei não pede — o domínio se prova pela matrícula
+  { id: "historico_vintenario", nome: "Histórico vintenário dos títulos de domínio", tipos: ["incorporacao"], nivel: "geral", quem: "escritorio", obrigatorio: true, validadeDias: null,
+    obs: "Art. 32 'c'. Elaborado a partir da certidão de filiação vintenária; deve cobrir no mínimo 20 anos e citar o título de aquisição atual. Fechar com parágrafo declarando a conferência ato a ato e a inexistência de ato posterior." },
+  { id: "certidao_filiacao_vintenaria", nome: "Certidão de filiação vintenária do RI", tipos: ["incorporacao"], nivel: "geral", quem: "cartorio_orgao", obrigatorio: true, validadeDias: 30,
+    obs: "Art. 32 'c' (certidão dos respectivos registros). Base do histórico vintenário. É a fonte, não a peça; guardar junto para conferência do registrador." },
   { id: "cnd_tributos_federais", nome: "Certidão negativa de tributos federais (RFB/PGFN)", tipos: ["incorporacao"], nivel: "geral", quem: "cliente", obrigatorio: true, validadeDias: 180,
     obs: "Art. 32 'b'. Em nome do incorporador, na razão social ATUAL. Certidão em denominação anterior é devolvida pelo RI." },
   { id: "cnd_tributos_estaduais", nome: "Certidão negativa de tributos estaduais", tipos: ["incorporacao"], nivel: "geral", quem: "cliente", obrigatorio: true, validadeDias: 180,
@@ -79604,12 +79605,11 @@ const DC_CATALOGO = [
     obs: "Art. 32 'b'. Prazo curto: é a certidão que vence primeiro e costuma obrigar a reemissão se a prenotação cair." },
   { id: "cnd_acoes_reipersecutorias", nome: "Certidão negativa de ações reais e pessoais reipersecutórias", tipos: ["incorporacao"], nivel: "geral", quem: "cartorio_orgao", obrigatorio: true, validadeDias: 30,
     obs: "Art. 32 'b'. Relativa ao imóvel." },
-  { id: "cnd_previdenciaria", nome: "Certidão negativa de débitos previdenciários", tipos: ["incorporacao"], nivel: "geral", quem: "cliente", obrigatorio: true, validadeDias: 180,
-    obs: "Art. 32 'f'. Hoje absorvida pela certidão conjunta RFB/PGFN, mas o RI pode pedir em separado." },
-  { id: "atestado_idoneidade_financeira", nome: "Atestado de idoneidade financeira", tipos: ["incorporacao"], nivel: "geral", quem: "cliente", obrigatorio: true, validadeDias: 180,
-    obs: "Art. 32 'o'. Emitido por instituição financeira em nome do incorporador." },
+  { id: "cnd_previdenciaria", nome: "Certidão negativa de débitos previdenciários", tipos: ["incorporacao"], nivel: "geral", quem: "cliente", obrigatorio: false, validadeDias: 180,
+    obs: "Art. 32 'f': quando o titular do terreno é responsável pelo recolhimento das contribuições. Hoje a certidão conjunta RFB/PGFN já cobre; só se o RI pedir em separado." },
+  // atestado de idoneidade financeira (art. 32 'o'): alínea revogada (MP 1.085/2021, mantida pela Lei 14.382/2022)
   { id: "projeto_aprovado", nome: "Projeto aprovado pela Prefeitura, com carimbo de aprovação", tipos: ["incorporacao","instituicao"], nivel: "geral", quem: "cliente", obrigatorio: true, validadeDias: null,
-    obs: "Art. 32 'c'. Original, cópia autenticada ou arquivo com assinatura digital. É a fonte de verdade para áreas, composição dos cômodos, vagas e confrontações. Conferir CAU/CREA e CNPJ do carimbo." },
+    obs: "Art. 32 'd'. Original, cópia autenticada ou arquivo com assinatura digital. É a fonte de verdade para áreas, composição dos cômodos, vagas e confrontações. Conferir CAU/CREA e CNPJ do carimbo." },
   { id: "alvara_construcao", nome: "Alvará de construção", tipos: ["incorporacao","instituicao"], nivel: "geral", quem: "cliente", obrigatorio: true, validadeDias: null,
     obs: "Número e data de deferimento. A área coberta do Quadro I tem de ser idêntica à área licenciada." },
   { id: "quadros_nbr_12721", nome: "Quadros da ABNT NBR 12721, assinados pelo incorporador e pelo responsável técnico", nomePorModelo: { instituicao: "Quadros de áreas da ABNT NBR 12721 (Quadros II e IV-B), assinados pelos proprietários e pelo responsável técnico" }, tipos: ["incorporacao","instituicao"], nivel: "geral", quem: "escritorio", obrigatorio: true, validadeDias: null,
@@ -79629,15 +79629,15 @@ const DC_CATALOGO = [
   { id: "minuta_convencao", nome: "Minuta da convenção de condomínio", nomePorModelo: { instituicao: "Convenção de condomínio (definitiva), assinada pelos titulares de no mínimo 2/3 das frações ideais" }, tipos: ["incorporacao","instituicao"], nivel: "geral", quem: "escritorio", obrigatorio: true, validadeDias: null,
     obs: "Art. 32 'j' e arts. 1.333 e 1.334 do Código Civil. Na instituição, assinada por titulares de no mínimo 2/3 das frações ideais. Vagas em área comum não podem ser declaradas alienáveis em separado." },
   { id: "declaracao_vagas", nome: "Declaração sobre o número de veículos e as vagas de garagem", tipos: ["incorporacao"], nivel: "geral", quem: "escritorio", obrigatorio: true, validadeDias: null,
-    obs: "Art. 32 'k'. Localização, identificação, dimensões, tipo, forma de utilização e quantidade total." },
+    obs: "Art. 32 'p'. Localização, identificação, dimensões, tipo, forma de utilização e quantidade total." },
   { id: "declaracao_carencia", nome: "Declaração expressa de prazo de carência", tipos: ["incorporacao"], nivel: "geral", quem: "escritorio", obrigatorio: true, validadeDias: null,
     obs: "Art. 32 'n' e art. 34. Declarar o prazo ou declarar expressamente que não há carência; o silêncio não serve." },
   { id: "declaracao_permuta", nome: "Declaração sobre a parcela do preço e eventual permuta do terreno", tipos: ["incorporacao"], nivel: "geral", quem: "escritorio", obrigatorio: true, validadeDias: null,
     obs: "Art. 32 'l' e art. 39, II. Havendo unidades dadas em pagamento do terreno, as colunas 43 a 47 do Quadro IV A passam a ser preenchidas; não havendo, ficam vazias." },
   { id: "declaracao_proprietario_unico", nome: "Declaração de proprietário único", tipos: ["incorporacao"], nivel: "geral", quem: "escritorio", obrigatorio: false, validadeDias: null,
     obs: "Quando o incorporador é o único titular do domínio. Tem de ser coerente com a ata da comissão de representantes." },
-  { id: "contrato_padrao", nome: "Minuta do contrato padrão de venda das unidades", tipos: ["incorporacao"], nivel: "geral", quem: "escritorio", obrigatorio: true, validadeDias: null,
-    obs: "Art. 32 'p' e art. 67, com o quadro-resumo da Lei 13.786/2018." },
+  { id: "contrato_padrao", nome: "Minuta do contrato padrão de venda das unidades", tipos: ["incorporacao"], nivel: "geral", quem: "escritorio", obrigatorio: false, validadeDias: null,
+    obs: "Art. 67 da Lei 4.591/64: não é documento do art. 32; arquiva-se quando os contratos vão se referir às cláusulas comuns arquivadas no RI. Com o quadro-resumo da Lei 13.786/2018." },
   { id: "requerimento_registro", nome: "Requerimento de registro da incorporação", tipos: ["incorporacao"], nivel: "geral", quem: "escritorio", obrigatorio: true, validadeDias: null,
     obs: "Dirigido ao Oficial do RI, com a qualificação completa do incorporador e do representante." },
   { id: "requerimento_afetacao", nome: "Requerimento de averbação do patrimônio de afetação", tipos: ["incorporacao"], nivel: "geral", quem: "escritorio", obrigatorio: false, validadeDias: null,
@@ -79679,7 +79679,7 @@ const DC_CATALOGO = [
   { id: "docs_titular_pf", nome: "Documentos do titular pessoa física", tipos: ["incorporacao","instituicao"], nivel: "geral", quem: "cliente", obrigatorio: false, validadeDias: null,
     obs: "RG, CPF, certidão de estado civil atualizada, pacto antenupcial registrado se houver, comprovante de endereço e documentos do cônjuge, que também assina." },
   { id: "procuracao", nome: "Instrumento público de mandato", tipos: ["incorporacao","instituicao"], nivel: "geral", quem: "cliente", obrigatorio: false, validadeDias: null,
-    obs: "Art. 32 'l'. Quando quem assina é procurador; juntar certidão do instrumento." },
+    obs: "Quando quem assina é procurador; juntar certidão do instrumento. Na incorporação, é a alínea 'm' do art. 32 (mandato do art. 31, § 1º)." },
 ];
 // Os dados que as peças usam (ficha do condomínio). formato: texto, lista,
 // data, cpf_cnpj, sim_nao, area_m2, numero_br, fracao, fracao_m2, percentual,
@@ -79874,7 +79874,7 @@ function dcDocsDoModelo(modeloId) {
   const docs = DC_CATALOGO.filter((d) => d.tipos.includes(modeloId))
     .map((d, i) => ({ d, i })).sort((x, y) => (ordem[x.d.quem] - ordem[y.d.quem]) || (x.i - y.i)).map(({ d }) => ({
       modeloId: d.id, nome: (d.nomePorModelo && d.nomePorModelo[modeloId]) || d.nome, nivel: d.nivel, quem: d.quem === "cliente" ? "cliente" : "escritorio",
-      fonte: d.quem === "cartorio_orgao" ? "cartorio" : "", obrigatorio: d.obrigatorio !== false, validadeDias: d.validadeDias || 0, obs: d.obs || "" }));
+      fonte: d.quem === "cartorio_orgao" ? "cartorio" : "", obrigatorio: (d.obrigatorioPorModelo && modeloId in d.obrigatorioPorModelo ? d.obrigatorioPorModelo[modeloId] : d.obrigatorio) !== false, validadeDias: d.validadeDias || 0, obs: d.obs || "" }));
   return { gerais: docs.filter((d) => d.nivel !== "unidade"), porUnidade: docs.filter((d) => d.nivel === "unidade") };
 }
 // Validade de uma certidão: emitida em X, vale N dias → vence em, faltam
@@ -82042,8 +82042,7 @@ const PC_MODELOS = {
  "historico_vintenario": {
   "nome": "Histórico vintenário dos títulos de domínio",
   "tipos": [
-   "incorporacao",
-   "instituicao"
+   "incorporacao"
   ],
   "assina": "todos os titulares do domínio",
   "texto": "HISTÓRICO VINTENÁRIO DOS TÍTULOS DE DOMÍNIO\nHISTÓRICO DOS TÍTULOS DE PROPRIEDADE\nMatrícula {{matricula_numero}}\n\n{{historico_vintenario_atos}}\n\nVerifica-se, portanto, que o imóvel objeto da matrícula nº {{matricula_numero}}, com área de {{area_terreno}} m², situado {{no_local_imovel}}{{#cadastro_municipal}}, cadastrado na Prefeitura Municipal sob nº {{cadastro_municipal}}{{/cadastro_municipal}}, pertence atualmente a {{#proprietarios}}{{pessoa_nome}}, {{#pessoa_pj}}inscrita no CNPJ{{/pessoa_pj}}{{#pessoa_pf}}{{#pessoa_feminino}}inscrita{{/pessoa_feminino}}{{^pessoa_feminino}}inscrito{{/pessoa_feminino}} no CPF/MF{{/pessoa_pf}} sob nº {{pessoa_cpf_cnpj}}{{#pessoa_fracao_titularidade}}, titular de {{pessoa_fracao_titularidade}} do domínio{{/pessoa_fracao_titularidade}}{{_sep}}{{/proprietarios}}, não constando nenhum ônus real nem alienação parcial ou total em que figurem como devedores ou transmitentes os enumerados na referida matrícula, conforme Certidão de Filiação Vintenária expedida em {{certidao_vintenaria_ref}}.\n\n{{cidade_assinatura}}, {{data_assinatura_extenso}}.\n\n{{> assinatura_incorporadora}}"
@@ -83988,7 +83987,7 @@ const EP_PEDIDO_DOCS = [
   { chave: "ambiental", ids: ["licenca_ambiental"], rotulo: "Licença ambiental", para: "quando a atividade ou o município exigir", opcional: "no Paraná, se exigida", modelos: ["instituicao"] },
   // a incorporação leva o histórico vintenário no pacote (peça 09): a certidão é necessária
   { chave: "vintenaria", ids: ["certidao_filiacao_vintenaria"], rotulo: "Certidão de filiação vintenária", para: "histórico vintenário dos títulos de domínio", modelos: ["incorporacao"], campos: ["historico_vintenario_atos", "certidao_vintenaria_ref"], noProtocolo: "art. 32, alínea c" },
-  { chave: "vintenaria", ids: ["certidao_filiacao_vintenaria"], rotulo: "Matrículas anteriores ou certidão vintenária", para: "histórico dos últimos 20 anos", opcional: "se a matrícula atual tiver menos de 20 anos", modelos: ["instituicao"] },
+  // instituição: sem vintenária — a lei não pede (art. 32 'c' é da incorporação); o domínio se prova pela matrícula
   { chave: "procuracao", ids: ["procuracao"], rotulo: "Procuração", para: "quando alguém assina por procuração", opcional: "se houver" },
 ];
 const EP_PERGUNTAS = {
@@ -85355,7 +85354,7 @@ const DP_PACOTE = {
   incorporacao: ["requerimento_registro_incorporacao", "memorial_incorporacao", "convencao_condominio", "memorial_descritivo_geral", "memorial_descritivo_unidade",
     "declaracao_carencia", "declaracao_proprietario_unico", "requerimento_patrimonio_afetacao", "historico_vintenario", "ata_comissao_representantes"],
   instituicao: ["requerimento_averbacao_construcao", "requerimento_registro_instituicao", "instrumento_instituicao", "convencao_instituicao", "memorial_descritivo_geral_instituicao",
-    "memorial_descritivo_unidade_instituicao", "historico_vintenario"],
+    "memorial_descritivo_unidade_instituicao"],
 };
 const DP_NOME_PECA = { memorial_descritivo_unidade: "Memoriais das unidades", memorial_descritivo_unidade_instituicao: "Memoriais das unidades" };
 // em quais peças do pacote o campo aparece (direto ou por uma parcial)

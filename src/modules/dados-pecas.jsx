@@ -272,7 +272,7 @@ const DP_PACOTE = {
   incorporacao: ["requerimento_registro_incorporacao", "memorial_incorporacao", "convencao_condominio", "memorial_descritivo_geral", "memorial_descritivo_unidade",
     "declaracao_carencia", "declaracao_proprietario_unico", "requerimento_patrimonio_afetacao", "historico_vintenario", "ata_comissao_representantes"],
   instituicao: ["requerimento_averbacao_construcao", "requerimento_registro_instituicao", "instrumento_instituicao", "convencao_instituicao", "memorial_descritivo_geral_instituicao",
-    "memorial_descritivo_unidade_instituicao", "historico_vintenario"],
+    "memorial_descritivo_unidade_instituicao"],
 };
 const DP_NOME_PECA = { memorial_descritivo_unidade: "Memoriais das unidades", memorial_descritivo_unidade_instituicao: "Memoriais das unidades" };
 // em quais peças do pacote o campo aparece (direto ou por uma parcial)

@@ -145,7 +145,7 @@ const EP_PEDIDO_DOCS = [
   { chave: "ambiental", ids: ["licenca_ambiental"], rotulo: "Licença ambiental", para: "quando a atividade ou o município exigir", opcional: "no Paraná, se exigida", modelos: ["instituicao"] },
   // a incorporação leva o histórico vintenário no pacote (peça 09): a certidão é necessária
   { chave: "vintenaria", ids: ["certidao_filiacao_vintenaria"], rotulo: "Certidão de filiação vintenária", para: "histórico vintenário dos títulos de domínio", modelos: ["incorporacao"], campos: ["historico_vintenario_atos", "certidao_vintenaria_ref"], noProtocolo: "art. 32, alínea c" },
-  { chave: "vintenaria", ids: ["certidao_filiacao_vintenaria"], rotulo: "Matrículas anteriores ou certidão vintenária", para: "histórico dos últimos 20 anos", opcional: "se a matrícula atual tiver menos de 20 anos", modelos: ["instituicao"] },
+  // instituição: sem vintenária — a lei não pede (art. 32 'c' é da incorporação); o domínio se prova pela matrícula
   { chave: "procuracao", ids: ["procuracao"], rotulo: "Procuração", para: "quando alguém assina por procuração", opcional: "se houver" },
 ];
 const EP_PERGUNTAS = {

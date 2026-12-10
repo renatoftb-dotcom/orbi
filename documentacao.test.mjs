@@ -189,7 +189,9 @@ teste("modelo sugerido pelo serviço fechado; documentos do modelo", () => {
   assert.strictEqual(new Set(ids).size, ids.length);
   assert.ok(M.DC_CATALOGO.every((d) => !/Salaro|166\.563/.test(d.obs)));
   const inst = M.dcDocsDoModelo("instituicao");
-  assert.strictEqual(inst.gerais.length + inst.porUnidade.length, 30);   // + denominação, BCI e licença ambiental (Paraná), o memorial aprovado na Prefeitura e os dois requerimentos
+  assert.strictEqual(inst.gerais.length + inst.porUnidade.length, 28);   // + PR, memorial aprovado e requerimentos; sem vintenário (art. 32 'c' é só da incorporação)
+  assert.ok(!inst.gerais.some((d) => /vintenári/.test(d.modeloId)));
+  assert.strictEqual(inst.gerais.find((d) => d.modeloId === "titulo_aquisitivo").obrigatorio, false);
   assert.deepStrictEqual(inst.porUnidade.map((d) => d.modeloId), ["memorial_descritivo_unidade"]);
   // o que o cliente envia vem primeiro; cartório vira "escritório pede"
   assert.strictEqual(inst.gerais[0].quem, "cliente");
@@ -197,7 +199,7 @@ teste("modelo sugerido pelo serviço fechado; documentos do modelo", () => {
   assert.deepStrictEqual([mat.quem, mat.fonte, mat.validadeDias], ["escritorio", "cartorio", 30]);
   assert.ok(!inst.gerais.some((d) => d.modeloId === "memorial_incorporacao"));
   const inc = M.dcDocsDoModelo("incorporacao");
-  assert.strictEqual(inc.gerais.length + inc.porUnidade.length, 37);
+  assert.strictEqual(inc.gerais.length + inc.porUnidade.length, 36);   // sem o atestado de idoneidade (art. 32 'o', revogado)
 });
 
 teste("validade da certidão: vence em, vencendo, vencida", () => {

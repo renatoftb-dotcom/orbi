@@ -70,8 +70,7 @@ const PC_MODELOS = {
  "historico_vintenario": {
   "nome": "Histórico vintenário dos títulos de domínio",
   "tipos": [
-   "incorporacao",
-   "instituicao"
+   "incorporacao"
   ],
   "assina": "todos os titulares do domínio",
   "texto": "HISTÓRICO VINTENÁRIO DOS TÍTULOS DE DOMÍNIO\nHISTÓRICO DOS TÍTULOS DE PROPRIEDADE\nMatrícula {{matricula_numero}}\n\n{{historico_vintenario_atos}}\n\nVerifica-se, portanto, que o imóvel objeto da matrícula nº {{matricula_numero}}, com área de {{area_terreno}} m², situado {{no_local_imovel}}{{#cadastro_municipal}}, cadastrado na Prefeitura Municipal sob nº {{cadastro_municipal}}{{/cadastro_municipal}}, pertence atualmente a {{#proprietarios}}{{pessoa_nome}}, {{#pessoa_pj}}inscrita no CNPJ{{/pessoa_pj}}{{#pessoa_pf}}{{#pessoa_feminino}}inscrita{{/pessoa_feminino}}{{^pessoa_feminino}}inscrito{{/pessoa_feminino}} no CPF/MF{{/pessoa_pf}} sob nº {{pessoa_cpf_cnpj}}{{#pessoa_fracao_titularidade}}, titular de {{pessoa_fracao_titularidade}} do domínio{{/pessoa_fracao_titularidade}}{{_sep}}{{/proprietarios}}, não constando nenhum ônus real nem alienação parcial ou total em que figurem como devedores ou transmitentes os enumerados na referida matrícula, conforme Certidão de Filiação Vintenária expedida em {{certidao_vintenaria_ref}}.\n\n{{cidade_assinatura}}, {{data_assinatura_extenso}}.\n\n{{> assinatura_incorporadora}}"
