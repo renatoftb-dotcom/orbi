@@ -79619,7 +79619,7 @@ const DC_CATALOGO = [
   { id: "memorial_incorporacao", nome: "Memorial de incorporação", tipos: ["incorporacao"], nivel: "geral", quem: "escritorio", obrigatorio: true, validadeDias: null,
     obs: "Peça central do art. 32. Reúne descrição do terreno, titularidade, discriminação das partes, áreas e frações por unidade, confrontações, valor global, carência, permuta e vagas." },
   { id: "memorial_descritivo_geral", nome: "Memorial descritivo das especificações da obra", tipos: ["incorporacao","instituicao"], nivel: "geral", quem: "escritorio", obrigatorio: true, validadeDias: null,
-    obs: "Art. 32 'g'. Acabamentos, estrutura, cobertura e instalações, conforme os cortes e as notas do projeto. Assinado pelo responsável técnico." },
+    obs: "Na incorporação, art. 32 'g' da Lei 4.591/64. Na instituição, descreve a edificação que está sendo instituída (arts. 1.331 e 1.332 do Código Civil e art. 7º da Lei 4.591/64). Acabamentos, estrutura, cobertura e instalações, conforme os cortes e as notas do projeto e, na obra pronta, o memorial aprovado na Prefeitura, se houver. Assinado pelo responsável técnico." },
   { id: "memorial_descritivo_unidade", nome: "Memorial descritivo por unidade autônoma", tipos: ["incorporacao","instituicao"], nivel: "unidade", quem: "escritorio", obrigatorio: true, validadeDias: null,
     obs: "Uma peça por unidade, com dados de área, fração ideal, composição e confrontações. Falta de uma só unidade já gerou devolução." },
   { id: "discriminacao_fracoes_ideais", nome: "Discriminação das frações ideais do terreno por unidade", tipos: ["incorporacao","instituicao"], nivel: "geral", quem: "escritorio", obrigatorio: true, validadeDias: null,
@@ -79644,6 +79644,8 @@ const DC_CATALOGO = [
     obs: "Art. 50. Sem adquirentes, não afirmar que 'todos os adquirentes se reuniram': declarar a constituição provisória pelo incorporador, com substituição automática na primeira venda. Confirmar com o registrador se aceita a forma provisória." },
   { id: "instrumento_instituicao", nome: "Instrumento de instituição e especificação de condomínio", tipos: ["instituicao"], nivel: "geral", quem: "escritorio", obrigatorio: true, validadeDias: null,
     obs: "Art. 1.332 do Código Civil e art. 7º da Lei 4.591/64. Escritura pública ou instrumento particular com firma reconhecida, assinado por todos os proprietários. Deve conter a individualização das unidades e partes comuns, a fração ideal de cada uma e a destinação. Confirmar a forma aceita pelo RI antes de redigir." },
+  { id: "memorial_descritivo_prefeitura", nome: "Memorial descritivo aprovado na Prefeitura", tipos: ["instituicao"], nivel: "geral", quem: "cliente", obrigatorio: false, validadeDias: null,
+    obs: "Se houver: o memorial que acompanhou a aprovação do projeto. Serve de fonte para o memorial de especificações da obra pronta (estrutura, cobertura, acabamentos); o que ele disser tem de bater com o projeto aprovado e com o habite-se." },
   { id: "habite_se", nome: "Habite-se ou Certificado de Conclusão de Obra (Ocupe-se)", tipos: ["instituicao"], nivel: "geral", quem: "cliente", obrigatorio: true, validadeDias: null,
     obs: "Pré-requisito da averbação da construção, que por sua vez antecede a instituição." },
   { id: "cnd_obra_rfb", nome: "CND de obra da Receita Federal (CNO e aferição na DCTFWeb)", tipos: ["instituicao"], nivel: "geral", quem: "cliente", obrigatorio: true, validadeDias: 180,
@@ -83867,6 +83869,8 @@ const EP_TIPOS = [
   { re: /\b(cnh|rg|cpf)\b|casamento|nascimento|identidade|comprovante de (endereco|residencia)|comprovante endereco|conta de (luz|agua|energia)/, id: "docs_titular_pf", curto: "Documentos pessoais" },
   { re: /nbr|quadro de area|quadros de area/, id: "quadros_nbr_12721", curto: "Quadros NBR" },
   { re: /convenc/, id: "minuta_convencao", curto: "Convenção" },
+  // o memorial que o cliente tem da aprovação do projeto (antes do memorial genérico)
+  { re: /memorial.*(prefeitura|aprovad)|(prefeitura|aprovad).*memorial/, id: "memorial_descritivo_prefeitura", curto: "Memorial aprovado" },
   { re: /memorial/, id: "memorial_descritivo_geral", curto: "Memorial" },
   { re: /projeto|prancha|planta|implantacao|arquitet/, id: "projeto_aprovado", curto: "Projeto" },
 ];
@@ -83958,6 +83962,8 @@ const EP_PEDIDO_INI = "Para elaborar as peças";
 const EP_PEDIDO_DOCS = [
   { chave: "matricula", ids: ["matricula_atualizada"], rotulo: "Matrícula atualizada, com negativa de ônus", para: "descrição do terreno, titulares e área" },
   { chave: "projeto", ids: ["projeto_aprovado"], rotulo: "Projeto aprovado, com o carimbo da Prefeitura", para: "áreas, unidades, plantas e vagas" },
+  // instituição (obra pronta): o memorial da aprovação é a fonte do memorial de especificações
+  { chave: "memorial_prefeitura", ids: ["memorial_descritivo_prefeitura"], rotulo: "Memorial descritivo aprovado na Prefeitura", para: "estrutura, cobertura e acabamentos do memorial de especificações", opcional: "se houver", modelos: ["instituicao"] },
   { chave: "alvara", ids: ["alvara_construcao"], rotulo: "Alvará de construção", para: "número, data e área aprovada", campos: ["alvara_numero", "alvara_data"] },
   { chave: "habite", ids: ["habite_se"], rotulo: "Habite-se", rotuloNaoRes: "Certificado de Conclusão de Obra (Ocupe-se)", para: "averbação da construção (no Paraná, Carta de Habitação)", modelos: ["instituicao"] },
   { chave: "cno", ids: ["cnd_obra_rfb"], rotulo: "CNO e CND da obra", para: "averbação da construção", modelos: ["instituicao"] },

@@ -32,6 +32,8 @@ const EP_TIPOS = [
   { re: /\b(cnh|rg|cpf)\b|casamento|nascimento|identidade|comprovante de (endereco|residencia)|comprovante endereco|conta de (luz|agua|energia)/, id: "docs_titular_pf", curto: "Documentos pessoais" },
   { re: /nbr|quadro de area|quadros de area/, id: "quadros_nbr_12721", curto: "Quadros NBR" },
   { re: /convenc/, id: "minuta_convencao", curto: "Convenção" },
+  // o memorial que o cliente tem da aprovação do projeto (antes do memorial genérico)
+  { re: /memorial.*(prefeitura|aprovad)|(prefeitura|aprovad).*memorial/, id: "memorial_descritivo_prefeitura", curto: "Memorial aprovado" },
   { re: /memorial/, id: "memorial_descritivo_geral", curto: "Memorial" },
   { re: /projeto|prancha|planta|implantacao|arquitet/, id: "projeto_aprovado", curto: "Projeto" },
 ];
@@ -123,6 +125,8 @@ const EP_PEDIDO_INI = "Para elaborar as peças";
 const EP_PEDIDO_DOCS = [
   { chave: "matricula", ids: ["matricula_atualizada"], rotulo: "Matrícula atualizada, com negativa de ônus", para: "descrição do terreno, titulares e área" },
   { chave: "projeto", ids: ["projeto_aprovado"], rotulo: "Projeto aprovado, com o carimbo da Prefeitura", para: "áreas, unidades, plantas e vagas" },
+  // instituição (obra pronta): o memorial da aprovação é a fonte do memorial de especificações
+  { chave: "memorial_prefeitura", ids: ["memorial_descritivo_prefeitura"], rotulo: "Memorial descritivo aprovado na Prefeitura", para: "estrutura, cobertura e acabamentos do memorial de especificações", opcional: "se houver", modelos: ["instituicao"] },
   { chave: "alvara", ids: ["alvara_construcao"], rotulo: "Alvará de construção", para: "número, data e área aprovada", campos: ["alvara_numero", "alvara_data"] },
   { chave: "habite", ids: ["habite_se"], rotulo: "Habite-se", rotuloNaoRes: "Certificado de Conclusão de Obra (Ocupe-se)", para: "averbação da construção (no Paraná, Carta de Habitação)", modelos: ["instituicao"] },
   { chave: "cno", ids: ["cnd_obra_rfb"], rotulo: "CNO e CND da obra", para: "averbação da construção", modelos: ["instituicao"] },
