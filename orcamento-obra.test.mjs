@@ -143,8 +143,24 @@ const casosCentavos = [
   ["Gestão Obra", 162121.40],
   ["Empreiteiro - Pavimentação externa", 25800.00],
   ["Empreiteiro - Muro de divisa", 20280.00],
-  ["Terraplanagem", 8000.00],
 ];
+// serviço de verba (terraplanagem, instalador de aquecedores) só entra quando indicado
+teste("formulário em branco não orça nada: sem cômodos de fábrica, sem gabarito, sem verba (obra nova e reforma)", () => {
+  assert.deepStrictEqual(modulo.projetoVazio().ambientes, {});
+  for (const tipoObra of ["nova", "reforma"]) {
+    const r = modulo.gerarOrcamentoObra({ ...modulo.projetoVazio(), tipoObra, canteiroNovo: false }, null);
+    assert.strictEqual((r.itens || []).length, 0, tipoObra + ": " + (r.itens || []).map((x) => x.item).join(", "));
+  }
+});
+teste("Terraplanagem e instalador de aquecedores não entram sozinhos", () => {
+  assert.ok(!outPrestadores.some((x) => x.item === "Terraplanagem" || x.item === "Instalador Aquecedores"));
+});
+teste("Terraplanagem indicada (tique) = R$ 8000.00; aquecedor entra com o aquecimento escolhido", () => {
+  const out1 = []; prestadores({ ...cpReferencia, prestadores: { ...(cpReferencia.prestadores || {}), terraplanagem: { incluir: true } } }, out1);
+  assert.strictEqual(centavos(totalDe(acharItem(out1, "Terraplanagem"))), centavos(8000));
+  const out2 = []; prestadores({ ...cpReferencia, instalacoes: { ...(cpReferencia.instalacoes || {}), aquecimento: "solar" } }, out2);
+  assert.ok(out2.some((x) => x.item === "Instalador Aquecedores"));
+});
 
 for (const [nome, esperado] of casosCentavos) {
   teste(`${nome} = R$ ${esperado.toFixed(2)}`, () => {

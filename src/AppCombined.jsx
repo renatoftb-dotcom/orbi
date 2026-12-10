@@ -27490,8 +27490,14 @@ function linhasPrestadores(cp, data) {
       auto, sugerido: sugerido.valor, fontePreco: sugerido.fonte, confianca: sugerido.confianca,
       qtdDigitada, precoDigitado, qtd, preco,
       total: Math.round(qtd * preco * 100) / 100,
-      // sem tique salvo, entra quando há metragem e preço para entrar
-      incluir: g.incluir == null ? (qtd > 0 && preco > 0) : !!g.incluir,
+      // sem tique salvo, entra quando há metragem e preço para entrar. Serviço
+      // de verba (terraplanagem, instalador) não se deduz da medida: só entra
+      // se alguém indicar — tique, quantidade ou preço digitados — e o
+      // instalador de aquecedores, também quando o aquecimento está escolhido
+      incluir: g.incluir == null
+        ? (qtd > 0 && preco > 0 && (p.base !== "fixo" || p.sohComPiscina || qtdDigitada != null || precoDigitado != null
+          || (p.chave === "instaladorAquecedores" && !!cp.instalacoes && !!cp.instalacoes.aquecimento && cp.instalacoes.aquecimento !== "nenhum")))
+        : !!g.incluir,
       disponivel: auto > 0 || qtdDigitada != null || precoDigitado != null,
     });
   }
@@ -27781,6 +27787,9 @@ function instalacoesObraProjetos(cp, out) {
   }
 
   const gab = cp.gabarito;
+  // sem gabarito (reforma sem ampliação, obra sem medida) não há marcação:
+  // os "+ 20" sarrafos de escora saíam sozinhos num orçamento vazio
+  if (!(gab > 0)) return;
   const tabua10Bruto = gab / 3 * 1.2;
   const tabua10 = teto(tabua10Bruto);
   const sarrafo5Bruto = (gab * 1.2 / 1.3 * 0.6 / 3) + 20;
@@ -32500,7 +32509,9 @@ function projetoVazio() {
     cobertura: [],
     esquadrias: [],
     pisos: {},
-    ambientes: { cozinha: 1, lavanderia: 1 }, // essenciais já contados
+    // cômodos vêm do projeto (ambientes desenhados no Projetar); nenhum de
+    // fábrica — antes nasciam Cozinha e Lavanderia e entravam até em reforma
+    ambientes: {},
     comodosCfg: {},
     instalacoes: { padrao: "Médio", aquecimento: "nenhum", pressurizador: false, doProjeto: {} },
     itensProjeto: [],
@@ -33459,7 +33470,14 @@ function OrcamentoObraView({ obra, obras, data, save, onObraAtualizada, isMobile
           )}
           <CampoNum label={(projetoDraft.origemDesenho || {}).gabarito ? "Gabarito (do desenho)" : "Gabarito"} valor={get("arquitetura.gabarito")} onChange={(v) => set("arquitetura.gabarito", v)} />
           <div style={{ gridColumn: "1 / -1", marginTop: 6 }}>
-            <div style={{ fontSize: 12, fontWeight: 600, color: "#111827", marginBottom: 6 }}>Cômodos</div>
+            <div style={{ fontSize: 12, fontWeight: 600, color: "#111827", marginBottom: 2 }}>Cômodos</div>
+            <div data-vk-orc-comodos-origem="1" style={{ fontSize: 11.5, color: "#6b7280", marginBottom: 6 }}>
+              {(projetoDraft.origemDesenho || {}).ambientes
+                ? "Vêm dos ambientes desenhados no Projetar."
+                : projetoDraft.tipoObra === "reforma"
+                  ? "Na reforma, só os ambientes que serão refeitos (os banheiros vão no bloco Construção existente)."
+                  : "Vêm do projeto: desenhe os ambientes no Projetar (com a obra ligada ao desenho). Sem desenho, adicione aqui."}
+            </div>
             <ListaComodos projeto={projetoDraft} get={get} set={set} comodoAberto={comodoAberto} setComodoAberto={setComodoAberto} isMobile={isMobile} />
           </div>
         </BlocoColapsavel>
