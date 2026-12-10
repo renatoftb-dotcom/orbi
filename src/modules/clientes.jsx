@@ -7302,6 +7302,7 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
         onLancarEntrada={lancarEntradaDaObra}
         onDesfazerLancamento={desfazerLancamentoDaCotacao}
         onRecalibrarPedido={recalibrarPedidoDaCotacao} onExcluirPedido={excluirPedidoDaLoja}
+        onAbrirPortal={typeof PortalEmpreiteiroDaObra === "function" && perm.podeGerenciarObra && !perm.isCliente ? () => setView("empreiteirosObra") : null}
       />
       </>
     );
@@ -7570,7 +7571,7 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
     return (
       <div data-vk-ui="1" style={{ border: "1px solid rgba(38,36,33,0.14)", borderRadius: 16, padding: isMobile ? "12px" : "16px", marginBottom: 20 }}>
         <PortalEmpreiteiroDaObra obra={obraAtual} obras={obras} data={data} save={save} onObraAtualizada={setObraSelecionada}
-          isMobile={isMobile} quem={quemSou()} onVoltar={() => setView("detalheObra")} />
+          isMobile={isMobile} quem={quemSou()} onVoltar={() => setView(vistaInicial === "empreiteirosObra" ? "detalheObra" : "cotacoesObra")} />
       </div>
     );
   }
@@ -7638,15 +7639,7 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
               </div>
             </button>
           )}
-          {typeof PortalEmpreiteiroDaObra === "function" && perm.podeGerenciarObra && !perm.isCliente && (
-            <button data-vk-abrir-empreiteiros="1" onClick={() => setView("empreiteirosObra")}
-              style={{ border: "1px solid rgba(38,36,33,0.14)", borderRadius: 16, padding: "20px", background: "#fff", cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", gap: 4, transition: "all 0.2s ease", fontFamily: "inherit" }}>
-              <div style={{ fontSize: 14, fontWeight: 700, color: "#111827", textAlign: "center" }}>Portal de cotação</div>
-              <div style={{ fontSize: 11, color: "#4b5563", textAlign: "center" }}>
-                {obraAtual.portalEmpreiteiro && obraAtual.portalEmpreiteiro.publicadoEm ? "No portal · prestadores orçando por etapa" : "Prestadores de serviços orçam a obra"}
-              </div>
-            </button>
-          )}
+          {/* o portal de cotação abre por dentro de Cotações (tudo o que é cotação fica num lugar só) */}
           <button onClick={() => setView("contratosDaObra")}
             style={{ border: "1px solid rgba(38,36,33,0.14)", borderRadius: 16, padding: "20px", background: "#fff", cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", gap: 4, transition: "all 0.2s ease", fontFamily: "inherit" }}>
             <div style={{ fontSize: 14, fontWeight: 700, color: "#111827", textAlign: "center" }}>Contratos</div>

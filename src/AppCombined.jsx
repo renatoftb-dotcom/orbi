@@ -50798,7 +50798,7 @@ function selo(cor, texto) {
   );
 }
 
-function CotacoesObraView({ obra, obras, data, save, onObraAtualizada, isMobile, onVoltar, usuario, onGerarContrato, onLancarContas, onLancarDespesa, onLancarEntrada, onDesfazerLancamento, onRecalibrarPedido, onExcluirPedido, abrirEntrada, entradaInicial, cotacaoInicialId }) {
+function CotacoesObraView({ obra, obras, data, save, onObraAtualizada, isMobile, onVoltar, onAbrirPortal, usuario, onGerarContrato, onLancarContas, onLancarDespesa, onLancarEntrada, onDesfazerLancamento, onRecalibrarPedido, onExcluirPedido, abrirEntrada, entradaInicial, cotacaoInicialId }) {
   const perm = getPermissoes("obras");
   // O módulo é o mesmo dos dois lados: o cliente cria cotação, registra a
   // proposta que recebeu do fornecedor e escolhe, como o escritório. O que
@@ -52520,6 +52520,26 @@ function CotacoesObraView({ obra, obras, data, save, onObraAtualizada, isMobile,
         {quadro("Aprovadas", resumo.aprovadas + resumo.lancadas)}
         {quadro("Economia", dinheiro(resumo.economia), resumo.economia > 0 ? "#15803d" : "#111827")}
       </div>
+
+      {/* portal de cotação: os prestadores orçam a obra pelo link; o que eles mandam vira cotação aqui */}
+      {onAbrirPortal && (() => {
+        const pub = obra.portalEmpreiteiro || null;
+        const nOrc = Object.values(obra.orcamentosEmpreiteiros || {}).filter((o) => o && o.enviadoEm).length;
+        const fechado = !!(obra.decisoesEmpreiteiros && obra.decisoesEmpreiteiros.fechadoEm);
+        const linha = !pub || !pub.publicadoEm ? "Publique a obra para pintores, eletricistas, empreiteiros e outros prestadores orçarem pelo link."
+          : fechado ? `Escolha feita: os orçamentos escolhidos já entraram nas cotações.`
+          : nOrc ? `${nOrc} ${nOrc === 1 ? "orçamento recebido" : "orçamentos recebidos"} dos prestadores — compare e escolha no portal.`
+          : "Obra publicada no portal: aguardando os orçamentos dos prestadores.";
+        return (
+          <div data-vk-cot-portal="1" style={{ border: "1px solid #bfdbfe", background: "#eff6ff", borderRadius: 12, padding: "10px 12px", marginBottom: 16, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+            <div style={{ flex: "1 1 220px", minWidth: 0 }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: "#111827" }}>Portal de cotação — prestadores de serviços</div>
+              <div style={{ fontSize: 12, color: "#4b5563", marginTop: 2 }}>{linha}</div>
+            </div>
+            <button data-vk-abrir-empreiteiros="1" style={E.btnSec} onClick={onAbrirPortal}>{pub && pub.publicadoEm ? "Abrir o portal" : "Publicar no portal"}</button>
+          </div>
+        );
+      })()}
 
       {cotacoes.length > 0 && (
         <div style={{ display: "flex", gap: 6, marginBottom: 12, flexWrap: "wrap" }}>
@@ -68166,6 +68186,7 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
         onLancarEntrada={lancarEntradaDaObra}
         onDesfazerLancamento={desfazerLancamentoDaCotacao}
         onRecalibrarPedido={recalibrarPedidoDaCotacao} onExcluirPedido={excluirPedidoDaLoja}
+        onAbrirPortal={typeof PortalEmpreiteiroDaObra === "function" && perm.podeGerenciarObra && !perm.isCliente ? () => setView("empreiteirosObra") : null}
       />
       </>
     );
@@ -68434,7 +68455,7 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
     return (
       <div data-vk-ui="1" style={{ border: "1px solid rgba(38,36,33,0.14)", borderRadius: 16, padding: isMobile ? "12px" : "16px", marginBottom: 20 }}>
         <PortalEmpreiteiroDaObra obra={obraAtual} obras={obras} data={data} save={save} onObraAtualizada={setObraSelecionada}
-          isMobile={isMobile} quem={quemSou()} onVoltar={() => setView("detalheObra")} />
+          isMobile={isMobile} quem={quemSou()} onVoltar={() => setView(vistaInicial === "empreiteirosObra" ? "detalheObra" : "cotacoesObra")} />
       </div>
     );
   }
@@ -68502,15 +68523,7 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
               </div>
             </button>
           )}
-          {typeof PortalEmpreiteiroDaObra === "function" && perm.podeGerenciarObra && !perm.isCliente && (
-            <button data-vk-abrir-empreiteiros="1" onClick={() => setView("empreiteirosObra")}
-              style={{ border: "1px solid rgba(38,36,33,0.14)", borderRadius: 16, padding: "20px", background: "#fff", cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", gap: 4, transition: "all 0.2s ease", fontFamily: "inherit" }}>
-              <div style={{ fontSize: 14, fontWeight: 700, color: "#111827", textAlign: "center" }}>Portal de cotação</div>
-              <div style={{ fontSize: 11, color: "#4b5563", textAlign: "center" }}>
-                {obraAtual.portalEmpreiteiro && obraAtual.portalEmpreiteiro.publicadoEm ? "No portal · prestadores orçando por etapa" : "Prestadores de serviços orçam a obra"}
-              </div>
-            </button>
-          )}
+          {/* o portal de cotação abre por dentro de Cotações (tudo o que é cotação fica num lugar só) */}
           <button onClick={() => setView("contratosDaObra")}
             style={{ border: "1px solid rgba(38,36,33,0.14)", borderRadius: 16, padding: "20px", background: "#fff", cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", gap: 4, transition: "all 0.2s ease", fontFamily: "inherit" }}>
             <div style={{ fontSize: 14, fontWeight: 700, color: "#111827", textAlign: "center" }}>Contratos</div>
