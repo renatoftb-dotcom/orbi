@@ -248,9 +248,15 @@ teste("lista para exportar (instituição): o que o proprietário e o cartório 
     { id: "e1", nome: "Matrícula", modeloId: "matricula_atualizada", arquivos: [{ id: "a1", nome: "matricula.pdf" }] }] };
   const ped = F.epPedidoParaPecas(item, "instituicao", {});
   const L = F.epListaParaExportar(item, ped, "instituicao", "Instituição de condomínio");
-  assert.strictEqual(L.titulo, "Documentos para instituição de condomínio — Galpão Cerqueira César");
+  assert.strictEqual(L.titulo, "Documentos e informações para instituição de condomínio — Galpão Cerqueira César");
+  const infos = L.grupos.find((g) => g.titulo.startsWith("Informações")).itens.map((x) => x.nome);
+  assert.ok(infos[0].startsWith("Nome do condomínio e especificação de uso") && infos.some((n) => /escritura pública ou instrumento particular/.test(n)));
+  // nome e uso só ficam ✓ com os dois dados
+  const so = F.epPedidoParaPecas(item, "instituicao", { nome_empreendimento: { valor: "Condomínio X" } }).perguntas[0];
+  assert.deepStrictEqual([so.campo, so.ok], ["nome_empreendimento", false]);
+  assert.strictEqual(F.epPedidoParaPecas(item, "instituicao", { nome_empreendimento: "Condomínio X", destinacao_empreendimento: "comercial" }).perguntas[0].ok, true);
   const nomes = (g) => L.grupos.find((x) => x.titulo.startsWith(g)).itens.map((x) => x.nome);
-  const prop = nomes("Com o proprietário"), cart = nomes("No cartório");
+  const prop = nomes("Documentos com o proprietário"), cart = nomes("Documentos no cartório");
   assert.ok(prop.some((n) => n.startsWith("Projeto aprovado")));
   assert.ok(prop.some((n) => n.startsWith("Memorial descritivo aprovado")));
   assert.ok(prop.some((n) => n.startsWith("Anuência do credor")));          // vem do catálogo
@@ -261,7 +267,8 @@ teste("lista para exportar (instituição): o que o proprietário e o cartório 
   const mat = L.grupos.flatMap((g) => g.itens).find((x) => x.nome.startsWith("Matrícula atualizada"));
   assert.strictEqual(mat.ok, true);
   const txt = F.epTextoDaLista(L, "10/12/2026");
-  assert.ok(txt.startsWith("Documentos para instituição de condomínio — Galpão Cerqueira César (10/12/2026)"));
+  assert.ok(txt.startsWith("Documentos e informações para instituição de condomínio — Galpão Cerqueira César (10/12/2026)"));
+  assert.ok(txt.includes("Informações que o proprietário define:\n☐ Nome do condomínio e especificação de uso"));
   assert.ok(txt.includes("✓ Matrícula atualizada") && txt.includes("☐ Projeto aprovado") && txt.includes("(se ainda não averbada)"));
 });
 

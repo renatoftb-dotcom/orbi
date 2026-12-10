@@ -148,16 +148,19 @@ const EP_PEDIDO_DOCS = [
   // instituição: sem vintenária — a lei não pede (art. 32 'c' é da incorporação); o domínio se prova pela matrícula
   { chave: "procuracao", ids: ["procuracao"], rotulo: "Procuração", para: "quando alguém assina por procuração", opcional: "se houver" },
 ];
+// [campo(s), texto, "cliente" quando é o proprietário quem define — vai na lista exportada]
+const EP_NOME_USO = [["nome_empreendimento", "destinacao_empreendimento"], "Nome do condomínio e especificação de uso: destinação (residencial, comercial, misto…) e os usos permitidos nas unidades", "cliente"];
 const EP_PERGUNTAS = {
   incorporacao: [
-    ["regime_construcao", "Regime de construção: empreitada ou administração?"],
-    ["tem_patrimonio_afetacao", "Vai submeter ao patrimônio de afetação?"],
-    ["tem_permuta", "Alguma unidade será dada em pagamento do terreno (permuta)?"],
+    EP_NOME_USO,
+    ["regime_construcao", "Regime de construção: empreitada ou administração?", "cliente"],
+    ["tem_patrimonio_afetacao", "Vai submeter ao patrimônio de afetação?", "cliente"],
+    ["tem_permuta", "Alguma unidade será dada em pagamento do terreno (permuta)?", "cliente"],
     ["padrao_acabamento", "Padrão de acabamento: baixo, normal ou alto?"],
     ["projeto_padrao_nbr", "Projeto-padrão da NBR 12721 adotado?"],
     ["cub_valor", "CUB do mês: sindicato, mês de referência e valor por m²?"],
   ],
-  instituicao: [["forma_instrumento", "O instrumento será por escritura pública ou instrumento particular?"]],
+  instituicao: [EP_NOME_USO, ["forma_instrumento", "O instrumento será por escritura pública ou instrumento particular?", "cliente"]],
 };
 // os nomes dos documentos extras na leitura (a IA pede de novo por esse nome)
 const EP_NOME_LEITURA = { art_rrt: "RRT", docs_titular_pj: "TITULAR", docs_titular_pf: "PESSOA", procuracao: "PROCURACAO", habite_se: "HABITESE",
@@ -184,7 +187,10 @@ function epPedidoParaPecas(item, modelo, conj) {
     const ok = d.ids.some((id) => recebidos.has(id));
     return { ...d, ok, suprido: !ok && !!(d.campos && d.campos.length) && d.campos.every((k) => epTem(valor(k))) };
   });
-  const perguntas = (EP_PERGUNTAS[modelo] || []).map(([campo, texto]) => ({ campo, texto, ok: epTem(valor(campo)) }));
+  const perguntas = (EP_PERGUNTAS[modelo] || []).map(([campos, texto, quem]) => {
+    const l = Array.isArray(campos) ? campos : [campos];
+    return { campo: l[0], campos: l, texto, cliente: quem === "cliente", ok: l.every((k) => epTem(valor(k))) };
+  });
   return { docs, perguntas, faltamDocs: docs.filter((d) => !d.ok && !d.opcional && !d.suprido), avisos: docs.filter((d) => d.suprido), faltamPerguntas: perguntas.filter((p) => !p.ok) };
 }
 // "Gerar peças" com documento faltando: em vez de gerar, pede só os documentos que faltam
@@ -322,10 +328,13 @@ function epListaParaExportar(item, ped, modelo, servicoNome) {
     cobertos.add(d.modeloId);
     grupos[q === "cartorio_orgao" ? "cartorio_orgao" : "cliente"].push({ nome: d.nome.replace(/\s*\((se [^)]*)\)\s*$/, ""), nota: d.obrigatorio ? (/\((se [^)]*)\)\s*$/.exec(d.nome) || [])[1] || "" : ((/\((se [^)]*)\)\s*$/.exec(d.nome) || [])[1] || "se houver"), para: "", ok: recebidos.has(d.modeloId) });
   });
-  const titulo = `Documentos para ${servicoNome ? servicoNome.toLowerCase() : "o serviço"}${it.nome ? " — " + it.nome : ""}`;
+  // o que o proprietário define (nome e uso do condomínio, forma do instrumento…)
+  const infos = ((ped && ped.perguntas) || []).filter((p) => p.cliente).map((p) => ({ nome: p.texto, nota: "", para: "", ok: !!p.ok }));
+  const titulo = `Documentos e informações para ${servicoNome ? servicoNome.toLowerCase() : "o serviço"}${it.nome ? " — " + it.nome : ""}`;
   return { titulo, grupos: [
-    { titulo: "Com o proprietário", itens: grupos.cliente },
-    { titulo: "No cartório de registro de imóveis ou na Prefeitura", itens: grupos.cartorio_orgao },
+    { titulo: "Informações que o proprietário define", itens: infos },
+    { titulo: "Documentos com o proprietário", itens: grupos.cliente },
+    { titulo: "Documentos no cartório de registro de imóveis ou na Prefeitura", itens: grupos.cartorio_orgao },
   ].filter((g) => g.itens.length) };
 }
 function epTextoDaLista(lista, dataBR) {
@@ -336,7 +345,7 @@ function epTextoDaLista(lista, dataBR) {
     g.itens.forEach((i) => linhas.push(`${i.ok ? "✓" : "☐"} ${i.nome}${i.nota ? ` (${i.nota})` : ""}${i.para ? ` — ${i.para}` : ""}`));
     linhas.push("");
   });
-  if (L.grupos.some((g) => g.itens.some((i) => i.ok))) linhas.push("✓ = já recebido");
+  if (L.grupos.some((g) => g.itens.some((i) => i.ok))) linhas.push("✓ = já recebido ou definido");
   return linhas.join("\n").trim();
 }
 // ── Espaço: fim da parte pura ──────────────────────────────────
@@ -922,7 +931,7 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
         });
         y += 3;
       });
-      if (L.grupos.some((g) => g.itens.some((i) => i.ok))) { pagina(6); pdf.setFontSize(9); pdf.setTextColor(107, 114, 128); pdf.text("Marcados: já recebidos pelo escritório.", M, y); }
+      if (L.grupos.some((g) => g.itens.some((i) => i.ok))) { pagina(6); pdf.setFontSize(9); pdf.setTextColor(107, 114, 128); pdf.text("Marcados: já recebidos ou definidos.", M, y); }
       // baixa pelo próprio link (o save do jsPDF perde o nome em alguns navegadores)
       const url = URL.createObjectURL(pdf.output("blob"));
       const a = document.createElement("a"); a.href = url; a.download = `Documentos - ${String(it.nome || "imovel").replace(/[\\/:*?"<>|]/g, " ")}.pdf`;
@@ -1171,6 +1180,17 @@ function EspacoDosImoveis({ orc, cliente, escritorio, podeEditar, isMobile }) {
                           </div>
                         ))}
                       </>
+                    )}
+                    {pedDoc && pedDoc.perguntas.some((p) => p.cliente) && (
+                      <div data-vk-espaco-infos="1" style={{ borderTop: "1px solid rgba(0,0,0,0.08)", marginTop: 4, paddingTop: 6 }}>
+                        <div style={{ fontSize: 11, fontWeight: 700, color: "#6b7280", textTransform: "uppercase", letterSpacing: 0.3 }}>Informações do proprietário</div>
+                        {pedDoc.perguntas.filter((p) => p.cliente).map((p) => (
+                          <div key={p.campo} data-vk-espaco-info={p.campo} data-ok={p.ok ? "1" : "0"} style={{ display: "flex", gap: 8, alignItems: "baseline", padding: "4px 0", fontSize: 12.5 }}>
+                            <span style={{ color: p.ok ? "#047857" : "#9ca3af", fontWeight: 700, width: 14, flexShrink: 0 }}>{p.ok ? "✓" : "○"}</span>
+                            <span style={{ flex: 1, minWidth: 0, color: "#111827" }}>{p.texto}</span>
+                          </div>
+                        ))}
+                      </div>
                     )}
                     <button type="button" data-vk-espaco-ver-docs="1" style={{ ...btnLink, fontSize: 12, padding: "6px 0 2px", textAlign: "left", justifySelf: "start" }} onClick={() => setVerDocs((v) => !v)}>
                       {verDocs ? "esconder os arquivos" : `ver todos os arquivos (${res.arquivos})`}</button>
