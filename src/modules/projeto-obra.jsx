@@ -156,8 +156,29 @@ async function poBaixarPartes(urls, nome, linkDe) {
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
 
-// Um campo de IFC: enviar, ver o resumo, baixar, tirar
-function PoCampoIfc({ rotulo, texto, cor, item, ocupado, travado, aoEnviar, aoTirar, aoBaixar, aoPortal, noPortal }) {
+// Lê de volta um IFC guardado (uma ou várias partes do zip) e devolve o
+// resultado do leitor — para usar o arquivo no desenho do Projetar
+async function poLerIfcGuardado(item) {
+  const urls = item.partes && item.partes.length > 1 ? item.partes.map((p) => p.url) : [item.url];
+  const pedacos = [];
+  for (const u of urls) {
+    const l = typeof linkDoPapel === "function" ? await linkDoPapel(u) : u;
+    const r = await fetch(l);
+    if (!r.ok) throw new Error("Não consegui abrir o arquivo guardado.");
+    pedacos.push(await r.arrayBuffer());
+  }
+  const JSZip = await carregarJSZip();
+  const zip = await JSZip.loadAsync(new Blob(pedacos));
+  const nome = Object.keys(zip.files).find((n) => /\.ifc$/i.test(n));
+  if (!nome) throw new Error("O arquivo guardado não tem um .ifc dentro.");
+  const txt = await zip.files[nome].async("string");
+  const res = tpLerIfc(txt);
+  if (!res || res.erro) throw new Error((res && res.erro) || "O arquivo não pôde ser lido como IFC.");
+  return res;
+}
+
+// Um campo de IFC: enviar, ver o resumo, baixar, tirar (e, no Projetar, usar no desenho)
+function PoCampoIfc({ rotulo, texto, cor, item, ocupado, travado, aoEnviar, aoTirar, aoBaixar, aoPortal, noPortal, aoUsar }) {
   const q = item && item.quantidades;
   return (
     <div data-po-fase={rotulo} style={{ border: "1px solid #eef0f3", borderRadius: 12, padding: 10, display: "grid", gap: 6 }}>
@@ -179,6 +200,7 @@ function PoCampoIfc({ rotulo, texto, cor, item, ocupado, travado, aoEnviar, aoTi
           )}
           {(item.avisos || []).length > 0 && <div style={poS.nota}>{item.avisos.join(" ")}</div>}
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {aoUsar && <button style={{ ...poS.btn, color: "#0474f4", borderColor: "#bfdbfe" }} onClick={aoUsar} disabled={!!travado} data-po-usar={rotulo}>Usar no desenho</button>}
             <button style={poS.btn} onClick={aoBaixar}>Baixar</button>
             {aoPortal && <button style={poS.btn} onClick={aoPortal} disabled={noPortal}>{noPortal ? "No portal de cotação" : "Pôr no portal de cotação"}</button>}
             <button style={{ ...poS.btn, color: "#b91c1c" }} onClick={aoTirar}>Tirar</button>
@@ -189,8 +211,11 @@ function PoCampoIfc({ rotulo, texto, cor, item, ocupado, travado, aoEnviar, aoTi
   );
 }
 
-function ProjetoDaObra({ obra, obras, cliente, data, save, onObraAtualizada, isMobile, onVoltar, quem }) {
+// embutido: aberto de dentro do Projetar (sem a lista de desenhos); aoUsarNoDesenho(res, rotulo)
+// põe o IFC no desenho aberto
+function ProjetoDaObra({ obra, obras, cliente, data, save, onObraAtualizada, isMobile, onVoltar, quem, embutido, aoUsarNoDesenho }) {
   const [ocupado, setOcupado] = useState("");
+  const lidos = useRef({});   // fase → o que o leitor achou no envio (evita baixar de novo para usar no desenho)
   const [erro, setErro] = useState("");
   const [aviso, setAviso] = useState("");
   const [previa, setPrevia] = useState(null);   // linhas a levar para o Orçamento
@@ -242,11 +267,23 @@ function ProjetoDaObra({ obra, obras, cliente, data, save, onObraAtualizada, isM
       const antigo = fase === "projeto" ? arqs.ifc : fases[fase];
       const pub = poTrocarNoPortal(obra.portalEmpreiteiro, antigo, item, rotuloDaFase(fase));
       gravar({ ...obra, projetoArquivos: novos, ...(pub !== obra.portalEmpreiteiro ? { portalEmpreiteiro: pub } : {}) });
-      setAviso(`${file.name} lido e guardado.`);
+      lidos.current[fase] = { public_id: item.public_id, res };
+      setAviso(`${file.name} lido e guardado.${aoUsarNoDesenho ? " Para levar as paredes para o desenho, use \"Usar no desenho\"." : ""}`);
     } catch (e) { setErro(e.message || "Não foi possível enviar o IFC."); }
     setOcupado("");
   }
   const rotuloDaFase = (fase) => (fase === "projeto" ? "" : (PO_FASES.find((f) => f.id === fase) || {}).nome || "");
+  async function usar(fase, item) {
+    if (!aoUsarNoDesenho || !item) return;
+    setOcupado(fase); setErro(""); setAviso("");
+    try {
+      const c = lidos.current[fase];
+      const res = c && c.public_id === item.public_id ? c.res : await poLerIfcGuardado(item);
+      lidos.current[fase] = { public_id: item.public_id, res };
+      setOcupado("");
+      await aoUsarNoDesenho(res, rotuloDaFase(fase) || "Projeto");
+    } catch (e) { setOcupado(""); setErro(e.message || "Não consegui usar o arquivo no desenho."); }
+  }
   async function tirar(fase) {
     const ok = await dialogo.confirmar({ titulo: "Tirar este IFC?", mensagem: "O arquivo sai do projeto da obra. O que já foi levado para o Orçamento continua lá.", confirmar: "Tirar", destrutivo: true });
     if (!ok) return;
@@ -291,10 +328,10 @@ function ProjetoDaObra({ obra, obras, cliente, data, save, onObraAtualizada, isM
 
   return (
     <div data-po-painel style={{ display: "grid", gap: 12 }}>
-      <button onClick={onVoltar} style={{ background: "none", border: "none", padding: 0, fontSize: 13, color: "#4b5563", cursor: "pointer", fontFamily: "inherit", justifySelf: "start" }}>← Voltar</button>
+      <button onClick={onVoltar} style={{ background: "none", border: "none", padding: 0, fontSize: 13, color: "#4b5563", cursor: "pointer", fontFamily: "inherit", justifySelf: "start" }}>{embutido ? "← Voltar ao desenho" : "← Voltar"}</button>
       <div>
         <div style={{ fontSize: 16, fontWeight: 700, color: "#111827" }}>Projeto</div>
-        <div style={poS.mut}>Os desenhos do Projetar e os arquivos IFC desta obra. O projeto sai daqui para o Orçamento, para o 3D e para o portal de cotação.</div>
+        <div style={poS.mut}>{embutido ? `Os arquivos IFC da obra ${obra.nome || ""}: os mesmos do card Projeto da obra. "Usar no desenho" troca as paredes e os ambientes deste desenho pelos do arquivo.` : "Os desenhos do Projetar e os arquivos IFC desta obra. O projeto sai daqui para o Orçamento, para o 3D e para o portal de cotação."}</div>
       </div>
       {erro && <div style={{ ...poS.card, color: "#b91c1c", fontSize: 13 }}>{erro}</div>}
       {aviso && <div style={{ ...poS.card, fontSize: 13 }}>{aviso}</div>}
@@ -317,11 +354,13 @@ function ProjetoDaObra({ obra, obras, cliente, data, save, onObraAtualizada, isM
         {reforma ? PO_FASES.map((f) => (
           <PoCampoIfc key={f.id} rotulo={f.nome} texto={f.texto} cor={f.cor} item={fases[f.id]} ocupado={ocupado === f.id} travado={!!ocupado}
             aoEnviar={(file) => enviar(f.id, file)} aoTirar={() => tirar(f.id)} aoBaixar={() => baixar(fases[f.id])}
-            aoPortal={() => porNoPortal(fases[f.id], f.nome)} noPortal={fases[f.id] ? noPortal(fases[f.id]) : false} />
+            aoPortal={() => porNoPortal(fases[f.id], f.nome)} noPortal={fases[f.id] ? noPortal(fases[f.id]) : false}
+            aoUsar={aoUsarNoDesenho ? () => usar(f.id, fases[f.id]) : null} />
         )) : (
           <PoCampoIfc rotulo="Projeto" item={arqs.ifc} ocupado={ocupado === "projeto"} travado={!!ocupado}
             aoEnviar={(file) => enviar("projeto", file)} aoTirar={() => tirar("projeto")} aoBaixar={() => baixar(arqs.ifc)}
-            aoPortal={() => porNoPortal(arqs.ifc, "")} noPortal={arqs.ifc ? noPortal(arqs.ifc) : false} />
+            aoPortal={() => porNoPortal(arqs.ifc, "")} noPortal={arqs.ifc ? noPortal(arqs.ifc) : false}
+            aoUsar={aoUsarNoDesenho ? () => usar("projeto", arqs.ifc) : null} />
         )}
         {reforma && (
           <div style={{ display: "grid", gap: 6, marginTop: 4 }}>
@@ -352,7 +391,7 @@ function ProjetoDaObra({ obra, obras, cliente, data, save, onObraAtualizada, isM
         )}
       </div>
 
-      {temDesenho ? (
+      {temDesenho && !embutido ? (
         <TpProjetosDoCliente key={"obra-" + obra.id} cliente={cliente} data={data} save={save} obra={obra} />
       ) : null}
     </div>

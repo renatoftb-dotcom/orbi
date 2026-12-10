@@ -1887,6 +1887,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   const [menuCtx, setMenuCtx] = useState(null); // menu do botão direito { x, y }
   const [digitado, setDigitado] = useState("");  // comprimento digitado durante o traço
   const [verAtalhos, setVerAtalhos] = useState(false);
+  const [ifcAberto, setIfcAberto] = useState(false);   // janela "Arquivos IFC" (os da obra ligada, por fase)
+  const [ifcSolto, setIfcSolto] = useState(null);      // sem obra ligada: o IFC lido, para usar no desenho
   const [aviso, setAviso] = useState("");
   const [novoAmbiente, setNovoAmbiente] = useState(null); // { pts, ponto, nome }
   const [dividir, setDividir] = useState(null);           // { ai } enquanto divide um ambiente já criado
@@ -2575,6 +2577,27 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   }, [menuCtx]);
   const separadoresAtuais = () => areas.filter((a) => a.tipo === "separador" && a.pts && a.pts.length === 2).map((a) => ({ a: a.pts[0], b: a.pts[1] }));
   const avisar = (txt) => { setAviso(txt); clearTimeout(avisar.t); avisar.t = setTimeout(() => setAviso(""), 3500); };
+  // troca o desenho (todos os pavimentos) pelo do IFC; Ctrl+Z desfaz
+  const usarIfcNoDesenho = async (res, rotulo) => {
+    const n = (res && res.resumo && res.resumo.paredes) || 0;
+    const msg = `As paredes e os ambientes deste desenho saem e entram os do IFC${rotulo ? ` (${rotulo})` : ""}: ${n} paredes. Cortes e estrutura ficam. Dá para desfazer com Ctrl+Z.`;
+    const ok = typeof dialogo !== "undefined" && dialogo.confirmar
+      ? await dialogo.confirmar({ titulo: "Usar o IFC no desenho?", mensagem: msg, confirmar: "Usar no desenho" })
+      : window.confirm(msg);
+    if (!ok) return;
+    const novo = tpProjetoDoIfc(res);
+    const L = Array.isArray(novo.pavimentos) && novo.pavimentos.length
+      ? [...novo.pavimentos].sort((a, b) => (a.nivel || 0) - (b.nivel || 0))
+      : [{ id: "t", nome: "Térreo", nivel: 0, paredes: novo.paredes || [], areas: novo.areas || [] }];
+    registrar();
+    restaurar({ pavimentos: L.map(({ paredes: _p, areas: _a, ...m }) => ({ ...m, nivel: +m.nivel || 0 })),
+      dadosPav: Object.fromEntries(L.map((p) => [p.id, { paredes: p.paredes || [], areas: p.areas || [] }])),
+      pavAtivo: L[0].id, paredes: L[0].paredes || [], areas: L[0].areas || [] });
+    setIfcAberto(false); setIfcSolto(null);
+    // enquadra o desenho novo (depois que a tela redesenhar com ele)
+    setTimeout(() => { try { if (atual.current && atual.current.ajustar) atual.current.ajustar(); } catch (err) { /* sem vista */ } }, 120);
+    avisar(`IFC${rotulo ? ` (${rotulo})` : ""} no desenho: ${n} paredes em ${L.length} ${L.length === 1 ? "pavimento" : "pavimentos"}. Ctrl+Z desfaz.`);
+  };
   // Clique dentro de um cômodo: acha o espaço fechado pelas paredes e pede o nome
   const inserirAmbienteEm = (pt) => {
     const ja = areas.findIndex((a) => a.tipo === "ambiente" && a.pts && tpDentroPoli(pt, a.pts));
@@ -7453,6 +7476,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         <div style={{ fontSize: 11.5, color: "#6b7280", marginTop: 2 }}>{nomeCliente || "Sem cliente"}</div>
       </div>
       <div style={{ marginTop: 10, paddingTop: 10, borderTop: "1px solid #eef0f3", display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 8 }}>
+        <button style={linkLat} data-tp-arquivos-ifc="1" onClick={() => { setIfcAberto(true); setMaisAberto(false); }}>Arquivos IFC</button>
         <button style={linkLat} onClick={() => setVerAtalhos(true)}>Atalhos (?)</button>
         <button style={linkLat} title="Copia o desenho deste projeto (paredes, áreas, ambientes) para colar na conversa de suporte e reproduzir um problema"
           onClick={() => {
@@ -7808,6 +7832,28 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
               <button style={btn} onClick={() => setNovoAmbiente(null)}>Cancelar</button>
               <button style={{ ...btn, background: TP_AZUL, borderColor: TP_AZUL, color: "#fff" }} onClick={() => confirmarAmbiente(novoAmbiente.nome)}>Criar ambiente</button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {ifcAberto && (
+        <div style={{ position: "fixed", inset: 0, zIndex: 20, background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "center", justifyContent: "center", padding: isMobile ? 8 : 16 }}>
+          <div role="dialog" aria-modal="true" data-tp-ifc-janela="1" style={{ background: "#fff", borderRadius: 12, width: "100%", maxWidth: 640, maxHeight: "90vh", overflowY: "auto", padding: isMobile ? 14 : 20, boxSizing: "border-box", boxShadow: "0 10px 30px rgba(0,0,0,0.2)" }}>
+            {obraLigada && typeof ProjetoDaObra === "function" ? (
+              <ProjetoDaObra obra={obraLigada} obras={(data.obras || []).filter((o) => o.clienteId === obraLigada.clienteId)} cliente={null} data={data} save={save}
+                isMobile={isMobile} embutido quem={(() => { try { const u = JSON.parse(localStorage.getItem("vicke-user") || "{}"); return u.nome || ""; } catch (err) { return ""; } })()}
+                onVoltar={() => setIfcAberto(false)} aoUsarNoDesenho={usarIfcNoDesenho} />
+            ) : (
+              <div style={{ display: "grid", gap: 12 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                  <div style={{ fontSize: 17, fontWeight: 700, color: "#111827" }}>Arquivos IFC</div>
+                  <button style={btn} onClick={() => { setIfcAberto(false); setIfcSolto(null); }}>Fechar</button>
+                </div>
+                <div style={{ fontSize: 13, color: "#4b5563", lineHeight: 1.5 }}>Este desenho não está ligado a uma obra. Para guardar os IFC (um por fase, na reforma) e mandá-los ao portal de cotação, ligue a obra pelo botão Obra do painel. Sem obra, dá para só trazer as paredes do arquivo para o desenho.</div>
+                <TpCampoIfc res={ifcSolto} onLido={(r) => setIfcSolto(r || null)} />
+                {ifcSolto && <button style={{ ...btn, background: TP_AZUL, borderColor: TP_AZUL, color: "#fff", justifySelf: "start" }} onClick={() => usarIfcNoDesenho(ifcSolto, "")}>Usar no desenho</button>}
+              </div>
+            )}
           </div>
         </div>
       )}
