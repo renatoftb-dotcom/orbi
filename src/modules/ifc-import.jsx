@@ -282,11 +282,11 @@ function tpLerIfc(txt, opcoes = {}) {
 
   // ----- lajes -----
   const lajes = [];
-  let telhados = 0;
+  let telhados = 0, telhadosM2 = 0;
   for (const s of m.porTipo("IFCSLAB")) {
     const pre = (s.a[8] && s.a[8].e) || ""; const f = ifcForma(m, s); if (!f.body) continue;
     const tp = tipoDe.get(s.id); const preT = pre === "USERDEFINED" || pre === "NOTDEFINED" || !pre ? ((tp && tp.a[9] && tp.a[9].e) || pre) : pre;
-    if (preT === "ROOF" || (f.body.extr && !f.body.extr.vertical)) { telhados++; continue; }
+    if (preT === "ROOF" || (f.body.extr && !f.body.extr.vertical)) { telhados++; telhadosM2 += ifcAreaPoli(ifcCascaConvexa(f.body.pts)); continue; }
     const zs = f.body.pts.map((p) => p[2]), z0 = Math.min(...zs), z1 = Math.max(...zs);
     const cont = f.body.base && f.body.base.length >= 3 ? f.body.base : ifcCascaConvexa(f.body.pts);
     lajes.push({ id: s.id, pts: cont.map((p) => [p[0], p[1]]), z0, z1, base: preT === "BASESLAB" });
@@ -303,14 +303,38 @@ function tpLerIfc(txt, opcoes = {}) {
     espacos.push({ nome, ponto, cont, z0, st: storeyDe(sp.id, z0) });
   }
 
+  // ----- quantidades: tudo o que veio no arquivo, sem o filtro do desenho -----
+  // (muro e mureta baixos, pavimento sem parede inteira): é o que mede uma
+  // fase da reforma (demolir, construir) e a tipologia e os cômodos da obra
+  const quantidades = ifcQuantidadesDoModelo({ m, E, storeys, paredesIfc, aberturas, lajes, espacos, telhadosM2, tipoDe });
+  if (opcoes.soQuantidades) return { quantidades, avisos };
+
   // ----- pavimentos com parede -----
   // pavimento só com paredes baixas (fundação, platibanda do telhado) não vira pavimento
-  const usadosSt = storeys.filter((s) => paredesIfc.filter((w) => w.st === s && !w.pele && w.z1 - w.z0 >= 1.8).length >= 3).sort((a, b) => a.z - b.z);
+  const usadosSt0 = storeys.filter((s) => paredesIfc.filter((w) => w.st === s && !w.pele && w.z1 - w.z0 >= 1.8).length >= 3).sort((a, b) => a.z - b.z);
+  // níveis a menos de 2 m um do outro (rua, calçada, térreo do Revit) são um
+  // pavimento só: as paredes (e o resto) do nível de cima vão para o de baixo
+  const usadosSt = [];
+  for (const s of usadosSt0) {
+    const base = usadosSt[usadosSt.length - 1];
+    if (base && s.z - base.z < 2.0) {
+      for (const w of paredesIfc) if (w.st === s) w.st = base;
+      for (const e of espacos) if (e.st === s) e.st = base;
+      continue;
+    }
+    usadosSt.push(s);
+  }
   // paredes de pavimento descartado: vão para o pavimento mais perto se a base estiver a até 1 m dele
   for (const w of paredesIfc) if (!usadosSt.includes(w.st)) { const alvo = usadosSt.reduce((b, s) => (Math.abs(s.z - w.z0) <= 1.0 && (!b || Math.abs(s.z - w.z0) < Math.abs(b.z - w.z0)) ? s : b), null); if (alvo && w.z1 - w.z0 >= 1.8) w.st = alvo; }
   const baixas = paredesIfc.filter((w) => !usadosSt.includes(w.st)).length;
   if (baixas) avisos.push(`${baixas} ${baixas > 1 ? "paredes baixas (fundação ou platibanda) ficaram" : "parede baixa (fundação ou platibanda) ficou"} de fora, num pavimento sem parede inteira.`);
-  if (!usadosSt.length) return { erro: "Não achei paredes no arquivo (IfcWall). Confira se a exportação incluiu as paredes." };
+  if (!usadosSt.length) {
+    // fase da reforma só com muros, portas ou pisos: não dá desenho, mas dá medida
+    if (opcoes.aceitarSemPavimento && (quantidades.paredes || quantidades.portas + quantidades.janelas + quantidades.portoes || quantidades.pisosM2 || quantidades.forroM2 || quantidades.revestimentoM2))
+      return { pavimentos: [], quantidades, resumo: { schema, programa, pavimentos: 0, paredes: 0, portas: 0, janelas: 0, vaos: 0, lajes: 0, ambientes: 0 },
+        avisos: [...avisos, "Sem pavimento com paredes inteiras: o arquivo serve para medir, não para desenhar."], escala: m.esc };
+    return { erro: "Não achei paredes no arquivo (IfcWall). Confira se a exportação incluiu as paredes." };
+  }
   const z00 = usadosSt[0].z;
   // origem: centro das paredes; y invertido (no Projetar o y cresce para baixo na tela)
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -410,8 +434,97 @@ function tpLerIfc(txt, opcoes = {}) {
   if (telhados) avisos.push(`Telhado e lajes inclinadas não entram: desenhe o telhado no Projetar.`);
   const nEst = m.porTipo("IFCCOLUMN", "IFCBEAM", "IFCFOOTING", "IFCMEMBER").length; if (nEst) avisos.push(`Pilares e vigas do arquivo (${nEst}) não entram: a estrutura é lançada pelo Projetar.`);
   if (m.porTipo("IFCSTAIR", "IFCSTAIRFLIGHT").length) avisos.push("Escada não entra: insira a escada no Projetar.");
-  const descartados = storeys.length - usadosSt.length; if (descartados > 0) avisos.push(`${descartados} pavimento${descartados > 1 ? "s" : ""} do arquivo sem paredes inteiras ${descartados > 1 ? "ficaram" : "ficou"} de fora.`);
-  return { pavimentos, resumo, avisos, escala: m.esc };
+  const descartados = storeys.length - usadosSt0.length; if (descartados > 0) avisos.push(`${descartados} pavimento${descartados > 1 ? "s" : ""} do arquivo sem paredes inteiras ${descartados > 1 ? "ficaram" : "ficou"} de fora.`);
+  return { pavimentos, resumo, avisos, escala: m.esc, quantidades };
+}
+function ifcAreaPoli(poli) { let A = 0; for (let i = 0; i < (poli || []).length; i++) { const p = poli[i], q = poli[(i + 1) % poli.length]; A += p[0] * q[1] - q[0] * p[1]; } return Math.abs(A) / 2; }
+// Quantidades do arquivo inteiro (m², un), com o que tpLerIfc já montou.
+// Paredes: comprimento × altura menos os vãos (porta, janela) delas;
+// drywall pelo nome do material ou do tipo; muro = parede abaixo de 1,80 m.
+// Pisos: lajes de piso (FLOOR e BASESLAB); cobertura: lajes de telhado (projeção).
+// Forro, piso de acabamento e revestimento: IfcCovering (CEILING, FLOORING, CLADDING).
+// Tipologia: pavimentos com 3 ou mais paredes inteiras (≥ 1,80 m), sem os de
+// cobertura, telhado, platibanda, caixa d'água e ático.
+const IFC_DRYWALL = /drywall|gesso acartonado|acartonad|plasterboard|gypsum|steel ?frame|placa de gesso/i;
+const IFC_NAO_PAVIMENTO = /cobert|telhad|platib|caixa|reservat|atico|ático|forro|roof/i;
+function ifcQuantidadesDoModelo({ m, E, storeys, paredesIfc, aberturas, lajes, espacos, telhadosM2, tipoDe }) {
+  const r2 = (x) => Math.round((Number(x) || 0) * 100) / 100;
+  const sem = (s) => String(s || "").toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  // nome dos materiais de cada elemento (IfcMaterial, camadas, lista)
+  const matNome = new Map();
+  const nomesDe = (e, out, prof) => {
+    if (!e || prof > 4) return;
+    if (e.t === "IFCMATERIAL") out.push(String(e.a[0] || ""));
+    else if (e.t === "IFCMATERIALLAYERSETUSAGE") nomesDe(m.get(e.a[0]), out, prof + 1);
+    else if (e.t === "IFCMATERIALLAYERSET") { (e.a[0] || []).forEach((l) => nomesDe(m.get(l), out, prof + 1)); if (e.a[1]) out.push(String(e.a[1])); }
+    else if (e.t === "IFCMATERIALLAYER") nomesDe(m.get(e.a[0]), out, prof + 1);
+    else if (e.t === "IFCMATERIALLIST") (e.a[0] || []).forEach((x) => nomesDe(m.get(x), out, prof + 1));
+  };
+  for (const r of m.porTipo("IFCRELASSOCIATESMATERIAL")) {
+    const nomes = []; nomesDe(m.get(r.a[5]), nomes, 0); if (!nomes.length) continue;
+    for (const x of r.a[4] || []) if (x && x.r != null) matNome.set(x.r, ((matNome.get(x.r) || "") + " " + nomes.join(" ")).trim());
+  }
+  // vãos de cada parede: medida da porta/janela ou da abertura
+  const vaosDe = new Map();
+  for (const ab of aberturas) {
+    let larg = 0, alt = 0;
+    if (ab.el && ab.el.a[8] != null && ab.el.a[9] != null) { alt = (ab.el.a[8] || 0) * m.esc; larg = (ab.el.a[9] || 0) * m.esc; }
+    if (!(larg > 0 && alt > 0) && ab.f && ab.f.body) {
+      const tr = ab.w.trechos[0], L = Math.hypot(tr.b[0] - tr.a[0], tr.b[1] - tr.a[1]) || 1, u = [(tr.b[0] - tr.a[0]) / L, (tr.b[1] - tr.a[1]) / L];
+      const ss = ab.f.body.pts.map((p) => p[0] * u[0] + p[1] * u[1]), zs = ab.f.body.pts.map((p) => p[2]);
+      larg = Math.max(...ss) - Math.min(...ss); alt = Math.max(...zs) - Math.min(...zs);
+    }
+    if (larg > 0 && alt > 0) vaosDe.set(ab.w.id, (vaosDe.get(ab.w.id) || 0) + larg * alt);
+  }
+  const q = { paredes: 0, paredesM: 0, paredesBrutoM2: 0, paredesM2: 0, drywallM2: 0, murosM2: 0, muros: 0,
+    portas: 0, janelas: 0, portoes: 0, pisosM2: 0, coberturaM2: 0, forroM2: 0, pisoAcabamentoM2: 0, revestimentoM2: 0,
+    ambientes: 0, ambientesM2: 0, banheiros: 0, espacos: [], pavimentosHab: 0, tipologia: "" };
+  for (const w of paredesIfc) {
+    if (w.pele) continue;
+    const L = w.trechos.reduce((t, tr) => t + Math.hypot(tr.b[0] - tr.a[0], tr.b[1] - tr.a[1]), 0), h = Math.max(0, w.z1 - w.z0);
+    if (!(L > 0.05 && h > 0.05)) continue;
+    const bruta = L * h, liquida = Math.max(0, bruta - (vaosDe.get(w.id) || 0));
+    q.paredes++; q.paredesM += L; q.paredesBrutoM2 += bruta;
+    if (IFC_DRYWALL.test((matNome.get(w.id) || "") + " " + w.nome)) q.drywallM2 += liquida;
+    else { q.paredesM2 += liquida; if (h < 1.8) { q.murosM2 += liquida; q.muros++; } }
+  }
+  for (const el of m.porTipo("IFCDOOR", "IFCWINDOW")) {
+    const W = (el.a[9] || 0) * m.esc, nome = sem(String(el.a[2] || "") + " " + String(el.a[4] || "") + " " + String((tipoDe.get(el.id) || { a: [] }).a[2] || ""));
+    if (el.t === "IFCWINDOW") q.janelas++;
+    else if (W >= 2.0 || /portao|garag|basculant|gate/.test(nome)) q.portoes++;
+    else q.portas++;
+  }
+  for (const lj of lajes) q.pisosM2 += ifcAreaPoli(lj.pts);
+  q.coberturaM2 = telhadosM2 || 0;
+  for (const cv of m.porTipo("IFCCOVERING")) {
+    const f = ifcForma(m, cv); if (!f.body) continue;
+    const tp = tipoDe.get(cv.id), pre = String((cv.a[8] && cv.a[8].e) || (tp && tp.a[9] && tp.a[9].e) || "").toUpperCase();
+    const pts = f.body.pts, zs = pts.map((p) => p[2]), h = Math.max(...zs) - Math.min(...zs);
+    if (pre === "CLADDING") {
+      // revestimento de parede: comprimento em planta (direção principal) × altura
+      const n = pts.length, mx = pts.reduce((t, p) => t + p[0], 0) / n, my = pts.reduce((t, p) => t + p[1], 0) / n;
+      let sxx = 0, syy = 0, sxy = 0; for (const p of pts) { sxx += (p[0] - mx) ** 2; syy += (p[1] - my) ** 2; sxy += (p[0] - mx) * (p[1] - my); }
+      const ang = 0.5 * Math.atan2(2 * sxy, sxx - syy), ss = pts.map((p) => (p[0] - mx) * Math.cos(ang) + (p[1] - my) * Math.sin(ang));
+      q.revestimentoM2 += (Math.max(...ss) - Math.min(...ss)) * h;
+    } else {
+      const A = f.body.base && f.body.base.length >= 3 ? ifcAreaPoli(f.body.base) : ifcAreaPoli(ifcCascaConvexa(pts));
+      if (pre === "CEILING") q.forroM2 += A; else if (pre === "FLOORING") q.pisoAcabamentoM2 += A;
+    }
+  }
+  for (const e of espacos) {
+    const A = e.cont ? ifcAreaPoli(e.cont) : 0; if (A > 1500) continue; // o terreno exportado como espaço
+    q.ambientes++; q.ambientesM2 += A;
+    if (/^(wc|banheiro|bwc|lavabo)/.test(sem(e.nome).trim())) q.banheiros++;
+    q.espacos.push({ nome: e.nome, area: r2(A), pavimento: e.st ? e.st.nome : "" });
+  }
+  const habitaveis = storeys.filter((s) => !IFC_NAO_PAVIMENTO.test(sem(s.nome)) && paredesIfc.filter((w) => w.st === s && !w.pele && w.z1 - w.z0 >= 1.8).length >= 3);
+  // níveis do Revit a menos de 2 m um do outro (rua, calçada, térreo) são o mesmo pavimento
+  let niveis = 0, ultimo = -Infinity;
+  for (const s of habitaveis.slice().sort((a, b) => a.z - b.z)) if (s.z - ultimo >= 2.0) { niveis++; ultimo = s.z; }
+  q.pavimentosHab = niveis;
+  q.tipologia = niveis >= 2 ? "Sobrado" : niveis === 1 ? "Térrea" : "";
+  for (const k of ["paredesM", "paredesBrutoM2", "paredesM2", "drywallM2", "murosM2", "pisosM2", "coberturaM2", "forroM2", "pisoAcabamentoM2", "revestimentoM2", "ambientesM2"]) q[k] = r2(q[k]);
+  return q;
 }
 // trechos em que as bordas de dois ambientes coincidem e não há parede: separador
 function ifcSeparadores(espacos, paredes) {

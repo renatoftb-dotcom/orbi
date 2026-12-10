@@ -9,7 +9,7 @@ const raiz = dirname(fileURLToPath(import.meta.url));
 const arquivo = readFileSync(join(raiz, "src", "modules", "projeto-obra.jsx"), "utf8");
 const corte = arquivo.indexOf("// UI — daqui para baixo");
 if (corte < 0) throw new Error("Marcador de início da UI não encontrado em projeto-obra.jsx");
-const M = new Function(arquivo.slice(0, corte) + "\nreturn { poAreaPoligono, poQuantidadesDoIfc, poMatrizDasFases, poAplicarNoProjeto, poEhReforma, PO_FASES, poPartesDoTamanho, poProgramaDoIfc, poFasesIguais, poTrocarNoPortal, poIdsDoArquivo };")();
+const M = new Function(arquivo.slice(0, corte) + "\nreturn { poAreaPoligono, poQuantidadesDoIfc, poMatrizDasFases, poAplicarNoProjeto, poEhReforma, PO_FASES, poPartesDoTamanho, poProgramaDoIfc, poFasesIguais, poTrocarNoPortal, poIdsDoArquivo, poLeituraDoProjeto, poFaseDoNome };")();
 
 const testes = [];
 const teste = (nome, fn) => testes.push([nome, fn]);
@@ -88,6 +88,24 @@ teste("Substituir: as partes do arquivo antigo são as que saem do armazenamento
   assert.deepStrictEqual(M.poIdsDoArquivo({ public_id: "a", partes: [{ public_id: "a" }, { public_id: "b" }] }), ["a", "b"]);
   assert.deepStrictEqual(M.poIdsDoArquivo({ public_id: "x" }), ["x"]);
   assert.deepStrictEqual(M.poIdsDoArquivo(null), []);
+});
+
+teste("Fases do Revit: muro, portão, piso com contrapiso, forro, revestimento, banheiro, tipologia e cômodos", () => {
+  const dem = { paredesM2: 39, murosM2: 39, drywallM2: 0, portas: 1, janelas: 0, portoes: 2, pisosM2: 12, forroM2: 0, revestimentoM2: 20, banheiros: 1 };
+  const con = { paredesM2: 21.5, murosM2: 18, portas: 4, janelas: 0, portoes: 3, pisosM2: 57, forroM2: 8, revestimentoM2: 38, banheiros: 2, pavimentos: 1, tipologia: "Térrea", comodos: { wc: 2, areaLazer: 1 } };
+  const L = M.poMatrizDasFases({ demolir: { quantidades: dem }, construir: { quantidades: con } });
+  const v = (id, lado) => (L.find((l) => l.id === id && l.lado === lado) || {}).valor;
+  assert.deepStrictEqual([v("alvenaria", "remover"), v("esquadria", "remover"), v("contrapiso", "remover"), v("piso", "remover"), v("revestimento", "remover"), v("banheiro", "remover")], [39, 3, 12, 12, 20, 1]);
+  assert.deepStrictEqual([v("alvenaria", "executar"), v("esquadria", "executar"), v("contrapiso", "executar"), v("piso", "executar"), v("forro", "executar"), v("revestimento", "executar"), v("banheiro", "executar")], [21.5, 7, 57, 57, 8, 38, 2]);
+  assert.ok(!L.some((l) => l.id === "drywall" || (l.id === "forro" && l.lado === "remover")), "zero não vira linha");
+  const leitura = M.poLeituraDoProjeto({ existente: { quantidades: { pavimentos: 1, tipologia: "Térrea" } }, construir: { quantidades: con } });
+  assert.deepStrictEqual(leitura, { tipologia: "Térrea", comodos: { wc: 2, areaLazer: 1 } });
+  const p = M.poAplicarNoProjeto({ tipologia: "Sobrado", ambientes: { cozinha: 1 } }, L, leitura);
+  assert.deepStrictEqual([p.tipoObra, p.tipologia, p.ambientes, p.existente.piso], ["reforma", "Térrea", { wc: 2, areaLazer: 1 }, { remover: 12, executar: 57 }]);
+  assert.deepStrictEqual(M.poLeituraDoProjeto({}), { tipologia: "", comodos: null });
+  // existente lido antes (sem tipologia, com os níveis do Revit contados como pavimentos) não manda
+  assert.strictEqual(M.poLeituraDoProjeto({ existente: { quantidades: { pavimentos: 2 } }, construir: { quantidades: con } }).tipologia, "Térrea");
+  assert.deepStrictEqual(["TIAGO - FASE EXISTENTE.ifc", "casa DEMOLIR.ifc", "Ampliação (Pós).ifc", "TIAGO - FASE REFORMA.ifc"].map(M.poFaseDoNome), ["existente", "demolir", "construir", ""]);
 });
 
 let falhas = 0;

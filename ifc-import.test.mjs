@@ -10,7 +10,7 @@ const t = (nome, fn) => { try { fn(); ok++; } catch (e) { falhou++; console.log(
 // arquivo; porta de 80 cm na parede de baixo, janela 120 × 100 com peitoril
 // 110 na de cima, laje de 10 cm sobre as paredes de 280, um ambiente e dois
 // pavimentos (o de cima com paredes de 270)
-function casa() {
+function casa(opts = {}) {
   const L = [];
   let n = 100; const id = () => ++n;
   const ent = (txt) => { const i = id(); L.push(`#${i}= ${txt};`); return "#" + i; };
@@ -24,7 +24,7 @@ function casa() {
   const ang = Math.PI / 6, c = Math.cos(ang).toFixed(6), s = Math.sin(ang).toFixed(6);
   const plSite = lp(null, ax3(pt3(5000, 7000, 0), dir3(0, 0, 1), dir3(c, s, 0)));
   const rel = (est, els) => ent(`IFCRELCONTAINEDINSPATIALSTRUCTURE('r',$,$,$,(${els.join(",")}),${est})`);
-  const pavs = [{ z: 0, h: 2800 }, { z: 2900, h: 2700 }];
+  const pavs = opts.pavs || [{ z: 0, h: 2800 }, { z: 2900, h: 2700 }];
   pavs.forEach((pv, k) => {
     const plSt = lp(plSite, ax3(pt3(0, 0, pv.z)));
     const st = ent(`IFCBUILDINGSTOREY('s${k}',$,'Piso ${k}',$,$,${plSt},$,$,.ELEMENT.,${pv.z}.)`);
@@ -108,6 +108,29 @@ t("separador entre dois ambientes encostados sem parede", () => {
   assert.strictEqual(M.ifcSeparadores(esp, [{ a: P(4, -0.1), b: P(4, 3.1), t: 0.14 }]).length, 0);
   // parede só em parte: separador no resto
   const parte = M.ifcSeparadores(esp, [{ a: P(4, 0), b: P(4, 1.5), t: 0.14 }]); assert.strictEqual(parte.length, 1); assert.ok(Math.abs(Math.hypot(parte[0][1].x - parte[0][0].x, parte[0][1].y - parte[0][0].y) - 1.5) < 1e-9);
+});
+t("quantidades do arquivo inteiro: paredes sem os vãos, porta, janela, piso, ambiente e tipologia", () => {
+  const q = M.tpLerIfc(casa()).quantidades;
+  assert.strictEqual(q.paredes, 8);
+  assert.ok(Math.abs(q.paredesM2 - 107.12) < 0.02, q.paredesM2);   // 20 m × 2,80 − (0,8×2,1 + 1,2×1,0) + 20 m × 2,70
+  assert.deepStrictEqual([q.portas, q.janelas, q.portoes, q.murosM2], [1, 1, 0, 0]);
+  assert.ok(Math.abs(q.pisosM2 - 25.42) < 0.02, q.pisosM2);         // 6,14 × 4,14
+  assert.deepStrictEqual([q.ambientes, q.pavimentosHab, q.tipologia], [1, 2, "Sobrado"]);
+  assert.deepStrictEqual(q.espacos.map((e) => e.nome), ["Sala é estar"]);
+});
+t("níveis do Revit a menos de 2 m (rua, térreo) são um pavimento só: térrea", () => {
+  const r = M.tpLerIfc(casa({ pavs: [{ z: 0, h: 2800 }, { z: 400, h: 2700 }] }));
+  assert.strictEqual(r.pavimentos.length, 1); assert.strictEqual(r.pavimentos[0].paredes.length, 8);
+  assert.strictEqual(r.quantidades.tipologia, "Térrea");
+});
+t("fase só com muros (demolir): mede sem desenhar", () => {
+  const txt = casa({ pavs: [{ z: 0, h: 1600 }] });
+  assert.ok(M.tpLerIfc(txt).erro, "sem a opção, o desenho continua recusando");
+  const r = M.tpLerIfc(txt, { aceitarSemPavimento: true });
+  assert.ok(!r.erro && r.pavimentos.length === 0, JSON.stringify(r.erro));
+  assert.deepStrictEqual([r.quantidades.paredes, r.quantidades.muros, r.quantidades.tipologia], [4, 4, ""]);
+  assert.ok(Math.abs(r.quantidades.murosM2 - 29.12) < 0.02, r.quantidades.murosM2);   // 20 × 1,60 − 2,88
+  assert.ok(Math.abs(r.quantidades.paredesM2 - r.quantidades.murosM2) < 1e-9, "muro é alvenaria");
 });
 t("arquivo que não é IFC: erro claro", () => {
   assert.ok(M.tpLerIfc("isto não é um ifc").erro);

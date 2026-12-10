@@ -60212,8 +60212,8 @@ if (typeof window !== "undefined") {
 
 const PO_FASES = [
   { id: "existente", nome: "Existente", texto: "O que já está construído hoje.", cor: "#6b7280" },
-  { id: "demolir", nome: "Demolir", texto: "O que sai: paredes, portas e janelas a demolir.", cor: "#b91c1c" },
-  { id: "construir", nome: "Construir", texto: "O que se faz novo: paredes, portas e janelas novas.", cor: "#047857" },
+  { id: "demolir", nome: "Demolir", texto: "O que sai: paredes, muros, portas, pisos, forro e revestimento.", cor: "#b91c1c" },
+  { id: "construir", nome: "Construir", texto: "O que se faz novo: paredes, muros, portas, pisos, forro, revestimento e os ambientes refeitos.", cor: "#047857" },
 ];
 const po2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 function poAreaPoligono(pts) {
@@ -60222,8 +60222,22 @@ function poAreaPoligono(pts) {
   for (let i = 0; i < l.length; i++) { const a = l[i], b = l[(i + 1) % l.length]; A += a.x * b.y - b.x * a.y; }
   return Math.abs(A) / 2;
 }
-// Quantidades de um IFC lido (resultado de tpLerIfc)
+// Quantidades de um IFC lido (resultado de tpLerIfc). Com a leitura do
+// arquivo inteiro (res.quantidades: muros, portões, pisos, forro, revestimento,
+// ambientes, tipologia) usa ela; arquivo lido antes disso, pelo desenho.
 function poQuantidadesDoIfc(res) {
+  const Q = res && res.quantidades;
+  if (Q) {
+    const comodos = {};
+    for (const e of Q.espacos || []) {
+      const id = typeof tpComodoDoNome === "function" ? tpComodoDoNome(e.nome) : null;
+      if (id) comodos[id] = (comodos[id] || 0) + 1;
+    }
+    return { pavimentos: Q.pavimentosHab, tipologia: Q.tipologia || "", paredes: Q.paredes, paredesM: Q.paredesM, paredesM2: Q.paredesM2,
+      drywallM2: Q.drywallM2, murosM2: Q.murosM2, portas: Q.portas, janelas: Q.janelas, portoes: Q.portoes,
+      pisosM2: Q.pisosM2, lajesM2: Q.pisosM2, coberturaM2: Q.coberturaM2, forroM2: Q.forroM2, revestimentoM2: Q.revestimentoM2,
+      ambientes: Q.ambientes, ambientesM2: Q.ambientesM2, banheiros: Q.banheiros, comodos };
+  }
   const q = { pavimentos: 0, paredes: 0, paredesM: 0, paredesM2: 0, portas: 0, janelas: 0, lajesM2: 0, ambientes: 0, ambientesM2: 0 };
   for (const p of (res && res.pavimentos) || []) {
     q.pavimentos++;
@@ -60247,28 +60261,58 @@ function poQuantidadesDoIfc(res) {
   return q;
 }
 function poNumero(v) { return (Number(v) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 2 }); }
-// O que vai para a matriz da reforma. Só preenche o que o IFC mede com
-// segurança: paredes e esquadrias. Piso, forro e revestimento seguem à mão.
+// O que vai para a matriz da reforma, fase a fase (SPEC-REFORMA.md):
+// demolir → coluna "Demolir / Desmontar"; construir → "Construir / Instalar".
+// Muro e mureta são alvenaria; portão conta como esquadria; piso demolido ou
+// novo vale piso e contrapiso (mesma área); banheiro é o ambiente "banheiro/WC".
 function poMatrizDasFases(fases) {
   const dem = fases && fases.demolir && fases.demolir.quantidades;
   const con = fases && fases.construir && fases.construir.quantidades;
   const linhas = [];
-  if (dem) {
-    linhas.push({ id: "alvenaria", lado: "remover", nome: "Paredes de alvenaria — demolir", valor: dem.paredesM2, unidade: "m²" });
-    linhas.push({ id: "esquadria", lado: "remover", nome: "Esquadrias — retirar", valor: dem.portas + dem.janelas, unidade: "un" });
-  }
-  if (con) {
-    linhas.push({ id: "alvenaria", lado: "executar", nome: "Paredes de alvenaria — construir", valor: con.paredesM2, unidade: "m²" });
-    linhas.push({ id: "esquadria", lado: "executar", nome: "Esquadrias — instalar", valor: con.portas + con.janelas, unidade: "un" });
-  }
+  const lado = (q, ld, verbo) => {
+    const esq = (q.portas || 0) + (q.janelas || 0) + (q.portoes || 0);
+    const muros = q.murosM2 ? ` (com ${poNumero(q.murosM2)} m² de muro)` : "";
+    linhas.push({ id: "alvenaria", lado: ld, nome: `Paredes de alvenaria — ${verbo.parede}${muros}`, valor: q.paredesM2, unidade: "m²" });
+    linhas.push({ id: "drywall", lado: ld, nome: `Paredes de drywall — ${verbo.parede}`, valor: q.drywallM2 || 0, unidade: "m²" });
+    linhas.push({ id: "esquadria", lado: ld, nome: `Esquadrias — ${verbo.esq}${q.portoes ? ` (${q.portoes} portão${q.portoes > 1 ? "es" : ""})` : ""}`, valor: esq, unidade: "un" });
+    linhas.push({ id: "contrapiso", lado: ld, nome: `Contrapiso — ${verbo.piso}`, valor: q.pisosM2 != null ? q.pisosM2 : 0, unidade: "m²" });
+    linhas.push({ id: "piso", lado: ld, nome: `Piso — ${verbo.piso}`, valor: q.pisosM2 != null ? q.pisosM2 : 0, unidade: "m²" });
+    linhas.push({ id: "forro", lado: ld, nome: `Forro — ${verbo.piso}`, valor: q.forroM2 || 0, unidade: "m²" });
+    linhas.push({ id: "revestimento", lado: ld, nome: `Revestimento de parede — ${verbo.piso}`, valor: q.revestimentoM2 || 0, unidade: "m²" });
+    linhas.push({ id: "banheiro", lado: ld, nome: `Banheiros — ${verbo.banho}`, valor: q.banheiros || 0, unidade: "un" });
+  };
+  if (dem) lado(dem, "remover", { parede: "demolir", esq: "retirar", piso: "remover", banho: "desmontar" });
+  if (con) lado(con, "executar", { parede: "construir", esq: "instalar", piso: "executar", banho: "montar" });
   return linhas.filter((l) => l.valor > 0);
 }
-// O projeto da obra com a matriz preenchida (o resto do projeto fica)
-function poAplicarNoProjeto(projeto, linhas) {
+// Tipologia e cômodos que o projeto traz: pavimentos do existente e do
+// construir (térrea ou sobrado); cômodos = os ambientes refeitos (construir)
+function poLeituraDoProjeto(fases) {
+  const ex = fases && fases.existente && fases.existente.quantidades;
+  const con = fases && fases.construir && fases.construir.quantidades;
+  // só a leitura nova traz a tipologia (arquivo enviado antes contava os níveis do Revit)
+  const lidas = [ex, con].filter((q) => q && q.tipologia);
+  const pavs = Math.max(0, ...lidas.map((q) => q.pavimentos || 0));
+  const tipologia = lidas.length ? (pavs >= 2 ? "Sobrado" : "Térrea") : "";
+  const comodos = (con && con.comodos && Object.keys(con.comodos).length) ? con.comodos : null;
+  return { tipologia, comodos };
+}
+// Nome do arquivo que indica outra fase (o EXISTENTE posto em Construir)
+function poFaseDoNome(nome) {
+  const n = String(nome || "").toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (/demol/.test(n)) return "demolir";
+  if (/existente|levantamento|atual/.test(n)) return "existente";
+  if (/constru|amplia|novo|nova/.test(n)) return "construir";
+  return "";
+}
+// O projeto da obra com a matriz preenchida (o resto do projeto fica);
+// leitura (opcional): a tipologia e os cômodos que o projeto traz
+function poAplicarNoProjeto(projeto, linhas, leitura) {
   const p = projeto || {};
   const ex = { ...(p.existente || {}) };
   for (const l of linhas || []) ex[l.id] = { ...(ex[l.id] || {}), [l.lado]: l.valor };
-  return { ...p, tipoObra: "reforma", existente: ex };
+  const L = leitura || {};
+  return { ...p, tipoObra: "reforma", existente: ex, ...(L.tipologia ? { tipologia: L.tipologia } : {}), ...(L.comodos ? { ambientes: { ...L.comodos } } : {}) };
 }
 // IFC grande vai em partes de até 9 MB (o armazenamento aceita 10 MB por
 // arquivo); para baixar, as partes são juntadas de volta no navegador
@@ -60387,7 +60431,7 @@ async function poLerIfcGuardado(item) {
   const nome = Object.keys(zip.files).find((n) => /\.ifc$/i.test(n));
   if (!nome) throw new Error("O arquivo guardado não tem um .ifc dentro.");
   const txt = await zip.files[nome].async("string");
-  const res = tpLerIfc(txt);
+  const res = tpLerIfc(txt, { aceitarSemPavimento: true });
   if (!res || res.erro) throw new Error((res && res.erro) || "O arquivo não pôde ser lido como IFC.");
   return res;
 }
@@ -60409,8 +60453,10 @@ function PoCampoIfc({ rotulo, texto, cor, item, ocupado, travado, aoEnviar, aoTi
           <div style={poS.nota}>{item.nome} · {poNumero(item.bytesIfc / 1048576)} MB · enviado em {poData(item.enviadoEm)}{item.enviadoPor ? ` por ${item.enviadoPor}` : ""}{item.programa ? ` · ${item.programa}` : ""}</div>
           {q && (
             <div style={{ fontSize: 12.5, color: "#374151" }} data-po-resumo={rotulo}>
-              {q.pavimentos} pavimento(s) · {q.paredes} paredes ({poNumero(q.paredesM)} m · {poNumero(q.paredesM2)} m² sem os vãos) · {q.portas} porta(s) · {q.janelas} janela(s)
-              {q.lajesM2 ? ` · laje ${poNumero(q.lajesM2)} m²` : ""}{q.ambientes ? ` · ${q.ambientes} ambiente(s)${q.ambientesM2 ? ` (${poNumero(q.ambientesM2)} m²)` : ""}` : ""}
+              {q.tipologia ? `${q.tipologia} · ` : q.pavimentos ? `${q.pavimentos} pavimento(s) · ` : ""}{q.paredes} paredes ({poNumero(q.paredesM2)} m² de alvenaria sem os vãos{q.murosM2 ? `, ${poNumero(q.murosM2)} m² de muro` : ""}{q.drywallM2 ? `; ${poNumero(q.drywallM2)} m² de drywall` : ""})
+              {` · ${q.portas} porta(s) · ${q.janelas} janela(s)`}{q.portoes ? ` · ${q.portoes} portão(ões)` : ""}
+              {q.lajesM2 ? ` · piso ${poNumero(q.lajesM2)} m²` : ""}{q.forroM2 ? ` · forro ${poNumero(q.forroM2)} m²` : ""}{q.revestimentoM2 ? ` · revestimento ${poNumero(q.revestimentoM2)} m²` : ""}
+              {q.ambientes ? ` · ${q.ambientes} ambiente(s)${q.ambientesM2 ? ` (${poNumero(q.ambientesM2)} m²)` : ""}` : ""}{q.banheiros ? `, ${q.banheiros} banheiro(s)` : ""}
             </div>
           )}
           {(item.avisos || []).length > 0 && <div style={poS.nota}>{item.avisos.join(" ")}</div>}
@@ -60456,10 +60502,19 @@ function ProjetoDaObra({ obra, obras, cliente, data, save, onObraAtualizada, isM
     setOcupado(fase); setErro(""); setAviso("");
     try {
       if (!/\.ifc$/i.test(file.name)) throw new Error("Escolha um arquivo .ifc.");
+      // o nome do arquivo diz outra fase (ex.: "…EXISTENTE.ifc" em Construir): confirma
+      const pelaNome = fase !== "projeto" ? poFaseDoNome(file.name) : "";
+      if (pelaNome && pelaNome !== fase) {
+        const nomeF = (id) => (PO_FASES.find((f) => f.id === id) || {}).nome || id;
+        const ok = await dialogo.confirmar({ titulo: `Este arquivo é da fase ${nomeF(pelaNome)}?`,
+          mensagem: `O nome "${file.name}" parece ser da fase ${nomeF(pelaNome)}, e você está enviando em ${nomeF(fase)}. Enviar mesmo assim?`,
+          confirmar: `Enviar em ${nomeF(fase)}`, cancelar: "Cancelar" });
+        if (!ok) { setOcupado(""); return; }
+      }
       const txt = await poLerArquivoTexto(file);
       await new Promise((r) => setTimeout(r, 30));
       let res = null;
-      try { res = tpLerIfc(txt); } catch (e) { res = { erro: "O arquivo não pôde ser lido como IFC." }; }
+      try { res = tpLerIfc(txt, { aceitarSemPavimento: true }); } catch (e) { res = { erro: "O arquivo não pôde ser lido como IFC." }; }
       if (!res || res.erro) throw new Error((res && res.erro) || "O arquivo não pôde ser lido como IFC.");
       const JSZip = await carregarJSZip();
       const zip = new JSZip();
@@ -60535,11 +60590,12 @@ function ProjetoDaObra({ obra, obras, cliente, data, save, onObraAtualizada, isM
   }
   function levar() {
     const linhas = poMatrizDasFases(fases);
-    if (!linhas.length) { setErro("Envie pelo menos o IFC de demolir ou o de construir."); return; }
-    setPrevia(linhas);
+    const leitura = poLeituraDoProjeto(fases);
+    if (!linhas.length && !leitura.tipologia) { setErro("Envie pelo menos o IFC de demolir ou o de construir."); return; }
+    setPrevia({ linhas, leitura });
   }
   function confirmarLevar() {
-    const projeto = poAplicarNoProjeto(obra.projeto, previa);
+    const projeto = poAplicarNoProjeto(obra.projeto, previa.linhas, previa.leitura);
     gravar({ ...obra, projeto, projetoArquivos: { ...arqs, levadoEm: new Date().toISOString(), levadoPor: quem || "" } });
     setPrevia(null);
     setAviso("A matriz da reforma foi preenchida. Abra o Orçamento da obra, confira o bloco Construção existente e gere o orçamento.");
@@ -60586,7 +60642,7 @@ function ProjetoDaObra({ obra, obras, cliente, data, save, onObraAtualizada, isM
         {reforma && (
           <div style={{ display: "grid", gap: 6, marginTop: 4 }}>
             <div style={poS.linha}>
-              <span style={poS.nota}>{arqs.levadoEm ? `Levado para o Orçamento em ${poData(arqs.levadoEm)}.` : "Paredes e esquadrias do demolir e do construir vão para a matriz da reforma."}</span>
+              <span style={poS.nota}>{arqs.levadoEm ? `Levado para o Orçamento em ${poData(arqs.levadoEm)}.` : "O demolir e o construir vão para a matriz da reforma (paredes, muros, esquadrias, pisos, forro, revestimento, banheiros); a tipologia e os cômodos vêm do projeto."}</span>
               <button style={poS.btnAzul} onClick={levar} data-po-levar>Levar para o Orçamento</button>
             </div>
             {poFasesIguais(fases).map((g) => (
@@ -60599,11 +60655,16 @@ function ProjetoDaObra({ obra, obras, cliente, data, save, onObraAtualizada, isM
         )}
         {previa && (
           <div style={{ border: "1px solid #bfdbfe", background: "#eff6ff", borderRadius: 12, padding: 10, display: "grid", gap: 6 }} data-po-previa>
-            <b style={{ fontSize: 13 }}>Vai para o Orçamento (bloco Construção existente)</b>
-            {previa.map((l, i) => (
+            <b style={{ fontSize: 13 }}>Vai para o Orçamento (blocos Geral e Construção existente)</b>
+            {previa.leitura.tipologia && <div style={{ ...poS.linha, fontSize: 13 }} data-po-previa-tipologia><span>Tipologia (bloco Geral)</span><b>{previa.leitura.tipologia}</b></div>}
+            {previa.leitura.comodos && (
+              <div style={{ ...poS.linha, fontSize: 13 }} data-po-previa-comodos><span>Cômodos refeitos (bloco Geral)</span>
+                <b>{Object.entries(previa.leitura.comodos).map(([id, n]) => `${n}× ${typeof NOME_AMBIENTE === "function" ? NOME_AMBIENTE(id) : id}`).join(", ")}</b></div>
+            )}
+            {previa.linhas.map((l, i) => (
               <div key={i} style={{ ...poS.linha, fontSize: 13 }}><span>{l.nome}</span><b>{poNumero(l.valor)} {l.unidade}</b></div>
             ))}
-            <div style={poS.nota}>Piso, forro, revestimento, banheiros e pintura continuam à mão no Orçamento. O que já estiver digitado nessas linhas é substituído.</div>
+            <div style={poS.nota}>O que o arquivo não traz (pintura, e piso, forro ou revestimento que não foram modelados) continua à mão no Orçamento. O que já estiver digitado nas linhas acima é substituído.</div>
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
               <button style={poS.btnAzul} onClick={confirmarLevar} data-po-confirmar>Levar</button>
               <button style={poS.btn} onClick={() => setPrevia(null)}>Cancelar</button>
@@ -111861,11 +111922,11 @@ function tpLerIfc(txt, opcoes = {}) {
 
   // ----- lajes -----
   const lajes = [];
-  let telhados = 0;
+  let telhados = 0, telhadosM2 = 0;
   for (const s of m.porTipo("IFCSLAB")) {
     const pre = (s.a[8] && s.a[8].e) || ""; const f = ifcForma(m, s); if (!f.body) continue;
     const tp = tipoDe.get(s.id); const preT = pre === "USERDEFINED" || pre === "NOTDEFINED" || !pre ? ((tp && tp.a[9] && tp.a[9].e) || pre) : pre;
-    if (preT === "ROOF" || (f.body.extr && !f.body.extr.vertical)) { telhados++; continue; }
+    if (preT === "ROOF" || (f.body.extr && !f.body.extr.vertical)) { telhados++; telhadosM2 += ifcAreaPoli(ifcCascaConvexa(f.body.pts)); continue; }
     const zs = f.body.pts.map((p) => p[2]), z0 = Math.min(...zs), z1 = Math.max(...zs);
     const cont = f.body.base && f.body.base.length >= 3 ? f.body.base : ifcCascaConvexa(f.body.pts);
     lajes.push({ id: s.id, pts: cont.map((p) => [p[0], p[1]]), z0, z1, base: preT === "BASESLAB" });
@@ -111882,14 +111943,38 @@ function tpLerIfc(txt, opcoes = {}) {
     espacos.push({ nome, ponto, cont, z0, st: storeyDe(sp.id, z0) });
   }
 
+  // ----- quantidades: tudo o que veio no arquivo, sem o filtro do desenho -----
+  // (muro e mureta baixos, pavimento sem parede inteira): é o que mede uma
+  // fase da reforma (demolir, construir) e a tipologia e os cômodos da obra
+  const quantidades = ifcQuantidadesDoModelo({ m, E, storeys, paredesIfc, aberturas, lajes, espacos, telhadosM2, tipoDe });
+  if (opcoes.soQuantidades) return { quantidades, avisos };
+
   // ----- pavimentos com parede -----
   // pavimento só com paredes baixas (fundação, platibanda do telhado) não vira pavimento
-  const usadosSt = storeys.filter((s) => paredesIfc.filter((w) => w.st === s && !w.pele && w.z1 - w.z0 >= 1.8).length >= 3).sort((a, b) => a.z - b.z);
+  const usadosSt0 = storeys.filter((s) => paredesIfc.filter((w) => w.st === s && !w.pele && w.z1 - w.z0 >= 1.8).length >= 3).sort((a, b) => a.z - b.z);
+  // níveis a menos de 2 m um do outro (rua, calçada, térreo do Revit) são um
+  // pavimento só: as paredes (e o resto) do nível de cima vão para o de baixo
+  const usadosSt = [];
+  for (const s of usadosSt0) {
+    const base = usadosSt[usadosSt.length - 1];
+    if (base && s.z - base.z < 2.0) {
+      for (const w of paredesIfc) if (w.st === s) w.st = base;
+      for (const e of espacos) if (e.st === s) e.st = base;
+      continue;
+    }
+    usadosSt.push(s);
+  }
   // paredes de pavimento descartado: vão para o pavimento mais perto se a base estiver a até 1 m dele
   for (const w of paredesIfc) if (!usadosSt.includes(w.st)) { const alvo = usadosSt.reduce((b, s) => (Math.abs(s.z - w.z0) <= 1.0 && (!b || Math.abs(s.z - w.z0) < Math.abs(b.z - w.z0)) ? s : b), null); if (alvo && w.z1 - w.z0 >= 1.8) w.st = alvo; }
   const baixas = paredesIfc.filter((w) => !usadosSt.includes(w.st)).length;
   if (baixas) avisos.push(`${baixas} ${baixas > 1 ? "paredes baixas (fundação ou platibanda) ficaram" : "parede baixa (fundação ou platibanda) ficou"} de fora, num pavimento sem parede inteira.`);
-  if (!usadosSt.length) return { erro: "Não achei paredes no arquivo (IfcWall). Confira se a exportação incluiu as paredes." };
+  if (!usadosSt.length) {
+    // fase da reforma só com muros, portas ou pisos: não dá desenho, mas dá medida
+    if (opcoes.aceitarSemPavimento && (quantidades.paredes || quantidades.portas + quantidades.janelas + quantidades.portoes || quantidades.pisosM2 || quantidades.forroM2 || quantidades.revestimentoM2))
+      return { pavimentos: [], quantidades, resumo: { schema, programa, pavimentos: 0, paredes: 0, portas: 0, janelas: 0, vaos: 0, lajes: 0, ambientes: 0 },
+        avisos: [...avisos, "Sem pavimento com paredes inteiras: o arquivo serve para medir, não para desenhar."], escala: m.esc };
+    return { erro: "Não achei paredes no arquivo (IfcWall). Confira se a exportação incluiu as paredes." };
+  }
   const z00 = usadosSt[0].z;
   // origem: centro das paredes; y invertido (no Projetar o y cresce para baixo na tela)
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -111989,8 +112074,97 @@ function tpLerIfc(txt, opcoes = {}) {
   if (telhados) avisos.push(`Telhado e lajes inclinadas não entram: desenhe o telhado no Projetar.`);
   const nEst = m.porTipo("IFCCOLUMN", "IFCBEAM", "IFCFOOTING", "IFCMEMBER").length; if (nEst) avisos.push(`Pilares e vigas do arquivo (${nEst}) não entram: a estrutura é lançada pelo Projetar.`);
   if (m.porTipo("IFCSTAIR", "IFCSTAIRFLIGHT").length) avisos.push("Escada não entra: insira a escada no Projetar.");
-  const descartados = storeys.length - usadosSt.length; if (descartados > 0) avisos.push(`${descartados} pavimento${descartados > 1 ? "s" : ""} do arquivo sem paredes inteiras ${descartados > 1 ? "ficaram" : "ficou"} de fora.`);
-  return { pavimentos, resumo, avisos, escala: m.esc };
+  const descartados = storeys.length - usadosSt0.length; if (descartados > 0) avisos.push(`${descartados} pavimento${descartados > 1 ? "s" : ""} do arquivo sem paredes inteiras ${descartados > 1 ? "ficaram" : "ficou"} de fora.`);
+  return { pavimentos, resumo, avisos, escala: m.esc, quantidades };
+}
+function ifcAreaPoli(poli) { let A = 0; for (let i = 0; i < (poli || []).length; i++) { const p = poli[i], q = poli[(i + 1) % poli.length]; A += p[0] * q[1] - q[0] * p[1]; } return Math.abs(A) / 2; }
+// Quantidades do arquivo inteiro (m², un), com o que tpLerIfc já montou.
+// Paredes: comprimento × altura menos os vãos (porta, janela) delas;
+// drywall pelo nome do material ou do tipo; muro = parede abaixo de 1,80 m.
+// Pisos: lajes de piso (FLOOR e BASESLAB); cobertura: lajes de telhado (projeção).
+// Forro, piso de acabamento e revestimento: IfcCovering (CEILING, FLOORING, CLADDING).
+// Tipologia: pavimentos com 3 ou mais paredes inteiras (≥ 1,80 m), sem os de
+// cobertura, telhado, platibanda, caixa d'água e ático.
+const IFC_DRYWALL = /drywall|gesso acartonado|acartonad|plasterboard|gypsum|steel ?frame|placa de gesso/i;
+const IFC_NAO_PAVIMENTO = /cobert|telhad|platib|caixa|reservat|atico|ático|forro|roof/i;
+function ifcQuantidadesDoModelo({ m, E, storeys, paredesIfc, aberturas, lajes, espacos, telhadosM2, tipoDe }) {
+  const r2 = (x) => Math.round((Number(x) || 0) * 100) / 100;
+  const sem = (s) => String(s || "").toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  // nome dos materiais de cada elemento (IfcMaterial, camadas, lista)
+  const matNome = new Map();
+  const nomesDe = (e, out, prof) => {
+    if (!e || prof > 4) return;
+    if (e.t === "IFCMATERIAL") out.push(String(e.a[0] || ""));
+    else if (e.t === "IFCMATERIALLAYERSETUSAGE") nomesDe(m.get(e.a[0]), out, prof + 1);
+    else if (e.t === "IFCMATERIALLAYERSET") { (e.a[0] || []).forEach((l) => nomesDe(m.get(l), out, prof + 1)); if (e.a[1]) out.push(String(e.a[1])); }
+    else if (e.t === "IFCMATERIALLAYER") nomesDe(m.get(e.a[0]), out, prof + 1);
+    else if (e.t === "IFCMATERIALLIST") (e.a[0] || []).forEach((x) => nomesDe(m.get(x), out, prof + 1));
+  };
+  for (const r of m.porTipo("IFCRELASSOCIATESMATERIAL")) {
+    const nomes = []; nomesDe(m.get(r.a[5]), nomes, 0); if (!nomes.length) continue;
+    for (const x of r.a[4] || []) if (x && x.r != null) matNome.set(x.r, ((matNome.get(x.r) || "") + " " + nomes.join(" ")).trim());
+  }
+  // vãos de cada parede: medida da porta/janela ou da abertura
+  const vaosDe = new Map();
+  for (const ab of aberturas) {
+    let larg = 0, alt = 0;
+    if (ab.el && ab.el.a[8] != null && ab.el.a[9] != null) { alt = (ab.el.a[8] || 0) * m.esc; larg = (ab.el.a[9] || 0) * m.esc; }
+    if (!(larg > 0 && alt > 0) && ab.f && ab.f.body) {
+      const tr = ab.w.trechos[0], L = Math.hypot(tr.b[0] - tr.a[0], tr.b[1] - tr.a[1]) || 1, u = [(tr.b[0] - tr.a[0]) / L, (tr.b[1] - tr.a[1]) / L];
+      const ss = ab.f.body.pts.map((p) => p[0] * u[0] + p[1] * u[1]), zs = ab.f.body.pts.map((p) => p[2]);
+      larg = Math.max(...ss) - Math.min(...ss); alt = Math.max(...zs) - Math.min(...zs);
+    }
+    if (larg > 0 && alt > 0) vaosDe.set(ab.w.id, (vaosDe.get(ab.w.id) || 0) + larg * alt);
+  }
+  const q = { paredes: 0, paredesM: 0, paredesBrutoM2: 0, paredesM2: 0, drywallM2: 0, murosM2: 0, muros: 0,
+    portas: 0, janelas: 0, portoes: 0, pisosM2: 0, coberturaM2: 0, forroM2: 0, pisoAcabamentoM2: 0, revestimentoM2: 0,
+    ambientes: 0, ambientesM2: 0, banheiros: 0, espacos: [], pavimentosHab: 0, tipologia: "" };
+  for (const w of paredesIfc) {
+    if (w.pele) continue;
+    const L = w.trechos.reduce((t, tr) => t + Math.hypot(tr.b[0] - tr.a[0], tr.b[1] - tr.a[1]), 0), h = Math.max(0, w.z1 - w.z0);
+    if (!(L > 0.05 && h > 0.05)) continue;
+    const bruta = L * h, liquida = Math.max(0, bruta - (vaosDe.get(w.id) || 0));
+    q.paredes++; q.paredesM += L; q.paredesBrutoM2 += bruta;
+    if (IFC_DRYWALL.test((matNome.get(w.id) || "") + " " + w.nome)) q.drywallM2 += liquida;
+    else { q.paredesM2 += liquida; if (h < 1.8) { q.murosM2 += liquida; q.muros++; } }
+  }
+  for (const el of m.porTipo("IFCDOOR", "IFCWINDOW")) {
+    const W = (el.a[9] || 0) * m.esc, nome = sem(String(el.a[2] || "") + " " + String(el.a[4] || "") + " " + String((tipoDe.get(el.id) || { a: [] }).a[2] || ""));
+    if (el.t === "IFCWINDOW") q.janelas++;
+    else if (W >= 2.0 || /portao|garag|basculant|gate/.test(nome)) q.portoes++;
+    else q.portas++;
+  }
+  for (const lj of lajes) q.pisosM2 += ifcAreaPoli(lj.pts);
+  q.coberturaM2 = telhadosM2 || 0;
+  for (const cv of m.porTipo("IFCCOVERING")) {
+    const f = ifcForma(m, cv); if (!f.body) continue;
+    const tp = tipoDe.get(cv.id), pre = String((cv.a[8] && cv.a[8].e) || (tp && tp.a[9] && tp.a[9].e) || "").toUpperCase();
+    const pts = f.body.pts, zs = pts.map((p) => p[2]), h = Math.max(...zs) - Math.min(...zs);
+    if (pre === "CLADDING") {
+      // revestimento de parede: comprimento em planta (direção principal) × altura
+      const n = pts.length, mx = pts.reduce((t, p) => t + p[0], 0) / n, my = pts.reduce((t, p) => t + p[1], 0) / n;
+      let sxx = 0, syy = 0, sxy = 0; for (const p of pts) { sxx += (p[0] - mx) ** 2; syy += (p[1] - my) ** 2; sxy += (p[0] - mx) * (p[1] - my); }
+      const ang = 0.5 * Math.atan2(2 * sxy, sxx - syy), ss = pts.map((p) => (p[0] - mx) * Math.cos(ang) + (p[1] - my) * Math.sin(ang));
+      q.revestimentoM2 += (Math.max(...ss) - Math.min(...ss)) * h;
+    } else {
+      const A = f.body.base && f.body.base.length >= 3 ? ifcAreaPoli(f.body.base) : ifcAreaPoli(ifcCascaConvexa(pts));
+      if (pre === "CEILING") q.forroM2 += A; else if (pre === "FLOORING") q.pisoAcabamentoM2 += A;
+    }
+  }
+  for (const e of espacos) {
+    const A = e.cont ? ifcAreaPoli(e.cont) : 0; if (A > 1500) continue; // o terreno exportado como espaço
+    q.ambientes++; q.ambientesM2 += A;
+    if (/^(wc|banheiro|bwc|lavabo)/.test(sem(e.nome).trim())) q.banheiros++;
+    q.espacos.push({ nome: e.nome, area: r2(A), pavimento: e.st ? e.st.nome : "" });
+  }
+  const habitaveis = storeys.filter((s) => !IFC_NAO_PAVIMENTO.test(sem(s.nome)) && paredesIfc.filter((w) => w.st === s && !w.pele && w.z1 - w.z0 >= 1.8).length >= 3);
+  // níveis do Revit a menos de 2 m um do outro (rua, calçada, térreo) são o mesmo pavimento
+  let niveis = 0, ultimo = -Infinity;
+  for (const s of habitaveis.slice().sort((a, b) => a.z - b.z)) if (s.z - ultimo >= 2.0) { niveis++; ultimo = s.z; }
+  q.pavimentosHab = niveis;
+  q.tipologia = niveis >= 2 ? "Sobrado" : niveis === 1 ? "Térrea" : "";
+  for (const k of ["paredesM", "paredesBrutoM2", "paredesM2", "drywallM2", "murosM2", "pisosM2", "coberturaM2", "forroM2", "pisoAcabamentoM2", "revestimentoM2", "ambientesM2"]) q[k] = r2(q[k]);
+  return q;
 }
 // trechos em que as bordas de dois ambientes coincidem e não há parede: separador
 function ifcSeparadores(espacos, paredes) {
@@ -114617,6 +114791,12 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   const avisar = (txt) => { setAviso(txt); clearTimeout(avisar.t); avisar.t = setTimeout(() => setAviso(""), 3500); };
   // troca o desenho (todos os pavimentos) pelo do IFC; Ctrl+Z desfaz
   const usarIfcNoDesenho = async (res, rotulo) => {
+    // fase só com muros, portas ou pisos (demolir): serve para medir, não para desenhar
+    if (!res || !Array.isArray(res.pavimentos) || !res.pavimentos.length) {
+      const msg = "Este arquivo não tem um pavimento com paredes inteiras: ele entra nas medidas (Levar para o Orçamento), mas não dá para desenhar com ele.";
+      if (typeof dialogo !== "undefined" && dialogo.alertar) await dialogo.alertar({ titulo: "Não dá para desenhar", mensagem: msg }); else window.alert(msg);
+      return;
+    }
     const n = (res && res.resumo && res.resumo.paredes) || 0;
     const msg = `As paredes e os ambientes deste desenho saem e entram os do IFC${rotulo ? ` (${rotulo})` : ""}: ${n} paredes. Cortes e estrutura ficam. Dá para desfazer com Ctrl+Z.`;
     const ok = typeof dialogo !== "undefined" && dialogo.confirmar

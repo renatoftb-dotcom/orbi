@@ -2579,6 +2579,12 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   const avisar = (txt) => { setAviso(txt); clearTimeout(avisar.t); avisar.t = setTimeout(() => setAviso(""), 3500); };
   // troca o desenho (todos os pavimentos) pelo do IFC; Ctrl+Z desfaz
   const usarIfcNoDesenho = async (res, rotulo) => {
+    // fase só com muros, portas ou pisos (demolir): serve para medir, não para desenhar
+    if (!res || !Array.isArray(res.pavimentos) || !res.pavimentos.length) {
+      const msg = "Este arquivo não tem um pavimento com paredes inteiras: ele entra nas medidas (Levar para o Orçamento), mas não dá para desenhar com ele.";
+      if (typeof dialogo !== "undefined" && dialogo.alertar) await dialogo.alertar({ titulo: "Não dá para desenhar", mensagem: msg }); else window.alert(msg);
+      return;
+    }
     const n = (res && res.resumo && res.resumo.paredes) || 0;
     const msg = `As paredes e os ambientes deste desenho saem e entram os do IFC${rotulo ? ` (${rotulo})` : ""}: ${n} paredes. Cortes e estrutura ficam. Dá para desfazer com Ctrl+Z.`;
     const ok = typeof dialogo !== "undefined" && dialogo.confirmar
