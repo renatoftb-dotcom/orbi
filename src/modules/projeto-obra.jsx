@@ -34,10 +34,16 @@ function poQuantidadesDoIfc(res) {
       const id = typeof tpComodoDoNome === "function" ? tpComodoDoNome(e.nome) : null;
       if (id) comodos[id] = (comodos[id] || 0) + 1;
     }
+    const so = (x) => ({ paredes: x.paredes, paredesM: x.paredesM, paredesM2: x.paredesM2, drywallM2: x.drywallM2, murosM2: x.murosM2,
+      portas: x.portas, janelas: x.janelas, portoes: x.portoes, pisosM2: x.pisosM2, forroM2: x.forroM2, revestimentoM2: x.revestimentoM2 });
+    const F = Q.fasesRevit;
     return { pavimentos: Q.pavimentosHab, tipologia: Q.tipologia || "", paredes: Q.paredes, paredesM: Q.paredesM, paredesM2: Q.paredesM2,
       drywallM2: Q.drywallM2, murosM2: Q.murosM2, portas: Q.portas, janelas: Q.janelas, portoes: Q.portoes,
       pisosM2: Q.pisosM2, lajesM2: Q.pisosM2, coberturaM2: Q.coberturaM2, forroM2: Q.forroM2, revestimentoM2: Q.revestimentoM2,
-      ambientes: Q.ambientes, ambientesM2: Q.ambientesM2, banheiros: Q.banheiros, comodos };
+      ambientes: Q.ambientes, ambientesM2: Q.ambientesM2, banheiros: Q.banheiros, comodos,
+      // as fases do Revit no arquivo: o que cada fase criou e o que será demolido
+      ...(F ? { fasesRevit: { criadas: F.criadas, demolidas: F.demolidas, demolidos: so(F.demolidos),
+        porFaseCriada: Object.fromEntries(Object.entries(F.porFaseCriada || {}).map(([n, x]) => [n, so(x)])) } } : {}) };
   }
   const q = { pavimentos: 0, paredes: 0, paredesM: 0, paredesM2: 0, portas: 0, janelas: 0, lajesM2: 0, ambientes: 0, ambientesM2: 0 };
   for (const p of (res && res.pavimentos) || []) {
@@ -66,9 +72,36 @@ function poNumero(v) { return (Number(v) || 0).toLocaleString("pt-BR", { maximum
 // demolir → coluna "Demolir / Desmontar"; construir → "Construir / Instalar".
 // Muro e mureta são alvenaria; portão conta como esquadria; piso demolido ou
 // novo vale piso e contrapiso (mesma área); banheiro é o ambiente "banheiro/WC".
+// O que se demole e o que se constrói, de onde vier: o arquivo da fase ou as
+// fases do Revit. O Revit não exporta o que é demolido na fase da vista, mas o
+// arquivo do Existente traz esses elementos com "Fase demolida"; no Construir,
+// com as fases, só conta o que foi criado depois da fase do Existente.
+function poFaseExistente(q) {
+  const c = q && q.fasesRevit && q.fasesRevit.criadas; if (!c || !Object.keys(c).length) return "";
+  return Object.entries(c).sort((a, b) => b[1] - a[1])[0][0];
+}
+function poOrigemDasFases(fases) {
+  const ex = fases && fases.existente && fases.existente.quantidades;
+  const qd = fases && fases.demolir && fases.demolir.quantidades;
+  const qc = fases && fases.construir && fases.construir.quantidades;
+  const temAlgo = (x) => !!x && ((x.paredes || 0) + (x.portas || 0) + (x.janelas || 0) + (x.portoes || 0) > 0 || (x.pisosM2 || 0) + (x.forroM2 || 0) + (x.revestimentoM2 || 0) > 0 || (x.paredesM2 || 0) > 0);
+  let dem = temAlgo(qd) ? qd : null, demDe = dem ? "arquivo" : "";
+  if (!dem && ex && ex.fasesRevit && temAlgo(ex.fasesRevit.demolidos)) {
+    dem = ex.fasesRevit.demolidos; demDe = `Existente (Fase demolida: ${Object.keys(ex.fasesRevit.demolidas || {}).join(", ")})`;
+  }
+  let con = qc || null, conDe = con ? "arquivo" : "";
+  const faseEx = poFaseExistente(ex) || (qc && qc.fasesRevit ? Object.keys(qc.fasesRevit.criadas || {}).find((n) => /exist/i.test(n)) || "" : "");
+  if (qc && qc.fasesRevit && faseEx) {
+    const novas = Object.entries(qc.fasesRevit.porFaseCriada || {}).filter(([n]) => n !== faseEx);
+    const soma = {};
+    for (const [, x] of novas) for (const [k, v] of Object.entries(x)) soma[k] = po2((soma[k] || 0) + (Number(v) || 0));
+    con = { ...soma, banheiros: qc.banheiros || 0, comodos: qc.comodos, pavimentos: qc.pavimentos, tipologia: qc.tipologia };
+    conDe = `Construir (criado em ${novas.map(([n]) => n).join(", ") || "outra fase"})`;
+  }
+  return { dem, demDe, con, conDe };
+}
 function poMatrizDasFases(fases) {
-  const dem = fases && fases.demolir && fases.demolir.quantidades;
-  const con = fases && fases.construir && fases.construir.quantidades;
+  const { dem, con } = poOrigemDasFases(fases);
   const linhas = [];
   const lado = (q, ld, verbo) => {
     const esq = (q.portas || 0) + (q.janelas || 0) + (q.portoes || 0);
@@ -238,7 +271,7 @@ async function poLerIfcGuardado(item) {
 }
 
 // Um campo de IFC: enviar, ver o resumo, baixar, tirar (e, no Projetar, usar no desenho)
-function PoCampoIfc({ rotulo, texto, cor, item, ocupado, travado, aoEnviar, aoTirar, aoBaixar, aoPortal, noPortal, aoUsar, erro }) {
+function PoCampoIfc({ rotulo, texto, cor, item, ocupado, travado, aoEnviar, aoTirar, aoBaixar, aoPortal, noPortal, aoUsar, erro, nota }) {
   const q = item && item.quantidades;
   return (
     <div data-po-fase={rotulo} style={{ border: "1px solid #eef0f3", borderRadius: 12, padding: 10, display: "grid", gap: 6 }}>
@@ -270,6 +303,7 @@ function PoCampoIfc({ rotulo, texto, cor, item, ocupado, travado, aoEnviar, aoTi
           </div>
         </>
       ) : <div style={poS.nota}>Nenhum arquivo ainda.</div>}
+      {nota && <div data-po-nota={rotulo} style={{ fontSize: 12.5, color: "#1e3a8a", background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 8, padding: "6px 8px", lineHeight: 1.45 }}>{nota}</div>}
     </div>
   );
 }
@@ -319,7 +353,9 @@ function ProjetoDaObra({ obra, obras, cliente, data, save, onObraAtualizada, isM
       let res = null;
       try { res = tpLerIfc(txt, { aceitarSemPavimento: true }); } catch (e) { res = { erro: `O arquivo não pôde ser lido como IFC (${(e && e.message) || "erro na leitura"}).` }; }
       if (res && res.erro && fase !== "projeto" && /Não achei paredes/.test(res.erro))
-        res = { erro: "Não achei nada para medir neste arquivo (paredes, portas, janelas, pisos, forro ou revestimento). Confira se ele saiu da vista 3D da fase, com o filtro de fase e \"Exportar somente elementos visíveis\"." };
+        res = { erro: fase === "demolir"
+          ? "Não achei nada para medir neste arquivo. O Revit não exporta o que é demolido na própria fase da vista: exporte o Existente com \"Exportar conjuntos de propriedades do Revit\" marcado, que o VICKE tira o Demolir dele (pela Fase demolida)."
+          : "Não achei nada para medir neste arquivo (paredes, portas, janelas, pisos, forro ou revestimento). Confira se ele saiu da vista 3D da fase, com o filtro de fase e \"Exportar somente elementos visíveis\"." };
       if (!res || res.erro) throw new Error((res && res.erro) || "O arquivo não pôde ser lido como IFC.");
       const JSZip = await carregarJSZip();
       const zip = new JSZip();
@@ -355,6 +391,15 @@ function ProjetoDaObra({ obra, obras, cliente, data, save, onObraAtualizada, isM
     setOcupado("");
   }
   const rotuloDaFase = (fase) => (fase === "projeto" ? "" : (PO_FASES.find((f) => f.id === fase) || {}).nome || "");
+  // de onde sai o que se demole e o que se constrói (arquivo da fase ou fases do Revit)
+  const origem = poOrigemDasFases(fases);
+  const resumoQ = (q) => [q.paredes ? `${q.paredes} parede(s), ${poNumero(q.paredesM2)} m²` : "", (q.portas || 0) + (q.janelas || 0) + (q.portoes || 0) ? `${(q.portas || 0) + (q.janelas || 0) + (q.portoes || 0)} esquadria(s)` : "",
+    q.pisosM2 ? `piso ${poNumero(q.pisosM2)} m²` : "", q.forroM2 ? `forro ${poNumero(q.forroM2)} m²` : "", q.revestimentoM2 ? `revestimento ${poNumero(q.revestimentoM2)} m²` : ""].filter(Boolean).join(" · ") || "nada";
+  const notaDaFase = (id) => {
+    if (id === "demolir" && origem.dem && origem.demDe !== "arquivo") return `Vem do ${origem.demDe}: ${resumoQ(origem.dem)}. O Revit não exporta o que é demolido na fase da vista, então não precisa deste arquivo.`;
+    if (id === "construir" && origem.con && origem.conDe !== "arquivo") return `Pelas fases do Revit, conta só o novo — ${origem.conDe}: ${resumoQ(origem.con)}.`;
+    return "";
+  };
   async function usar(fase, item) {
     if (!aoUsarNoDesenho || !item) return;
     setOcupado(fase); setErro(""); setAviso("");
@@ -440,6 +485,7 @@ function ProjetoDaObra({ obra, obras, cliente, data, save, onObraAtualizada, isM
         {reforma ? PO_FASES.map((f) => (
           <PoCampoIfc key={f.id} rotulo={f.nome} texto={f.texto} cor={f.cor} item={fases[f.id]} ocupado={ocupado === f.id} travado={!!ocupado}
             erro={erroFase && erroFase.fase === f.id ? erroFase.msg : ""}
+            nota={notaDaFase(f.id)}
             aoEnviar={(file) => enviar(f.id, file)} aoTirar={() => tirar(f.id)} aoBaixar={() => baixar(fases[f.id])}
             aoPortal={() => porNoPortal(fases[f.id], f.nome)} noPortal={fases[f.id] ? noPortal(fases[f.id]) : false}
             aoUsar={aoUsarNoDesenho ? () => usar(f.id, fases[f.id]) : null} />

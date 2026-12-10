@@ -9,7 +9,7 @@ const raiz = dirname(fileURLToPath(import.meta.url));
 const arquivo = readFileSync(join(raiz, "src", "modules", "projeto-obra.jsx"), "utf8");
 const corte = arquivo.indexOf("// UI — daqui para baixo");
 if (corte < 0) throw new Error("Marcador de início da UI não encontrado em projeto-obra.jsx");
-const M = new Function(arquivo.slice(0, corte) + "\nreturn { poAreaPoligono, poQuantidadesDoIfc, poMatrizDasFases, poAplicarNoProjeto, poEhReforma, PO_FASES, poPartesDoTamanho, poProgramaDoIfc, poFasesIguais, poTrocarNoPortal, poIdsDoArquivo, poLeituraDoProjeto, poFaseDoNome };")();
+const M = new Function(arquivo.slice(0, corte) + "\nreturn { poAreaPoligono, poQuantidadesDoIfc, poMatrizDasFases, poAplicarNoProjeto, poEhReforma, PO_FASES, poPartesDoTamanho, poProgramaDoIfc, poFasesIguais, poTrocarNoPortal, poIdsDoArquivo, poLeituraDoProjeto, poFaseDoNome, poOrigemDasFases };")();
 
 const testes = [];
 const teste = (nome, fn) => testes.push([nome, fn]);
@@ -106,6 +106,23 @@ teste("Fases do Revit: muro, portão, piso com contrapiso, forro, revestimento, 
   // existente lido antes (sem tipologia, com os níveis do Revit contados como pavimentos) não manda
   assert.strictEqual(M.poLeituraDoProjeto({ existente: { quantidades: { pavimentos: 2 } }, construir: { quantidades: con } }).tipologia, "Térrea");
   assert.deepStrictEqual(["TIAGO - FASE EXISTENTE.ifc", "casa DEMOLIR.ifc", "Ampliação (Pós).ifc", "TIAGO - FASE REFORMA.ifc"].map(M.poFaseDoNome), ["existente", "demolir", "construir", ""]);
+});
+
+teste("Fases do Revit: Demolir tirado do Existente (Fase demolida); Construir conta só o criado depois", () => {
+  const z = { paredes: 0, paredesM: 0, paredesM2: 0, drywallM2: 0, murosM2: 0, portas: 0, janelas: 0, portoes: 0, pisosM2: 0, forroM2: 0, revestimentoM2: 0 };
+  const existente = { quantidades: { paredes: 66, paredesM2: 702.91, fasesRevit: { criadas: { EXISTENTE: 162, "ESTUDO PRELIMINAR": 2 }, demolidas: { "ESTUDO PRELIMINAR": 14 },
+    demolidos: { ...z, paredes: 14, paredesM2: 55.43 }, porFaseCriada: {} } } };
+  const construir = { quantidades: { paredes: 70, paredesM2: 760, banheiros: 1, fasesRevit: { criadas: { EXISTENTE: 150, "ESTUDO PRELIMINAR": 9 }, demolidas: {},
+    demolidos: z, porFaseCriada: { EXISTENTE: { ...z, paredes: 60, paredesM2: 650 }, "ESTUDO PRELIMINAR": { ...z, paredes: 6, paredesM2: 21.5, portoes: 3 } } } } };
+  const o = M.poOrigemDasFases({ existente, construir });
+  assert.strictEqual(o.dem.paredesM2, 55.43); assert.ok(/Fase demolida: ESTUDO PRELIMINAR/.test(o.demDe));
+  assert.strictEqual(o.con.paredesM2, 21.5); assert.strictEqual(o.con.portoes, 3); assert.ok(/ESTUDO PRELIMINAR/.test(o.conDe));
+  const L = M.poMatrizDasFases({ existente, construir });
+  const v = (id, lado) => (L.find((l) => l.id === id && l.lado === lado) || {}).valor;
+  assert.deepStrictEqual([v("alvenaria", "remover"), v("alvenaria", "executar"), v("esquadria", "executar"), v("banheiro", "executar")], [55.43, 21.5, 3, 1]);
+  // arquivo de Demolir com conteúdo vence; vazio não
+  assert.strictEqual(M.poOrigemDasFases({ existente, demolir: { quantidades: { ...z, paredes: 2, paredesM2: 10 } } }).dem.paredesM2, 10);
+  assert.strictEqual(M.poOrigemDasFases({ existente, demolir: { quantidades: z } }).dem.paredesM2, 55.43);
 });
 
 let falhas = 0;

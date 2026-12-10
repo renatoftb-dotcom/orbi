@@ -476,40 +476,58 @@ function ifcQuantidadesDoModelo({ m, E, storeys, paredesIfc, aberturas, lajes, e
     }
     if (larg > 0 && alt > 0) vaosDe.set(ab.w.id, (vaosDe.get(ab.w.id) || 0) + larg * alt);
   }
-  const q = { paredes: 0, paredesM: 0, paredesBrutoM2: 0, paredesM2: 0, drywallM2: 0, murosM2: 0, muros: 0,
-    portas: 0, janelas: 0, portoes: 0, pisosM2: 0, coberturaM2: 0, forroM2: 0, pisoAcabamentoM2: 0, revestimentoM2: 0,
-    ambientes: 0, ambientesM2: 0, banheiros: 0, espacos: [], pavimentosHab: 0, tipologia: "" };
-  for (const w of paredesIfc) {
-    if (w.pele) continue;
-    const L = w.trechos.reduce((t, tr) => t + Math.hypot(tr.b[0] - tr.a[0], tr.b[1] - tr.a[1]), 0), h = Math.max(0, w.z1 - w.z0);
-    if (!(L > 0.05 && h > 0.05)) continue;
-    const bruta = L * h, liquida = Math.max(0, bruta - (vaosDe.get(w.id) || 0));
-    q.paredes++; q.paredesM += L; q.paredesBrutoM2 += bruta;
-    if (IFC_DRYWALL.test((matNome.get(w.id) || "") + " " + w.nome)) q.drywallM2 += liquida;
-    else { q.paredesM2 += liquida; if (h < 1.8) { q.murosM2 += liquida; q.muros++; } }
-  }
-  for (const el of m.porTipo("IFCDOOR", "IFCWINDOW")) {
-    const W = (el.a[9] || 0) * m.esc, nome = sem(String(el.a[2] || "") + " " + String(el.a[4] || "") + " " + String((tipoDe.get(el.id) || { a: [] }).a[2] || ""));
-    if (el.t === "IFCWINDOW") q.janelas++;
-    else if (W >= 2.0 || /portao|garag|basculant|gate/.test(nome)) q.portoes++;
-    else q.portas++;
-  }
-  for (const lj of lajes) q.pisosM2 += ifcAreaPoli(lj.pts);
-  q.coberturaM2 = telhadosM2 || 0;
-  for (const cv of m.porTipo("IFCCOVERING")) {
-    const f = ifcForma(m, cv); if (!f.body) continue;
-    const tp = tipoDe.get(cv.id), pre = String((cv.a[8] && cv.a[8].e) || (tp && tp.a[9] && tp.a[9].e) || "").toUpperCase();
-    const pts = f.body.pts, zs = pts.map((p) => p[2]), h = Math.max(...zs) - Math.min(...zs);
-    if (pre === "CLADDING") {
-      // revestimento de parede: comprimento em planta (direção principal) × altura
-      const n = pts.length, mx = pts.reduce((t, p) => t + p[0], 0) / n, my = pts.reduce((t, p) => t + p[1], 0) / n;
-      let sxx = 0, syy = 0, sxy = 0; for (const p of pts) { sxx += (p[0] - mx) ** 2; syy += (p[1] - my) ** 2; sxy += (p[0] - mx) * (p[1] - my); }
-      const ang = 0.5 * Math.atan2(2 * sxy, sxx - syy), ss = pts.map((p) => (p[0] - mx) * Math.cos(ang) + (p[1] - my) * Math.sin(ang));
-      q.revestimentoM2 += (Math.max(...ss) - Math.min(...ss)) * h;
-    } else {
-      const A = f.body.base && f.body.base.length >= 3 ? ifcAreaPoli(f.body.base) : ifcAreaPoli(ifcCascaConvexa(pts));
-      if (pre === "CEILING") q.forroM2 += A; else if (pre === "FLOORING") q.pisoAcabamentoM2 += A;
+  // as fases do Revit, elemento a elemento (conjunto "Fases": Fase criada / Fase demolida)
+  const fase = ifcFasesDoRevit(m);
+  // paredes, esquadrias, pisos e acabamentos dos elementos que "inclui" aceita
+  const medir = (inclui) => {
+    const q = { paredes: 0, paredesM: 0, paredesBrutoM2: 0, paredesM2: 0, drywallM2: 0, murosM2: 0, muros: 0,
+      portas: 0, janelas: 0, portoes: 0, pisosM2: 0, forroM2: 0, pisoAcabamentoM2: 0, revestimentoM2: 0 };
+    for (const w of paredesIfc) {
+      if (w.pele || !inclui(w.id)) continue;
+      const L = w.trechos.reduce((t, tr) => t + Math.hypot(tr.b[0] - tr.a[0], tr.b[1] - tr.a[1]), 0), h = Math.max(0, w.z1 - w.z0);
+      if (!(L > 0.05 && h > 0.05)) continue;
+      const bruta = L * h, liquida = Math.max(0, bruta - (vaosDe.get(w.id) || 0));
+      q.paredes++; q.paredesM += L; q.paredesBrutoM2 += bruta;
+      if (IFC_DRYWALL.test((matNome.get(w.id) || "") + " " + w.nome)) q.drywallM2 += liquida;
+      else { q.paredesM2 += liquida; if (h < 1.8) { q.murosM2 += liquida; q.muros++; } }
     }
+    for (const el of m.porTipo("IFCDOOR", "IFCWINDOW")) {
+      if (!inclui(el.id)) continue;
+      const W = (el.a[9] || 0) * m.esc, nome = sem(String(el.a[2] || "") + " " + String(el.a[4] || "") + " " + String((tipoDe.get(el.id) || { a: [] }).a[2] || ""));
+      if (el.t === "IFCWINDOW") q.janelas++;
+      else if (W >= 2.0 || /portao|garag|basculant|gate/.test(nome)) q.portoes++;
+      else q.portas++;
+    }
+    for (const lj of lajes) if (inclui(lj.id)) q.pisosM2 += ifcAreaPoli(lj.pts);
+    for (const cv of m.porTipo("IFCCOVERING")) {
+      if (!inclui(cv.id)) continue;
+      const f = ifcForma(m, cv); if (!f.body) continue;
+      const tp = tipoDe.get(cv.id), pre = String((cv.a[8] && cv.a[8].e) || (tp && tp.a[9] && tp.a[9].e) || "").toUpperCase();
+      const pts = f.body.pts, zs = pts.map((p) => p[2]), h = Math.max(...zs) - Math.min(...zs);
+      if (pre === "CLADDING") {
+        // revestimento de parede: comprimento em planta (direção principal) × altura
+        const n = pts.length, mx = pts.reduce((t, p) => t + p[0], 0) / n, my = pts.reduce((t, p) => t + p[1], 0) / n;
+        let sxx = 0, syy = 0, sxy = 0; for (const p of pts) { sxx += (p[0] - mx) ** 2; syy += (p[1] - my) ** 2; sxy += (p[0] - mx) * (p[1] - my); }
+        const ang = 0.5 * Math.atan2(2 * sxy, sxx - syy), ss = pts.map((p) => (p[0] - mx) * Math.cos(ang) + (p[1] - my) * Math.sin(ang));
+        q.revestimentoM2 += (Math.max(...ss) - Math.min(...ss)) * h;
+      } else {
+        const A = f.body.base && f.body.base.length >= 3 ? ifcAreaPoli(f.body.base) : ifcAreaPoli(ifcCascaConvexa(pts));
+        if (pre === "CEILING") q.forroM2 += A; else if (pre === "FLOORING") q.pisoAcabamentoM2 += A;
+      }
+    }
+    for (const k of Object.keys(q)) if (/M2?$/.test(k)) q[k] = r2(q[k]);
+    return q;
+  };
+  const q = { ...medir(() => true), coberturaM2: telhadosM2 || 0, ambientes: 0, ambientesM2: 0, banheiros: 0, espacos: [], pavimentosHab: 0, tipologia: "" };
+  // com as fases do Revit no arquivo: o que cada fase criou e o que será demolido.
+  // O Revit não exporta o que é demolido na fase da vista — mas o arquivo da
+  // fase anterior (Existente) traz esses elementos marcados com "Fase demolida".
+  if (fase.criada.size || fase.demolida.size) {
+    const conta = (mp) => { const c = {}; for (const v of mp.values()) c[v] = (c[v] || 0) + 1; return c; };
+    const criadas = conta(fase.criada);
+    q.fasesRevit = { criadas, demolidas: conta(fase.demolida),
+      demolidos: medir((id) => fase.demolida.has(id)),
+      porFaseCriada: Object.fromEntries(Object.keys(criadas).map((n) => [n, medir((id) => fase.criada.get(id) === n)])) };
   }
   for (const e of espacos) {
     const A = e.cont ? ifcAreaPoli(e.cont) : 0; if (A > 1500) continue; // o terreno exportado como espaço
@@ -523,8 +541,32 @@ function ifcQuantidadesDoModelo({ m, E, storeys, paredesIfc, aberturas, lajes, e
   for (const s of habitaveis.slice().sort((a, b) => a.z - b.z)) if (s.z - ultimo >= 2.0) { niveis++; ultimo = s.z; }
   q.pavimentosHab = niveis;
   q.tipologia = niveis >= 2 ? "Sobrado" : niveis === 1 ? "Térrea" : "";
-  for (const k of ["paredesM", "paredesBrutoM2", "paredesM2", "drywallM2", "murosM2", "pisosM2", "coberturaM2", "forroM2", "pisoAcabamentoM2", "revestimentoM2", "ambientesM2"]) q[k] = r2(q[k]);
+  for (const k of ["coberturaM2", "ambientesM2"]) q[k] = r2(q[k]);
   return q;
+}
+// Fase criada / Fase demolida de cada elemento (propriedades do Revit,
+// "Exportar conjuntos de propriedades do Revit"): Map id → nome da fase
+function ifcFasesDoRevit(m) {
+  const criada = new Map(), demolida = new Map();
+  const sem = (x) => String(x || "").toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+  const valor = (v) => ifcDecodificar(String(v && v.v != null ? v.v : typeof v === "string" ? v : "")).trim();
+  const psFase = new Map();
+  for (const ps of m.porTipo("IFCPROPERTYSET")) {
+    let c = "", d = "";
+    for (const r of ps.a[4] || []) {
+      const pv = m.get(r); if (!pv || pv.t !== "IFCPROPERTYSINGLEVALUE") continue;
+      const n = sem(ifcDecodificar(String(pv.a[0] || "")));
+      if (n === "fase criada" || n === "phase created") c = valor(pv.a[2]);
+      else if (n === "fase demolida" || n === "phase demolished") d = valor(pv.a[2]);
+    }
+    if (c || d) psFase.set(ps.id, { c, d });
+  }
+  if (!psFase.size) return { criada, demolida };
+  for (const r of m.porTipo("IFCRELDEFINESBYPROPERTIES")) {
+    const f = psFase.get(r.a[5] && r.a[5].r); if (!f) continue;
+    for (const x of r.a[4] || []) if (x && x.r != null) { if (f.c) criada.set(x.r, f.c); if (f.d && !/^(nenhum|none)$/i.test(f.d)) demolida.set(x.r, f.d); }
+  }
+  return { criada, demolida };
 }
 // trechos em que as bordas de dois ambientes coincidem e não há parede: separador
 function ifcSeparadores(espacos, paredes) {
