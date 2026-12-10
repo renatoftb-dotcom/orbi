@@ -60300,6 +60300,12 @@ function poEhReforma(obra) {
   return !!(obra && obra.projeto && obra.projeto.tipoObra === "reforma");
 }
 
+// Os arquivos guardados de um IFC (uma ou várias partes)
+function poIdsDoArquivo(item) {
+  if (!item) return [];
+  const l = item.partes && item.partes.length ? item.partes.map((p) => p.public_id) : [item.public_id];
+  return l.filter(Boolean);
+}
 // UI — daqui para baixo é tela (JSX). Os testes cortam neste marcador.
 const poS = {
   card: { background: "#fff", border: "1px solid rgba(38,36,33,0.14)", borderRadius: 14, padding: 14, minWidth: 0 },
@@ -60337,6 +60343,16 @@ async function poBaixarPartes(urls, nome, linkDe) {
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
 
+// Apaga do armazenamento o IFC que saiu (substituído ou tirado): devolve
+// quantas partes não saíram (o servidor só deixa administrador apagar)
+async function poApagarArquivo(item) {
+  let falhas = 0;
+  for (const id of poIdsDoArquivo(item)) {
+    try { await api.uploads.remove(id); } catch (e) { falhas++; }
+  }
+  return falhas;
+}
+
 // Lê de volta um IFC guardado (uma ou várias partes do zip) e devolve o
 // resultado do leitor — para usar o arquivo no desenho do Projetar
 async function poLerIfcGuardado(item) {
@@ -60365,9 +60381,9 @@ function PoCampoIfc({ rotulo, texto, cor, item, ocupado, travado, aoEnviar, aoTi
     <div data-po-fase={rotulo} style={{ border: "1px solid #eef0f3", borderRadius: 12, padding: 10, display: "grid", gap: 6 }}>
       <div style={poS.linha}>
         <span><b style={{ color: cor || "#111827" }}>{rotulo}</b>{texto && <span style={{ ...poS.nota, marginLeft: 6 }}>{texto}</span>}</span>
-        <label style={{ ...poS.btn, cursor: ocupado ? "wait" : travado ? "not-allowed" : "pointer", opacity: ocupado || travado ? 0.6 : 1 }}>{ocupado ? "Lendo…" : item ? "Trocar o IFC" : "Enviar o IFC"}
+        <label style={{ ...poS.btn, cursor: ocupado ? "wait" : travado ? "not-allowed" : "pointer", opacity: ocupado || travado ? 0.6 : 1 }}>{ocupado ? "Lendo…" : item ? "Substituir" : "Enviar o IFC"}
           {/* um envio por vez: dois ao mesmo tempo gravariam a obra um por cima do outro */}
-          <input type="file" accept=".ifc,.IFC" style={{ display: "none" }} disabled={!!(ocupado || travado)} data-po-enviar={rotulo}
+          <input type="file" accept=".ifc,.IFC" style={{ display: "none" }} disabled={!!(ocupado || travado)} data-po-enviar={rotulo} data-po-substituir={item ? rotulo : undefined}
             onChange={(e) => { const f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) aoEnviar(f); }} /></label>
       </div>
       {item ? (
@@ -60449,7 +60465,10 @@ function ProjetoDaObra({ obra, obras, cliente, data, save, onObraAtualizada, isM
       const pub = poTrocarNoPortal(obra.portalEmpreiteiro, antigo, item, rotuloDaFase(fase));
       gravar({ ...obra, projetoArquivos: novos, ...(pub !== obra.portalEmpreiteiro ? { portalEmpreiteiro: pub } : {}) });
       lidos.current[fase] = { public_id: item.public_id, res };
-      setAviso(`${file.name} lido e guardado.${aoUsarNoDesenho ? " Para levar as paredes para o desenho, use \"Usar no desenho\"." : ""}`);
+      // substituição: o arquivo de antes sai do armazenamento (não ficam os dois)
+      const sobrou = antigo ? await poApagarArquivo(antigo) : 0;
+      setAviso(`${file.name} lido e guardado${antigo ? (sobrou ? `. O arquivo anterior saiu da obra, mas não consegui apagá-lo do armazenamento (só administrador apaga)` : `, no lugar de ${antigo.nome}`) : ""}.`
+        + `${aoUsarNoDesenho ? " Para levar as paredes para o desenho, use \"Usar no desenho\"." : antigo ? " O desenho e o Orçamento não mudam sozinhos: use \"Usar no desenho\" no Projetar e \"Levar para o Orçamento\" de novo." : ""}`);
     } catch (e) { setErro(e.message || "Não foi possível enviar o IFC."); }
     setOcupado("");
   }
@@ -60466,11 +60485,14 @@ function ProjetoDaObra({ obra, obras, cliente, data, save, onObraAtualizada, isM
     } catch (e) { setOcupado(""); setErro(e.message || "Não consegui usar o arquivo no desenho."); }
   }
   async function tirar(fase) {
-    const ok = await dialogo.confirmar({ titulo: "Tirar este IFC?", mensagem: "O arquivo sai do projeto da obra. O que já foi levado para o Orçamento continua lá.", confirmar: "Tirar", destrutivo: true });
+    const ok = await dialogo.confirmar({ titulo: "Tirar este IFC?", mensagem: "O arquivo é apagado do projeto da obra e do portal de cotação. O que já foi levado para o Orçamento e para o desenho continua lá.", confirmar: "Tirar", destrutivo: true });
     if (!ok) return;
     const novos = fase === "projeto" ? (() => { const { ifc, ...r } = arqs; return r; })() : { ...arqs, fases: (() => { const { [fase]: _f, ...r } = fases; return r; })() };
-    const pub = poTrocarNoPortal(obra.portalEmpreiteiro, fase === "projeto" ? arqs.ifc : fases[fase], null);
+    const saiu = fase === "projeto" ? arqs.ifc : fases[fase];
+    const pub = poTrocarNoPortal(obra.portalEmpreiteiro, saiu, null);
     gravar({ ...obra, projetoArquivos: novos, ...(pub !== obra.portalEmpreiteiro ? { portalEmpreiteiro: pub } : {}) });
+    const sobrou = await poApagarArquivo(saiu);
+    setAviso(sobrou ? "O IFC saiu da obra, mas não consegui apagá-lo do armazenamento (só administrador apaga)." : "IFC apagado.");
   }
   async function baixar(item) {
     try {

@@ -9,7 +9,7 @@ const raiz = dirname(fileURLToPath(import.meta.url));
 const arquivo = readFileSync(join(raiz, "src", "modules", "projeto-obra.jsx"), "utf8");
 const corte = arquivo.indexOf("// UI — daqui para baixo");
 if (corte < 0) throw new Error("Marcador de início da UI não encontrado em projeto-obra.jsx");
-const M = new Function(arquivo.slice(0, corte) + "\nreturn { poAreaPoligono, poQuantidadesDoIfc, poMatrizDasFases, poAplicarNoProjeto, poEhReforma, PO_FASES, poPartesDoTamanho, poProgramaDoIfc, poFasesIguais, poTrocarNoPortal };")();
+const M = new Function(arquivo.slice(0, corte) + "\nreturn { poAreaPoligono, poQuantidadesDoIfc, poMatrizDasFases, poAplicarNoProjeto, poEhReforma, PO_FASES, poPartesDoTamanho, poProgramaDoIfc, poFasesIguais, poTrocarNoPortal, poIdsDoArquivo };")();
 
 const testes = [];
 const teste = (nome, fn) => testes.push([nome, fn]);
@@ -82,6 +82,12 @@ teste("Trocar ou tirar o IFC de uma fase acompanha no portal de cotação", () =
   assert.deepStrictEqual(M.poTrocarNoPortal(pub, velho, null).arquivos.map((a) => a.public_id), ["p"]);
   assert.strictEqual(M.poTrocarNoPortal(pub, { public_id: "outro" }, novo, "X"), pub);
   assert.strictEqual(M.poTrocarNoPortal(null, velho, novo, "X"), null);
+});
+
+teste("Substituir: as partes do arquivo antigo são as que saem do armazenamento", () => {
+  assert.deepStrictEqual(M.poIdsDoArquivo({ public_id: "a", partes: [{ public_id: "a" }, { public_id: "b" }] }), ["a", "b"]);
+  assert.deepStrictEqual(M.poIdsDoArquivo({ public_id: "x" }), ["x"]);
+  assert.deepStrictEqual(M.poIdsDoArquivo(null), []);
 });
 
 let falhas = 0;
