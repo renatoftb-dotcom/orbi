@@ -90,44 +90,137 @@ function peEtapasDoOrcamento(orcamento) {
       itens: e.itens.map((x) => ({ nome: x.nome, unidade: x.unidade, qtd: peR2(x.qtd) })) }));
 }
 
-// Dados da obra em tabela, lidos do projeto do Orçamento
-function peDadosDaObra(obra) {
+// Dados da obra em tabela, lidos do projeto do Orçamento — um resumo que se
+// lê de relance: onde é, o que é, o que se faz (com as metragens) e com que
+// materiais (telha, forro, piso, esquadrias, aquecimento…). Lê o projeto já
+// normalizado (normalizarProjeto, orcamento-obra.jsx), que inclui o que veio
+// do desenho do Projetar; fora do app (portal público) cai na leitura direta.
+function peDadosDaObra(obra, cliente) {
   const pr = obra && obra.projeto;
-  if (!pr) return [];
-  // As mesmas leituras do normalizarProjeto (orcamento-obra.jsx), direto do projeto
-  const ex = pr.externa || {}, mu = ex.muroDivisa || {}, ar = pr.arrimo || {}, pi = pr.piscina || {};
-  const cp = {
-    tipoObra: pr.tipoObra === "reforma" ? "reforma" : "nova", tipologia: pr.tipologia === "Sobrado" ? "Sobrado" : "Térrea",
-    padrao: typeof padraoObra === "function" ? padraoObra(pr) : pr.padrao,
-    areaConstruida: peNum((pr.arquitetura || {}).areaConstruida), pavimentacaoExterna: peNum(ex.pavimentacao),
-    comprimentoMuroDivisa: peNum(mu.comprimento), alturaMuroDivisa: peNum(mu.altura),
-    comprimentoArrimo: peNum(ar.comprimento), alturaArrimo: peNum(ar.altura),
-    temPiscina: pr.temPiscina == null ? peNum(pi.areaConstruida) > 0 : !!pr.temPiscina, areaConstruidaPiscina: peNum(pi.areaConstruida),
-  };
+  const cidade = peCidadeDaObra(obra, cliente);
+  if (!pr) return cidade ? [["Cidade", cidade]] : [];
+  let cp = null;
+  try { if (typeof normalizarProjeto === "function") cp = normalizarProjeto(pr); } catch (e) { cp = null; }
+  if (!cp) {
+    const ex = pr.externa || {}, mu = ex.muroDivisa || {}, ar = pr.arrimo || {}, pi = pr.piscina || {};
+    cp = {
+      tipoObra: pr.tipoObra === "reforma" ? "reforma" : "nova", tipologia: pr.tipologia === "Sobrado" ? "Sobrado" : "Térrea",
+      padrao: typeof padraoObra === "function" ? padraoObra(pr) : pr.padrao,
+      areaConstruida: peNum((pr.arquitetura || {}).areaConstruida), pavimentacaoExterna: peNum(ex.pavimentacao),
+      comprimentoMuroDivisa: peNum(mu.comprimento), alturaMuroDivisa: peNum(mu.altura),
+      comprimentoArrimo: peNum(ar.comprimento), alturaArrimo: peNum(ar.altura),
+      temPiscina: pr.temPiscina == null ? peNum(pi.areaConstruida) > 0 : !!pr.temPiscina, areaConstruidaPiscina: peNum(pi.areaConstruida),
+      ambientes: pr.ambientes || {},
+    };
+  }
   const m2 = (v) => (peNum(v) > 0 ? `${peQtd(v)} m²` : "");
+  const m = (v) => (peNum(v) > 0 ? `${peQtd(v)} m` : "");
+  const plural = (n, um, varios) => `${peQtd(n)} ${n > 1 ? varios : um}`;
+  const junta = (l) => l.filter(Boolean).join(" · ");
   const linhas = [];
+  const add = (rot, val) => { if (val) linhas.push([rot, String(val)]); };
   const reforma = cp.tipoObra === "reforma";
-  linhas.push(["Tipo", reforma ? "Reforma" : cp.tipologia === "Sobrado" ? "Sobrado" : "Casa térrea"]);
-  if (m2(cp.areaConstruida)) linhas.push(["Área construída", m2(cp.areaConstruida)]);
-  if (!reforma) linhas.push(["Pavimentos", cp.tipologia === "Sobrado" ? "2" : "1"]);
-  if (cp.padrao) linhas.push(["Padrão", String(cp.padrao)]);
-  const amb = pr.ambientes || {};
+
+  // ── A obra ──
+  add("Cidade", cidade);
+  add("Tipo", reforma ? "Reforma" : cp.tipologia === "Sobrado" ? "Construção nova · sobrado" : "Construção nova · casa térrea");
+  add("Área construída", m2(cp.areaConstruida));
+  if (!reforma) add("Pavimentos", cp.tipologia === "Sobrado" ? "2" : "1");
+  add("Padrão", cp.padrao);
+  const amb = cp.ambientes || pr.ambientes || {};
   const n = (k) => Math.max(0, Math.round(peNum(amb[k])));
   const suites = n("suite") + n("suiteMaster");
   const dorm = n("dormitorio") + suites;
   const banh = n("wc") + n("wcSuite") + n("wcSuiteMaster") + n("lavabo") + n("lavaboLazer");
-  if (dorm || banh) {
-    const partes = [];
-    if (dorm) partes.push(`${dorm} dormitório${dorm > 1 ? "s" : ""}${suites ? ` (${suites} suíte${suites > 1 ? "s" : ""})` : ""}`);
-    if (banh) partes.push(`${banh} banheiro${banh > 1 ? "s" : ""}`);
-    linhas.push(["Cômodos", partes.join(" · ")]);
+  const partes = [];
+  if (dorm) partes.push(`${dorm} dormitório${dorm > 1 ? "s" : ""}${suites ? ` (${suites} suíte${suites > 1 ? "s" : ""})` : ""}`);
+  if (banh) partes.push(`${banh} banheiro${banh > 1 ? "s" : ""}`);
+  add("Cômodos", junta(partes));
+  if (cp.tamanhoComodos && cp.tamanhoComodos !== "Médio") add("Tamanho dos cômodos", cp.tamanhoComodos);
+
+  // ── O que se faz ──
+  if (reforma && cp.existente && typeof ITENS_EXISTENTE !== "undefined") {
+    for (const it of ITENS_EXISTENTE) {
+      const l = cp.existente[it.id] || {};
+      const un = (v) => (it.unidade === "un" ? (peNum(v) > 0 ? `${peQtd(v)} un` : "") : m2(v));
+      const tipo = it.id === "forro" && l.tipo && typeof FORRO_TIPOS !== "undefined" ? ((FORRO_TIPOS.find((f) => f.id === l.tipo) || {}).nome || "") : "";
+      const v = junta([
+        it.remover && un(l.remover) ? `demolir/retirar ${un(l.remover)}` : "",
+        it.executar && un(l.executar) ? `${it.id === "pintura" ? "pintar" : "executar"} ${un(l.executar)}` : "",
+      ]);
+      if (v) add(it.nome, junta([v, tipo]));
+    }
+  } else if (!reforma) {
+    add("Paredes de alvenaria", m2(cp.m2ParedesTotal));
+    const esc = Array.isArray(cp.escadas) ? cp.escadas.length : 0;
+    if (esc) add("Escadas", String(esc));
   }
-  if (m2(cp.pavimentacaoExterna)) linhas.push(["Pavimentação externa", m2(cp.pavimentacaoExterna)]);
+
+  // ── Cobertura ──
+  const tel = (Array.isArray(cp.coberturas) ? cp.coberturas : []).filter((t) => t && (t.tipo || (t.comprimento > 0 && t.largura > 0)));
+  tel.forEach((t, k) => {
+    const area = peNum(t.comprimento) * peNum(t.largura);
+    add(tel.length > 1 ? `Telhado ${k + 1}` : "Telhado", junta([
+      t.tipo,
+      peNum(t.aguas) > 0 ? plural(peNum(t.aguas), "água", "águas") : "",
+      peNum(t.inclinacao) > 0 ? `inclinação ${peQtd(peNum(t.inclinacao) * 100)}%` : "",
+      area > 0 ? `${m2(area)} em planta` : "",
+    ]));
+  });
+
+  // ── Acabamentos ──
+  const forros = (Array.isArray(cp.forros) ? cp.forros : []).filter((f) => peNum(f.area) > 0);
+  if (forros.length) {
+    const porTipo = new Map();
+    for (const f of forros) {
+      const nome = (typeof FORRO_TIPOS !== "undefined" && (FORRO_TIPOS.find((x) => x.id === f.tipo) || {}).nome) || f.tipo || "Forro";
+      porTipo.set(nome, (porTipo.get(nome) || 0) + peNum(f.area));
+    }
+    add("Forro", junta([...porTipo].map(([t, a]) => `${t} ${m2(a)}`)));
+  }
+  const pi = cp.pisos || {};
+  const sup = (s) => (s && peNum(s.m2) > 0 ? junta([m2(s.m2), s.produto || s.formato]) : "");
+  add("Piso interno", sup(pi.pisoInterno));
+  add("Piso externo", sup(pi.pisoExterno));
+  add("Revestimento de parede interno", sup(pi.revestimentoInterno));
+  add("Revestimento de parede externo", sup(pi.revestimentoExterno));
+  add("Rodapé", m(pi.rodapeM));
+  add("Soleiras e peitoris", m(pi.soleirasM));
+  const banc = (Array.isArray(pi.bancadas) ? pi.bancadas : []).filter((b) => peNum(b.comprimento) > 0);
+  if (banc.length) add("Bancadas", `${banc.length} · ${m(banc.reduce((s, b) => s + peNum(b.comprimento), 0))}`);
+  add("Deck", m2(pi.deckM2));
+  const esq = (Array.isArray(cp.esquadrias) ? cp.esquadrias : []).filter((e) => peNum(e.qtd) > 0);
+  if (esq.length) {
+    const fam = (id) => (typeof ESQUADRIAS_FAMILIAS !== "undefined" && (ESQUADRIAS_FAMILIAS.find((x) => x.id === id) || {}).nome) || "";
+    const porFam = new Map();
+    for (const e of esq) { const k = fam(e.familia) || "Esquadria"; porFam.set(k, (porFam.get(k) || 0) + peNum(e.qtd)); }
+    const linhasEsq = [...new Set(esq.map((e) => e.linha).filter(Boolean))].map((l) => `linha ${String(l).charAt(0) + String(l).slice(1).toLowerCase()}`);
+    add("Esquadrias de alumínio", junta([...[...porFam].map(([k, q]) => `${peQtd(q)} ${q > 1 ? k.toLowerCase().replace(/^(\S*[aeo])\b/, "$1s") : k.toLowerCase()}`), ...linhasEsq]));
+  }
+  const pd = cp.portasDesenho;
+  if (pd && (pd.interna || pd.banheiro)) add("Portas internas", junta([pd.interna ? plural(pd.interna, "porta", "portas") : "", pd.banheiro ? `${pd.banheiro} de banheiro` : ""]));
+
+  // ── Instalações ──
+  const ins = cp.instalacoes || {};
+  if (ins.aquecimento && ins.aquecimento !== "nenhum") {
+    const nome = (typeof SISTEMAS_AQUECIMENTO !== "undefined" && (SISTEMAS_AQUECIMENTO.find((x) => x.id === ins.aquecimento) || {}).nome) || ins.aquecimento;
+    add("Aquecimento de água", nome);
+  }
+  if (ins.pressurizador) add("Pressurizador", "Sim");
+
+  // ── Área externa ──
+  add("Pavimentação externa", m2(cp.pavimentacaoExterna));
   const muro = (c, a) => (peNum(c) > 0 && peNum(a) > 0 ? `${peQtd(c)} m × ${peQtd(a)} m · ${m2(peNum(c) * peNum(a))}` : "");
-  if (muro(cp.comprimentoMuroDivisa, cp.alturaMuroDivisa)) linhas.push(["Muro de divisa", muro(cp.comprimentoMuroDivisa, cp.alturaMuroDivisa)]);
-  if (muro(cp.comprimentoArrimo, cp.alturaArrimo)) linhas.push(["Muro de arrimo", muro(cp.comprimentoArrimo, cp.alturaArrimo)]);
-  if (cp.temPiscina) linhas.push(["Piscina", m2(cp.areaConstruidaPiscina) || "Sim"]);
+  add("Muro de divisa", muro(cp.comprimentoMuroDivisa, cp.alturaMuroDivisa));
+  add("Muro de arrimo", muro(cp.comprimentoArrimo, cp.alturaArrimo));
+  if (cp.temPiscina) add("Piscina", m2(cp.areaConstruidaPiscina) || "Sim");
   return linhas;
+}
+// Cidade da obra; sem endereço próprio, a do cliente
+function peCidadeDaObra(obra, cliente) {
+  const c = String((obra && obra.cidade) || (cliente && cliente.cidade) || "").trim();
+  const uf = String((obra && obra.cidade ? obra.estado : cliente && cliente.estado) || "").trim();
+  return c ? (uf ? `${c}/${uf}` : c) : "";
 }
 function peTituloPadrao(obra) {
   const d = peDadosDaObra(obra);
@@ -137,12 +230,12 @@ function peTituloPadrao(obra) {
 }
 
 // Rascunho da publicação: o que já foi publicado, ou um novo a partir da obra
-function pePublicacaoInicial(obra) {
+function pePublicacaoInicial(obra, cliente) {
   const ant = obra && obra.portalEmpreiteiro;
   if (ant && Array.isArray(ant.etapas)) return { ...ant, dados: Array.isArray(ant.dados) ? ant.dados : [] };
   return {
-    titulo: peTituloPadrao(obra), cidade: (obra && obra.cidade) || "",
-    dados: peDadosDaObra(obra), prazoResposta: "", inicioPrevisto: "", pagamentoProposto: "Medição quinzenal", observacao: "",
+    titulo: peTituloPadrao(obra), cidade: peCidadeDaObra(obra, cliente),
+    dados: peDadosDaObra(obra, cliente), prazoResposta: "", inicioPrevisto: "", pagamentoProposto: "Medição quinzenal", observacao: "",
     etapas: peEtapasDoOrcamento(obra && obra.orcamento), publicadoEm: "",
   };
 }
@@ -944,7 +1037,8 @@ function PeEscolherPrestador({ prestadores, isMobile, aoCancelar, aoLiberar }) {
 }
 
 function PortalEmpreiteiroDaObra({ obra, obras, data, save, onObraAtualizada, isMobile, onVoltar, quem }) {
-  const [pub, setPub] = useState(() => pePublicacaoInicial(obra));
+  const clienteDaObra = (data.clientes || []).find((c) => c && c.id === obra.clienteId) || null;
+  const [pub, setPub] = useState(() => pePublicacaoInicial(obra, clienteDaObra));
   const [portais, setPortais] = useState(null);
   const [orcamentos, setOrcamentos] = useState(null);
   const [erro, setErro] = useState("");
@@ -963,7 +1057,7 @@ function PortalEmpreiteiroDaObra({ obra, obras, data, save, onObraAtualizada, is
   const decisao = obra.decisoesEmpreiteiros && obra.decisoesEmpreiteiros.fechadoEm ? obra.decisoesEmpreiteiros : null;
   const temOrcamento = !!(obra.orcamento && Array.isArray(obra.orcamento.itens) && obra.orcamento.itens.length);
   const publicada = !!(obra.portalEmpreiteiro && obra.portalEmpreiteiro.publicadoEm);
-  const mudou = JSON.stringify({ ...pub, publicadoEm: 0, publicadoPor: 0 }) !== JSON.stringify({ ...(obra.portalEmpreiteiro || pePublicacaoInicial({ ...obra, portalEmpreiteiro: null })), publicadoEm: 0, publicadoPor: 0 });
+  const mudou = JSON.stringify({ ...pub, publicadoEm: 0, publicadoPor: 0 }) !== JSON.stringify({ ...(obra.portalEmpreiteiro || pePublicacaoInicial({ ...obra, portalEmpreiteiro: null }, clienteDaObra)), publicadoEm: 0, publicadoPor: 0 });
 
   useEffect(() => {
     api.portalEmpreiteiros.list().then(setPortais).catch(() => setPortais([]));
@@ -991,7 +1085,7 @@ function PortalEmpreiteiroDaObra({ obra, obras, data, save, onObraAtualizada, is
   function tirarDoPortal() {
     const { portalEmpreiteiro, ...resto } = obra;
     gravar(resto);
-    setPub(pePublicacaoInicial(resto));
+    setPub(pePublicacaoInicial(resto, clienteDaObra));
     setAviso("A obra saiu do portal. Os orçamentos já recebidos continuam aqui.");
   }
   const setCampo = (k, v) => setPub((p) => ({ ...p, [k]: v }));
@@ -1313,13 +1407,15 @@ function PortalEmpreiteiroDaObra({ obra, obras, data, save, onObraAtualizada, is
         <div>
           <div style={{ ...peS.linha, marginBottom: 4 }}><span style={peS.rot}>Dados da obra</span>
             <span style={{ display: "flex", gap: 6 }}>
-              <button style={{ ...peS.btn, padding: "4px 9px", fontSize: 12 }} onClick={() => setCampo("dados", peDadosDaObra(obra))}>Refazer pelo Orçamento</button>
+              <button style={{ ...peS.btn, padding: "4px 9px", fontSize: 12 }} onClick={() => setCampo("dados", peDadosDaObra(obra, clienteDaObra))}>Refazer pelo projeto</button>
               <button style={{ ...peS.btn, padding: "4px 9px", fontSize: 12 }} onClick={() => setCampo("dados", [...(pub.dados || []), ["", ""]])}>+ Linha</button>
             </span></div>
           {(pub.dados || []).map((l, i) => (
-            <div key={i} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1.4fr) auto", gap: 6, marginBottom: 6 }}>
-              <input style={{ ...peS.input, padding: "7px 9px", fontSize: 13 }} value={l[0]} onChange={(e) => setLinha(i, 0, e.target.value)} placeholder="Digite o item" />
-              <input style={{ ...peS.input, padding: "7px 9px", fontSize: 13 }} value={l[1]} onChange={(e) => setLinha(i, 1, e.target.value)} placeholder="Digite o valor" />
+            <div key={i} data-pe-dado={i} style={{ display: "grid", gridTemplateColumns: isMobile ? "minmax(0,1fr) auto" : "minmax(0,1fr) minmax(0,1.6fr) auto", gap: 6, marginBottom: isMobile ? 10 : 6, alignItems: "start" }}>
+              <input style={{ ...peS.input, padding: "7px 9px", fontSize: 13, fontWeight: isMobile ? 600 : 400 }} value={l[0]} onChange={(e) => setLinha(i, 0, e.target.value)} placeholder="Digite o item" />
+              {/* valor longo (telhado, piso, serviços da reforma) quebra em linhas em vez de sumir no campo */}
+              <textarea style={{ ...peS.input, padding: "7px 9px", fontSize: 13, resize: "vertical", lineHeight: 1.35, gridColumn: isMobile ? "1 / -1" : undefined, gridRow: isMobile ? 2 : undefined }}
+                rows={Math.max(1, Math.ceil(String(l[1] || "").length / (isMobile ? 40 : 75)))} value={l[1]} onChange={(e) => setLinha(i, 1, e.target.value)} placeholder="Digite o valor" />
               <button aria-label="Tirar linha" style={{ ...peS.btn, padding: "4px 9px" }} onClick={() => setCampo("dados", pub.dados.filter((_, k) => k !== i))}>×</button>
             </div>
           ))}
