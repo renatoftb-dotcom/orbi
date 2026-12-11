@@ -2,7 +2,7 @@
 import { readFileSync } from "fs";
 import assert from "assert";
 const src = readFileSync(new URL("./src/modules/ifc-import.jsx", import.meta.url), "utf-8");
-const M = new Function(src + "\nreturn { tpLerIfc, ifcLerEntidades, ifcSeparadores };")();
+const M = new Function(src + "\nreturn { tpLerIfc, ifcLerEntidades, ifcSeparadores, ifcTipoTelha, ifcInclinacao };")();
 let ok = 0, falhou = 0;
 const t = (nome, fn) => { try { fn(); ok++; } catch (e) { falhou++; console.log("FALHOU:", nome, "\n ", e.message); } };
 
@@ -135,6 +135,19 @@ t("fase só com muros (demolir): mede sem desenhar", () => {
 t("arquivo que não é IFC: erro claro", () => {
   assert.ok(M.tpLerIfc("isto não é um ifc").erro);
   assert.ok(/paredes/.test(M.tpLerIfc("ISO-10303-21;\nDATA;\n#1=IFCPROJECT('p',$,$,$,$,$,$,$,$);\nENDSEC;").erro));
+});
+
+t("telha: pelo material do arquivo; sem material, pela inclinação", () => {
+  const q = (txt, pct) => { const r = M.ifcTipoTelha(txt, pct); return r.telha + " / " + r.por; };
+  assert.strictEqual(q("Telhado básico:telha ceramica madeiramento | .telha ceramica | Madeira", 35), "Telha Barro Portuguesa / nome");
+  assert.strictEqual(q("Telhado: Telha Metálica Trapezoidal", 30), "Telha Metálica Simples / nome");   // o material vence a inclinação
+  assert.strictEqual(q("Cobertura sanduíche PIR 30 mm", 10), "Telha Metálica Termoacústica / nome");
+  assert.strictEqual(q("Telhado: Fibrocimento 8mm", 15), "Telha Fibrocimento 8mm / nome");
+  assert.strictEqual(q("Telhado básico:OC_ESTUDO (E=5 cm) | .OC_ESTUDO - Sem Setorização - Volume", 8), "Telha Metálica Simples / inclinação");
+  assert.strictEqual(q("OC_ESTUDO", 18), "Telha Fibrocimento 6mm / inclinação");
+  assert.strictEqual(q("OC_ESTUDO", 32), "Telha Barro Portuguesa / inclinação");
+  // plano com 20% de caimento
+  assert.ok(Math.abs(M.ifcInclinacao([[0, 0, 0], [5, 0, 0], [0, 4, 0.8], [5, 4, 0.8], [2, 2, 0.4]]) - 0.2) < 1e-9);
 });
 
 console.log(`${ok} passou, ${falhou} falhou`);

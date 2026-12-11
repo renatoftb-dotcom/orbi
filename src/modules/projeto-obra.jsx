@@ -236,10 +236,10 @@ function poJuntarFasesNoDesenho(base, outro, pega) {
       if (x.fase === "nova" && exW) { alvo.paredes[k] = comAberturas({ ...w }, x); mesmas++; mudou = true; }
       else if (w.fase === "nova" && exX) { const y = comAberturas(x, w); if (y !== x) alvo.paredes[k] = y; mesmas++; mudou = true; }
     }
-    // lajes e telhados (área coberta) que só o outro arquivo tem
+    // lajes, telhados e pisos que só o outro arquivo tem
     const areaP = (P) => { let s = 0; for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length]; s += a.x * b.y - b.x * a.y; } return Math.abs(s) / 2; };
     const cen = (P) => P.reduce((s, a) => ({ x: s.x + a.x / P.length, y: s.y + a.y / P.length }), { x: 0, y: 0 });
-    const cob = (a) => (a.tipo === "laje" || a.tipo === "telhado") && a.pts && a.pts.length >= 3;
+    const cob = (a) => (a.tipo === "laje" || a.tipo === "telhado" || a.tipo === "contrapiso") && a.pts && a.pts.length >= 3;
     const jaCob = (alvo.areas || []).filter(cob);
     const cobNovas = (q.areas || []).filter(cob).filter((a) => !jaCob.some((x) => x.tipo === a.tipo && d(cen(x.pts), cen(a.pts)) < 0.3 && Math.abs(areaP(x.pts) - areaP(a.pts)) < 0.05 * areaP(a.pts) + 0.5));
     if (cobNovas.length) { alvo.areas = [...(alvo.areas || []), ...cobNovas]; mudou = true; }

@@ -6705,10 +6705,15 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
               <div style={{ gridColumn: "1 / -1" }}>
                 <label htmlFor="tp-t-telha" style={{ display: "block", fontSize: 12, color: "#4b5563", marginBottom: 4 }}>Telha</label>
-                <select id="tp-t-telha" value={tpTelha(a.telha).id} onChange={(e) => editarAreas([ai], (x) => ({ ...x, telha: e.target.value }))}
+                <select id="tp-t-telha" value={tpTelha(a.telha).id} onChange={(e) => editarAreas([ai], (x) => { const { telhaPor: _p, ...y } = x; return { ...y, telha: e.target.value }; })}
                   style={{ width: "100%", padding: "7px 8px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 13.5, fontFamily: "inherit", background: "#fff" }}>
                   {TP_TELHAS.map((t) => <option key={t.id} value={t.id}>{t.rotulo} · {t.pct}%</option>)}
                 </select>
+                {a.telhaPor && (
+                  <div data-tp-telha-origem="1" style={{ fontSize: 11.5, lineHeight: 1.4, marginTop: 4, color: a.telhaPor === "nome" ? "#6b7280" : "#92400e" }}>
+                    {a.telhaPor === "nome" ? `Do IFC, pelo material${a.nomeIfc ? `: ${a.nomeIfc.split("|")[0].replace(/^Telhado b[aá]sico:/i, "").trim()}` : ""}.` : "Do IFC: o arquivo não diz o material; a telha foi escolhida pela inclinação. Confira e troque se for outra."}
+                  </div>
+                )}
                 <button style={{ ...btn, minHeight: 28, padding: "3px 8px", fontSize: 12, marginTop: 6, width: "100%" }}
                   onClick={() => editarAreas([ai], (x) => ({ ...x, lados: x.pts.map((_, j) => ({ ...((x.lados || [])[j] || { inclina: true }), pct: tpTelha(x.telha).pct })) }))}>
                   Usar {tpTelha(a.telha).pct}% nos lados inclinados

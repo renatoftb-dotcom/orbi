@@ -281,6 +281,22 @@ function tpLerIfc(txt, opcoes = {}) {
   }
 
   // ----- lajes -----
+  // identificação: nome, tipo e materiais do elemento (e do tipo e do conjunto
+  // de que ele faz parte), já decodificados — é por aqui que se sabe a telha,
+  // o acabamento do piso, o forro
+  const matDe = new Map();
+  { const nomesM = (e, out, prof) => { if (!e || prof > 4) return;
+      if (e.t === "IFCMATERIAL") out.push(String(e.a[0] || ""));
+      else if (e.t === "IFCMATERIALLAYERSETUSAGE") nomesM(m.get(e.a[0]), out, prof + 1);
+      else if (e.t === "IFCMATERIALLAYERSET") { (e.a[0] || []).forEach((l) => nomesM(m.get(l), out, prof + 1)); if (e.a[1]) out.push(String(e.a[1])); }
+      else if (e.t === "IFCMATERIALLAYER") nomesM(m.get(e.a[0]), out, prof + 1);
+      else if (e.t === "IFCMATERIALLIST") (e.a[0] || []).forEach((x) => nomesM(m.get(x), out, prof + 1)); };
+    for (const r of m.porTipo("IFCRELASSOCIATESMATERIAL")) { const n = []; nomesM(m.get(r.a[5]), n, 0); if (n.length) for (const x of r.a[4] || []) if (x && x.r != null) matDe.set(x.r, n.join(" | ")); } }
+  const paiAg = new Map(); for (const r of m.porTipo("IFCRELAGGREGATES")) { const pai = r.a[4] && r.a[4].r; for (const x of r.a[5] || []) if (x && x.r != null && pai != null) paiAg.set(x.r, pai); }
+  const textoDe = (id) => {
+    const e = E.get(id), tp = tipoDe.get(id), pai = paiAg.get(id);
+    return ifcDecodificar([e && e.a[2], tp && tp.a[2], matDe.get(id), tp && matDe.get(tp.id), pai != null && matDe.get(pai)].filter(Boolean).join(" | ")).replace(/(:\d+)+(?=\s|$|\|)/g, "");
+  };
   const lajes = [], telhadosIfc = [];
   let telhados = 0, telhadosM2 = 0;
   for (const s of m.porTipo("IFCSLAB")) {
@@ -289,14 +305,23 @@ function tpLerIfc(txt, opcoes = {}) {
     if (preT === "ROOF" || (f.body.extr && !f.body.extr.vertical)) {
       telhados++; telhadosM2 += ifcAreaPoli(ifcCascaConvexa(f.body.pts));
       // telhado: a projeção de cada peça entra no desenho (é área coberta)
-      telhadosIfc.push({ id: s.id, pts: f.body.pts, nome: `${s.a[2] || ""} ${(tp && tp.a[2]) || ""}` });
+      telhadosIfc.push({ id: s.id, pts: f.body.pts, nome: textoDe(s.id), grupo: ifcDecodificar(String(s.a[2] || "")).replace(/(:\d+)+$/, "") });
       continue;
     }
     const zs = f.body.pts.map((p) => p[2]), z0 = Math.min(...zs), z1 = Math.max(...zs);
     const cont = f.body.base && f.body.base.length >= 3 ? f.body.base : ifcCascaConvexa(f.body.pts);
-    lajes.push({ id: s.id, pts: cont.map((p) => [p[0], p[1]]), z0, z1, base: preT === "BASESLAB" });
+    lajes.push({ id: s.id, pts: cont.map((p) => [p[0], p[1]]), z0, z1, base: preT === "BASESLAB", nome: textoDe(s.id) });
   }
-  for (const r of m.porTipo("IFCROOF")) { if (!r) continue; telhados += 0; }
+  // telhado modelado direto no IfcRoof (sem peças de laje dentro): a geometria do próprio telhado
+  { const comPecas = new Set(); for (const [, pai] of paiAg) comPecas.add(pai);
+    for (const r of m.porTipo("IFCROOF")) { if (comPecas.has(r.id)) continue; const f = ifcForma(m, r); if (!f.body) continue;
+      telhados++; telhadosM2 += ifcAreaPoli(ifcCascaConvexa(f.body.pts)); telhadosIfc.push({ id: r.id, pts: f.body.pts, nome: textoDe(r.id), grupo: ifcDecodificar(String(r.a[2] || "")).replace(/(:\d+)+$/, "") }); } }
+  // telha de cada telhado: pelo nome e material; sem isso, pela inclinação do
+  // conjunto (cerâmica pede 30% ou mais, fibrocimento uns 15%, metálica 5 a 10%)
+  const inclGrupo = new Map();
+  { const porGrupo = new Map();
+    for (const tl of telhadosIfc) { const g = porGrupo.get(tl.grupo) || { min: Infinity, txt: "" }; g.min = Math.min(g.min, ifcInclinacao(tl.pts)); g.txt += " | " + tl.nome; porGrupo.set(tl.grupo, g); }
+    for (const [g, v] of porGrupo) inclGrupo.set(g, ifcTipoTelha(v.txt, v.min * 100)); }
 
   // ----- ambientes (IfcSpace) -----
   const espacos = [];
@@ -432,11 +457,34 @@ function tpLerIfc(txt, opcoes = {}) {
     for (const w of ws.filter((x) => x.pele)) for (const pw of paredes.filter((p) => p._ifc === w.id)) { const L = Math.hypot(pw.b.x - pw.a.x, pw.b.y - pw.a.y); if (L < 0.3) continue; pw.ab = [...(pw.ab || []), { id: novoId(), tipo: "fixo", x: r3(L / 2), larg: r3(L - 0.02), alt: r3(Math.max(0.3, pw.h - 0.02)), peit: 0, lado: 1, mao: 1, mat: "aluminio", pele: true }]; }
     // lajes: a que tem a face de baixo entre 1,5 m acima deste piso e o piso de cima
     const areas = [];
+    const pisosNivel = [];
     for (const lj of lajes) {
-      if (lj.base) continue; const rel = lj.z0 - st.z, topoPav = prox ? prox.z - st.z : Infinity;
+      const rel = lj.z0 - st.z, topoPav = prox ? prox.z - st.z : Infinity;
+      // piso no nível do pavimento (contrapiso, laje de piso, acabamento, calçada): vira contrapiso
+      if (lj.base || Math.abs(lj.z1 - st.z) <= 0.6) { if (lj.z1 - st.z > -0.6 && lj.z1 < (prox ? prox.z : Infinity) - 1) pisosNivel.push(lj); continue; }
       if (rel < 1.5 || rel > topoPav + 0.3) continue;
       areas.push({ tipo: "laje", pts: lj.pts.map(P), esp: r3(Math.max(0.06, lj.z1 - lj.z0)), cota: r3(rel), ...(faseDe(lj.id) || {}) });
     }
+    // pisos sobrepostos (laje de piso e o acabamento por cima): fica um só — a
+    // estrutura/contrapiso primeiro; o acabamento vai como nome
+    { const estr = (x) => /estrutura|laje|concreto|contrapiso|radier|regulariz/i.test(x.nome || "") ? 0 : 1;
+      const dentroP = (q, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a.y > q.y) !== (b.y > q.y) && q.x < (b.x - a.x) * (q.y - a.y) / (b.y - a.y) + a.x) c = !c; } return c; };
+      const feitos = [];
+      const ord = pisosNivel.map((lj) => ({ lj, pts: lj.pts.map(P) })).sort((x, y) => estr(x.lj) - estr(y.lj) || ifcAreaPoli(y.lj.pts) - ifcAreaPoli(x.lj.pts));
+      for (const o of ord) {
+        const A = ifcAreaPoli(o.lj.pts); if (A < 0.3) continue;
+        // amostra a peça: 80% dentro de um piso já posto = é o acabamento dele
+        const xs = o.pts.map((q) => q.x), ys = o.pts.map((q) => q.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+        let tot = 0, dentro = 0, achado = null;
+        for (let i = 0; i < 12; i++) for (let j = 0; j < 12; j++) { const q = { x: x0 + (i + 0.5) * (x1 - x0) / 12, y: y0 + (j + 0.5) * (y1 - y0) / 12 }; if (!dentroP(q, o.pts)) continue; tot++; const f = feitos.find((F) => dentroP(q, F.pts)); if (f) { dentro++; achado = f; } }
+        const acab = (o.lj.nome || "").split("|").map((s) => s.trim()).find((s) => /acabamento|porcelanato|cer[aâ]mic|piso|granito|m[aá]rmore|madeira|vin[ií]lico|laminado|cimento queimado|ladrilho/i.test(s)) || "";
+        const limpo = acab.replace(/^(piso|floor)\s*:/i, "").replace(/\.?OC_[A-Z]+\s*-\s*/g, "").replace(/\(E\s*=[^)]*\)/gi, "").replace(/\s+/g, " ").trim();
+        if (tot && dentro / tot >= 0.8) { if (achado && limpo && !achado.acabamento) achado.acabamento = limpo; continue; }
+        // acabamento do Projetar (o do piso externo): porcelanato/cerâmica, deck ou pedra
+        const nmP = (o.lj.nome || "").toLowerCase(), acabP = /porcelan|cer[aâ]mic|cotto|eliane|portobello|ladrilho|revestimento cer/.test(nmP) ? "porcelanato" : /deck|madeira/.test(nmP) ? "deck" : /pedra|granito|miracema|ard[oó]sia|basalto|seixo|m[aá]rmore/.test(nmP) ? "pedra" : null;
+        const c = { tipo: "contrapiso", pts: o.pts, esp: r3(Math.min(0.2, Math.max(0.03, o.lj.z1 - o.lj.z0))), ...(limpo ? { acabamento: limpo } : {}), ...(acabP ? { acab: acabP } : {}), ...(faseDe(o.lj.id) || {}) };
+        feitos.push(c); areas.push(c);
+      } }
     // a "Área" do esquema de áreas do Revit (o terreno inteiro, milhares de m²) não é cômodo
     const espacosPav = espacos.filter((e) => e.st === st && e.z0 < (prox ? prox.z : Infinity) - 0.5 && !(e.cont && ifcAreaPoli(e.cont) > 1500)).map((e) => ({ nome: e.nome, ponto: P(e.ponto), ...(e.cont ? { pts: e.cont.map(P) } : {}), ...(faseDe(e.id) ? { fase: faseDe(e.id).fase } : {}) }));
     // telhados do arquivo: cada peça vira um telhado do desenho com a projeção
@@ -462,9 +510,49 @@ function tpLerIfc(txt, opcoes = {}) {
         pts.forEach((q, k) => { const w = pts[(k + 1) % pts.length], l = Math.hypot(w.x - q.x, w.y - q.y) || 1; let nx = (w.y - q.y) / l, ny = -(w.x - q.x) / l;
           if ((q.x - cen.x) * nx + (q.y - cen.y) * ny < 0) { nx = -nx; ny = -ny; } const d = (nx * dx + ny * dy) * l; if (d > melhor) { melhor = d; kBaixo = k; } });
       }
-      const nm = tl.nome.toLowerCase();
-      const telha = /fibro/.test(nm) ? "Telha Fibrocimento 6mm" : /met[aá]l|termo|sandu/.test(nm) ? "Telha Metálica Termoacústica" : /concreto/.test(nm) ? "Telha Plana Concreto" : "Telha Barro Portuguesa";
-      areas.push({ tipo: "telhado", pts, cota: r3(zmin - st.z), cotaManual: true, beiral: 0, telha, lados: pts.map((_, k) => (k === kBaixo ? { inclina: true, pct: Math.round(incl * 1000) / 10 } : { inclina: false })), ...(faseDe(tl.id) || {}) });
+      // beiral: cada lado recua até a face de fora da parede que corre por baixo
+      // dele (até 1,5 m); a área coberta (= área construída) não conta o beiral
+      const recuoDe = pts.map((q, k) => {
+        const w2 = pts[(k + 1) % pts.length], L = Math.hypot(w2.x - q.x, w2.y - q.y); if (L < 0.2) return 0;
+        const ux = (w2.x - q.x) / L, uy = (w2.y - q.y) / L, cen = pts.reduce((s, z) => ({ x: s.x + z.x / pts.length, y: s.y + z.y / pts.length }), { x: 0, y: 0 });
+        let nx = -uy, ny = ux; if ((cen.x - q.x) * nx + (cen.y - q.y) * ny < 0) { nx = -nx; ny = -ny; }
+        let melhor = Infinity;
+        for (const pw of paredes) {
+          const Lp = Math.hypot(pw.b.x - pw.a.x, pw.b.y - pw.a.y); if (Lp < 0.3) continue;
+          if (Math.abs(((pw.b.x - pw.a.x) * uy - (pw.b.y - pw.a.y) * ux) / Lp) > 0.1) continue; // paralela
+          const da = (pw.a.x - q.x) * nx + (pw.a.y - q.y) * ny, db = (pw.b.x - q.x) * nx + (pw.b.y - q.y) * ny, d = (da + db) / 2 - (pw.t || 0) / 2;
+          if (d < -0.05 || d > 1.5) continue;
+          const sa = (pw.a.x - q.x) * ux + (pw.a.y - q.y) * uy, sb = (pw.b.x - q.x) * ux + (pw.b.y - q.y) * uy;
+          if (Math.min(L, Math.max(sa, sb)) - Math.max(0, Math.min(sa, sb)) < 0.3) continue; // não corre por baixo deste lado
+          melhor = Math.min(melhor, Math.max(0, d));
+        }
+        return isFinite(melhor) ? melhor : 0;
+      });
+      let semBeiral = pts;
+      pts.forEach((q, k) => {
+        const d = recuoDe[k]; if (d < 0.02) return;
+        const w2 = pts[(k + 1) % pts.length], L = Math.hypot(w2.x - q.x, w2.y - q.y) || 1, cen = pts.reduce((s, z) => ({ x: s.x + z.x / pts.length, y: s.y + z.y / pts.length }), { x: 0, y: 0 });
+        let nx = -(w2.y - q.y) / L, ny = (w2.x - q.x) / L; if ((cen.x - q.x) * nx + (cen.y - q.y) * ny < 0) { nx = -nx; ny = -ny; }
+        const ox = q.x + nx * d, oy = q.y + ny * d, lado = (z) => (z.x - ox) * nx + (z.y - oy) * ny, out = [];
+        semBeiral.forEach((A, i) => { const B = semBeiral[(i + 1) % semBeiral.length], fa = lado(A), fb = lado(B);
+          if (fa >= 0) out.push(A); if ((fa >= 0) !== (fb >= 0)) { const s = fa / (fa - fb); out.push({ x: A.x + (B.x - A.x) * s, y: A.y + (B.y - A.y) * s }); } });
+        semBeiral = out;
+      });
+      if (semBeiral.length < 3 || ifcAreaPoli(semBeiral.map((q) => [q.x, q.y])) < 0.3) semBeiral = pts;
+      const ptsT = semBeiral.map((q) => ({ x: r3(q.x), y: r3(q.y) }));
+      // a água de novo no contorno sem beiral; a cota sobe o que o beiral descia
+      let kB = -1;
+      if (incl >= 0.02) {
+        const dx = -a / incl, dy = -b / incl, cenT = ptsT.reduce((s, q) => ({ x: s.x + q.x / ptsT.length, y: s.y + q.y / ptsT.length }), { x: 0, y: 0 });
+        let mel = -Infinity;
+        ptsT.forEach((q, k) => { const w2 = ptsT[(k + 1) % ptsT.length], l = Math.hypot(w2.x - q.x, w2.y - q.y) || 1; let nx = (w2.y - q.y) / l, ny = -(w2.x - q.x) / l;
+          if ((q.x - cenT.x) * nx + (q.y - cenT.y) * ny < 0) { nx = -nx; ny = -ny; } const d = (nx * dx + ny * dy) * l; if (d > mel) { mel = d; kB = k; } });
+      }
+      const dBaixo = kBaixo >= 0 ? recuoDe[kBaixo] : 0, recuos = recuoDe.filter((d) => d >= 0.02);
+      const tel = inclGrupo.get(tl.grupo) || { telha: "Telha Barro Portuguesa", por: "padrão" };
+      areas.push({ tipo: "telhado", pts: ptsT, cota: r3(zmin + incl * dBaixo - st.z), cotaManual: true, beiral: dBaixo >= 0.02 ? r3(dBaixo) : recuos.length ? r3(Math.min(...recuos)) : 0,
+        telha: tel.telha, telhaPor: tel.por, ...(tl.nome ? { nomeIfc: tl.nome.slice(0, 120) } : {}),
+        lados: ptsT.map((_, k) => (k === kB ? { inclina: true, pct: Math.round(incl * 1000) / 10 } : { inclina: false })), ...(faseDe(tl.id) || {}) });
     }
     // ambientes integrados (dois IfcSpace encostados sem parede entre eles): separador
     for (const sep of ifcSeparadores(espacosPav, paredes)) areas.push({ tipo: "separador", pts: sep });
@@ -486,13 +574,42 @@ function tpLerIfc(txt, opcoes = {}) {
   if (semGeo) avisos.push(`${semGeo} ${pl(semGeo, "parede sem geometria legível ficou", "paredes sem geometria legível ficaram")} de fora.`);
   if (semParede) avisos.push(`${semParede} ${pl(semParede, "abertura sem parede ligada ficou", "aberturas sem parede ligada ficaram")} de fora.`);
   if (peles) avisos.push(`${peles} ${pl(peles, "pele de vidro entrou", "peles de vidro entraram")} como parede fina com vidro fixo.`);
-  if (telhados) avisos.push(`Telhado: ${telhados} ${telhados > 1 ? "peças entraram" : "peça entrou"} pela projeção, uma água cada, com a inclinação do arquivo (confira a telha no Projetar).`);
+  if (telhados) {
+    const rot = { "Telha Barro Portuguesa": "cerâmica", "Telha Barro Americana": "cerâmica americana", "Telha Americana Concreto": "concreto", "Telha Plana Concreto": "concreto plana", "Telha Fibrocimento 6mm": "fibrocimento", "Telha Fibrocimento 8mm": "fibrocimento 8 mm", "Telha Metálica Termoacústica": "metálica termoacústica", "Telha Metálica Simples": "metálica" };
+    const ids = [...inclGrupo.entries()].map(([g, v]) => `${g.replace(/^Telhado b[aá]sico:/i, "")}: ${rot[v.telha] || v.telha}${v.por === "inclinação" ? " (pela inclinação; o arquivo não diz o material)" : ""}`);
+    avisos.push(`Telhado: ${telhados} ${telhados > 1 ? "peças entraram" : "peça entrou"} sem o beiral (a área coberta vai até a face das paredes), uma água cada, com a inclinação do arquivo. Telhas — ${ids.join("; ")}.`);
+  }
+  { const nCp = pavimentos.reduce((s, p) => s + p.areas.filter((a) => a.tipo === "contrapiso").length, 0); if (nCp) avisos.push(`Pisos: ${nCp} ${nCp > 1 ? "entraram" : "entrou"} como contrapiso (o interno e o externo o Projetar separa pela cobertura), com o acabamento do arquivo.`); }
   const nEst = m.porTipo("IFCCOLUMN", "IFCBEAM", "IFCFOOTING", "IFCMEMBER").length; if (nEst) avisos.push(`Pilares e vigas do arquivo (${nEst}) não entram: a estrutura é lançada pelo Projetar.`);
   if (m.porTipo("IFCSTAIR", "IFCSTAIRFLIGHT").length) avisos.push("Escada não entra: insira a escada no Projetar.");
   const descartados = storeys.length - usadosSt0.length; if (descartados > 0) avisos.push(`${descartados} pavimento${descartados > 1 ? "s" : ""} do arquivo sem paredes inteiras ${descartados > 1 ? "ficaram" : "ficou"} de fora.`);
   // o projeto do arquivo (IfcProject): fases da mesma obra exportadas do mesmo modelo têm o mesmo
   const prj = m.porTipo("IFCPROJECT")[0], projetoIfc = prj && prj.a[0] ? String(prj.a[0]) : "";
   return { pavimentos, resumo, avisos, escala: m.esc, quantidades, transf: { giro, cx, cy }, ...(faseEx ? { faseExistente: faseEx } : {}), ...(projetoIfc ? { projetoIfc } : {}) };
+}
+// inclinação (m/m) do plano que passa pelos pontos (mínimos quadrados)
+function ifcInclinacao(pts) {
+  const n = (pts || []).length; if (n < 3) return 0;
+  let sx = 0, sy = 0, sz = 0; for (const p of pts) { sx += p[0]; sy += p[1]; sz += p[2]; }
+  const mx = sx / n, my = sy / n, mz = sz / n; let cxx = 0, cyy = 0, cxy = 0, cxz = 0, cyz = 0;
+  for (const p of pts) { const x = p[0] - mx, y = p[1] - my, z = p[2] - mz; cxx += x * x; cyy += y * y; cxy += x * y; cxz += x * z; cyz += y * z; }
+  const det = cxx * cyy - cxy * cxy; if (!det) return 0;
+  return Math.hypot((cxz * cyy - cyz * cxy) / det, (cyz * cxx - cxz * cxy) / det);
+}
+// Telha pelo que o arquivo diz (nome, tipo e material); sem isso, pela
+// inclinação: cerâmica e concreto pedem 30% ou mais, fibrocimento uns 15%,
+// metálica de 5 a 10%. "por" diz de onde veio, para conferir.
+function ifcTipoTelha(txt, pct) {
+  const s = String(txt || "").toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const r = (telha) => ({ telha, por: "nome" });
+  if (/termo|sanduich|sandwich|isotelha|isolante|\bpir\b|\beps\b|poliuretano/.test(s)) return r("Telha Metálica Termoacústica");
+  if (/metal|galvaliz|galvaniz|zinco|trapez|zipad|\baco\b/.test(s)) return r("Telha Metálica Simples");
+  if (/fibro|eternit|cimento amianto/.test(s)) return r(/8 ?mm/.test(s) ? "Telha Fibrocimento 8mm" : "Telha Fibrocimento 6mm");
+  if (/concreto/.test(s) && /telha/.test(s)) return r(/plana/.test(s) ? "Telha Plana Concreto" : "Telha Americana Concreto");
+  if (/americana/.test(s)) return r("Telha Barro Americana");
+  if (/ceram|barro|portugues|romana|colonial|francesa|italiana/.test(s)) return r("Telha Barro Portuguesa");
+  const p = +pct || 0;
+  return { telha: p < 12 ? "Telha Metálica Simples" : p < 25 ? "Telha Fibrocimento 6mm" : "Telha Barro Portuguesa", por: "inclinação" };
 }
 function ifcAreaPoli(poli) { let A = 0; for (let i = 0; i < (poli || []).length; i++) { const p = poli[i], q = poli[(i + 1) % poli.length]; A += p[0] * q[1] - q[0] * p[1]; } return Math.abs(A) / 2; }
 // Quantidades do arquivo inteiro (m², un), com o que tpLerIfc já montou.
