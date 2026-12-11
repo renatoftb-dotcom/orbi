@@ -134,6 +134,14 @@ teste("Desenho da reforma: o Construir leva as paredes a demolir do Existente, s
   assert.strictEqual(r.pavimentos[0].paredes.length, 3);
   assert.strictEqual(construir.pavimentos[0].paredes.length, 2); // não mexe no original
   assert.strictEqual(M.poJuntarFasesNoDesenho(construir, { pavimentos: [] }, () => true), construir);
+  // Construir exportado com "Mostrar novo" (só o novo): o existente que fica e o demolido vêm do Existente; os ambientes do Construir entram
+  const soNovo = { pavimentos: [{ id: "t", nivel: 0, paredes: [W(5, 0, 5, 4, { fase: "nova" })], areas: [], espacos: [{ nome: "Quarto", ponto: { x: 1, y: 1 } }] }] };
+  const ex2 = { pavimentos: [{ id: "t", nivel: 0, paredes: [W(0, 0, 5, 0, { fase: "existente" }), W(0, 0, 0, 4, { fase: "existente", demolir: true })], areas: [], espacos: [] }] };
+  const r2 = M.poJuntarFasesNoDesenho(ex2, soNovo, () => true);
+  assert.deepStrictEqual(r2.pavimentos[0].paredes.map((w) => (w.fase || "") + (w.demolir ? "+dem" : "")), ["existente", "existente+dem", "nova"]);
+  assert.deepStrictEqual(r2.pavimentos[0].espacos.map((e) => e.nome), ["Quarto"]);
+  const r3 = M.poJuntarFasesNoDesenho(soNovo, ex2, () => true);
+  assert.strictEqual(r3.pavimentos[0].paredes.length, 3);
 });
 
 let falhas = 0;

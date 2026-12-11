@@ -203,9 +203,11 @@ function poIdsDoArquivo(item) {
   return l.filter(Boolean);
 }
 // Reforma no desenho: o arquivo usado mais o que só o outro tem — do Existente,
-// as paredes a demolir (o Revit não as exporta na fase nova); do Construir, as
-// paredes novas. Os dois são lidos com a mesma origem (transf), então se
-// sobrepõem; a parede que já está lá (mesmo eixo) não entra de novo.
+// as paredes que ficam e as a demolir (o Revit não as exporta na fase nova, e
+// com o filtro "Mostrar novo" nem o existente que fica); do Construir, as
+// paredes novas e os ambientes. Os dois são lidos com a mesma origem (transf),
+// então se sobrepõem; parede no mesmo eixo e ambiente de mesmo nome no mesmo
+// lugar não entram de novo.
 function poJuntarFasesNoDesenho(base, outro, pega) {
   if (!base || !outro || !(base.pavimentos || []).length || !(outro.pavimentos || []).length) return base;
   const igual = (a, b) => Math.min(
@@ -214,10 +216,13 @@ function poJuntarFasesNoDesenho(base, outro, pega) {
   const pavimentos = base.pavimentos.map((p) => ({ ...p, paredes: [...(p.paredes || [])] }));
   let n = 0;
   for (const q of outro.pavimentos) {
-    const ws = (q.paredes || []).filter(pega); if (!ws.length) continue;
+    const ws = (q.paredes || []).filter(pega);
     const alvo = pavimentos.reduce((b, p) => (!b || Math.abs((p.nivel || 0) - (q.nivel || 0)) < Math.abs((b.nivel || 0) - (q.nivel || 0)) ? p : b), null);
     if (!alvo || Math.abs((alvo.nivel || 0) - (q.nivel || 0)) > 1.5) continue;
     for (const w of ws) if (!alvo.paredes.some((x) => igual(x, w))) { alvo.paredes.push(w); n++; }
+    const esp = alvo.espacos || [];
+    const novos = (q.espacos || []).filter((e) => e.ponto && !esp.some((x) => x.nome === e.nome && x.ponto && Math.hypot(x.ponto.x - e.ponto.x, x.ponto.y - e.ponto.y) < 1));
+    if (novos.length) alvo.espacos = [...esp, ...novos];
   }
   return n ? { ...base, pavimentos, juntadas: n } : base;
 }
@@ -432,7 +437,7 @@ function ProjetoDaObra({ obra, obras, cliente, data, save, onObraAtualizada, isM
       if (outraF && fases[outraF] && res.transf) {
         try {
           const r2 = await poLerIfcGuardado(fases[outraF], { transf: res.transf });
-          res = poJuntarFasesNoDesenho(res, r2, outraF === "existente" ? (w) => !!w.demolir : (w) => w.fase === "nova");
+          res = poJuntarFasesNoDesenho(res, r2, () => true);
           if (res.juntadas) res = { ...res, juntadasDe: rotuloDaFase(outraF) };
         } catch (e) { /* segue só com este arquivo */ }
       }
