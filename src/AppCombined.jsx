@@ -59296,6 +59296,68 @@ function PortalEmpreiteirosTela({ data, save, isMobile, onVoltar, onAbrirObra })
 }
 
 // ── Escritório: o portal dentro da obra ─────────────────────────
+// Janela "Liberar para prestador": primeiro a categoria (empreiteiro,
+// pintor, eletricista…), depois os prestadores dela. Não fecha ao clicar
+// fora — só em Cancelar ou depois de liberar.
+function PeEscolherPrestador({ prestadores, isMobile, aoCancelar, aoLiberar }) {
+  const [cat, setCat] = useState("");
+  const [marcados, setMarcados] = useState([]);
+  const [gravando, setGravando] = useState(false);
+  const chave = (s) => String(s || "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const catDe = (f) => (String((f && f.categoria) || "").trim() || "Outro");
+  const cats = typeof categoriasDePrestador === "function" ? categoriasDePrestador(prestadores) : [...new Set(prestadores.map(catDe))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+  const daCat = (c) => prestadores.filter((f) => chave(catDe(f)) === chave(c));
+  const lista = cat ? daCat(cat) : [];
+  const trocar = (id, sim) => setMarcados((m) => (sim ? [...new Set([...m, id])] : m.filter((x) => x !== id)));
+  async function liberar() {
+    if (!marcados.length) return;
+    setGravando(true);
+    try { await aoLiberar(marcados); } finally { setGravando(false); }
+  }
+  return (
+    <div style={{ position: "fixed", inset: 0, background: "rgba(17,24,39,0.55)", zIndex: 300, display: "flex", alignItems: isMobile ? "stretch" : "flex-start", justifyContent: "center", padding: isMobile ? 0 : "40px 12px", overflowY: "auto" }}>
+      <div data-pe-escolher-prestador style={{ background: "#fff", width: "100%", maxWidth: 620, borderRadius: isMobile ? 0 : 16, boxShadow: "0 10px 40px rgba(0,0,0,0.25)", display: "flex", flexDirection: "column", maxHeight: isMobile ? "100%" : "calc(100vh - 80px)", minWidth: 0 }}>
+        <div style={{ padding: "14px 16px", borderBottom: "1px solid #eef0f3" }}>
+          <div style={{ fontSize: 15, fontWeight: 700, color: "#111827" }}>{cat ? cat : "Liberar para prestador"}</div>
+          <div style={peS.nota}>{cat ? "Marque quem vai receber o link desta obra." : "Escolha a categoria de prestador de serviço."}</div>
+        </div>
+        <div style={{ padding: 16, overflowY: "auto", flex: "1 1 auto", minHeight: 0 }}>
+          {!cat && (
+            <div style={{ display: "grid", gridTemplateColumns: isMobile ? "repeat(2, minmax(0,1fr))" : "repeat(3, minmax(0,1fr))", gap: 8 }}>
+              {cats.map((c) => {
+                const n = daCat(c).length;
+                return (
+                  <button key={c} type="button" disabled={!n} onClick={() => setCat(c)} data-pe-categoria={c}
+                    style={{ ...peS.btn, textAlign: "left", padding: "10px 12px", borderRadius: 12, background: n ? "#fff" : "#f9fafb", color: n ? "#111827" : "#9ca3af", cursor: n ? "pointer" : "default", minWidth: 0, overflowWrap: "anywhere" }}>
+                    <div style={{ fontSize: 13.5 }}>{c}</div>
+                    <div style={{ fontSize: 11.5, fontWeight: 500, color: n ? PE_AZUL : "#9ca3af", marginTop: 2 }}>{n ? `${n} prestador${n > 1 ? "es" : ""}` : "Nenhum no cadastro"}</div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {cat && (
+            <div style={{ display: "grid", gap: 2 }}>
+              <button type="button" onClick={() => { setCat(""); setMarcados([]); }} style={{ background: "none", border: 0, padding: "0 0 8px", color: PE_AZUL, fontSize: 13, fontWeight: 600, cursor: "pointer", textAlign: "left", fontFamily: "inherit" }}>← Categorias</button>
+              {lista.map((f) => (
+                <label key={f.id} data-pe-escolher={f.id} style={{ display: "flex", gap: 10, alignItems: "center", padding: "10px 4px", borderBottom: "1px solid #f1f2f4", fontSize: 14, cursor: "pointer", minWidth: 0 }}>
+                  <input type="checkbox" checked={marcados.includes(f.id)} onChange={(e) => trocar(f.id, e.target.checked)} />
+                  <span style={{ overflowWrap: "anywhere" }}>{f.nome}</span>
+                </label>
+              ))}
+            </div>
+          )}
+        </div>
+        <div style={{ padding: "12px 16px", borderTop: "1px solid #eef0f3", display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>
+          <button type="button" style={peS.btn} onClick={aoCancelar} disabled={gravando}>Cancelar</button>
+          {cat && <button type="button" style={{ ...peS.btnAzul, opacity: marcados.length && !gravando ? 1 : 0.5 }} disabled={!marcados.length || gravando} onClick={liberar} data-pe-escolher-liberar>
+            {gravando ? "Liberando…" : `Gerar link e liberar${marcados.length ? ` (${marcados.length})` : ""}`}</button>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function PortalEmpreiteiroDaObra({ obra, obras, data, save, onObraAtualizada, isMobile, onVoltar, quem }) {
   const [pub, setPub] = useState(() => pePublicacaoInicial(obra));
   const [portais, setPortais] = useState(null);
@@ -59310,6 +59372,7 @@ function PortalEmpreiteiroDaObra({ obra, obras, data, save, onObraAtualizada, is
   const [ver3d, setVer3d] = useState(false);
   const [previa, setPrevia] = useState(false);
   const [etapasDe, setEtapasDe] = useState("");   // prestador com a lista de etapas aberta
+  const [escolhendo, setEscolhendo] = useState(false); // janela de categorias de prestador
   const fornecedores = data.fornecedores || [];
   const fornDe = (id) => fornecedores.find((f) => f.id === id) || null;
   const decisao = obra.decisoesEmpreiteiros && obra.decisoesEmpreiteiros.fechadoEm ? obra.decisoesEmpreiteiros : null;
@@ -59366,6 +59429,14 @@ function PortalEmpreiteiroDaObra({ obra, obras, data, save, onObraAtualizada, is
     if (!novo) return;
     try { const p = await api.portalEmpreiteiros.criar(novo); const n = await peLiberarObra(p, obraComPub, true, fornDe(novo)); setPortais((l) => [...(l || []).filter((x) => x.token !== n.token), n]); setNovo(""); }
     catch (e) { setErro(e.message || "Não foi possível criar o link."); }
+  }
+  async function liberarVarios(ids) {
+    for (const id of ids) {
+      try { const p = await api.portalEmpreiteiros.criar(id); const n = await peLiberarObra(p, obraComPub, true, fornDe(id)); setPortais((l) => [...(l || []).filter((x) => x.token !== n.token), n]); }
+      catch (e) { setErro(e.message || "Não foi possível criar o link."); return; }
+    }
+    setEscolhendo(false);
+    setAviso(ids.length > 1 ? `${ids.length} prestadores liberados.` : "Prestador liberado.");
   }
   async function copiar(p) {
     const link = peLinkDoPortal(p.token);
@@ -59635,12 +59706,9 @@ function PortalEmpreiteiroDaObra({ obra, obras, data, save, onObraAtualizada, is
           );
         })}
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
-          <select value={novo} onChange={(e) => setNovo(e.target.value)} style={{ ...peS.input, flex: "1 1 200px", width: "auto", minWidth: 0, maxWidth: "100%" }}>
-            <option value="">Outro prestador do cadastro…</option>
-            {semPortal.map((f) => <option key={f.id} value={f.id}>{f.nome}{f.categoria ? ` — ${f.categoria}` : ""}</option>)}
-          </select>
-          <button style={peS.btn} disabled={!novo} onClick={criarELiberar}>Gerar link e liberar</button>
+          <button style={peS.btn} disabled={!semPortal.length} onClick={() => setEscolhendo(true)} data-pe-abrir-categorias>+ Liberar para outro prestador do cadastro</button>
         </div>
+        {escolhendo && <PeEscolherPrestador prestadores={semPortal} isMobile={isMobile} aoCancelar={() => setEscolhendo(false)} aoLiberar={liberarVarios} />}
       </div>
 
       {/* 3. O que vai para o portal */}
