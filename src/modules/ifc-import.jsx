@@ -300,7 +300,7 @@ function tpLerIfc(txt, opcoes = {}) {
     const zs = f.body.pts.map((p) => p[2]), z0 = Math.min(...zs);
     const cont = f.body.base && f.body.base.length >= 3 ? f.body.base.map((p) => [p[0], p[1]]) : null;
     const ponto = cont ? ifcPontoInterno(cont) : (() => { const c = f.body.pts.reduce((s, p) => [s[0] + p[0], s[1] + p[1]], [0, 0]); return [c[0] / f.body.pts.length, c[1] / f.body.pts.length]; })();
-    espacos.push({ nome, ponto, cont, z0, st: storeyDe(sp.id, z0) });
+    espacos.push({ id: sp.id, nome, ponto, cont, z0, st: storeyDe(sp.id, z0) });
   }
 
   // ----- quantidades: tudo o que veio no arquivo, sem o filtro do desenho -----
@@ -308,6 +308,18 @@ function tpLerIfc(txt, opcoes = {}) {
   // fase da reforma (demolir, construir) e a tipologia e os cômodos da obra
   const quantidades = ifcQuantidadesDoModelo({ m, E, storeys, paredesIfc, aberturas, lajes, espacos, telhadosM2, tipoDe });
   if (opcoes.soQuantidades) return { quantidades, avisos };
+  // fases do Revit no desenho: o que foi criado na fase do existente é
+  // "existente" (e "demolir", se tiver fase demolida); o resto é "nova"
+  const FR = ifcFasesDoRevit(m), contaF = {};
+  for (const v of FR.criada.values()) contaF[v] = (contaF[v] || 0) + 1;
+  const faseEx = Object.keys(contaF).find((n) => /exist|levant|atual|original/i.test(n)) || (Object.entries(contaF).sort((a, b) => b[1] - a[1])[0] || [])[0] || null;
+  const faseDe = (id) => {
+    if (!faseEx || id == null) return null;
+    const c = FR.criada.get(id) || FR.simples.get(id); if (!c) return null;
+    const r = { fase: c === faseEx ? "existente" : "nova" };
+    if (r.fase === "existente" && FR.demolida.has(id)) r.demolir = true;
+    return r;
+  };
 
   // ----- pavimentos com parede -----
   // pavimento só com paredes baixas (fundação, platibanda do telhado) não vira pavimento
@@ -343,9 +355,12 @@ function tpLerIfc(txt, opcoes = {}) {
   // das paredes com os eixos (média circular de 4θ, ponderada pelo comprimento)
   let sS = 0, sC = 0; for (const w of paredesIfc) for (const tr of w.trechos) { const dx = tr.b[0] - tr.a[0], dy = tr.b[1] - tr.a[1], L = Math.hypot(dx, dy), th = Math.atan2(dy, dx); sS += L * Math.sin(4 * th); sC += L * Math.cos(4 * th); }
   let giro = Math.atan2(sS, sC) / 4; if (Math.abs(giro) < 0.2 * Math.PI / 180 || opcoes.semGiro) giro = 0;
-  const cg = Math.cos(-giro), sg = Math.sin(-giro), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, r3 = (v) => Math.round(v * 1000) / 1000;
+  // transf: a mesma origem e o mesmo giro de outro arquivo (fases da mesma obra se sobrepõem certinho)
+  const tf = opcoes.transf && isFinite(opcoes.transf.cx) && isFinite(opcoes.transf.cy) ? opcoes.transf : null;
+  if (tf) giro = +tf.giro || 0;
+  const cg = Math.cos(-giro), sg = Math.sin(-giro), cx = tf ? tf.cx : (x0 + x1) / 2, cy = tf ? tf.cy : (y0 + y1) / 2, r3 = (v) => Math.round(v * 1000) / 1000;
   const P = (q) => { const dx = q[0] - cx, dy = q[1] - cy; return { x: r3(dx * cg - dy * sg), y: r3(-(dx * sg + dy * cg)) }; };
-  if (giro) avisos.push(`A planta estava girada ${String(Math.round(giro * 1800 / Math.PI) / 10).replace(".", ",")}° no arquivo: entrou alinhada com os eixos.`);
+  if (giro && !tf) avisos.push(`A planta estava girada ${String(Math.round(giro * 1800 / Math.PI) / 10).replace(".", ",")}° no arquivo: entrou alinhada com os eixos.`);
   const novoId = () => "e" + Math.random().toString(36).slice(2, 9);
   const pavimentos = usadosSt.map((st, k) => {
     const prox = usadosSt[k + 1], ws = paredesIfc.filter((w) => w.st === st), paredes = [];
@@ -403,7 +418,7 @@ function tpLerIfc(txt, opcoes = {}) {
       const Md = el ? m.placement(el.a[5]) : null; let lado = 1, mao = 1;
       if (Md && tipo.startsWith("porta_giro")) { const yd = [Md[1], -Md[4]]; lado = yd[0] * -uy + yd[1] * ux >= 0 ? 1 : -1; if (/LEFT/i.test(opTipo)) mao = -1; }
       const mat = tipo === "porta_giro" || tipo === "porta_giro2" ? "madeira" : tipo === "vao" ? null : "aluminio";
-      pw.ab = [...(pw.ab || []), { id: novoId(), tipo, x: r3((s0 + s1) / 2), larg, alt, peit, lado, mao, ...(mat ? { mat } : {}), ...(opcFolhas && folhas && opcFolhas.includes(folhas) ? { folhas } : {}), ...(el && el.a[2] ? { nomeIfc: String(el.a[2]).replace(/:\d+$/, "") } : {}) }];
+      pw.ab = [...(pw.ab || []), { id: novoId(), tipo, x: r3((s0 + s1) / 2), larg, alt, peit, lado, mao, ...(mat ? { mat } : {}), ...(opcFolhas && folhas && opcFolhas.includes(folhas) ? { folhas } : {}), ...(el && el.a[2] ? { nomeIfc: String(el.a[2]).replace(/:\d+$/, "") } : {}), ...(faseDe(ab.elId) || {}) }];
     }
     // pele de vidro: um vidro fixo do comprimento dela
     for (const w of ws.filter((x) => x.pele)) for (const pw of paredes.filter((p) => p._ifc === w.id)) { const L = Math.hypot(pw.b.x - pw.a.x, pw.b.y - pw.a.y); if (L < 0.3) continue; pw.ab = [...(pw.ab || []), { id: novoId(), tipo: "fixo", x: r3(L / 2), larg: r3(L - 0.02), alt: r3(Math.max(0.3, pw.h - 0.02)), peit: 0, lado: 1, mao: 1, mat: "aluminio", pele: true }]; }
@@ -412,12 +427,16 @@ function tpLerIfc(txt, opcoes = {}) {
     for (const lj of lajes) {
       if (lj.base) continue; const rel = lj.z0 - st.z, topoPav = prox ? prox.z - st.z : Infinity;
       if (rel < 1.5 || rel > topoPav + 0.3) continue;
-      areas.push({ tipo: "laje", pts: lj.pts.map(P), esp: r3(Math.max(0.06, lj.z1 - lj.z0)), cota: r3(rel) });
+      areas.push({ tipo: "laje", pts: lj.pts.map(P), esp: r3(Math.max(0.06, lj.z1 - lj.z0)), cota: r3(rel), ...(faseDe(lj.id) || {}) });
     }
-    const espacosPav = espacos.filter((e) => e.st === st && e.z0 < (prox ? prox.z : Infinity) - 0.5).map((e) => ({ nome: e.nome, ponto: P(e.ponto), ...(e.cont ? { pts: e.cont.map(P) } : {}) }));
+    const espacosPav = espacos.filter((e) => e.st === st && e.z0 < (prox ? prox.z : Infinity) - 0.5).map((e) => ({ nome: e.nome, ponto: P(e.ponto), ...(e.cont ? { pts: e.cont.map(P) } : {}), ...(faseDe(e.id) ? { fase: faseDe(e.id).fase } : {}) }));
     // ambientes integrados (dois IfcSpace encostados sem parede entre eles): separador
     for (const sep of ifcSeparadores(espacosPav, paredes)) areas.push({ tipo: "separador", pts: sep });
-    return { id: k === 0 ? "t" : "pav" + k + Math.random().toString(36).slice(2, 6), nome: k === 0 ? "Térreo" : st.nome || `Pav ${k}`, nivel, paredes: paredes.map(({ _ifc, _z0, ...w }) => w), areas, espacos: espacosPav };
+    return { id: k === 0 ? "t" : "pav" + k + Math.random().toString(36).slice(2, 6), nome: k === 0 ? "Térreo" : st.nome || `Pav ${k}`, nivel, paredes: paredes.map(({ _ifc, _z0, ...w }) => {
+      // porta/janela sem fase própria fica com a da parede (sem o "demolir")
+      const fw = faseDe(_ifc); if (!fw) return w;
+      return { ...w, ...fw, ...(w.ab ? { ab: w.ab.map((o) => (o.fase ? o : { ...o, fase: fw.fase })) } : {}) };
+    }), areas, espacos: espacosPav };
   });
   const nAb = (tp) => pavimentos.reduce((t, p) => t + p.paredes.reduce((s, w) => s + (w.ab || []).filter((o) => tp(o.tipo)).length, 0), 0);
   const resumo = {
@@ -435,7 +454,7 @@ function tpLerIfc(txt, opcoes = {}) {
   const nEst = m.porTipo("IFCCOLUMN", "IFCBEAM", "IFCFOOTING", "IFCMEMBER").length; if (nEst) avisos.push(`Pilares e vigas do arquivo (${nEst}) não entram: a estrutura é lançada pelo Projetar.`);
   if (m.porTipo("IFCSTAIR", "IFCSTAIRFLIGHT").length) avisos.push("Escada não entra: insira a escada no Projetar.");
   const descartados = storeys.length - usadosSt0.length; if (descartados > 0) avisos.push(`${descartados} pavimento${descartados > 1 ? "s" : ""} do arquivo sem paredes inteiras ${descartados > 1 ? "ficaram" : "ficou"} de fora.`);
-  return { pavimentos, resumo, avisos, escala: m.esc, quantidades };
+  return { pavimentos, resumo, avisos, escala: m.esc, quantidades, transf: { giro, cx, cy }, ...(faseEx ? { faseExistente: faseEx } : {}) };
 }
 function ifcAreaPoli(poli) { let A = 0; for (let i = 0; i < (poli || []).length; i++) { const p = poli[i], q = poli[(i + 1) % poli.length]; A += p[0] * q[1] - q[0] * p[1]; } return Math.abs(A) / 2; }
 // Quantidades do arquivo inteiro (m², un), com o que tpLerIfc já montou.
@@ -547,26 +566,27 @@ function ifcQuantidadesDoModelo({ m, E, storeys, paredesIfc, aberturas, lajes, e
 // Fase criada / Fase demolida de cada elemento (propriedades do Revit,
 // "Exportar conjuntos de propriedades do Revit"): Map id → nome da fase
 function ifcFasesDoRevit(m) {
-  const criada = new Map(), demolida = new Map();
+  const criada = new Map(), demolida = new Map(), simples = new Map(); // simples: "Fase" (ambientes do Revit)
   const sem = (x) => String(x || "").toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
   const valor = (v) => ifcDecodificar(String(v && v.v != null ? v.v : typeof v === "string" ? v : "")).trim();
   const psFase = new Map();
   for (const ps of m.porTipo("IFCPROPERTYSET")) {
-    let c = "", d = "";
+    let c = "", d = "", s = "";
     for (const r of ps.a[4] || []) {
       const pv = m.get(r); if (!pv || pv.t !== "IFCPROPERTYSINGLEVALUE") continue;
       const n = sem(ifcDecodificar(String(pv.a[0] || "")));
       if (n === "fase criada" || n === "phase created") c = valor(pv.a[2]);
       else if (n === "fase demolida" || n === "phase demolished") d = valor(pv.a[2]);
+      else if (n === "fase" || n === "phase") s = valor(pv.a[2]);
     }
-    if (c || d) psFase.set(ps.id, { c, d });
+    if (c || d || s) psFase.set(ps.id, { c, d, s });
   }
-  if (!psFase.size) return { criada, demolida };
+  if (!psFase.size) return { criada, demolida, simples };
   for (const r of m.porTipo("IFCRELDEFINESBYPROPERTIES")) {
     const f = psFase.get(r.a[5] && r.a[5].r); if (!f) continue;
-    for (const x of r.a[4] || []) if (x && x.r != null) { if (f.c) criada.set(x.r, f.c); if (f.d && !/^(nenhum|none)$/i.test(f.d)) demolida.set(x.r, f.d); }
+    for (const x of r.a[4] || []) if (x && x.r != null) { if (f.c) criada.set(x.r, f.c); if (f.d && !/^(nenhum|none)$/i.test(f.d)) demolida.set(x.r, f.d); if (f.s) simples.set(x.r, f.s); }
   }
-  return { criada, demolida };
+  return { criada, demolida, simples };
 }
 // trechos em que as bordas de dois ambientes coincidem e não há parede: separador
 function ifcSeparadores(espacos, paredes) {

@@ -9,7 +9,7 @@ const raiz = dirname(fileURLToPath(import.meta.url));
 const arquivo = readFileSync(join(raiz, "src", "modules", "projeto-obra.jsx"), "utf8");
 const corte = arquivo.indexOf("// UI — daqui para baixo");
 if (corte < 0) throw new Error("Marcador de início da UI não encontrado em projeto-obra.jsx");
-const M = new Function(arquivo.slice(0, corte) + "\nreturn { poAreaPoligono, poQuantidadesDoIfc, poMatrizDasFases, poAplicarNoProjeto, poEhReforma, PO_FASES, poPartesDoTamanho, poProgramaDoIfc, poFasesIguais, poTrocarNoPortal, poIdsDoArquivo, poLeituraDoProjeto, poFaseDoNome, poOrigemDasFases };")();
+const M = new Function(arquivo.slice(0, corte) + "\nreturn { poAreaPoligono, poQuantidadesDoIfc, poMatrizDasFases, poAplicarNoProjeto, poEhReforma, PO_FASES, poPartesDoTamanho, poProgramaDoIfc, poFasesIguais, poTrocarNoPortal, poIdsDoArquivo, poLeituraDoProjeto, poFaseDoNome, poOrigemDasFases, poJuntarFasesNoDesenho };")();
 
 const testes = [];
 const teste = (nome, fn) => testes.push([nome, fn]);
@@ -123,6 +123,17 @@ teste("Fases do Revit: Demolir tirado do Existente (Fase demolida); Construir co
   // arquivo de Demolir com conteúdo vence; vazio não
   assert.strictEqual(M.poOrigemDasFases({ existente, demolir: { quantidades: { ...z, paredes: 2, paredesM2: 10 } } }).dem.paredesM2, 10);
   assert.strictEqual(M.poOrigemDasFases({ existente, demolir: { quantidades: z } }).dem.paredesM2, 55.43);
+});
+
+teste("Desenho da reforma: o Construir leva as paredes a demolir do Existente, sem repetir as que já estão", () => {
+  const W = (ax, ay, bx, by, x = {}) => ({ a: { x: ax, y: ay }, b: { x: bx, y: by }, t: 0.15, h: 2.8, ...x });
+  const construir = { pavimentos: [{ id: "t", nivel: 0, paredes: [W(0, 0, 5, 0, { fase: "existente" }), W(5, 0, 5, 4, { fase: "nova" })], areas: [] }] };
+  const existente = { pavimentos: [{ id: "t", nivel: 0.02, paredes: [W(5, 0, 0, 0, { fase: "existente", demolir: true }), W(0, 0, 0, 4, { fase: "existente", demolir: true }), W(2, 2, 3, 2, { fase: "existente" })], areas: [] }] };
+  const r = M.poJuntarFasesNoDesenho(construir, existente, (w) => !!w.demolir);
+  assert.strictEqual(r.juntadas, 1); // a de (5,0)-(0,0) já existe (mesmo eixo, ao contrário)
+  assert.strictEqual(r.pavimentos[0].paredes.length, 3);
+  assert.strictEqual(construir.pavimentos[0].paredes.length, 2); // não mexe no original
+  assert.strictEqual(M.poJuntarFasesNoDesenho(construir, { pavimentos: [] }, () => true), construir);
 });
 
 let falhas = 0;

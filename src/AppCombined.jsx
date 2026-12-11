@@ -60401,6 +60401,26 @@ function poIdsDoArquivo(item) {
   const l = item.partes && item.partes.length ? item.partes.map((p) => p.public_id) : [item.public_id];
   return l.filter(Boolean);
 }
+// Reforma no desenho: o arquivo usado mais o que só o outro tem — do Existente,
+// as paredes a demolir (o Revit não as exporta na fase nova); do Construir, as
+// paredes novas. Os dois são lidos com a mesma origem (transf), então se
+// sobrepõem; a parede que já está lá (mesmo eixo) não entra de novo.
+function poJuntarFasesNoDesenho(base, outro, pega) {
+  if (!base || !outro || !(base.pavimentos || []).length || !(outro.pavimentos || []).length) return base;
+  const igual = (a, b) => Math.min(
+    Math.hypot(a.a.x - b.a.x, a.a.y - b.a.y) + Math.hypot(a.b.x - b.b.x, a.b.y - b.b.y),
+    Math.hypot(a.a.x - b.b.x, a.a.y - b.b.y) + Math.hypot(a.b.x - b.a.x, a.b.y - b.a.y)) < 0.05;
+  const pavimentos = base.pavimentos.map((p) => ({ ...p, paredes: [...(p.paredes || [])] }));
+  let n = 0;
+  for (const q of outro.pavimentos) {
+    const ws = (q.paredes || []).filter(pega); if (!ws.length) continue;
+    const alvo = pavimentos.reduce((b, p) => (!b || Math.abs((p.nivel || 0) - (q.nivel || 0)) < Math.abs((b.nivel || 0) - (q.nivel || 0)) ? p : b), null);
+    if (!alvo || Math.abs((alvo.nivel || 0) - (q.nivel || 0)) > 1.5) continue;
+    for (const w of ws) if (!alvo.paredes.some((x) => igual(x, w))) { alvo.paredes.push(w); n++; }
+  }
+  return n ? { ...base, pavimentos, juntadas: n } : base;
+}
+
 // UI — daqui para baixo é tela (JSX). Os testes cortam neste marcador.
 const poS = {
   card: { background: "#fff", border: "1px solid rgba(38,36,33,0.14)", borderRadius: 14, padding: 14, minWidth: 0 },
@@ -60450,7 +60470,7 @@ async function poApagarArquivo(item) {
 
 // Lê de volta um IFC guardado (uma ou várias partes do zip) e devolve o
 // resultado do leitor — para usar o arquivo no desenho do Projetar
-async function poLerIfcGuardado(item) {
+async function poLerIfcGuardado(item, opcoes) {
   const urls = item.partes && item.partes.length > 1 ? item.partes.map((p) => p.url) : [item.url];
   const pedacos = [];
   for (const u of urls) {
@@ -60464,7 +60484,7 @@ async function poLerIfcGuardado(item) {
   const nome = Object.keys(zip.files).find((n) => /\.ifc$/i.test(n));
   if (!nome) throw new Error("O arquivo guardado não tem um .ifc dentro.");
   const txt = await zip.files[nome].async("string");
-  const res = tpLerIfc(txt, { aceitarSemPavimento: true });
+  const res = tpLerIfc(txt, { aceitarSemPavimento: true, ...(opcoes || {}) });
   if (!res || res.erro) throw new Error((res && res.erro) || "O arquivo não pôde ser lido como IFC.");
   return res;
 }
@@ -60604,8 +60624,17 @@ function ProjetoDaObra({ obra, obras, cliente, data, save, onObraAtualizada, isM
     setOcupado(fase); setErro(""); setAviso("");
     try {
       const c = lidos.current[fase];
-      const res = c && c.public_id === item.public_id ? c.res : await poLerIfcGuardado(item);
+      let res = c && c.public_id === item.public_id ? c.res : await poLerIfcGuardado(item);
       lidos.current[fase] = { public_id: item.public_id, res };
+      // reforma: o Construir leva também as paredes a demolir do Existente (e o Existente, as novas do Construir)
+      const outraF = fase === "construir" ? "existente" : fase === "existente" ? "construir" : null;
+      if (outraF && fases[outraF] && res.transf) {
+        try {
+          const r2 = await poLerIfcGuardado(fases[outraF], { transf: res.transf });
+          res = poJuntarFasesNoDesenho(res, r2, outraF === "existente" ? (w) => !!w.demolir : (w) => w.fase === "nova");
+          if (res.juntadas) res = { ...res, juntadasDe: rotuloDaFase(outraF) };
+        } catch (e) { /* segue só com este arquivo */ }
+      }
       setOcupado("");
       await aoUsarNoDesenho(res, rotuloDaFase(fase) || "Projeto");
     } catch (e) { setOcupado(""); setErro(e.message || "Não consegui usar o arquivo no desenho."); }
@@ -111995,7 +112024,7 @@ function tpLerIfc(txt, opcoes = {}) {
     const zs = f.body.pts.map((p) => p[2]), z0 = Math.min(...zs);
     const cont = f.body.base && f.body.base.length >= 3 ? f.body.base.map((p) => [p[0], p[1]]) : null;
     const ponto = cont ? ifcPontoInterno(cont) : (() => { const c = f.body.pts.reduce((s, p) => [s[0] + p[0], s[1] + p[1]], [0, 0]); return [c[0] / f.body.pts.length, c[1] / f.body.pts.length]; })();
-    espacos.push({ nome, ponto, cont, z0, st: storeyDe(sp.id, z0) });
+    espacos.push({ id: sp.id, nome, ponto, cont, z0, st: storeyDe(sp.id, z0) });
   }
 
   // ----- quantidades: tudo o que veio no arquivo, sem o filtro do desenho -----
@@ -112003,6 +112032,18 @@ function tpLerIfc(txt, opcoes = {}) {
   // fase da reforma (demolir, construir) e a tipologia e os cômodos da obra
   const quantidades = ifcQuantidadesDoModelo({ m, E, storeys, paredesIfc, aberturas, lajes, espacos, telhadosM2, tipoDe });
   if (opcoes.soQuantidades) return { quantidades, avisos };
+  // fases do Revit no desenho: o que foi criado na fase do existente é
+  // "existente" (e "demolir", se tiver fase demolida); o resto é "nova"
+  const FR = ifcFasesDoRevit(m), contaF = {};
+  for (const v of FR.criada.values()) contaF[v] = (contaF[v] || 0) + 1;
+  const faseEx = Object.keys(contaF).find((n) => /exist|levant|atual|original/i.test(n)) || (Object.entries(contaF).sort((a, b) => b[1] - a[1])[0] || [])[0] || null;
+  const faseDe = (id) => {
+    if (!faseEx || id == null) return null;
+    const c = FR.criada.get(id) || FR.simples.get(id); if (!c) return null;
+    const r = { fase: c === faseEx ? "existente" : "nova" };
+    if (r.fase === "existente" && FR.demolida.has(id)) r.demolir = true;
+    return r;
+  };
 
   // ----- pavimentos com parede -----
   // pavimento só com paredes baixas (fundação, platibanda do telhado) não vira pavimento
@@ -112038,9 +112079,12 @@ function tpLerIfc(txt, opcoes = {}) {
   // das paredes com os eixos (média circular de 4θ, ponderada pelo comprimento)
   let sS = 0, sC = 0; for (const w of paredesIfc) for (const tr of w.trechos) { const dx = tr.b[0] - tr.a[0], dy = tr.b[1] - tr.a[1], L = Math.hypot(dx, dy), th = Math.atan2(dy, dx); sS += L * Math.sin(4 * th); sC += L * Math.cos(4 * th); }
   let giro = Math.atan2(sS, sC) / 4; if (Math.abs(giro) < 0.2 * Math.PI / 180 || opcoes.semGiro) giro = 0;
-  const cg = Math.cos(-giro), sg = Math.sin(-giro), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, r3 = (v) => Math.round(v * 1000) / 1000;
+  // transf: a mesma origem e o mesmo giro de outro arquivo (fases da mesma obra se sobrepõem certinho)
+  const tf = opcoes.transf && isFinite(opcoes.transf.cx) && isFinite(opcoes.transf.cy) ? opcoes.transf : null;
+  if (tf) giro = +tf.giro || 0;
+  const cg = Math.cos(-giro), sg = Math.sin(-giro), cx = tf ? tf.cx : (x0 + x1) / 2, cy = tf ? tf.cy : (y0 + y1) / 2, r3 = (v) => Math.round(v * 1000) / 1000;
   const P = (q) => { const dx = q[0] - cx, dy = q[1] - cy; return { x: r3(dx * cg - dy * sg), y: r3(-(dx * sg + dy * cg)) }; };
-  if (giro) avisos.push(`A planta estava girada ${String(Math.round(giro * 1800 / Math.PI) / 10).replace(".", ",")}° no arquivo: entrou alinhada com os eixos.`);
+  if (giro && !tf) avisos.push(`A planta estava girada ${String(Math.round(giro * 1800 / Math.PI) / 10).replace(".", ",")}° no arquivo: entrou alinhada com os eixos.`);
   const novoId = () => "e" + Math.random().toString(36).slice(2, 9);
   const pavimentos = usadosSt.map((st, k) => {
     const prox = usadosSt[k + 1], ws = paredesIfc.filter((w) => w.st === st), paredes = [];
@@ -112098,7 +112142,7 @@ function tpLerIfc(txt, opcoes = {}) {
       const Md = el ? m.placement(el.a[5]) : null; let lado = 1, mao = 1;
       if (Md && tipo.startsWith("porta_giro")) { const yd = [Md[1], -Md[4]]; lado = yd[0] * -uy + yd[1] * ux >= 0 ? 1 : -1; if (/LEFT/i.test(opTipo)) mao = -1; }
       const mat = tipo === "porta_giro" || tipo === "porta_giro2" ? "madeira" : tipo === "vao" ? null : "aluminio";
-      pw.ab = [...(pw.ab || []), { id: novoId(), tipo, x: r3((s0 + s1) / 2), larg, alt, peit, lado, mao, ...(mat ? { mat } : {}), ...(opcFolhas && folhas && opcFolhas.includes(folhas) ? { folhas } : {}), ...(el && el.a[2] ? { nomeIfc: String(el.a[2]).replace(/:\d+$/, "") } : {}) }];
+      pw.ab = [...(pw.ab || []), { id: novoId(), tipo, x: r3((s0 + s1) / 2), larg, alt, peit, lado, mao, ...(mat ? { mat } : {}), ...(opcFolhas && folhas && opcFolhas.includes(folhas) ? { folhas } : {}), ...(el && el.a[2] ? { nomeIfc: String(el.a[2]).replace(/:\d+$/, "") } : {}), ...(faseDe(ab.elId) || {}) }];
     }
     // pele de vidro: um vidro fixo do comprimento dela
     for (const w of ws.filter((x) => x.pele)) for (const pw of paredes.filter((p) => p._ifc === w.id)) { const L = Math.hypot(pw.b.x - pw.a.x, pw.b.y - pw.a.y); if (L < 0.3) continue; pw.ab = [...(pw.ab || []), { id: novoId(), tipo: "fixo", x: r3(L / 2), larg: r3(L - 0.02), alt: r3(Math.max(0.3, pw.h - 0.02)), peit: 0, lado: 1, mao: 1, mat: "aluminio", pele: true }]; }
@@ -112107,12 +112151,16 @@ function tpLerIfc(txt, opcoes = {}) {
     for (const lj of lajes) {
       if (lj.base) continue; const rel = lj.z0 - st.z, topoPav = prox ? prox.z - st.z : Infinity;
       if (rel < 1.5 || rel > topoPav + 0.3) continue;
-      areas.push({ tipo: "laje", pts: lj.pts.map(P), esp: r3(Math.max(0.06, lj.z1 - lj.z0)), cota: r3(rel) });
+      areas.push({ tipo: "laje", pts: lj.pts.map(P), esp: r3(Math.max(0.06, lj.z1 - lj.z0)), cota: r3(rel), ...(faseDe(lj.id) || {}) });
     }
-    const espacosPav = espacos.filter((e) => e.st === st && e.z0 < (prox ? prox.z : Infinity) - 0.5).map((e) => ({ nome: e.nome, ponto: P(e.ponto), ...(e.cont ? { pts: e.cont.map(P) } : {}) }));
+    const espacosPav = espacos.filter((e) => e.st === st && e.z0 < (prox ? prox.z : Infinity) - 0.5).map((e) => ({ nome: e.nome, ponto: P(e.ponto), ...(e.cont ? { pts: e.cont.map(P) } : {}), ...(faseDe(e.id) ? { fase: faseDe(e.id).fase } : {}) }));
     // ambientes integrados (dois IfcSpace encostados sem parede entre eles): separador
     for (const sep of ifcSeparadores(espacosPav, paredes)) areas.push({ tipo: "separador", pts: sep });
-    return { id: k === 0 ? "t" : "pav" + k + Math.random().toString(36).slice(2, 6), nome: k === 0 ? "Térreo" : st.nome || `Pav ${k}`, nivel, paredes: paredes.map(({ _ifc, _z0, ...w }) => w), areas, espacos: espacosPav };
+    return { id: k === 0 ? "t" : "pav" + k + Math.random().toString(36).slice(2, 6), nome: k === 0 ? "Térreo" : st.nome || `Pav ${k}`, nivel, paredes: paredes.map(({ _ifc, _z0, ...w }) => {
+      // porta/janela sem fase própria fica com a da parede (sem o "demolir")
+      const fw = faseDe(_ifc); if (!fw) return w;
+      return { ...w, ...fw, ...(w.ab ? { ab: w.ab.map((o) => (o.fase ? o : { ...o, fase: fw.fase })) } : {}) };
+    }), areas, espacos: espacosPav };
   });
   const nAb = (tp) => pavimentos.reduce((t, p) => t + p.paredes.reduce((s, w) => s + (w.ab || []).filter((o) => tp(o.tipo)).length, 0), 0);
   const resumo = {
@@ -112130,7 +112178,7 @@ function tpLerIfc(txt, opcoes = {}) {
   const nEst = m.porTipo("IFCCOLUMN", "IFCBEAM", "IFCFOOTING", "IFCMEMBER").length; if (nEst) avisos.push(`Pilares e vigas do arquivo (${nEst}) não entram: a estrutura é lançada pelo Projetar.`);
   if (m.porTipo("IFCSTAIR", "IFCSTAIRFLIGHT").length) avisos.push("Escada não entra: insira a escada no Projetar.");
   const descartados = storeys.length - usadosSt0.length; if (descartados > 0) avisos.push(`${descartados} pavimento${descartados > 1 ? "s" : ""} do arquivo sem paredes inteiras ${descartados > 1 ? "ficaram" : "ficou"} de fora.`);
-  return { pavimentos, resumo, avisos, escala: m.esc, quantidades };
+  return { pavimentos, resumo, avisos, escala: m.esc, quantidades, transf: { giro, cx, cy }, ...(faseEx ? { faseExistente: faseEx } : {}) };
 }
 function ifcAreaPoli(poli) { let A = 0; for (let i = 0; i < (poli || []).length; i++) { const p = poli[i], q = poli[(i + 1) % poli.length]; A += p[0] * q[1] - q[0] * p[1]; } return Math.abs(A) / 2; }
 // Quantidades do arquivo inteiro (m², un), com o que tpLerIfc já montou.
@@ -112242,26 +112290,27 @@ function ifcQuantidadesDoModelo({ m, E, storeys, paredesIfc, aberturas, lajes, e
 // Fase criada / Fase demolida de cada elemento (propriedades do Revit,
 // "Exportar conjuntos de propriedades do Revit"): Map id → nome da fase
 function ifcFasesDoRevit(m) {
-  const criada = new Map(), demolida = new Map();
+  const criada = new Map(), demolida = new Map(), simples = new Map(); // simples: "Fase" (ambientes do Revit)
   const sem = (x) => String(x || "").toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
   const valor = (v) => ifcDecodificar(String(v && v.v != null ? v.v : typeof v === "string" ? v : "")).trim();
   const psFase = new Map();
   for (const ps of m.porTipo("IFCPROPERTYSET")) {
-    let c = "", d = "";
+    let c = "", d = "", s = "";
     for (const r of ps.a[4] || []) {
       const pv = m.get(r); if (!pv || pv.t !== "IFCPROPERTYSINGLEVALUE") continue;
       const n = sem(ifcDecodificar(String(pv.a[0] || "")));
       if (n === "fase criada" || n === "phase created") c = valor(pv.a[2]);
       else if (n === "fase demolida" || n === "phase demolished") d = valor(pv.a[2]);
+      else if (n === "fase" || n === "phase") s = valor(pv.a[2]);
     }
-    if (c || d) psFase.set(ps.id, { c, d });
+    if (c || d || s) psFase.set(ps.id, { c, d, s });
   }
-  if (!psFase.size) return { criada, demolida };
+  if (!psFase.size) return { criada, demolida, simples };
   for (const r of m.porTipo("IFCRELDEFINESBYPROPERTIES")) {
     const f = psFase.get(r.a[5] && r.a[5].r); if (!f) continue;
-    for (const x of r.a[4] || []) if (x && x.r != null) { if (f.c) criada.set(x.r, f.c); if (f.d && !/^(nenhum|none)$/i.test(f.d)) demolida.set(x.r, f.d); }
+    for (const x of r.a[4] || []) if (x && x.r != null) { if (f.c) criada.set(x.r, f.c); if (f.d && !/^(nenhum|none)$/i.test(f.d)) demolida.set(x.r, f.d); if (f.s) simples.set(x.r, f.s); }
   }
-  return { criada, demolida };
+  return { criada, demolida, simples };
 }
 // trechos em que as bordas de dois ambientes coincidem e não há parede: separador
 function ifcSeparadores(espacos, paredes) {
@@ -114124,6 +114173,111 @@ const TP_MODOS_TRACO = [
   { id: "arco", rotulo: "Arco", dica: "Arco: início, fim e um ponto da curva" },
 ];
 
+// ---------- fases (reforma e etapas do projeto) ----------
+// Reforma: cada parede, porta/janela e área tem a sua fase — "existente" (o que
+// já está lá) ou "nova" (o que se constrói) — e o existente pode ser marcado
+// "demolir". A vista escolhida no menu Fases mostra só o que é daquela fase:
+//   Existente e Demolição: o existente (na Demolição o que sai fica vermelho);
+//   Construção e Final: o que fica de pé (na Construção o existente fica claro).
+// O editor trabalha só no que aparece; o que a vista esconde fica guardado à
+// parte (tpSepararFase) e volta ao trocar de fase e ao gravar (tpJuntarFase).
+const TP_FASES_REFORMA = [
+  { id: "existente", rotulo: "Existente", dica: "O que já está construído hoje" },
+  { id: "demolicao", rotulo: "Demolição", dica: "O que sai: selecione e marque \"A demolir\"" },
+  { id: "construcao", rotulo: "Construção", dica: "O que se faz novo (o existente que fica aparece claro)" },
+  { id: "final", rotulo: "Final", dica: "Como fica depois da obra" },
+];
+const TP_ETAPAS_PROJETO = [
+  { id: "estudo", rotulo: "Estudo preliminar" },
+  { id: "legal", rotulo: "Projeto legal" },
+  { id: "executivo", rotulo: "Executivo" },
+];
+const TP_SEM_OCULTOS = { paredes: [], areas: [], aberturas: [] };
+function tpFaseEl(x) { return x && x.fase === "nova" ? "nova" : "existente"; }
+function tpVisivelNaFase(x, vista) {
+  if (!vista) return true;
+  if (vista === "existente" || vista === "demolicao") return tpFaseEl(x) === "existente";
+  return !(tpFaseEl(x) === "existente" && x.demolir);
+}
+// fase de quem nasce desenhado nesta vista
+function tpFaseDaVista(vista) { return vista === "construcao" || vista === "final" ? "nova" : "existente"; }
+function tpTemOcultos(oc) { return !!oc && (oc.paredes.length + oc.areas.length + oc.aberturas.length) > 0; }
+function tpSepararFase(d, vista) {
+  const ps = (d && d.paredes) || [], ars = (d && d.areas) || [];
+  if (!vista) return { paredes: ps, areas: ars, ocultos: TP_SEM_OCULTOS };
+  const oc = { paredes: [], areas: [], aberturas: [] }, paredes = [];
+  for (const w of ps) {
+    if (!tpVisivelNaFase(w, vista)) { oc.paredes.push(w); continue; }
+    const ab = w.ab || [], fica = ab.filter((o) => tpVisivelNaFase(o, vista));
+    if (fica.length === ab.length) { paredes.push(w); continue; }
+    const L = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y) || 1;
+    // a porta/janela escondida guarda o ponto dela (volta para a parede que estiver ali)
+    for (const o of ab) if (!tpVisivelNaFase(o, vista)) oc.aberturas.push({ o, P: { x: w.a.x + (w.b.x - w.a.x) / L * o.x, y: w.a.y + (w.b.y - w.a.y) / L * o.x } });
+    paredes.push({ ...w, ab: fica });
+  }
+  // cota de ambiente acompanha o ambiente (sem ele, a cota seria apagada)
+  const ambOc = new Set(ars.filter((a) => a.tipo === "ambiente" && a.id && !tpVisivelNaFase(a, vista)).map((a) => a.id));
+  const areas = [];
+  for (const a of ars) (a.tipo === "cota" && a.amb ? ambOc.has(a.amb) : !tpVisivelNaFase(a, vista)) ? oc.areas.push(a) : areas.push(a);
+  if (!tpTemOcultos(oc)) return { paredes: ps, areas: ars, ocultos: TP_SEM_OCULTOS };
+  return { paredes, areas, ocultos: oc };
+}
+function tpJuntarFase(d, oc) {
+  const ps = (d && d.paredes) || [], ars = (d && d.areas) || [];
+  if (!tpTemOcultos(oc)) return { paredes: ps, areas: ars };
+  const paredes = [...ps, ...oc.paredes];
+  for (const { o, P } of oc.aberturas) {
+    let k = -1, dm = Infinity, sK = 0;
+    paredes.forEach((w, i) => {
+      const L = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y); if (L < 1e-6) return;
+      const ux = (w.b.x - w.a.x) / L, uy = (w.b.y - w.a.y) / L, s = (P.x - w.a.x) * ux + (P.y - w.a.y) * uy;
+      if (s < -1e-3 || s > L + 1e-3) return;
+      const dd = Math.abs((P.x - w.a.x) * -uy + (P.y - w.a.y) * ux);
+      if (dd < dm) { dm = dd; k = i; sK = s; }
+    });
+    if (k < 0 || dm > (paredes[k].t || 0.2) / 2 + 0.3) continue; // a parede dela saiu do desenho
+    const w = paredes[k], L = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y), meia = Math.min(L / 2, (o.larg || 0) / 2);
+    paredes[k] = { ...w, ab: [...(w.ab || []), { ...o, x: Math.round(Math.max(meia, Math.min(L - meia, sK)) * 1000) / 1000 }] };
+  }
+  return { paredes, areas: [...ars, ...oc.areas] };
+}
+// dá a fase a quem ainda não tem (mantém a mesma lista quando nada muda)
+function tpMarcarFase(d, fase) {
+  const ps = (d && d.paredes) || [], ars = (d && d.areas) || [];
+  let mp = false, ma = false;
+  const paredes = ps.map((w) => {
+    let x = w.fase ? w : { ...w, fase };
+    if (x.ab && x.ab.some((o) => !o.fase)) x = { ...x, ab: x.ab.map((o) => (o.fase ? o : { ...o, fase })) };
+    if (x !== w) mp = true; return x;
+  });
+  const areas = ars.map((a) => (a.fase || a.tipo === "cota" ? a : (ma = true, { ...a, fase })));
+  return { paredes: mp ? paredes : ps, areas: ma ? areas : ars };
+}
+// quanto se demole e quanto se constrói no desenho (todas as fases de um pavimento)
+function tpQuantidadesDasFases(pavs) {
+  const z = () => ({ paredes: 0, paredesM: 0, paredesM2: 0, portas: 0, janelas: 0, pisosM2: 0 });
+  const r = { demolir: z(), construir: z() };
+  const area = (pts) => { let A = 0; for (let i = 0; i < pts.length; i++) { const q = pts[i], s = pts[(i + 1) % pts.length]; A += q.x * s.y - s.x * q.y; } return Math.abs(A) / 2; };
+  for (const d of pavs || []) {
+    for (const w of d.paredes || []) {
+      const L = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y), vaos = (w.ab || []).reduce((s, o) => s + (o.larg || 0) * Math.max(0, Math.min(o.alt || 0, (w.h || 0) - (o.peit || 0))), 0);
+      const alvo = tpFaseEl(w) === "nova" ? r.construir : w.demolir ? r.demolir : null;
+      if (alvo) { alvo.paredes++; alvo.paredesM += L; alvo.paredesM2 += Math.max(0, L * (w.h || 0) - vaos); }
+      for (const o of w.ab || []) {
+        const ao = tpFaseEl(o) === "nova" ? r.construir : (o.demolir || w.demolir) ? r.demolir : null; if (!ao) continue;
+        if (/^porta/.test(o.tipo || "")) ao.portas++; else if (o.tipo && o.tipo !== "vao") ao.janelas++;
+      }
+    }
+    for (const a of d.areas || []) {
+      if (a.tipo !== "contrapiso" || !a.pts || a.pts.length < 3) continue;
+      const alvo = tpFaseEl(a) === "nova" ? r.construir : a.demolir ? r.demolir : null; if (alvo) alvo.pisosM2 += area(a.pts);
+    }
+  }
+  const r2 = (x) => Math.round(x * 100) / 100;
+  for (const k of ["demolir", "construir"]) for (const c of ["paredesM", "paredesM2", "pisosM2"]) r[k][c] = r2(r[k][c]);
+  return r;
+}
+
 // Editor em tela cheia. Elementos: paredes (segmentos) e áreas (contrapiso e
 // laje, polígonos). Seleção compartilhada entre planta e 3D: chaves "p3"
 // (parede 3) e "a1" (área 1). Ferramentas: Selecionar, Parede, Contrapiso,
@@ -114199,6 +114353,13 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   const [verAtalhos, setVerAtalhos] = useState(false);
   const [varsOrc, setVarsOrc] = useState(() => projeto.orcamento || null); // variáveis do orçamento da obra
   const [varsAberto, setVarsAberto] = useState(false);
+  // fases: a vista da reforma (menu Fases), a etapa do projeto e o que a vista
+  // esconde do pavimento em uso (volta ao trocar de fase e ao gravar)
+  const [faseVista, setFaseVista] = useState(() => (TP_FASES_REFORMA.some((x) => x.id === projeto.faseVista) ? projeto.faseVista : "final"));
+  const [etapa, setEtapa] = useState(() => (TP_ETAPAS_PROJETO.some((x) => x.id === projeto.etapa) ? projeto.etapa : null));
+  const [ocultos, setOcultos] = useState(TP_SEM_OCULTOS);
+  const [fasesAberto, setFasesAberto] = useState(false); // trilho: menu Fases aberto
+  const [fasesAbertoC, setFasesAbertoC] = useState(false); // prancheta: o selo da fase aberto
   const [ifcAberto, setIfcAberto] = useState(false);   // janela "Arquivos IFC" (os da obra ligada, por fase)
   const [ifcSolto, setIfcSolto] = useState(null);      // sem obra ligada: o IFC lido, para usar no desenho
   const [aviso, setAviso] = useState("");
@@ -114263,16 +114424,18 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   const gravarPendente = useRef(null);
   useEffect(() => {
     if (primeiraVez.current) { primeiraVez.current = false; return; }
-    const lista = [...pavimentos].sort((a, b) => a.nivel - b.nivel).map((p) => ({ ...p, ...(p.id === pavAtivo ? { paredes, areas } : (dadosPav[p.id] || { paredes: [], areas: [] })) }));
-    const terreo = lista[0] || { paredes, areas };
-    const dados = { ...projeto, obraId, servicoId, sincronizar, paredes: terreo.paredes, areas: terreo.areas, escala, atualizadoEm: new Date().toISOString(), ...(varsOrc ? { orcamento: varsOrc } : {}) };
+    const ativoInteiro = tpJuntarFase({ paredes, areas }, ocultos);
+    const lista = [...pavimentos].sort((a, b) => a.nivel - b.nivel).map((p) => ({ ...p, ...(p.id === pavAtivo ? ativoInteiro : (dadosPav[p.id] || { paredes: [], areas: [] })) }));
+    const terreo = lista[0] || ativoInteiro;
+    const dados = { ...projeto, obraId, servicoId, sincronizar, paredes: terreo.paredes, areas: terreo.areas, escala, atualizadoEm: new Date().toISOString(), ...(varsOrc ? { orcamento: varsOrc } : {}), faseVista };
+    if (etapa) dados.etapa = etapa; else delete dados.etapa;
     if (lista.length > 1) dados.pavimentos = lista; else delete dados.pavimentos;
     if (cortes.length) dados.cortes = cortes; else delete dados.cortes;
     if (estrutura.ativa) dados.estrutura = estrutura; else delete dados.estrutura;
     gravarPendente.current = () => { gravarPendente.current = null; onAlterar(dados); };
     const t = setTimeout(() => gravarPendente.current && gravarPendente.current(), 400);
     return () => clearTimeout(t);
-  }, [paredes, areas, obraId, servicoId, sincronizar, escala, pavimentos, dadosPav, pavAtivo, cortes, estrutura, varsOrc]);
+  }, [paredes, areas, obraId, servicoId, sincronizar, escala, pavimentos, dadosPav, pavAtivo, cortes, estrutura, varsOrc, ocultos, faseVista, etapa]);
   useEffect(() => {
     const sair = () => gravarPendente.current && gravarPendente.current();
     window.addEventListener("beforeunload", sair);
@@ -114290,7 +114453,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   // Histórico guarda a foto do projeto inteiro (pavimento ativo, todos os
   // pavimentos e os cortes): o Ctrl+Z atravessa a troca de pavimento e desfaz
   // também criar/excluir pavimento, levar parede para cima e os cortes.
-  const fotoAtual = () => ({ estrutura, pavAtivo, paredes, areas, pavimentos, dadosPav, cortes });
+  const fotoAtual = () => ({ estrutura, pavAtivo, paredes, areas, pavimentos, dadosPav, cortes, ocultos, faseVista });
   const registrar = (extra) => {
     historico.current.push({ ...fotoAtual(), ...(extra || {}) });
     if (historico.current.length > 200) historico.current.shift();
@@ -114303,7 +114466,10 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     if (f.pavAtivo) setPavAtivo(f.pavAtivo);
     if (f.estrutura) setEstrutura(f.estrutura);
     if (f.cortes) { setCortes(f.cortes); if (!f.cortes.some((c) => c.id === verCorte)) setVerCorte(f.cortes[0] ? f.cortes[0].id : null); }
-    setParedes(f.paredes); setAreas(f.areas); setSel([]);
+    if (f.faseVista) setFaseVista(f.faseVista);
+    if (f.ocultos) { setParedes(f.paredes); setAreas(f.areas); setOcultos(f.ocultos); }
+    else { const s = tpSepararFase({ paredes: f.paredes, areas: f.areas }, f.faseVista && vistaEf ? f.faseVista : vistaEf); setParedes(s.paredes); setAreas(s.areas); setOcultos(s.ocultos); }
+    setSel([]);
     if (outroPav) { setPoli([]); setAncora(null); setDividir(null); sepAnterior.current = null; ambientesFeitos.current = null; const pv = (f.pavimentos || pavimentos).find((p) => p.id === f.pavAtivo); if (pv) avisar(`Voltou para o ${pv.nome}.`); }
   };
   const mudar = (novasParedes, novasAreas, manterSel) => {
@@ -114734,14 +114900,15 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       ["Total", f(estResumo.concreto), ...estResumo.bitolas.map(() => "")].join("\t")];
     try { navigator.clipboard.writeText(L.join("\n")).then(() => { setCopiouResumo(true); setTimeout(() => setCopiouResumo(false), 2000); }); } catch (err) { /* sem área de transferência */ }
   };
-  const convObra = () => tpComEstrutura(tpDesenhoParaObraPavs(pavsOrd.map((p) => ({ ...dadosDe(p.id), nome: p.nome }))), estOrc);
+  const dadosFinal = (id) => { const d = id === pavAtivo ? tpJuntarFase({ paredes, areas }, ocultos) : dadosDe(id); return vistaEf ? tpSepararFase(d, "final") : d; };
+  const convObra = () => tpComEstrutura(tpDesenhoParaObraPavs(pavsOrd.map((p) => ({ ...dadosFinal(p.id), nome: p.nome }))), estOrc);
   // pavimento logo abaixo do ativo (referência em cinza na planta)
   const pavAbaixo = (() => { const k = pavsOrd.findIndex((p) => p.id === pavAtivo); return k > 0 ? pavsOrd[k - 1] : null; })();
   const irParaPav = (id) => {
     if (id === pavAtivo || !pavimentos.some((p) => p.id === id)) return;
-    const novos = { ...dadosPav, [pavAtivo]: { paredes, areas } };
-    const d = novos[id] || { paredes: [], areas: [] };
-    setDadosPav(novos); setPavAtivo(id); setParedes(d.paredes); setAreas(d.areas);
+    const novos = { ...dadosPav, [pavAtivo]: tpJuntarFase({ paredes, areas }, ocultos) };
+    const d = tpSepararFase(novos[id] || { paredes: [], areas: [] }, vistaEf);
+    setDadosPav(novos); setPavAtivo(id); setParedes(d.paredes); setAreas(d.areas); setOcultos(d.ocultos);
     setSel([]); setInicio(null); setPoli([]); setAncora(null); setDividir(null);
     sepAnterior.current = null; ambientesFeitos.current = null;
   };
@@ -114763,10 +114930,10 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       const lajes = peg.filter((P) => P && P.length >= 3).map((P) => ({ tipo: "laje", pts: P.map((q) => ({ x: r3(q.x), y: r3(q.y) })), esp: 0.1, cota: r3(hMax) }));
       if (lajes.length) { areasT = [...areasT, ...lajes]; lajeNova = true; }
     }
-    const baseT = topo.id === pavAtivo ? { paredes, areas: areasT } : { ...dT, areas: areasT };
+    const baseT = topo.id === pavAtivo ? tpJuntarFase({ paredes, areas: areasT }, ocultos) : { ...dT, areas: areasT };
     setPavimentos([...pavimentos, { id, nome, nivel }]);
-    setDadosPav({ ...dadosPav, [pavAtivo]: { paredes, areas }, [topo.id]: baseT, [id]: { paredes: ext, areas: [] } });
-    setPavAtivo(id); setParedes(ext); setAreas([]);
+    setDadosPav({ ...dadosPav, [pavAtivo]: tpJuntarFase({ paredes, areas }, ocultos), [topo.id]: baseT, [id]: { paredes: ext, areas: [] } });
+    setPavAtivo(id); setParedes(ext); setAreas([]); setOcultos(TP_SEM_OCULTOS);
     setSel([]); setInicio(null); setPoli([]); setAncora(null); setDividir(null);
     sepAnterior.current = null; ambientesFeitos.current = null;
     avisar(`${nome} criado no nível ${tpFmt(nivel)} m${ext.length ? `, com ${ext.length} parede${ext.length > 1 ? "s" : ""} de periferia copiada${ext.length > 1 ? "s" : ""}` : ""}${lajeNova ? "; laje criada sobre o " + topo.nome : ""}.`);
@@ -114817,6 +114984,54 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   const obraLigada = (() => { const o = obraId && data && Array.isArray(data.obras) ? data.obras.find((x) => x.id === obraId) : null; return o && (!o.projetoDesenhoId || o.projetoDesenhoId === projeto.id) ? o : null; })();
   // variáveis do orçamento: mudam no projeto e, com a obra ligada, já no orçamento dela
   const varsAtuais = varsOrc || (obraLigada ? tpVarsDaObra(obraLigada) : { ...TP_ORC_PADRAO });
+  // ---- fases da reforma ----
+  const ehReforma = varsAtuais.tipoObra === "reforma";
+  const vistaEf = ehReforma ? faseVista : null;
+  const visDe = (d) => (vistaEf && d ? tpSepararFase(d, vistaEf) : d); // outro pavimento, como a fase mostra
+  // virou reforma: o que já estava desenhado é o existente; daí em diante quem
+  // nasce ganha a fase da vista. Deixou de ser reforma: tudo volta a aparecer.
+  const migrouFases = useRef(false);
+  useEffect(() => {
+    if (!ehReforma) {
+      migrouFases.current = false;
+      if (tpTemOcultos(ocultos)) { const j = tpJuntarFase({ paredes, areas }, ocultos); setParedes(j.paredes); setAreas(j.areas); setOcultos(TP_SEM_OCULTOS); }
+      return;
+    }
+    if (!migrouFases.current) {
+      migrouFases.current = true;
+      const s = tpSepararFase(tpMarcarFase(tpJuntarFase({ paredes, areas }, ocultos), "existente"), faseVista);
+      setParedes(s.paredes); setAreas(s.areas); setOcultos(s.ocultos);
+      setDadosPav((dp) => { let m = false; const n = {}; for (const [k, d] of Object.entries(dp)) { const x = tpMarcarFase(d, "existente"); m = m || x.paredes !== d.paredes || x.areas !== d.areas; n[k] = { ...d, ...x }; } return m ? n : dp; });
+      return;
+    }
+    const x = tpMarcarFase({ paredes, areas }, tpFaseDaVista(faseVista));
+    if (x.paredes !== paredes) setParedes(x.paredes);
+    if (x.areas !== areas) setAreas(x.areas);
+  }, [ehReforma, paredes, areas]); // eslint-disable-line react-hooks/exhaustive-deps
+  const trocarFase = (v) => {
+    if (v === faseVista) return;
+    const s = tpSepararFase(tpJuntarFase({ paredes, areas }, ocultos), ehReforma ? v : null);
+    setFaseVista(v); setParedes(s.paredes); setAreas(s.areas); setOcultos(s.ocultos);
+    setSel([]); setInicio(null); setPoli([]); setAncora(null); setDividir(null); sepAnterior.current = null; ambientesFeitos.current = null;
+    const fx = TP_FASES_REFORMA.find((x) => x.id === v); if (fx) avisar(`Fase ${fx.rotulo}: ${fx.dica.charAt(0).toLowerCase() + fx.dica.slice(1)}.`);
+  };
+  // fase e demolição do que está selecionado (paredes, esquadrias e áreas)
+  const chavesFase = () => sel.filter((k) => k[0] === "p" || k[0] === "a" || k[0] === "o");
+  const elDaChave = (k) => (k[0] === "p" ? paredes[+k.slice(1)] : k[0] === "a" ? areas[+k.slice(1)] : k[0] === "o" ? (aberturaEm(k, paredes) || {}).o : null);
+  const mudarFaseSel = (patch) => {
+    const ks = new Set(chavesFase()); if (!ks.size) return;
+    const ps = paredes.map((w, i) => {
+      let x = ks.has("p" + i) ? { ...w, ...patch } : w;
+      if ((x.ab || []).some((o) => ks.has("o" + o.id))) x = { ...x, ab: x.ab.map((o) => (ks.has("o" + o.id) ? { ...o, ...patch } : o)) };
+      if (x.fase === "nova" && x.demolir) { const { demolir: _d, ...y } = x; x = y; }
+      return x;
+    });
+    const ars = areas.map((a, i) => (ks.has("a" + i) ? (() => { const y = { ...a, ...patch }; if (y.fase === "nova") delete y.demolir; return y; })() : a));
+    mudar(ps, ars, true);
+    // saiu da vista (ex.: ficou "nova" na vista do existente): esconde já
+    const s = tpSepararFase(tpJuntarFase({ paredes: ps, areas: ars }, ocultos), vistaEf);
+    if (s.paredes.length !== ps.length || s.areas.length !== ars.length || s.ocultos.aberturas.length !== ocultos.aberturas.length) { setParedes(s.paredes); setAreas(tpNumerarAmbientes(s.areas)); setOcultos(s.ocultos); setSel([]); }
+  };
   const mudarVars = (v) => {
     setVarsOrc(v);
     if (obraLigada && data && save) { save(tpVarsEmData(data, obraLigada.id, v)); avisar("Variáveis gravadas no orçamento da obra. Recalcule o orçamento para ver o efeito."); }
@@ -114910,9 +115125,12 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       : window.confirm(msg);
     if (!ok) return;
     const novo = tpProjetoDoIfc(res);
-    const L = Array.isArray(novo.pavimentos) && novo.pavimentos.length
+    let L = Array.isArray(novo.pavimentos) && novo.pavimentos.length
       ? [...novo.pavimentos].sort((a, b) => (a.nivel || 0) - (b.nivel || 0))
       : [{ id: "t", nome: "Térreo", nivel: 0, paredes: novo.paredes || [], areas: novo.areas || [] }];
+    // reforma: o que veio sem fase do arquivo é existente (as fases do Revit já vêm marcadas)
+    if (ehReforma) L = L.map((p) => ({ ...p, ...tpMarcarFase(p, "existente") }));
+    const cont = { ex: 0, nova: 0, dem: 0 }; for (const p of L) for (const w of p.paredes || []) { if (w.fase === "nova") cont.nova++; else if (w.demolir) cont.dem++; else cont.ex++; }
     registrar();
     restaurar({ pavimentos: L.map(({ paredes: _p, areas: _a, ...m }) => ({ ...m, nivel: +m.nivel || 0 })),
       dadosPav: Object.fromEntries(L.map((p) => [p.id, { paredes: p.paredes || [], areas: p.areas || [] }])),
@@ -114920,7 +115138,9 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     setIfcAberto(false); setIfcSolto(null);
     // enquadra o desenho novo (depois que a tela redesenhar com ele)
     setTimeout(() => { try { if (atual.current && atual.current.ajustar) atual.current.ajustar(); } catch (err) { /* sem vista */ } }, 120);
-    avisar(`IFC${rotulo ? ` (${rotulo})` : ""} no desenho: ${n} paredes em ${L.length} ${L.length === 1 ? "pavimento" : "pavimentos"}. Ctrl+Z desfaz.`);
+    avisar(ehReforma && (cont.nova || cont.dem)
+      ? `IFC${rotulo ? ` (${rotulo})` : ""} no desenho, com as fases do Revit: ${cont.ex} paredes existentes, ${cont.dem} a demolir${res.juntadas ? ` (do ${res.juntadasDe || "outro arquivo"})` : ""} e ${cont.nova} novas. Troque a vista no menu Fases.`
+      : `IFC${rotulo ? ` (${rotulo})` : ""} no desenho: ${n} paredes em ${L.length} ${L.length === 1 ? "pavimento" : "pavimentos"}. Ctrl+Z desfaz.`);
   };
   // Clique dentro de um cômodo: acha o espaço fechado pelas paredes e pede o nome
   const inserirAmbienteEm = (pt) => {
@@ -115030,7 +115250,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       }
     }
     // pontas das paredes do pavimento de baixo também atraem (alinhar com ele)
-    if (pavAbaixo) for (const w of ((dadosPav[pavAbaixo.id] || {}).paredes || [])) out.push(w.a, w.b);
+    if (pavAbaixo) for (const w of ((visDe(dadosPav[pavAbaixo.id]) || {}).paredes || [])) out.push(w.a, w.b);
     // ambiente não serve de ímã: o contorno dele é calculado das paredes e
     // anda junto com elas num arraste (puxava a ponta para a posição anterior)
     areas.forEach((a, ai) => { if (a.tipo !== "ambiente" && a.tipo !== "cota" && !(ign.areas && ign.areas.includes(ai))) (a.pts || []).forEach((q, k) => { if (!(ign.area === ai && (ign.vertices || []).includes(k))) out.push(q); }); });
@@ -115616,7 +115836,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         }
       }
     };
-    if (pavAbaixo) for (const e of ((dadosPav[pavAbaixo.id] || {}).areas || [])) if (e.tipo === "escada") desenharEscada(e, false, true);
+    if (pavAbaixo) for (const e of ((visDe(dadosPav[pavAbaixo.id]) || {}).areas || [])) if (e.tipo === "escada") desenharEscada(e, false, true);
     areas.forEach((e, i) => { if (e.tipo === "escada") desenharEscada(e, marcadas.has("a" + i), false); });
     // escada selecionada sozinha: quadradinho no lado (largura) e bolinha atrás do pé (girar)
     if (sel.length === 1 && selA.length === 1 && areas[selA[0]] && areas[selA[0]].tipo === "escada" && ferramenta === "selecionar") {
@@ -115636,7 +115856,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     }
     // pavimento de baixo como referência (cinza claro, como o "underlay" do Revit)
     if (pavAbaixo) {
-      const pb = (dadosPav[pavAbaixo.id] || { paredes: [] }).paredes || [];
+      const pb = (visDe(dadosPav[pavAbaixo.id]) || { paredes: [] }).paredes || [];
       ctx.fillStyle = "rgba(100,116,139,0.16)"; ctx.strokeStyle = "rgba(100,116,139,0.45)"; ctx.lineWidth = 1 * dpr;
       for (const w of tpParedesDesenho(pb)) {
         const L = tpLen(w); if (!L) continue;
@@ -115657,6 +115877,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     // (de longe, no máximo 30% de cada lado, para o miolo cinza continuar aparecendo)
     const penaDe = (w) => { const ts = (w.t || 0) * v.s; return Math.min(Math.max(1.1 * dpr, 0.2 * ts), Math.max(0.3 * ts, 0.9 * dpr)); };
     const pena = 2 * dpr;
+    // fases da reforma: na Demolição o que sai fica vermelho; na Construção o existente fica claro
+    const nucleoFase = (i) => { const w = paredes[i]; if (!vistaEf || !w) return TP_NUCLEO; if (vistaEf === "demolicao" && w.demolir) return "#f87171"; if (vistaEf === "construcao" && tpFaseEl(w) === "existente") return "#d4d7dc"; return TP_NUCLEO; };
     // geometria só do desenho: pontas encostadas pela face vão até o eixo da
     // outra parede (canto e T fecham certinho, com meia-esquadria e arredondado)
     const pD = tpParedesDesenho(paredes);
@@ -115809,7 +116031,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
               const D = { x: F.x - w.a.x - nv.x * n0, y: F.y - w.a.y - nv.y * n0 }, sx = (D.x * ux.y - D.y * ux.x) / cr;
               const G = ptS(sx, n0), sg = Math.sign(ux.x * nv.x + ux.y * nv.y) * (n0 > 0 ? 1 : -1) || 1;
               const pth = new Path2D(), antes = temCanto; quina(pth, G, dIn, { x: ux.x * sg, y: ux.y * sg }, rpx); temCanto = antes || temCanto;
-              miolos.push({ pth, cor: (marcadas.has("p" + i) || marcadas.has("p" + tq)) ? "#5b8fd6" : TP_NUCLEO });
+              miolos.push({ pth, cor: (marcadas.has("p" + i) || marcadas.has("p" + tq)) ? "#5b8fd6" : nucleoFase(i) });
             }
           }
           continue;
@@ -115833,10 +116055,10 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     // miolo: preenche e passa um traço fino da mesma cor (1 px) para não
     // aparecer a costura clara entre os trechos na meia-esquadria
     ctx.lineJoin = "round";
-    pD.forEach((w, i) => { if (naCurva.has(i)) return; ctx.fillStyle = ctx.strokeStyle = marcadas.has("p" + i) ? "#5b8fd6" : TP_NUCLEO; ctx.lineWidth = 1 * dpr; quadros(w, penaDe(w) / v.s + 0.5 * dpr / v.s).forEach((q) => { quadro(q); ctx.fill(); ctx.stroke(); }); });
+    pD.forEach((w, i) => { if (naCurva.has(i)) return; ctx.fillStyle = ctx.strokeStyle = marcadas.has("p" + i) ? "#5b8fd6" : nucleoFase(i); ctx.lineWidth = 1 * dpr; quadros(w, penaDe(w) / v.s + 0.5 * dpr / v.s).forEach((q) => { quadro(q); ctx.fill(); ctx.stroke(); }); });
     ctx.lineJoin = "miter";
     // miolo da curva: preenche e passa um traço fino da mesma cor (fecha qualquer fresta no encontro)
-    lisas.forEach((c) => { const w0 = pD[c.membros[0]]; ctx.fillStyle = ctx.strokeStyle = curvaMarc(c) ? "#5b8fd6" : TP_NUCLEO; ctx.lineWidth = 1 * dpr; ctx.lineJoin = "round"; quadro(bandaPx(c, penaDe(w0) / v.s + 0.5 * dpr / v.s)); ctx.fill(); ctx.stroke(); ctx.lineJoin = "miter"; });
+    lisas.forEach((c) => { const w0 = pD[c.membros[0]]; ctx.fillStyle = ctx.strokeStyle = curvaMarc(c) ? "#5b8fd6" : nucleoFase(c.membros[0]); ctx.lineWidth = 1 * dpr; ctx.lineJoin = "round"; quadro(bandaPx(c, penaDe(w0) / v.s + 0.5 * dpr / v.s)); ctx.fill(); ctx.stroke(); ctx.lineJoin = "miter"; });
     for (const m of miolos) { ctx.fillStyle = m.cor; ctx.fill(m.pth); }
     ctx.restore();
     // parede em desenho (fantasma): azul translúcido, sem união
@@ -116452,6 +116674,19 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       pts.forEach((q, k) => { const r = pts[(k + 1) % pts.length]; const [x, y] = T({ x: (q.x + r.x) / 2, y: (q.y + r.y) / 2 }); ctx.fillStyle = TP_AZUL; ctx.strokeStyle = "#fff"; ctx.lineWidth = 2 * dpr; ctx.beginPath(); ctx.arc(x, y, 6 * dpr, 0, 7); ctx.fill(); ctx.stroke(); });
     }
 
+    // Demolição: contorno tracejado vermelho no que sai (paredes, esquadrias e pisos)
+    if (vistaEf === "demolicao") {
+      ctx.save(); ctx.strokeStyle = "#dc2626"; ctx.lineWidth = 1.6 * dpr; ctx.setLineDash([6 * dpr, 4 * dpr]);
+      const faixa = (w, s0, s1, folga) => { const L = tpLen(w); if (!L) return; const ux = (w.b.x - w.a.x) / L, uy = (w.b.y - w.a.y) / L, h = (w.t || 0) / 2 + folga;
+        const q = [[s0, -h], [s1, -h], [s1, h], [s0, h]].map(([s, n]) => T({ x: w.a.x + ux * s + -uy * n, y: w.a.y + uy * s + ux * n }));
+        ctx.beginPath(); q.forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); return true; };
+      paredes.forEach((w) => {
+        if (w.demolir && faixa(w, -(w.t || 0) / 2, tpLen(w) + (w.t || 0) / 2, 0.03)) ctx.stroke();
+        for (const o of w.ab || []) if (o.demolir && !w.demolir && faixa(w, o.x - o.larg / 2, o.x + o.larg / 2, 0.06)) { ctx.fillStyle = "rgba(220,38,38,0.18)"; ctx.fill(); ctx.stroke(); }
+      });
+      areas.forEach((a) => { if (!a.demolir || !a.pts || a.pts.length < 3) return; ctx.beginPath(); a.pts.forEach((q, k) => { const [x, y] = T(q); if (k) ctx.lineTo(x, y); else ctx.moveTo(x, y); }); ctx.closePath(); ctx.fillStyle = "rgba(220,38,38,0.12)"; ctx.fill(); ctx.stroke(); });
+      ctx.restore();
+    }
     // retângulo de seleção (esq→dir: inteiro dentro; dir→esq: o que tocar)
     if (caixa) {
       const cruzando = caixa.x1 < caixa.x0;
@@ -116572,6 +116807,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     // Parede = vista de frente (contorno com os recortes das portas, furos das
     // janelas) extrudada na espessura. Porta e vão recortam a base; janela é furo.
     const pD3 = tpParedesDesenho(paredes); // pontas pela face levadas ao eixo (igual à planta)
+    // fases da reforma: demolição em vermelho, o novo da construção em laranja claro
+    const cor3dFase = (w) => (!vistaEf || !w ? 0xe5e1d8 : vistaEf === "demolicao" && w.demolir ? 0xf87171 : vistaEf === "construcao" && tpFaseEl(w) === "nova" ? 0xf6c77f : 0xe5e1d8);
     const cantos3 = tpCantosMitra(pD3), juncoes3 = tpJuncoes(pD3);
     // curva lisa: uma peça só, a faixa da planta levantada na altura da parede
     const lisas3 = tpCurvasLisas(pD3, cantos3, tpGruposCurva(paredes)), naCurva3 = new Set(lisas3.flatMap((c) => c.membros));
@@ -116579,7 +116816,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       const w0 = pD3[c.membros[0]], marc = c.membros.some((i) => marcadas.has("p" + i));
       const pts = c.banda(c.t / 2, 0).map((q) => new THREE.Vector2(q.x - cx, -(q.y - cz)));
       const g = new THREE.ExtrudeGeometry(new THREE.Shape(pts), { depth: w0.h || 2.8, bevelEnabled: false, curveSegments: 1 });
-      const mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: marc ? 0x8dbbff : 0xe5e1d8 }));
+      const mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: marc ? 0x8dbbff : cor3dFase(paredes[c.membros[0]]) }));
       mesh.rotation.x = -Math.PI / 2; mesh.userData.chave = "p" + c.membros[0]; G.add(mesh);
       const e = new THREE.LineSegments(new THREE.EdgesGeometry(g, 25), new THREE.LineBasicMaterial({ color: marc ? 0x0474f4 : 0x4b5563 }));
       e.rotation.copy(mesh.rotation); G.add(e);
@@ -116624,7 +116861,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         for (let k = 0; k < pos.count; k++) { const x = pos.getX(k), z = pos.getZ(k); for (const pn of pontas) if (Math.abs(x - pn.x0) < 1e-5) pos.setX(k, pn.sx(z)); }
         pos.needsUpdate = true; g.computeVertexNormals();
       }
-      const mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: marc ? 0x8dbbff : 0xe5e1d8 }));
+      const mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: marc ? 0x8dbbff : cor3dFase(paredes[i]) }));
       mesh.position.set(w.a.x - cx, 0, w.a.y - cz); mesh.rotation.y = rot;
       mesh.userData.chave = "p" + i; G.add(mesh);
       const suaves = pontas.filter((pn) => pn.suave);
@@ -116700,7 +116937,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       if (vis === "ate" && p.nivel > pavAt.nivel + 1e-6) continue;
       if (vis === "cob" && !(dadosDe(p.id).areas || []).some((a) => a.tipo === "telhado")) continue;
       const G = new THREE.Group(); G.position.y = p.nivel || 0; G.userData.pav = p.id; T.group.add(G);
-      const ativo = p.id === pavAtivo, d = dadosDe(p.id);
+      const ativo = p.id === pavAtivo, d = ativo ? dadosDe(p.id) : visDe(dadosDe(p.id));
       if (ativo) T.grupoAtivo = G;
       const estP = estrutura.ativa && estrutura.mostrar !== false ? estPorPav[p.id] : null;
       camada(d.paredes || [], d.areas || [], G, ativo || exp ? marcadas0 : new Set(selOutros[p.id] || []), ativo ? analise : tpAnaliseAreas(d.areas || [], d.paredes || []),
@@ -118454,6 +118691,30 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
               return id.startsWith("P") ? `Pilar ${id}` : id.startsWith("VB") ? `Baldrame ${id}` : id.startsWith("VP") ? `Viga de piso ${id}` : id.startsWith("VE") ? `Viga da escada ${id}` : `Viga ${id}`; })() : `${sel.length} peças da estrutura`)
             : `${sel.length} elementos`}
         </div>
+        {ehReforma && chavesFase().length > 0 && (() => {
+          const els = chavesFase().map(elDaChave).filter(Boolean); if (!els.length) return null;
+          const fs = new Set(els.map(tpFaseEl)), soEx = fs.size === 1 && fs.has("existente"), dem = els.every((x) => x.demolir);
+          return (
+            <div data-tp-fase-sel="1" style={{ marginBottom: 10, paddingBottom: 10, borderBottom: "1px solid #e5e7eb", display: "grid", gap: 8 }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, fontSize: 12, color: "#4b5563" }}>
+                Fase
+                <div style={{ display: "flex", border: "1px solid #e5e7eb", borderRadius: 7, overflow: "hidden", flexShrink: 0 }}>
+                  {[["existente", "Existente"], ["nova", "Nova"]].map(([v, rot], k) => {
+                    const on = fs.size === 1 && fs.has(v);
+                    return <button key={v} data-tp-fase-el={v} aria-pressed={on} onClick={() => mudarFaseSel({ fase: v })}
+                      style={{ border: "none", borderLeft: k ? "1px solid #e5e7eb" : "none", padding: "4px 10px", fontSize: 11.5, fontFamily: "inherit", cursor: "pointer", background: on ? "#eef5ff" : "#fff", color: on ? TP_AZUL : "#374151", fontWeight: on ? 600 : 500 }}>{rot}</button>;
+                  })}
+                </div>
+              </div>
+              {soEx && (
+                <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5, color: dem ? "#b91c1c" : "#374151", fontWeight: dem ? 600 : 500, cursor: "pointer" }}>
+                  <input type="checkbox" data-tp-demolir="1" checked={dem} onChange={(e) => mudarFaseSel({ demolir: e.target.checked ? true : undefined })} style={{ accentColor: "#dc2626", width: 15, height: 15, margin: 0 }} />
+                  A demolir
+                </label>
+              )}
+            </div>
+          );
+        })()}
         {sel.length > 0 && sel.every((k) => k[0] === "e") && (() => {
           // peça da estrutura: nome, seção e o que ela liga (estrutural.jsx)
           const est = estPorPav[pavAtivo] || { pilares: [], vigas: [] };
@@ -119089,6 +119350,69 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2.5 14.5h5" /><path d="M5 14.5V2" /><path d="M1.5 5h13" /><path d="M2 5 5 2l6.5 3" /><path d="M11.5 5v3.5" /><path d="M10 8.5h3v2.5h-3z" /></svg>
     </button>
   );
+  // Fases: da reforma (a vista do desenho) e do projeto (a etapa, que sai no carimbo)
+  const COR_FASE = { existente: "#6b7280", demolicao: "#dc2626", construcao: "#d97706", final: TP_AZUL };
+  const faseAt = TP_FASES_REFORMA.find((x) => x.id === faseVista) || TP_FASES_REFORMA[3];
+  const etapaAt = TP_ETAPAS_PROJETO.find((x) => x.id === etapa) || null;
+  useEffect(() => { if (ferrAbertoM || pavAbertoM || exibirAberto || tabelasAberto || obraAberta || estAberta || maisAberto) setFasesAberto(false); }, [ferrAbertoM, pavAbertoM, exibirAberto, tabelasAberto, obraAberta, estAberta, maisAberto]);
+  const botaoFases = (
+    <button data-tp-fases-abrir="1" aria-label={fasesAberto ? "Fechar as fases" : "Fases da reforma e do projeto"} aria-expanded={fasesAberto} title={ehReforma ? `Fases · vista: ${faseAt.rotulo}${etapaAt ? ` · ${etapaAt.rotulo}` : ""}` : `Fases do projeto${etapaAt ? ` · ${etapaAt.rotulo}` : ""}`}
+      onClick={() => { setFasesAberto((x) => !x); setFerrAbertoM(false); setPavAbertoM(false); setExibirAberto(false); setTabelasAberto(false); setObraAberta(false); setEstAberta(false); setMaisAberto(false); }}
+      style={{ position: "relative", width: 32, height: 32, borderRadius: "50%", border: `1px solid ${fasesAberto ? TP_AZUL : "#e5e7eb"}`, background: fasesAberto ? "#eef5ff" : "#fff", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", padding: 0, color: fasesAberto ? TP_AZUL : "#111827" }}>
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="M4 3v10" /><circle cx="4" cy="3" r="1.6" fill="currentColor" /><circle cx="4" cy="8" r="1.6" fill="#fff" /><circle cx="4" cy="13" r="1.6" fill="#fff" /><path d="M8 3h5.5M8 8h4M8 13h5" /></svg>
+      {ehReforma && <span aria-hidden="true" style={{ position: "absolute", right: -4, bottom: -3, minWidth: 14, height: 14, padding: "0 3px", boxSizing: "border-box", borderRadius: 7, background: COR_FASE[faseAt.id], color: "#fff", fontSize: 8.5, fontWeight: 700, lineHeight: "14px", textAlign: "center" }}>{faseAt.rotulo.charAt(0)}</span>}
+    </button>
+  );
+  // linha do tempo: bolinhas ligadas por um traço, como no papel
+  const linhaFases = (itens, ativo, escolher, attr, cor) => (
+    <div style={{ position: "relative", paddingLeft: 16, margin: "2px 0 4px 2px" }}>
+      <span aria-hidden="true" style={{ position: "absolute", left: 5, top: 12, bottom: 12, width: 2, borderRadius: 1, background: "#e5e7eb" }} />
+      {itens.map((x) => {
+        const on = x.id === ativo, c = (cor && cor[x.id]) || TP_AZUL;
+        return (
+          <button key={x.id} {...{ [attr]: x.id }} aria-pressed={on} title={x.dica || x.rotulo} onClick={() => escolher(x.id)}
+            style={{ position: "relative", display: "flex", alignItems: "center", width: "100%", minHeight: 30, padding: "4px 8px", margin: "1px 0", border: "none", borderRadius: 7, boxSizing: "border-box",
+              background: on ? "#eef5ff" : "transparent", color: on ? "#111827" : "#4b5563", fontWeight: on ? 600 : 500, fontSize: 12.5, fontFamily: "inherit", cursor: "pointer", textAlign: "left" }}>
+            <span aria-hidden="true" style={{ position: "absolute", left: -16, top: "50%", width: 12, height: 12, marginTop: -6, borderRadius: "50%", boxSizing: "border-box", background: on ? c : "#fff", border: `2px solid ${on ? c : "#cbd5e1"}` }} />
+            {x.rotulo}
+          </button>
+        );
+      })}
+    </div>
+  );
+  const notaFase = { demolicao: "Selecione o que sai e marque \"A demolir\" nas propriedades: fica vermelho.", construcao: "O existente que fica aparece claro; o que você desenhar aqui é novo.", existente: "Desenhe o que existe hoje. Paredes e portas desenhadas aqui são do existente.", final: "Como fica depois da obra: o que fica e o novo." };
+  const listaFases = fasesAberto && (
+    <div data-tp-fases="1" style={{ marginTop: 2 }}>
+      <div style={{ ...secao, margin: "2px 0 4px" }}>Fases da reforma</div>
+      {ehReforma ? (
+        <>
+          {linhaFases(TP_FASES_REFORMA, faseVista, trocarFase, "data-tp-fase", COR_FASE)}
+          <div style={{ fontSize: 11.5, color: "#6b7280", lineHeight: 1.45, margin: "0 0 4px 2px" }}>{notaFase[faseVista]}</div>
+        </>
+      ) : (
+        <div style={{ fontSize: 11.5, color: "#6b7280", lineHeight: 1.45, margin: "0 0 4px" }}>
+          Para obra de reforma.{" "}
+          <button data-tp-virar-reforma="1" onClick={() => mudarVars({ ...varsAtuais, tipoObra: "reforma" })} style={{ background: "none", border: "none", padding: 0, color: TP_AZUL, fontSize: 11.5, fontFamily: "inherit", cursor: "pointer", textDecoration: "underline" }}>Marcar este projeto como reforma</button>
+        </div>
+      )}
+      <div style={{ ...secao, margin: "12px 0 4px" }}>Fases do projeto</div>
+      {linhaFases(TP_ETAPAS_PROJETO, etapa, (id) => setEtapa((e) => (e === id ? null : id)), "data-tp-etapa")}
+      <div style={{ fontSize: 11.5, color: "#6b7280", lineHeight: 1.45, margin: "0 0 2px 2px" }}>{etapaAt ? "Sai no carimbo das pranchas." : "Escolha a etapa: ela sai no carimbo das pranchas."}</div>
+    </div>
+  );
+  // selo na prancheta (reforma): mostra a fase em uso e abre a lista para trocar
+  const seloFase = ehReforma && (
+    <div data-tp-selo-fase="1" style={{ position: "absolute", top: 10, left: "50%", transform: "translateX(-50%)", zIndex: 5, display: "flex", flexDirection: "column", alignItems: "stretch", minWidth: 150,
+      background: "rgba(255,255,255,0.75)", backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)", border: "1px solid rgba(229,231,235,0.9)", borderRadius: 12, padding: 4, boxSizing: "border-box" }}>
+      <button data-tp-selo-abrir="1" aria-expanded={fasesAbertoC} onClick={() => setFasesAbertoC((x) => !x)} title="Fase da reforma em uso (clique para trocar)"
+        style={{ display: "flex", alignItems: "center", gap: 7, padding: "4px 8px", border: "none", background: "transparent", cursor: "pointer", fontFamily: "inherit", fontSize: 12.5, fontWeight: 600, color: "#111827" }}>
+        <span aria-hidden="true" style={{ width: 9, height: 9, borderRadius: "50%", background: COR_FASE[faseAt.id], flexShrink: 0 }} />
+        <span style={{ flex: 1, textAlign: "left" }}>{faseAt.rotulo}</span>
+        <span aria-hidden="true" style={{ fontSize: 10, color: "#6b7280" }}>{fasesAbertoC ? "▴" : "▾"}</span>
+      </button>
+      {fasesAbertoC && <div style={{ padding: "2px 4px 0" }}>{linhaFases(TP_FASES_REFORMA, faseVista, (id) => { trocarFase(id); setFasesAbertoC(false); }, "data-tp-selo-fase-item", COR_FASE)}</div>}
+    </div>
+  );
   const listaExibir = exibirAberto && (
     <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 6, padding: 8, border: "1px solid #e5e7eb", borderRadius: 8, background: "#fff" }}>
       <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, fontSize: 12, color: "#4b5563" }} title="Tamanho das anotações (cotas, nomes, esquadrias) como na prancha impressa">
@@ -119204,7 +119528,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
 
     </>
   ); };
-  const temConteudo = ferrAbertoM || ferramenta !== "selecionar" || pavAbertoM || editPav || exibirAberto || tabelasAberto || obraAberta || estAberta || maisAberto || sel.length > 0 || !!inicio || poli.length > 0 || confirmarLimpar;
+  const temConteudo = ferrAbertoM || ferramenta !== "selecionar" || pavAbertoM || editPav || exibirAberto || fasesAberto || tabelasAberto || obraAberta || estAberta || maisAberto || sel.length > 0 || !!inicio || poli.length > 0 || confirmarLimpar;
   const menu = (
     <aside ref={asideRef} style={{ display: "flex", alignItems: "flex-start", gap: 6, boxSizing: "border-box",
       ...(isMobile ? { position: "absolute", top: 0, left: 0, bottom: 0, zIndex: 3, width: "min(88vw, 320px)", background: "#fff", boxShadow: "4px 0 20px rgba(0,0,0,0.15)", transform: menuAberto ? "none" : "translateX(-105%)", transition: "transform .2s ease",
@@ -119218,7 +119542,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
           <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 4 6 10l6 6" /></svg>
         </button>
         <span aria-hidden="true" style={{ width: 18, height: 1, background: "#e5e7eb" }} />
-        {botaoMais(false)}{botaoPav(false)}{botaoExibir}{botaoTabelas}{botaoEstrutura}{botaoObra}
+        {botaoMais(false)}{botaoPav(false)}{botaoFases}{botaoExibir}{botaoTabelas}{botaoEstrutura}{botaoObra}
         <span aria-hidden="true" style={{ width: 18, height: 1, background: "#e5e7eb" }} />
         <button onClick={desfazer} disabled={!historico.current.length} aria-label="Desfazer" title="Desfazer (Ctrl+Z)" style={{ ...icoLat, opacity: historico.current.length ? 1 : 0.4 }}>
           <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M7 5 3 9l4 4" /><path d="M3 9h9a5 5 0 0 1 0 10h-2" /></svg>
@@ -119244,6 +119568,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       {listaFerr(false)}
       {listaPav(false)}
       {listaExibir}
+      {listaFases}
       {obraAberta && (
         <div style={{ marginTop: 2 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", fontSize: 11, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.06em", color: "#9ca3af", padding: "4px 0 2px" }}>
@@ -119639,7 +119964,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                     const pubAnt = obraLigada.portalEmpreiteiro || null;
                     const blob = tpPdfDasPranchas(jsPDF, paginas, {
                       obra: (pubAnt && pubAnt.titulo) || projeto.nome || "", escritorio: ((data && data.escritorio) || {}).nome || "",
-                      data: new Date().toLocaleDateString("pt-BR") });
+                      data: new Date().toLocaleDateString("pt-BR"), etapa: etapaAt ? etapaAt.rotulo : "", fase: vistaEf ? faseAt.rotulo : "" });
                     if (blob.size > 9.5 * 1024 * 1024) throw new Error("As pranchas passaram de 10 MB. Tire algum corte ou pavimento e tente de novo.");
                     setPranchas({ estado: "gerando", aviso: "Mandando o PDF…", url: "" });
                     const arq = new File([blob], "pranchas.pdf", { type: "application/pdf" });
@@ -119913,6 +120238,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         <div ref={telaArea} style={{ flex: 1, minHeight: 0, position: "relative", isolation: "isolate", background: "#e5e7eb", overflow: "hidden",
           marginBottom: "env(safe-area-inset-bottom, 0px)", marginRight: "env(safe-area-inset-right, 0px)" }}>
           {!isMobile && <div style={{ position: "absolute", top: 10, right: 10, zIndex: 5 }}>{grupoVistas}</div>}
+          {seloFase}
           {ferrSolta && (
             <div style={{ position: "absolute", zIndex: 6, left: `min(${ferrSolta.x * 100}%, calc(100% - 236px))`, top: `min(${ferrSolta.y * 100}%, calc(100% - 50px))`, width: (ferramenta === "parede" || tpEhPoli(ferramenta)) ? 226 : (ferrAbertoC || ferramenta !== "selecionar") ? 154 : "auto", padding: 6, boxSizing: "border-box",
               background: "rgba(255,255,255,0.6)", backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)", border: "1px solid rgba(229,231,235,0.8)", borderRadius: 12, maxHeight: "calc(100% - 20px)", overflowY: "auto" }}>
@@ -120617,6 +120943,8 @@ function tpPdfDasPranchas(jsPDF, paginas, info) {
     doc.text(String(info.escritorio || ""), cx + 4, cy + 19);
     doc.text(`Escala: ${pg.escala ? "1:" + pg.escala : "sem escala"}`, cx + 124, cy + 8);
     doc.text(`Data: ${info.data || ""}`, cx + 124, cy + 14);
+    if (info.etapa) doc.text(`Etapa: ${info.etapa}`, cx + 124, cy + 20);
+    if (info.fase) doc.text(`Fase da reforma: ${info.fase}`, cx + 4, cy + 24);
     doc.setFontSize(13); doc.setTextColor(17, 24, 39); doc.text(`${String(i + 1).padStart(2, "0")}/${String(total).padStart(2, "0")}`, W - m - 4, cy + 20, { align: "right" });
     doc.setFontSize(8); doc.setTextColor(107, 114, 128);
     doc.text("Prancha para orçamento, gerada pelo VICKE a partir do desenho. Não substitui o projeto aprovado.", m + 4, cy + 8);
@@ -120682,11 +121010,11 @@ function tpProjetoDoIfc(res) {
     for (const e of p.espacos || []) {
       // contorno do próprio IfcSpace (ambientes integrados ficam separados, como no arquivo);
       // sem ele, o contorno pelas paredes (como o clique da ferramenta Ambiente)
-      if (e.pts && e.pts.length >= 3 && area(e.pts) > 0.5) { ambs.push({ tipo: "ambiente", id: tpNovoIdAmb(), nome: e.nome, ponto: e.ponto, pts: e.pts }); continue; }
+      if (e.pts && e.pts.length >= 3 && area(e.pts) > 0.5) { ambs.push({ tipo: "ambiente", id: tpNovoIdAmb(), nome: e.nome, ponto: e.ponto, pts: e.pts, ...(e.fase ? { fase: e.fase } : {}) }); continue; }
       if (ambs.some((a) => tpDentroPoli(e.ponto, a.pts))) continue;
       let r = null; try { r = tpDetectarAmbiente(p.paredes, e.ponto, (p.areas || []).filter((x) => x.tipo === "separador" && x.pts && x.pts.length >= 2).map((x) => ({ a: x.pts[0], b: x.pts[1] }))); } catch (err) { r = null; }
       if (!r || r.aberto || !r.pts || r.pts.length < 3) continue;
-      ambs.push({ tipo: "ambiente", id: tpNovoIdAmb(), nome: e.nome, ponto: e.ponto, pts: r.pts });
+      ambs.push({ tipo: "ambiente", id: tpNovoIdAmb(), nome: e.nome, ponto: e.ponto, pts: r.pts, ...(e.fase ? { fase: e.fase } : {}) });
     }
     return { id: p.id, nome: p.nome, nivel: p.nivel, paredes: p.paredes, areas: [...(p.areas || []), ...ambs] };
   });

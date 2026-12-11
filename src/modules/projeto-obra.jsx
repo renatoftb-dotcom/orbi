@@ -202,6 +202,26 @@ function poIdsDoArquivo(item) {
   const l = item.partes && item.partes.length ? item.partes.map((p) => p.public_id) : [item.public_id];
   return l.filter(Boolean);
 }
+// Reforma no desenho: o arquivo usado mais o que só o outro tem — do Existente,
+// as paredes a demolir (o Revit não as exporta na fase nova); do Construir, as
+// paredes novas. Os dois são lidos com a mesma origem (transf), então se
+// sobrepõem; a parede que já está lá (mesmo eixo) não entra de novo.
+function poJuntarFasesNoDesenho(base, outro, pega) {
+  if (!base || !outro || !(base.pavimentos || []).length || !(outro.pavimentos || []).length) return base;
+  const igual = (a, b) => Math.min(
+    Math.hypot(a.a.x - b.a.x, a.a.y - b.a.y) + Math.hypot(a.b.x - b.b.x, a.b.y - b.b.y),
+    Math.hypot(a.a.x - b.b.x, a.a.y - b.b.y) + Math.hypot(a.b.x - b.a.x, a.b.y - b.a.y)) < 0.05;
+  const pavimentos = base.pavimentos.map((p) => ({ ...p, paredes: [...(p.paredes || [])] }));
+  let n = 0;
+  for (const q of outro.pavimentos) {
+    const ws = (q.paredes || []).filter(pega); if (!ws.length) continue;
+    const alvo = pavimentos.reduce((b, p) => (!b || Math.abs((p.nivel || 0) - (q.nivel || 0)) < Math.abs((b.nivel || 0) - (q.nivel || 0)) ? p : b), null);
+    if (!alvo || Math.abs((alvo.nivel || 0) - (q.nivel || 0)) > 1.5) continue;
+    for (const w of ws) if (!alvo.paredes.some((x) => igual(x, w))) { alvo.paredes.push(w); n++; }
+  }
+  return n ? { ...base, pavimentos, juntadas: n } : base;
+}
+
 // UI — daqui para baixo é tela (JSX). Os testes cortam neste marcador.
 const poS = {
   card: { background: "#fff", border: "1px solid rgba(38,36,33,0.14)", borderRadius: 14, padding: 14, minWidth: 0 },
@@ -251,7 +271,7 @@ async function poApagarArquivo(item) {
 
 // Lê de volta um IFC guardado (uma ou várias partes do zip) e devolve o
 // resultado do leitor — para usar o arquivo no desenho do Projetar
-async function poLerIfcGuardado(item) {
+async function poLerIfcGuardado(item, opcoes) {
   const urls = item.partes && item.partes.length > 1 ? item.partes.map((p) => p.url) : [item.url];
   const pedacos = [];
   for (const u of urls) {
@@ -265,7 +285,7 @@ async function poLerIfcGuardado(item) {
   const nome = Object.keys(zip.files).find((n) => /\.ifc$/i.test(n));
   if (!nome) throw new Error("O arquivo guardado não tem um .ifc dentro.");
   const txt = await zip.files[nome].async("string");
-  const res = tpLerIfc(txt, { aceitarSemPavimento: true });
+  const res = tpLerIfc(txt, { aceitarSemPavimento: true, ...(opcoes || {}) });
   if (!res || res.erro) throw new Error((res && res.erro) || "O arquivo não pôde ser lido como IFC.");
   return res;
 }
@@ -405,8 +425,17 @@ function ProjetoDaObra({ obra, obras, cliente, data, save, onObraAtualizada, isM
     setOcupado(fase); setErro(""); setAviso("");
     try {
       const c = lidos.current[fase];
-      const res = c && c.public_id === item.public_id ? c.res : await poLerIfcGuardado(item);
+      let res = c && c.public_id === item.public_id ? c.res : await poLerIfcGuardado(item);
       lidos.current[fase] = { public_id: item.public_id, res };
+      // reforma: o Construir leva também as paredes a demolir do Existente (e o Existente, as novas do Construir)
+      const outraF = fase === "construir" ? "existente" : fase === "existente" ? "construir" : null;
+      if (outraF && fases[outraF] && res.transf) {
+        try {
+          const r2 = await poLerIfcGuardado(fases[outraF], { transf: res.transf });
+          res = poJuntarFasesNoDesenho(res, r2, outraF === "existente" ? (w) => !!w.demolir : (w) => w.fase === "nova");
+          if (res.juntadas) res = { ...res, juntadasDe: rotuloDaFase(outraF) };
+        } catch (e) { /* segue só com este arquivo */ }
+      }
       setOcupado("");
       await aoUsarNoDesenho(res, rotuloDaFase(fase) || "Projeto");
     } catch (e) { setOcupado(""); setErro(e.message || "Não consegui usar o arquivo no desenho."); }
