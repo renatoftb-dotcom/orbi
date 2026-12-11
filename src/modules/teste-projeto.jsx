@@ -2781,7 +2781,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     // enquadra o desenho novo (depois que a tela redesenhar com ele)
     setTimeout(() => { try { if (atual.current && atual.current.ajustar) atual.current.ajustar(); } catch (err) { /* sem vista */ } }, 120);
     avisar(ehReforma && (cont.nova || cont.dem)
-      ? `IFC${rotulo ? ` (${rotulo})` : ""} no desenho, com as fases do Revit: ${cont.ex} paredes existentes, ${cont.dem} a demolir${res.juntadas ? ` (do ${res.juntadasDe || "outro arquivo"})` : ""} e ${cont.nova} novas. Troque a vista no menu Fases.`
+      ? `IFC${rotulo ? ` (${rotulo})` : ""} no desenho, com as fases do Revit: ${cont.ex} paredes existentes, ${cont.dem} a demolir${res.juntadas ? ` (do ${res.juntadasDe || "outro arquivo"})` : ""} e ${cont.nova} novas${res.mesmas ? `; ${res.mesmas} paredes estavam nos dois arquivos, como existente e como nova no mesmo lugar, e ficaram como existentes` : ""}. Troque a vista no menu Fases.`
       : `IFC${rotulo ? ` (${rotulo})` : ""} no desenho: ${n} paredes em ${L.length} ${L.length === 1 ? "pavimento" : "pavimentos"}. Ctrl+Z desfaz.`);
   };
   // Clique dentro de um cômodo: acha o espaço fechado pelas paredes e pede o nome

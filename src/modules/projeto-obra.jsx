@@ -210,21 +210,37 @@ function poIdsDoArquivo(item) {
 // lugar não entram de novo.
 function poJuntarFasesNoDesenho(base, outro, pega) {
   if (!base || !outro || !(base.pavimentos || []).length || !(outro.pavimentos || []).length) return base;
-  const igual = (a, b) => Math.min(
-    Math.hypot(a.a.x - b.a.x, a.a.y - b.a.y) + Math.hypot(a.b.x - b.b.x, a.b.y - b.b.y),
-    Math.hypot(a.a.x - b.b.x, a.a.y - b.b.y) + Math.hypot(a.b.x - b.a.x, a.b.y - b.a.y)) < 0.05;
+  const d = (p, q) => Math.hypot(p.x - q.x, p.y - q.y);
+  const direta = (a, b) => d(a.a, b.a) + d(a.b, b.b), inversa = (a, b) => d(a.a, b.b) + d(a.b, b.a);
+  const igual = (a, b) => Math.min(direta(a, b), inversa(a, b)) < 0.05;
+  // portas/janelas de uma parede levadas para a outra (mesmo eixo), sem repetir as que já estão lá
+  const comAberturas = (alvo, de) => {
+    const inv = inversa(alvo, de) < direta(alvo, de), L = Math.hypot(alvo.b.x - alvo.a.x, alvo.b.y - alvo.a.y);
+    const ja = alvo.ab || [], extra = (de.ab || []).map((o) => ({ ...o, x: Math.round((inv ? L - o.x : o.x) * 1000) / 1000 }))
+      .filter((o) => !ja.some((p) => Math.abs(p.x - o.x) < ((p.larg || 0) + (o.larg || 0)) / 2));
+    return extra.length ? { ...alvo, ab: [...ja, ...extra] } : alvo;
+  };
   const pavimentos = base.pavimentos.map((p) => ({ ...p, paredes: [...(p.paredes || [])] }));
-  let n = 0;
+  let n = 0, mesmas = 0, mudou = false;
   for (const q of outro.pavimentos) {
     const ws = (q.paredes || []).filter(pega);
     const alvo = pavimentos.reduce((b, p) => (!b || Math.abs((p.nivel || 0) - (q.nivel || 0)) < Math.abs((b.nivel || 0) - (q.nivel || 0)) ? p : b), null);
     if (!alvo || Math.abs((alvo.nivel || 0) - (q.nivel || 0)) > 1.5) continue;
-    for (const w of ws) if (!alvo.paredes.some((x) => igual(x, w))) { alvo.paredes.push(w); n++; }
+    for (const w of ws) {
+      const k = alvo.paredes.findIndex((x) => igual(x, w));
+      if (k < 0) { alvo.paredes.push(w); n++; continue; }
+      const x = alvo.paredes[k], exW = w.fase === "existente" && !w.demolir, exX = x.fase === "existente" && !x.demolir;
+      // a mesma parede como existente (que fica) num arquivo e "nova" no outro:
+      // vale a existente — não se constrói onde já há parede de pé; as portas e
+      // janelas novas dela vão para a existente
+      if (x.fase === "nova" && exW) { alvo.paredes[k] = comAberturas({ ...w }, x); mesmas++; mudou = true; }
+      else if (w.fase === "nova" && exX) { const y = comAberturas(x, w); if (y !== x) alvo.paredes[k] = y; mesmas++; mudou = true; }
+    }
     const esp = alvo.espacos || [];
     const novos = (q.espacos || []).filter((e) => e.ponto && !esp.some((x) => x.nome === e.nome && x.ponto && Math.hypot(x.ponto.x - e.ponto.x, x.ponto.y - e.ponto.y) < 1));
-    if (novos.length) alvo.espacos = [...esp, ...novos];
+    if (novos.length) { alvo.espacos = [...esp, ...novos]; mudou = true; }
   }
-  return n ? { ...base, pavimentos, juntadas: n } : base;
+  return n || mudou ? { ...base, pavimentos, juntadas: n, ...(mesmas ? { mesmas } : {}) } : base;
 }
 
 // UI — daqui para baixo é tela (JSX). Os testes cortam neste marcador.

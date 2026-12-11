@@ -142,6 +142,15 @@ teste("Desenho da reforma: o Construir leva as paredes a demolir do Existente, s
   assert.deepStrictEqual(r2.pavimentos[0].espacos.map((e) => e.nome), ["Quarto"]);
   const r3 = M.poJuntarFasesNoDesenho(soNovo, ex2, () => true);
   assert.strictEqual(r3.pavimentos[0].paredes.length, 3);
+  // a mesma parede como "nova" no Construir e existente no Existente: fica a existente, com a porta nova
+  const c4 = { pavimentos: [{ id: "t", nivel: 0, paredes: [W(0, 0, 4, 0, { fase: "nova", ab: [{ id: "pn", tipo: "porta_giro", x: 1, larg: 0.8, fase: "nova" }] })], areas: [], espacos: [] }] };
+  const e4 = { pavimentos: [{ id: "t", nivel: 0, paredes: [W(4, 0, 0, 0, { fase: "existente", ab: [{ id: "je", tipo: "janela_correr", x: 1, larg: 1, fase: "existente" }] })], areas: [], espacos: [] }] };
+  for (const [b, o] of [[c4, e4], [e4, c4]]) {
+    const r4 = M.poJuntarFasesNoDesenho(b, o, () => true), w4 = r4.pavimentos[0].paredes;
+    assert.strictEqual(w4.length, 1); assert.strictEqual(w4[0].fase, "existente"); assert.strictEqual(r4.mesmas, 1);
+    // a parede existente vai de (4,0) a (0,0): a porta nova (a 1 m de x=0) fica a 3 m da ponta dela
+    assert.deepStrictEqual(w4[0].ab.map((o) => o.id + "@" + o.x).sort(), ["je@1", "pn@3"]);
+  }
 });
 
 let falhas = 0;
