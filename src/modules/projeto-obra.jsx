@@ -236,6 +236,13 @@ function poJuntarFasesNoDesenho(base, outro, pega) {
       if (x.fase === "nova" && exW) { alvo.paredes[k] = comAberturas({ ...w }, x); mesmas++; mudou = true; }
       else if (w.fase === "nova" && exX) { const y = comAberturas(x, w); if (y !== x) alvo.paredes[k] = y; mesmas++; mudou = true; }
     }
+    // lajes e telhados (área coberta) que só o outro arquivo tem
+    const areaP = (P) => { let s = 0; for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length]; s += a.x * b.y - b.x * a.y; } return Math.abs(s) / 2; };
+    const cen = (P) => P.reduce((s, a) => ({ x: s.x + a.x / P.length, y: s.y + a.y / P.length }), { x: 0, y: 0 });
+    const cob = (a) => (a.tipo === "laje" || a.tipo === "telhado") && a.pts && a.pts.length >= 3;
+    const jaCob = (alvo.areas || []).filter(cob);
+    const cobNovas = (q.areas || []).filter(cob).filter((a) => !jaCob.some((x) => x.tipo === a.tipo && d(cen(x.pts), cen(a.pts)) < 0.3 && Math.abs(areaP(x.pts) - areaP(a.pts)) < 0.05 * areaP(a.pts) + 0.5));
+    if (cobNovas.length) { alvo.areas = [...(alvo.areas || []), ...cobNovas]; mudou = true; }
     const esp = alvo.espacos || [];
     const novos = (q.espacos || []).filter((e) => e.ponto && !esp.some((x) => x.nome === e.nome && x.ponto && Math.hypot(x.ponto.x - e.ponto.x, x.ponto.y - e.ponto.y) < 1));
     if (novos.length) { alvo.espacos = [...esp, ...novos]; mudou = true; }
@@ -441,6 +448,8 @@ function ProjetoDaObra({ obra, obras, cliente, data, save, onObraAtualizada, isM
     if (id === "construir" && origem.con && origem.conDe !== "arquivo") return `Pelas fases do Revit, conta só o novo — ${origem.conDe}: ${resumoQ(origem.con)}.`;
     return "";
   };
+  // obra ligada a um desenho do Projetar: o desenho manda no orçamento (o "Levar" sai)
+  const doDesenho = !!(obra && (obra.projetoDesenhoId || ((obra.projeto || {}).origemDesenho || {}).projetoId));
   async function usar(fase, item) {
     if (!aoUsarNoDesenho || !item) return;
     setOcupado(fase); setErro(""); setAviso("");
@@ -453,7 +462,8 @@ function ProjetoDaObra({ obra, obras, cliente, data, save, onObraAtualizada, isM
       if (outraF && fases[outraF] && res.transf) {
         try {
           const r2 = await poLerIfcGuardado(fases[outraF], { transf: res.transf });
-          res = poJuntarFasesNoDesenho(res, r2, () => true);
+          // só junta arquivos do mesmo modelo (o mesmo IfcProject): de outro projeto, cada um fica no seu
+          if (res.projetoIfc && r2.projetoIfc === res.projetoIfc) res = poJuntarFasesNoDesenho(res, r2, () => true);
           if (res.juntadas) res = { ...res, juntadasDe: rotuloDaFase(outraF) };
         } catch (e) { /* segue só com este arquivo */ }
       }
@@ -548,8 +558,12 @@ function ProjetoDaObra({ obra, obras, cliente, data, save, onObraAtualizada, isM
         {reforma && (
           <div style={{ display: "grid", gap: 6, marginTop: 4 }}>
             <div style={poS.linha}>
-              <span style={poS.nota}>{arqs.levadoEm ? `Levado para o Orçamento em ${poData(arqs.levadoEm)}.` : "O demolir e o construir vão para a matriz da reforma (paredes, muros, esquadrias, pisos, forro, revestimento, banheiros); a tipologia e os cômodos vêm do projeto."}</span>
-              <button style={poS.btnAzul} onClick={levar} data-po-levar>Levar para o Orçamento</button>
+              {doDesenho
+                ? <span style={poS.nota} data-po-do-desenho>O orçamento desta obra vem do desenho do Projetar, que manda sozinho: o novo vai para os blocos e o que se demole, para a Construção existente. Para mudar, use "Usar no desenho" no Projetar.</span>
+                : <>
+                  <span style={poS.nota}>{arqs.levadoEm ? `Levado para o Orçamento em ${poData(arqs.levadoEm)}.` : "O demolir e o construir vão para a matriz da reforma (paredes, muros, esquadrias, pisos, forro, revestimento, banheiros); a tipologia e os cômodos vêm do projeto."}</span>
+                  <button style={poS.btnAzul} onClick={levar} data-po-levar>Levar para o Orçamento</button>
+                </>}
             </div>
             {poFasesIguais(fases).map((g) => (
               <div key={g.join("-")} data-po-fases-iguais style={{ ...poS.nota, color: "#92400e" }}>

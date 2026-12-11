@@ -833,9 +833,9 @@ function tpDesenhoParaObra(paredes, areas) {
     .filter((c) => areas.some((l) => l.tipo === "laje" && l.pts && l.pts.length >= 3 && tpDentroPoli(tpCentro(c), l.pts))).reduce((t, c) => t + tpAreaPoli(c), 0);
   const areaCp = soma("contrapiso", (a) => tpAreaPoli(a.pts)), areaLj = Math.max(0, soma("laje", (a) => tpAreaPoli(a.pts)) - furoEsc), perLj = soma("laje", (a) => tpPerimPoli(a.pts));
   const an = tpAnaliseAreas(areas, paredes);
-  // sem cobertura: a pegada das paredes (casa fechada); sem ela, o contrapiso interno
-  const areaPegada = tpUniaoArea((an.pegada && an.pegada.length) ? an.pegada : pegadaCasa);
-  const areaConstruida = an.temCobertura ? an.coberta : (areaPegada > 0 ? areaPegada : an.pisoInterno);
+  // área construída é a área coberta (laje e telhado), sempre: muro de divisa
+  // e piso descoberto não entram. Sem cobertura desenhada, é zero (e avisa).
+  const areaConstruida = an.coberta;
   const cobertura = areas.filter((a) => a.tipo === "telhado" && a.pts && a.pts.length >= 3).map((a) => {
     const g = tpTelhadoGeo(a), aguas = g.lados.filter((L) => L.inclina && L.s > 0);
     const maior = g.lados.reduce((m, L) => (L.l > m.l ? L : m), g.lados[0]);
@@ -876,7 +876,7 @@ function tpDesenhoParaObra(paredes, areas) {
   };
   const linhas = [
     ["Tipologia", "Térrea"],
-    ["Área construída", tpFmt(areaConstruida) + " m²" + (an.temCobertura ? " (área coberta)" : areaPegada > 0 ? " (pela face externa das paredes)" : an.pisoInterno ? " (contrapiso)" : "")],
+    ["Área construída", an.temCobertura ? tpFmt(areaConstruida) + " m² (área coberta: laje e telhado)" : "0 m² — sem laje nem telhado no desenho: a área construída é a área coberta; desenhe a cobertura"],
     ...(an.pisoExterno > 0 ? [["Pavimentação externa", tpFmt(an.pisoExterno) + " m² (contrapiso fora da casa)"]] : []),
     ["Parede interna", tpFmt(m2Int) + " m²"],
     ["Parede externa", `${tpFmt(m2Ext)} m² (${nExt} parede${nExt === 1 ? "" : "s"})`],
@@ -962,12 +962,27 @@ function tpManterLinhaEsquadrias(novas, antigas) {
 }
 function tpMesclarProjetoObra(ant, conv, projetoId, vars) {
   ant = ant || {};
-  // a tipologia definida antes de projetar vale até o desenho ter dois pavimentos
-  return { ...ant, tipologia: conv.projeto.tipologia === "Sobrado" ? "Sobrado" : ((vars && vars.tipologia) || conv.projeto.tipologia),
-    arquitetura: { ...(ant.arquitetura || {}), ...conv.projeto.arquitetura },
-    terreo: { ...(ant.terreo || {}), ...conv.projeto.terreo },
-    ...(conv.projeto.pav1 ? { pav1: { ...(ant.pav1 || {}), ...conv.projeto.pav1 } } : {}),
-    ...(conv.projeto.cobertura ? { cobertura: conv.projeto.cobertura } : {}),
+  // O desenho manda: o que ele mede substitui o que estava na obra, e o que
+  // ele não tem mais (pavimento de cima, laje, telhado, gabarito, piso externo)
+  // sai — nada de número antigo ficando para trás.
+  const cp = conv.projeto, temDes = ((cp.arquitetura || {}).m2ParedesTotal || 0) > 0 || ((cp.arquitetura || {}).areaConstruida || 0) > 0;
+  const semLaje = { areaLoje: 0, perimetroLoje: 0 };
+  // a tipologia definida antes de projetar vale enquanto não há desenho
+  const r = { ...ant, tipologia: temDes ? cp.tipologia : ((vars && vars.tipologia) || cp.tipologia),
+    arquitetura: { ...(ant.arquitetura || {}), gabarito: 0, ...cp.arquitetura },
+    terreo: { ...(ant.terreo || {}), ...semLaje, ...cp.terreo },
+    ...(cp.pav1 ? { pav1: { ...(ant.pav1 || {}), ...semLaje, ...cp.pav1 } } : {}),
+    cobertura: cp.cobertura || [],
+    externa: { ...(ant.externa || {}), pavimentacao: 0, ...(cp.externa || {}) },
+    // reforma: as linhas da Construção existente que o desenho mede; na
+    // primeira vez, sai o que o "Levar para o Orçamento" tinha posto e que
+    // agora vem pelos blocos normais (piso e banheiros novos)
+    ...(cp.existente ? { existente: (() => {
+      const ex = { ...(ant.existente || {}) };
+      if (!(ant.origemDesenho || {}).reforma) for (const id of ["piso", "banheiro"]) if (ex[id] && ex[id].executar) ex[id] = { ...ex[id], executar: 0 };
+      for (const [id, v] of Object.entries(cp.existente)) ex[id] = { ...(ex[id] || {}), ...v };
+      return ex;
+    })() } : {}),
     // escadas: o desenho manda (apagou todas, limpa só o que ele tinha escrito)
     ...(conv.projeto.escadas ? { escadas: conv.projeto.escadas } : ((ant.origemDesenho || {}).escadas ? { escadas: [] } : {})),
     ...(conv.projeto.externa ? { externa: { ...(ant.externa || {}), ...conv.projeto.externa } } : {}),
@@ -996,7 +1011,9 @@ function tpMesclarProjetoObra(ant, conv, projetoId, vars) {
       return { engenharia: { ...e0, colunasTerreo: {}, colunasPav1: {}, fundacao: { ...f0, qtdEstacas: 0, profEstacas: 0, ferro: { ...(f0.ferro || {}), baldrames: {}, estacas: {}, sapatas: {}, arranques: {} }, concreto: { ...(f0.concreto || {}), baldrames: 0, estacas: 0, sapatas: 0, arranques: 0 } } },
         terreo: { ...(ant.terreo || {}), ...conv.projeto.terreo, vigaRespaldo: {}, concretoVigaRespaldo: 0 }, ...(conv.projeto.pav1 ? { pav1: { ...(ant.pav1 || {}), ...conv.projeto.pav1, vigaRespaldo: {}, concretoVigaRespaldo: 0 } } : {}) };
     })() : {})),
-    origemDesenho: { projetoId, estrutura: !!conv.projeto.engenharia, pisos: !!conv.projeto.ambientesDesenho, gabarito: !!(conv.projeto.arquitetura && conv.projeto.arquitetura.gabarito), esquadrias: !!conv.projeto.esquadrias, ambientes: !!conv.projeto.ambientes, portas: !!conv.projeto.portasDesenho, escadas: !!conv.projeto.escadas } };
+    origemDesenho: { projetoId, estrutura: !!conv.projeto.engenharia, pisos: !!conv.projeto.ambientesDesenho, gabarito: !!(conv.projeto.arquitetura && conv.projeto.arquitetura.gabarito), esquadrias: !!conv.projeto.esquadrias, ambientes: !!conv.projeto.ambientes, portas: !!conv.projeto.portasDesenho, escadas: !!conv.projeto.escadas, ...(cp.existente ? { reforma: true } : {}) } };
+  if (!cp.pav1) delete r.pav1; // térrea: o pavimento de cima de antes sai
+  return r;
 }
 // fundação de um pilar em uma linha (painel e card do pilar)
 function tpTextoFundacao(f) {
@@ -1059,7 +1076,8 @@ function tpAssinaturaDesenho(pr) {
     t.area, t.m2Parede15, t.m2Parede20, t.m2Parede25, t.perimetroParedes, t.areaLoje, t.perimetroLoje, t.tipoLoje, pr.cobertura || null, (pr.externa || {}).pavimentacao || 0, pr.esquadrias || null, pr.ambientes || null, pr.portasDesenho || null,
     pr.ambientes ? Object.keys(pr.ambientes).sort().map((id) => { const c = (pr.comodosCfg || {})[id] || {}; return [id, c.L, c.W, c.peDireito]; }) : null, pr.escadas || null, pr.ambientesDesenho || null,
     (pr.engenharia || {}).colunasTerreo || null, (pr.engenharia || {}).colunasPav1 || null, (((pr.engenharia || {}).fundacao || {}).ferro || {}) || null, (((pr.engenharia || {}).fundacao || {}).concreto || {}) || null, ((pr.engenharia || {}).fundacao || {}).qtdEstacas || 0, ((pr.engenharia || {}).fundacao || {}).profEstacas || 0,
-    t.vigaRespaldo || null, t.concretoVigaRespaldo || 0, p1.vigaRespaldo || null, p1.concretoVigaRespaldo || 0]);
+    t.vigaRespaldo || null, t.concretoVigaRespaldo || 0, p1.vigaRespaldo || null, p1.concretoVigaRespaldo || 0,
+    ["alvenaria", "esquadria", "contrapiso", "piso", "banheiro"].map((id) => ((pr.existente || {})[id] || null)), !!pr.pav1]);
 }
 
 // Arco por 3 pontos (início, fim e um ponto da curva), devolvido como
@@ -1920,6 +1938,27 @@ function tpQuantidadesDasFases(pavs) {
   return r;
 }
 
+// Reforma no orçamento da obra: o que é novo vai para os blocos de sempre
+// (como obra nova — é o que o orçamento descreve para reforma) e a Construção
+// existente recebe do desenho o que se faz no que já existe: demolir paredes,
+// retirar esquadrias e contrapiso, e esquadria nova instalada em parede existente.
+function tpSoNova(d) {
+  const paredes = ((d && d.paredes) || []).filter((w) => tpFaseEl(w) === "nova")
+    .map((w) => (w.ab && w.ab.some((o) => tpFaseEl(o) !== "nova") ? { ...w, ab: w.ab.filter((o) => tpFaseEl(o) === "nova") } : w));
+  const areas = ((d && d.areas) || []).filter((a) => a.fase && tpFaseEl(a) === "nova");
+  return { ...d, paredes, areas };
+}
+function tpMatrizReforma(pavs) {
+  const q = tpQuantidadesDasFases(pavs);
+  let instalar = 0;
+  for (const d of pavs || []) for (const w of d.paredes || []) if (tpFaseEl(w) === "existente" && !w.demolir) for (const o of w.ab || []) if (tpFaseEl(o) === "nova" && o.tipo && o.tipo !== "vao") instalar++;
+  return {
+    alvenaria: { remover: q.demolir.paredesM2, executar: 0 },
+    esquadria: { remover: q.demolir.portas + q.demolir.janelas, executar: instalar },
+    contrapiso: { remover: q.demolir.pisosM2, executar: 0 },
+  };
+}
+
 // Editor em tela cheia. Elementos: paredes (segmentos) e áreas (contrapiso e
 // laje, polígonos). Seleção compartilhada entre planta e 3D: chaves "p3"
 // (parede 3) e "a1" (área 1). Ferramentas: Selecionar, Parede, Contrapiso,
@@ -2010,7 +2049,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   const [modoTraco, setModoTraco] = useState("linha"); // linha | retangulo | arco
   const [ancora, setAncora] = useState(null);          // { ret: p } ou { arcoIni: p, arcoFim: p }
   const [obraId, setObraId] = useState(projeto.obraId || null);
-  const [sincronizar, setSincronizar] = useState(projeto.sincronizar !== false);
+  const sincronizar = true; // o desenho manda: o que ele mede vai sempre para o orçamento da obra
   const [servicoId, setServicoId] = useState(projeto.servicoId || null);
   const [ultimaSinc, setUltimaSinc] = useState(null);
   const [painelObra, setPainelObra] = useState(null); // null, confirmar ou feito
@@ -2543,7 +2582,17 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     try { navigator.clipboard.writeText(L.join("\n")).then(() => { setCopiouResumo(true); setTimeout(() => setCopiouResumo(false), 2000); }); } catch (err) { /* sem área de transferência */ }
   };
   const dadosFinal = (id) => { const d = id === pavAtivo ? tpJuntarFase({ paredes, areas }, ocultos) : dadosDe(id); return vistaEf ? tpSepararFase(d, "final") : d; };
-  const convObra = () => tpComEstrutura(tpDesenhoParaObraPavs(pavsOrd.map((p) => ({ ...dadosFinal(p.id), nome: p.nome }))), estOrc);
+  const convObra = () => {
+    if (!ehReforma) return tpComEstrutura(tpDesenhoParaObraPavs(pavsOrd.map((p) => ({ ...dadosFinal(p.id), nome: p.nome }))), estOrc);
+    const cheios = pavsOrd.map((p) => ({ ...(p.id === pavAtivo ? tpJuntarFase({ paredes, areas }, ocultos) : dadosDe(p.id)), nome: p.nome }));
+    const novos = cheios.map(tpSoNova).filter((d, k) => k === 0 || d.paredes.length || d.areas.length);
+    const conv = tpComEstrutura(tpDesenhoParaObraPavs(novos), estOrc), mx = tpMatrizReforma(cheios);
+    return { ...conv, projeto: { ...conv.projeto, existente: mx }, linhas: [
+      ["Reforma", "nos blocos do orçamento entra só o que é novo no desenho; o existente que fica não é orçado de novo"],
+      ...conv.linhas,
+      ["Demolir (Construção existente)", `${tpFmt(mx.alvenaria.remover)} m² de parede · ${mx.esquadria.remover} esquadria${mx.esquadria.remover === 1 ? "" : "s"} · ${tpFmt(mx.contrapiso.remover)} m² de contrapiso`],
+      ["Esquadria nova em parede existente", `${mx.esquadria.executar} (instalação, Construção existente)`]] };
+  };
   // pavimento logo abaixo do ativo (referência em cinza na planta)
   const pavAbaixo = (() => { const k = pavsOrd.findIndex((p) => p.id === pavAtivo); return k > 0 ? pavsOrd[k - 1] : null; })();
   const irParaPav = (id) => {
@@ -7636,14 +7685,12 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
             </div>
           )}
           {obraLigada && (
-            <label style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 12.5, color: "#374151", marginTop: 8, cursor: "pointer", lineHeight: 1.4 }}>
-              <input type="checkbox" id="tp-sinc" checked={sincronizar} onChange={(e) => setSincronizar(e.target.checked)} style={{ marginTop: 2 }} />
-              <span>Preencher sozinho os campos da obra com o desenho
-                <span style={{ display: "block", fontSize: 11.5, color: "#6b7280" }}>
-                  {sincronizar ? (ultimaSinc ? `Atualizado às ${ultimaSinc.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}` : "Paredes, área, laje, telhado, cômodos, portas e esquadrias") : "Desligado: só pelo botão"}
-                </span>
+            <div data-tp-sinc="1" style={{ fontSize: 12.5, color: "#374151", marginTop: 8, lineHeight: 1.4 }}>
+              O desenho manda no orçamento da obra
+              <span style={{ display: "block", fontSize: 11.5, color: "#6b7280" }}>
+                {ultimaSinc ? `Atualizado às ${ultimaSinc.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}. ` : ""}{ehReforma ? "Reforma: o novo vai para os blocos; demolir e esquadria em parede existente, para a Construção existente." : "Paredes, área coberta, laje, telhado, cômodos, portas e esquadrias."}
               </span>
-            </label>
+            </div>
           )}
         </div>
       )}

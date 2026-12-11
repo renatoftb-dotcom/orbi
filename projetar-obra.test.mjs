@@ -1,0 +1,77 @@
+// Projetar → orçamento da obra: o desenho manda (área construída = área
+// coberta; o que o desenho não tem mais sai; reforma: o novo nos blocos e o
+// demolido na Construção existente).   node projetar-obra.test.mjs
+import { readFileSync } from "fs";
+import { fileURLToPath } from "url";
+import { dirname, join } from "path";
+import assert from "assert";
+
+const raiz = dirname(fileURLToPath(import.meta.url));
+const src = readFileSync(join(raiz, "src", "modules", "teste-projeto.jsx"), "utf8");
+const corte = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); if (i < 0 || j < 0) throw new Error("Marcador não encontrado: " + (i < 0 ? a : b)); return src.slice(i, j); };
+const puro = corte("const TP_AZUL", "let _tpThreePromise") + "\n" + corte("// Geometria de polígonos", "// Editor em tela cheia.");
+const T = new Function("useState", "useRef", "useEffect", puro + "\nreturn { tpDesenhoParaObra, tpDesenhoParaObraPavs, tpMesclarProjetoObra, tpSoNova, tpMatrizReforma, tpAssinaturaDesenho };")(() => [], () => ({}), () => {});
+
+const testes = []; let falhas = 0; const teste = (n, f) => testes.push([n, f]);
+const W = (ax, ay, bx, by, x = {}) => ({ a: { x: ax, y: ay }, b: { x: bx, y: by }, t: 0.14, h: 2.8, ...x });
+const ret = (x0, y0, x1, y1) => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
+// casa 6×4 dentro de um lote 10×20 fechado por muros
+const casa = [W(0, 0, 6, 0), W(6, 0, 6, 4), W(6, 4, 0, 4), W(0, 4, 0, 0)];
+const muros = [W(-2, -8, 8, -8, { h: 2.2 }), W(8, -8, 8, 12, { h: 2.2 }), W(8, 12, -2, 12, { h: 2.2 }), W(-2, 12, -2, -8, { h: 2.2 })];
+
+teste("Área construída é a área coberta: o lote fechado por muros não vira área construída", () => {
+  const c = T.tpDesenhoParaObra([...casa, ...muros], [{ tipo: "laje", pts: ret(0, 0, 6, 4), esp: 0.1, cota: 2.8 }]);
+  assert.strictEqual(c.projeto.arquitetura.areaConstruida, 24);
+  assert.strictEqual(c.projeto.terreo.area, 24);
+});
+
+teste("Sem laje nem telhado no desenho: área construída zero, com aviso (nada de pegada das paredes)", () => {
+  const c = T.tpDesenhoParaObra([...casa, ...muros], []);
+  assert.strictEqual(c.projeto.arquitetura.areaConstruida, 0);
+  assert.ok(/desenhe a cobertura/.test(c.linhas.find(([k]) => k === "Área construída")[1]));
+});
+
+teste("O desenho manda: pavimento de cima, laje, telhado, gabarito e piso externo antigos saem da obra", () => {
+  const ant = { tipologia: "Sobrado", pav1: { area: 218.33 }, terreo: { area: 298.46, areaLoje: 225.93, perimetroLoje: 179.13, tipoLoje: "Treliça" },
+    arquitetura: { areaConstruida: 516.79, gabarito: 102.96 }, cobertura: [{ tipo: "x" }], externa: { pavimentacao: 40, outro: 1 }, padrao: "Alto", origemDesenho: { projetoId: "p" } };
+  const conv = T.tpDesenhoParaObraPavs([{ paredes: casa, areas: [{ tipo: "telhado", pts: ret(-0.5, -0.5, 6.5, 4.5), cota: 2.8, cotaManual: true, lados: [{ inclina: false }, { inclina: false }, { inclina: false }, { inclina: false }] }] }]);
+  const r = T.tpMesclarProjetoObra(ant, conv, "p", { tipologia: "Sobrado" });
+  assert.strictEqual(r.tipologia, "Térrea");          // o desenho tem um pavimento só
+  assert.strictEqual(r.pav1, undefined);
+  assert.strictEqual(r.arquitetura.areaConstruida, 35); // 7 × 5 (telhado com beiral desenhado)
+  assert.strictEqual(r.arquitetura.gabarito > 0, true);
+  assert.deepStrictEqual([r.terreo.areaLoje, r.terreo.perimetroLoje], [0, 0]);
+  assert.strictEqual(r.externa.pavimentacao, 0); assert.strictEqual(r.externa.outro, 1);
+  assert.strictEqual(r.padrao, "Alto");               // o que não é do desenho fica
+  assert.strictEqual(r.cobertura.length, 1);
+});
+
+teste("Reforma: nos blocos só o novo; Construção existente com o demolido e a esquadria nova em parede existente", () => {
+  const pav = { paredes: [
+      W(0, 0, 6, 0, { fase: "existente", ab: [{ id: "jn", tipo: "janela_correr", x: 3, larg: 1.2, alt: 1, peit: 1.1, fase: "nova" }] }),
+      W(6, 0, 6, 4, { fase: "existente", demolir: true, ab: [{ id: "pd", tipo: "porta_giro", x: 2, larg: 0.8, alt: 2.1, peit: 0, fase: "existente" }] }),
+      W(6, 4, 0, 4, { fase: "existente" }), W(0, 4, 0, 0, { fase: "existente" }),
+      W(6, 0, 10, 0, { fase: "nova" }), W(10, 0, 10, 4, { fase: "nova" }), W(10, 4, 6, 4, { fase: "nova" })],
+    areas: [{ tipo: "laje", fase: "existente", pts: ret(0, 0, 6, 4), cota: 2.8 }, { tipo: "laje", fase: "nova", pts: ret(6, 0, 10, 4), cota: 2.8 },
+      { tipo: "contrapiso", fase: "existente", demolir: true, pts: ret(0, 0, 2, 2) }] };
+  const novo = T.tpSoNova(pav);
+  assert.strictEqual(novo.paredes.length, 3); assert.deepStrictEqual(novo.areas.map((a) => a.fase), ["nova"]);
+  const c = T.tpDesenhoParaObra(novo.paredes, novo.areas);
+  assert.strictEqual(c.projeto.arquitetura.areaConstruida, 16); // só a ampliação 4 × 4
+  const mx = T.tpMatrizReforma([pav]);
+  assert.deepStrictEqual(mx, { alvenaria: { remover: 9.52, executar: 0 }, esquadria: { remover: 1, executar: 1 }, contrapiso: { remover: 4, executar: 0 } });
+  // na obra: as linhas medidas entram; piso e banheiro do "Levar" saem na primeira vez; o resto da matriz fica
+  const ant = { existente: { alvenaria: { remover: 55.43, executar: 129.7 }, piso: { executar: 150.44 }, banheiro: { executar: 3 }, pintura: { executar: 80 } }, origemDesenho: { projetoId: "p" } };
+  const r = T.tpMesclarProjetoObra(ant, { ...c, projeto: { ...c.projeto, existente: mx } }, "p", null);
+  assert.deepStrictEqual(r.existente.alvenaria, { remover: 9.52, executar: 0 });
+  assert.deepStrictEqual([r.existente.piso.executar, r.existente.banheiro.executar, r.existente.pintura.executar], [0, 0, 80]);
+  assert.strictEqual(r.origemDesenho.reforma, true);
+  // depois de assumir, o banheiro digitado à mão fica
+  const r2 = T.tpMesclarProjetoObra({ ...r, existente: { ...r.existente, banheiro: { executar: 1 } } }, { ...c, projeto: { ...c.projeto, existente: mx } }, "p", null);
+  assert.strictEqual(r2.existente.banheiro.executar, 1);
+  // mudou só a demolição: a assinatura muda (a obra é atualizada)
+  assert.notStrictEqual(T.tpAssinaturaDesenho(r), T.tpAssinaturaDesenho({ ...r, existente: { ...r.existente, alvenaria: { remover: 1, executar: 0 } } }));
+});
+
+for (const [n, f] of testes) { try { f(); console.log("  ✓", n); } catch (e) { falhas++; console.log("  ✗", n, "\n    ", e.message); } }
+console.log(`\n${testes.length - falhas}/${testes.length} passaram`); if (falhas) process.exit(1);

@@ -281,12 +281,17 @@ function tpLerIfc(txt, opcoes = {}) {
   }
 
   // ----- lajes -----
-  const lajes = [];
+  const lajes = [], telhadosIfc = [];
   let telhados = 0, telhadosM2 = 0;
   for (const s of m.porTipo("IFCSLAB")) {
     const pre = (s.a[8] && s.a[8].e) || ""; const f = ifcForma(m, s); if (!f.body) continue;
     const tp = tipoDe.get(s.id); const preT = pre === "USERDEFINED" || pre === "NOTDEFINED" || !pre ? ((tp && tp.a[9] && tp.a[9].e) || pre) : pre;
-    if (preT === "ROOF" || (f.body.extr && !f.body.extr.vertical)) { telhados++; telhadosM2 += ifcAreaPoli(ifcCascaConvexa(f.body.pts)); continue; }
+    if (preT === "ROOF" || (f.body.extr && !f.body.extr.vertical)) {
+      telhados++; telhadosM2 += ifcAreaPoli(ifcCascaConvexa(f.body.pts));
+      // telhado: a projeção de cada peça entra no desenho (é área coberta)
+      telhadosIfc.push({ id: s.id, pts: f.body.pts, nome: `${s.a[2] || ""} ${(tp && tp.a[2]) || ""}` });
+      continue;
+    }
     const zs = f.body.pts.map((p) => p[2]), z0 = Math.min(...zs), z1 = Math.max(...zs);
     const cont = f.body.base && f.body.base.length >= 3 ? f.body.base : ifcCascaConvexa(f.body.pts);
     lajes.push({ id: s.id, pts: cont.map((p) => [p[0], p[1]]), z0, z1, base: preT === "BASESLAB" });
@@ -313,8 +318,11 @@ function tpLerIfc(txt, opcoes = {}) {
   const FR = ifcFasesDoRevit(m), contaF = {};
   for (const v of FR.criada.values()) contaF[v] = (contaF[v] || 0) + 1;
   const faseEx = Object.keys(contaF).find((n) => /exist|levant|atual|original/i.test(n)) || (Object.entries(contaF).sort((a, b) => b[1] - a[1])[0] || [])[0] || null;
-  const faseDe = (id) => {
-    if (!faseEx || id == null) return null;
+  // peça agregada (a laje do IfcRoof): a fase é a do conjunto
+  const paiDe = new Map(); for (const r of m.porTipo("IFCRELAGGREGATES")) { const pai = r.a[4] && r.a[4].r; for (const x of r.a[5] || []) if (x && x.r != null && pai != null) paiDe.set(x.r, pai); }
+  const faseDe = (id0) => {
+    if (!faseEx || id0 == null) return null;
+    const id = FR.criada.has(id0) || FR.simples.has(id0) || !paiDe.has(id0) ? id0 : paiDe.get(id0);
     const c = FR.criada.get(id) || FR.simples.get(id); if (!c) return null;
     const r = { fase: c === faseEx ? "existente" : "nova" };
     if (r.fase === "existente" && FR.demolida.has(id)) r.demolir = true;
@@ -431,6 +439,33 @@ function tpLerIfc(txt, opcoes = {}) {
     }
     // a "Área" do esquema de áreas do Revit (o terreno inteiro, milhares de m²) não é cômodo
     const espacosPav = espacos.filter((e) => e.st === st && e.z0 < (prox ? prox.z : Infinity) - 0.5 && !(e.cont && ifcAreaPoli(e.cont) > 1500)).map((e) => ({ nome: e.nome, ponto: P(e.ponto), ...(e.cont ? { pts: e.cont.map(P) } : {}), ...(faseDe(e.id) ? { fase: faseDe(e.id).fase } : {}) }));
+    // telhados do arquivo: cada peça vira um telhado do desenho com a projeção
+    // dela (convexa) e uma água na direção em que ela desce, com a inclinação
+    // do arquivo — é a área coberta, que é a área construída. Fica no
+    // pavimento mais alto abaixo dela.
+    for (const tl of telhadosIfc) {
+      const zs = tl.pts.map((p) => p[2]), zmin = Math.min(...zs);
+      const sob = usadosSt.filter((s) => s.z <= zmin - 1.0).pop(); if (sob !== st) continue;
+      const casca = ifcCascaConvexa(tl.pts); if (casca.length < 3 || ifcAreaPoli(casca) < 0.5) continue;
+      const pts = casca.map((p) => P(p));
+      // plano z = a·x + b·y + c pelos pontos (já nos eixos do desenho)
+      const Q = tl.pts.map((p) => { const q = P(p); return [q.x, q.y, p[2]]; });
+      let sx = 0, sy = 0, sz = 0, sxx = 0, syy = 0, sxy = 0, sxz = 0, syz = 0; const n = Q.length;
+      for (const [x, y, z] of Q) { sx += x; sy += y; sz += z; sxx += x * x; syy += y * y; sxy += x * y; sxz += x * z; syz += y * z; }
+      const mx = sx / n, my = sy / n, mz = sz / n, cxx = sxx / n - mx * mx, cyy = syy / n - my * my, cxy = sxy / n - mx * my, cxz = sxz / n - mx * mz, cyz = syz / n - my * mz;
+      const det = cxx * cyy - cxy * cxy, a = det ? (cxz * cyy - cyz * cxy) / det : 0, b = det ? (cyz * cxx - cxz * cxy) / det : 0, incl = Math.hypot(a, b);
+      // água: o lado de baixo (normal para fora apontando para onde o telhado desce)
+      let kBaixo = -1;
+      if (incl >= 0.02) {
+        const dx = -a / incl, dy = -b / incl, cen = pts.reduce((s, q) => ({ x: s.x + q.x / pts.length, y: s.y + q.y / pts.length }), { x: 0, y: 0 });
+        let melhor = -Infinity;
+        pts.forEach((q, k) => { const w = pts[(k + 1) % pts.length], l = Math.hypot(w.x - q.x, w.y - q.y) || 1; let nx = (w.y - q.y) / l, ny = -(w.x - q.x) / l;
+          if ((q.x - cen.x) * nx + (q.y - cen.y) * ny < 0) { nx = -nx; ny = -ny; } const d = (nx * dx + ny * dy) * l; if (d > melhor) { melhor = d; kBaixo = k; } });
+      }
+      const nm = tl.nome.toLowerCase();
+      const telha = /fibro/.test(nm) ? "Telha Fibrocimento 6mm" : /met[aá]l|termo|sandu/.test(nm) ? "Telha Metálica Termoacústica" : /concreto/.test(nm) ? "Telha Plana Concreto" : "Telha Barro Portuguesa";
+      areas.push({ tipo: "telhado", pts, cota: r3(zmin - st.z), cotaManual: true, beiral: 0, telha, lados: pts.map((_, k) => (k === kBaixo ? { inclina: true, pct: Math.round(incl * 1000) / 10 } : { inclina: false })), ...(faseDe(tl.id) || {}) });
+    }
     // ambientes integrados (dois IfcSpace encostados sem parede entre eles): separador
     for (const sep of ifcSeparadores(espacosPav, paredes)) areas.push({ tipo: "separador", pts: sep });
     return { id: k === 0 ? "t" : "pav" + k + Math.random().toString(36).slice(2, 6), nome: k === 0 ? "Térreo" : st.nome || `Pav ${k}`, nivel, paredes: paredes.map(({ _ifc, _z0, ...w }) => {
@@ -451,11 +486,13 @@ function tpLerIfc(txt, opcoes = {}) {
   if (semGeo) avisos.push(`${semGeo} ${pl(semGeo, "parede sem geometria legível ficou", "paredes sem geometria legível ficaram")} de fora.`);
   if (semParede) avisos.push(`${semParede} ${pl(semParede, "abertura sem parede ligada ficou", "aberturas sem parede ligada ficaram")} de fora.`);
   if (peles) avisos.push(`${peles} ${pl(peles, "pele de vidro entrou", "peles de vidro entraram")} como parede fina com vidro fixo.`);
-  if (telhados) avisos.push(`Telhado e lajes inclinadas não entram: desenhe o telhado no Projetar.`);
+  if (telhados) avisos.push(`Telhado: ${telhados} ${telhados > 1 ? "peças entraram" : "peça entrou"} pela projeção, uma água cada, com a inclinação do arquivo (confira a telha no Projetar).`);
   const nEst = m.porTipo("IFCCOLUMN", "IFCBEAM", "IFCFOOTING", "IFCMEMBER").length; if (nEst) avisos.push(`Pilares e vigas do arquivo (${nEst}) não entram: a estrutura é lançada pelo Projetar.`);
   if (m.porTipo("IFCSTAIR", "IFCSTAIRFLIGHT").length) avisos.push("Escada não entra: insira a escada no Projetar.");
   const descartados = storeys.length - usadosSt0.length; if (descartados > 0) avisos.push(`${descartados} pavimento${descartados > 1 ? "s" : ""} do arquivo sem paredes inteiras ${descartados > 1 ? "ficaram" : "ficou"} de fora.`);
-  return { pavimentos, resumo, avisos, escala: m.esc, quantidades, transf: { giro, cx, cy }, ...(faseEx ? { faseExistente: faseEx } : {}) };
+  // o projeto do arquivo (IfcProject): fases da mesma obra exportadas do mesmo modelo têm o mesmo
+  const prj = m.porTipo("IFCPROJECT")[0], projetoIfc = prj && prj.a[0] ? String(prj.a[0]) : "";
+  return { pavimentos, resumo, avisos, escala: m.esc, quantidades, transf: { giro, cx, cy }, ...(faseEx ? { faseExistente: faseEx } : {}), ...(projetoIfc ? { projetoIfc } : {}) };
 }
 function ifcAreaPoli(poli) { let A = 0; for (let i = 0; i < (poli || []).length; i++) { const p = poli[i], q = poli[(i + 1) % poli.length]; A += p[0] * q[1] - q[0] * p[1]; } return Math.abs(A) / 2; }
 // Quantidades do arquivo inteiro (m², un), com o que tpLerIfc já montou.
