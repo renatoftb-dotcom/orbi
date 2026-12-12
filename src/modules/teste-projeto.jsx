@@ -147,8 +147,18 @@ const tpAreaDentro = (A, U) => (U.length ? Math.max(0, tpUniaoArea([A]) + tpUnia
 // marca as paredes como bloqueio, inunda a partir do clique e, se a mancha
 // não escapar para fora, contorna as células e acerta os cantos nas faces
 // das paredes. Devolve null (clicou em parede) ou { aberto: true }.
+// Paredes unidas: as mesmas pontas que a planta e o 3D unem (tpParedesDesenho:
+// ponta que chegou na face de outra parede vai até o cruzamento dos eixos).
+// O ambiente e a pegada usam as paredes unidas, então distância zero entre elas.
+const _tpUnidasCache = new WeakMap();
+function tpParedesUnidas(paredes) {
+  const ps = paredes || [];
+  let r = _tpUnidasCache.get(ps);
+  if (!r) { r = tpParedesDesenho(ps); _tpUnidasCache.set(ps, r); }
+  return r;
+}
 function tpDetectarAmbiente(paredes, p, separadores) {
-  const ws = [...(paredes || []), ...(separadores || []).map((sp) => ({ ...sp, separador: true }))].filter((w) => tpLen(w) > 0);
+  const ws = [...tpParedesUnidas(paredes || []), ...(separadores || []).map((sp) => ({ ...sp, separador: true }))].filter((w) => tpLen(w) > 0);
   if (!ws.length) return { aberto: true };
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const w of ws) for (const q of [w.a, w.b]) { x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x); y1 = Math.max(y1, q.y); }
@@ -347,7 +357,7 @@ const TP_NOMES_AMBIENTE = ["Sala", "Cozinha", "Suíte", "Quarto", "Dormitório",
 // (acertados nas faces de fora das paredes). Só entra contorno que fecha
 // cômodo de verdade (paredes soltas não viram "casa").
 function tpPegadaConstruida(paredes) {
-  const ws = (paredes || []).filter((w) => tpLen(w) > 0);
+  const ws = tpParedesUnidas(paredes || []).filter((w) => tpLen(w) > 0);
   if (ws.length < 3) return [];
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const w of ws) for (const q of [w.a, w.b]) { x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x); y1 = Math.max(y1, q.y); }
@@ -8456,7 +8466,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
             <div style={{ fontSize: 17, fontWeight: 700, color: "#111827" }}>Novo ambiente</div>
             <div style={{ fontSize: 13, color: "#4b5563", margin: "4px 0 12px" }}>Área: <strong>{tpFmt(tpAreaPoli(novoAmbiente.pts))} m²</strong> · perímetro {tpFmt(tpPerimPoli(novoAmbiente.pts))} m</div>
             <label htmlFor="tp-amb-novo" style={{ display: "block", fontSize: 12, fontWeight: 600, color: "#374151", marginBottom: 4 }}>Nome</label>
-            <input id="tp-amb-novo" autoFocus value={novoAmbiente.nome} placeholder="Ex.: Suíte" onChange={(e) => setNovoAmbiente({ ...novoAmbiente, nome: e.target.value })}
+            <input id="tp-amb-novo" autoFocus value={novoAmbiente.nome} placeholder="Digite o nome do ambiente" onChange={(e) => setNovoAmbiente({ ...novoAmbiente, nome: e.target.value })}
               onKeyDown={(e) => { if (e.key === "Enter") confirmarAmbiente(novoAmbiente.nome); if (e.key === "Escape") setNovoAmbiente(null); }}
               style={{ width: "100%", boxSizing: "border-box", padding: "9px 10px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 14, fontFamily: "inherit" }} />
             <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 10 }}>
@@ -9127,7 +9137,7 @@ function TesteProjeto({ data, usuario, save }) {
             <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
               <div>
                 <label style={lbl} htmlFor="tp-novo-nome">Nome do projeto</label>
-                <input id="tp-novo-nome" style={inp} autoFocus placeholder="Ex.: Residência Silva" value={novo.nome} onChange={(e) => setNovo({ ...novo, nome: e.target.value })} />
+                <input id="tp-novo-nome" style={inp} autoFocus placeholder="Digite o nome" value={novo.nome} onChange={(e) => setNovo({ ...novo, nome: e.target.value })} />
               </div>
               <div>
                 <label style={lbl} htmlFor="tp-novo-cliente">Cliente</label>
@@ -9282,7 +9292,7 @@ function TpProjetosDoCliente({ cliente, data, save, servico, obra }) {
             <div style={{ fontSize: 17, fontWeight: 700, color: "#111827" }}>Novo projeto</div>
             <div style={{ fontSize: 13, color: "#6b7280", margin: "4px 0 14px" }}>Cliente: {cliente.nome}</div>
             <label htmlFor="tp-cli-nome" style={{ display: "block", fontSize: 12, fontWeight: 600, color: "#374151", marginBottom: 4 }}>Nome do projeto</label>
-            <input id="tp-cli-nome" autoFocus value={novoNome} onChange={(e) => setNovoNome(e.target.value)} placeholder="Ex.: Residência Silva"
+            <input id="tp-cli-nome" autoFocus value={novoNome} onChange={(e) => setNovoNome(e.target.value)} placeholder="Digite o nome"
               onKeyDown={(e) => { if (e.key === "Enter") criar(); }}
               style={{ width: "100%", boxSizing: "border-box", padding: "9px 10px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 14 }} />
             <div style={{ marginTop: 12 }}><TpCampoIfc res={ifcNovo} onLido={(r, nomeArq) => { setIfcNovo(r || null); if (r && !String(novoNome || "").trim() && nomeArq) setNovoNome(nomeArq); if (r && r.quantidades && r.quantidades.tipologia) setVarsNovo((v) => ({ ...(v || TP_ORC_PADRAO), tipologia: r.quantidades.tipologia })); }} /></div>

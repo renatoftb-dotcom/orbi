@@ -10,7 +10,7 @@ const raiz = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(raiz, "src", "modules", "teste-projeto.jsx"), "utf8");
 const corte = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); if (i < 0 || j < 0) throw new Error("Marcador não encontrado: " + (i < 0 ? a : b)); return src.slice(i, j); };
 const puro = corte("const TP_AZUL", "let _tpThreePromise") + "\n" + corte("// Geometria de polígonos", "// Editor em tela cheia.");
-const T_ = new Function("useState", "useRef", "useEffect", puro + "\nreturn { tpDesenhoParaObra, tpDesenhoParaObraPavs, tpMesclarProjetoObra, tpSoNova, tpMatrizReforma, tpAssinaturaDesenho, tpMemorialReforma, tpAreaBruta, tpTabelasDesenho, tpAmbientesRepetidos, tpAmbientesValidos, tpContrapisosAmbientes };")(() => [], () => ({}), () => {});
+const T_ = new Function("useState", "useRef", "useEffect", puro + "\nreturn { tpDesenhoParaObra, tpDesenhoParaObraPavs, tpMesclarProjetoObra, tpSoNova, tpMatrizReforma, tpAssinaturaDesenho, tpMemorialReforma, tpAreaBruta, tpTabelasDesenho, tpAmbientesRepetidos, tpAmbientesValidos, tpContrapisosAmbientes, tpDetectarAmbiente, tpPegadaConstruida, tpParedesUnidas };")(() => [], () => ({}), () => {});
 const T = T_;
 
 const testes = []; let falhas = 0; const teste = (n, f) => testes.push([n, f]);
@@ -170,6 +170,25 @@ teste("Contrapiso dos ambientes: cada ambiente leva o seu (3D e quantitativo); o
   const ps = [W(0, 0, 4, 0), W(4, 0, 4, 3), W(4, 3, 0, 3), W(0, 3, 0, 0)];
   assert.strictEqual(T.tpTabelasDesenho(ps, [sala, quarto], null).cpAmbientes.length, 2);
   assert.strictEqual(T.tpDesenhoParaObra(ps, [sala, { ...sala, nome: "Wc" }]).projeto.terreo.areaContrapiso, 12);
+});
+
+teste("Parede que chegou na outra é unida (como no 3D): distância zero e o cômodo fecha (Casa POP)", () => {
+  const sala = (yFim) => [W(0, 0, 4, 0), W(4, 0, 4, 3), W(4, 3, 0, 3), W(0, 3, 0, yFim)];
+  // ponta parada na face da parede de baixo (ou quase): unida no cruzamento dos eixos
+  assert.deepStrictEqual(T.tpParedesUnidas(sala(0.07))[3].b, { x: 0, y: 0 });
+  assert.deepStrictEqual(T.tpParedesUnidas(sala(0.15))[3].b, { x: 0, y: 0 });
+  assert.ok(!T.tpDetectarAmbiente(sala(0.15), { x: 2, y: 1.5 }).aberto);
+  assert.deepStrictEqual(T.tpDetectarAmbiente(sala(0.15), { x: 2, y: 1.5 }).pts, [{ x: 0.07, y: 0.07 }, { x: 3.93, y: 0.07 }, { x: 3.93, y: 2.93 }, { x: 0.07, y: 2.93 }]);
+  // ponta que não chegou na outra parede (fica um vão visível no 3D) continua aberta
+  assert.ok(T.tpDetectarAmbiente(sala(0.3), { x: 2, y: 1.5 }).aberto);
+  assert.ok(T.tpDetectarAmbiente(sala(1.0), { x: 2, y: 1.5 }).aberto);
+  // caso real: parede esquerda parou em -1,80 e a de cima (eixo -1,95) começa na face (0,19)
+  const pop = [W(0.12, 5, 5, 5), W(5, 5, 5, 2), W(5, 2, 1.86, 2), W(1.86, 2, 1.86, -5.09), W(1.86, -5.09, 5, -5.09), W(5, -5.09, 5, 2), W(0.12, 5, 0.12, -1.8), W(1.93, -0.61, 5, -0.61), W(4.93, -1.95, 0.19, -1.95), W(2.86, -0.61, 2.86, -1.87)];
+  const un = T.tpParedesUnidas(pop);
+  assert.deepStrictEqual([un[6].b, un[8].b], [{ x: 0.12, y: -1.95 }, { x: 0.12, y: -1.95 }]); // as duas no mesmo canto
+  const r = T.tpDetectarAmbiente(pop, { x: 1, y: 0 }, [{ a: { x: 1.79, y: 2.07 }, b: { x: 0.19, y: 2.075 } }]);
+  assert.deepStrictEqual(r.pts, [{ x: 0.19, y: -1.88 }, { x: 1.79, y: -1.88 }, { x: 1.79, y: 2.07 }, { x: 0.19, y: 2.07 }]);
+  assert.strictEqual(T.tpPegadaConstruida(pop).length, 1);
 });
 
 for (const [n, f] of testes) { try { f(); console.log("  ✓", n); } catch (e) { falhas++; console.log("  ✗", n, "\n    ", e.message); } }
