@@ -1894,7 +1894,7 @@ function Insumos({ data, save }) {
   if (view === "form" && sel) {
     return (
       <div style={{ padding: isMobile ? 16 : "28px 32px", background: INS.fundo, minHeight: "100%", fontFamily: INS_FONT }}>
-        <div style={{ maxWidth: 900, margin: "0 auto" }}>
+        <div style={{ maxWidth: VK_PAGINA_MAX, margin: 0 }}>
           <InsumoForm insumo={sel} insumos={insumos} isMobile={isMobile}
             onSalvar={salvarInsumo}
             onCancelar={() => { setView(sel.codigo ? "detalhe" : "lista"); }} />
@@ -1907,7 +1907,7 @@ function Insumos({ data, save }) {
   if (view === "composicoes") {
     return (
       <div style={{ padding: isMobile ? 16 : "28px 32px", background: INS.fundo, minHeight: "100%", fontFamily: INS_FONT }}>
-        <div style={{ maxWidth: 1100, margin: "0 auto" }}>
+        <div style={{ maxWidth: VK_PAGINA_MAX, margin: 0 }}>
           <ComposicoesEditor data={data} save={save} insumos={insumos} podeEditar={perm.podeAlterarConfig} onVoltar={() => setView("lista")} />
         </div>
       </div>
@@ -1918,7 +1918,7 @@ function Insumos({ data, save }) {
     var atual = insumos.find(x => x.codigo === sel.codigo) || sel;
     return (
       <div style={{ padding: isMobile ? 16 : "28px 32px", background: INS.fundo, minHeight: "100%", fontFamily: INS_FONT }}>
-        <div style={{ maxWidth: 900, margin: "0 auto" }}>
+        <div style={{ maxWidth: VK_PAGINA_MAX, margin: 0 }}>
           <InsumoDetalhe insumo={atual} data={data} isMobile={isMobile}
             onEditar={() => { if (!perm.podeEditar) return; setSel(atual); setView("form"); }}
             onVoltar={() => { setView("lista"); setSel(null); }}
@@ -1932,7 +1932,7 @@ function Insumos({ data, save }) {
   // ── lista ──
   return (
     <div style={{ padding: isMobile ? 16 : "28px 32px", background: INS.fundo, minHeight: "100%", fontFamily: INS_FONT }}>
-      <div style={{ maxWidth: 1100, margin: "0 auto" }}>
+      <div style={{ maxWidth: VK_PAGINA_MAX, margin: 0 }}>
 
         <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 6, flexWrap: "wrap" }}>
           <div style={{ flex: 1, minWidth: 200 }}>

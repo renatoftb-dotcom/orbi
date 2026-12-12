@@ -8870,7 +8870,7 @@ function TesteProjeto({ data, usuario, save }) {
   const caixa = { background: "#fff", borderRadius: 12, padding: 20, width: "100%", maxWidth: 440, maxHeight: "calc(100vh - 32px)", overflowY: "auto", boxSizing: "border-box", boxShadow: "0 10px 30px rgba(0,0,0,0.2)" };
 
   return (
-    <div style={{ maxWidth: 1000, margin: "0 auto", display: "flex", flexDirection: "column", gap: 14 }}>
+    <div style={{ maxWidth: VK_PAGINA_MAX, margin: 0, display: "flex", flexDirection: "column", gap: 14 }}>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", justifyContent: "space-between" }}>
         <div>
           <div style={{ fontSize: 22, fontWeight: 700, color: "#111827" }}>Projetar</div>

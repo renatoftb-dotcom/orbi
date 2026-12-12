@@ -165,7 +165,7 @@ function DashboardMaster({ data, setAba, tentarTrocar }) {
   ];
 
   return (
-    <div style={{ padding: isMobile ? "16px 14px 60px" : "32px 32px 60px", fontFamily:"'Inter', system-ui, -apple-system, sans-serif", maxWidth:1100, margin:"0 auto" }}>
+    <div style={{ padding: isMobile ? "16px 14px 60px" : "32px 32px 60px", fontFamily:"'Inter', system-ui, -apple-system, sans-serif", maxWidth:VK_PAGINA_MAX, margin:0 }}>
       <div style={{ marginBottom: isMobile ? 18 : 28 }}>
         <div style={{ fontSize: isMobile ? 20 : 24, fontWeight:600, color:"#111827", letterSpacing:-0.3 }}>Dashboard</div>
         <div style={{ fontSize:13, color:"#4b5563", marginTop:4 }}>Visão geral da plataforma VICKE</div>
@@ -2367,7 +2367,7 @@ export default function ModuloClientesFornecedores() {
             aoAbrirObra={(id) => { setObraParaAbrir(id || null); setObrasKey(n => n + 1); setAba("obras"); }} />}
           {aba === "orcamento"              && <OrcamentoConfig usuario={usuario} data={data} setUsuario={setUsuario} />}
           {aba === "planoContas" && typeof PlanoDeContasConfig === "function" && (
-            <div data-vk-ui="1" style={{ maxWidth: 980, border: "1px solid rgba(38,36,33,0.14)", borderRadius: 16, padding: 16, background: "#fff", boxSizing: "border-box" }}>
+            <div data-vk-ui="1" style={{ maxWidth: VK_PAGINA_MAX, border: "1px solid rgba(38,36,33,0.14)", borderRadius: 16, padding: 16, background: "#fff", boxSizing: "border-box" }}>
               <PlanoDeContasConfig data={data} save={save} podeEditar={!(usuario && usuario.perfil === "cliente")} /></div>
           )}
           {/* Sub-abas do menu Master — Admin recebe initialTab pra abrir direto na aba certa */}

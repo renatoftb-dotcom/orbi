@@ -1501,7 +1501,7 @@ var S = {
   tabBtnActive: { color:"#60a5fa", borderBottom:"2px solid #3b82f6" },
   tabCount: { background:"#1e293b", color:"#94a3b8", borderRadius: 16, padding:"2px 8px", fontSize:11 },
   content: { padding:"24px 28px", animation:"fadeIn 0.3s ease", flex:1 },
-  moduleWrap: { display:"flex", flexDirection:"column", gap:20, maxWidth:1200, margin:"0 auto", padding:"24px 28px", width:"100%" },
+  moduleWrap: { display:"flex", flexDirection:"column", gap:20, maxWidth:VK_PAGINA_MAX, margin:0, padding:"24px 28px", width:"100%" },
   toolbar: { display:"flex", justifyContent:"space-between", alignItems:"center", gap:16, flexWrap:"wrap" },
   toolbarLeft: { display:"flex", alignItems:"center", gap:12, flex:1 },
   searchWrap: { position:"relative", display:"flex", alignItems:"center" },

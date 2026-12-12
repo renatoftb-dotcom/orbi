@@ -1135,10 +1135,13 @@ function TutorialOverlay({ passos, welcome, onConcluir, onCancelar }) {
 // legibilidade em telas ultrawide. Kanbans não devem usar (precisam
 // de largura máxima).
 // ═══════════════════════════════════════════════════════════════
-function PageContainer({ children, maxWidth = 1200, padding = "24px 28px", style = {} }) {
+// Largura das páginas do sistema: encostadas no menu, à esquerda, até 1600 px
+// (em tela muito larga, a linha não fica comprida demais para ler)
+const VK_PAGINA_MAX = 1600;
+function PageContainer({ children, maxWidth = VK_PAGINA_MAX, padding = "24px 28px", style = {} }) {
   return (
     <div style={{ padding, ...style }}>
-      <div style={{ maxWidth, margin: "0 auto" }}>
+      <div style={{ maxWidth, margin: 0 }}>
         {children}
       </div>
     </div>
@@ -3045,7 +3048,7 @@ function ListaDeSelecao({ itens, aoEscolher, placeholder, vazio, isMobile, topo,
   const nome = nomeDoItem || ["item", "itens"];
   let letraAnterior = "";
   return (
-    <div data-vk-lista-selecao style={{ maxWidth: 960, minWidth: 0 }}>
+    <div data-vk-lista-selecao style={{ maxWidth: VK_PAGINA_MAX, minWidth: 0 }}>
       {/* A moldura é a da pílula: o campo de dentro não ganha a borda, o
           halo nem a altura mínima que a regra geral dos campos dá. */}
       <style>{`
@@ -5786,7 +5789,7 @@ var S = {
   tabBtnActive: { color:"#60a5fa", borderBottom:"2px solid #3b82f6" },
   tabCount: { background:"#1e293b", color:"#94a3b8", borderRadius: 16, padding:"2px 8px", fontSize:11 },
   content: { padding:"24px 28px", animation:"fadeIn 0.3s ease", flex:1 },
-  moduleWrap: { display:"flex", flexDirection:"column", gap:20, maxWidth:1200, margin:"0 auto", padding:"24px 28px", width:"100%" },
+  moduleWrap: { display:"flex", flexDirection:"column", gap:20, maxWidth:VK_PAGINA_MAX, margin:0, padding:"24px 28px", width:"100%" },
   toolbar: { display:"flex", justifyContent:"space-between", alignItems:"center", gap:16, flexWrap:"wrap" },
   toolbarLeft: { display:"flex", alignItems:"center", gap:12, flex:1 },
   searchWrap: { position:"relative", display:"flex", alignItems:"center" },
@@ -11254,7 +11257,7 @@ function Insumos({ data, save }) {
   if (view === "form" && sel) {
     return (
       <div style={{ padding: isMobile ? 16 : "28px 32px", background: INS.fundo, minHeight: "100%", fontFamily: INS_FONT }}>
-        <div style={{ maxWidth: 900, margin: "0 auto" }}>
+        <div style={{ maxWidth: VK_PAGINA_MAX, margin: 0 }}>
           <InsumoForm insumo={sel} insumos={insumos} isMobile={isMobile}
             onSalvar={salvarInsumo}
             onCancelar={() => { setView(sel.codigo ? "detalhe" : "lista"); }} />
@@ -11267,7 +11270,7 @@ function Insumos({ data, save }) {
   if (view === "composicoes") {
     return (
       <div style={{ padding: isMobile ? 16 : "28px 32px", background: INS.fundo, minHeight: "100%", fontFamily: INS_FONT }}>
-        <div style={{ maxWidth: 1100, margin: "0 auto" }}>
+        <div style={{ maxWidth: VK_PAGINA_MAX, margin: 0 }}>
           <ComposicoesEditor data={data} save={save} insumos={insumos} podeEditar={perm.podeAlterarConfig} onVoltar={() => setView("lista")} />
         </div>
       </div>
@@ -11278,7 +11281,7 @@ function Insumos({ data, save }) {
     var atual = insumos.find(x => x.codigo === sel.codigo) || sel;
     return (
       <div style={{ padding: isMobile ? 16 : "28px 32px", background: INS.fundo, minHeight: "100%", fontFamily: INS_FONT }}>
-        <div style={{ maxWidth: 900, margin: "0 auto" }}>
+        <div style={{ maxWidth: VK_PAGINA_MAX, margin: 0 }}>
           <InsumoDetalhe insumo={atual} data={data} isMobile={isMobile}
             onEditar={() => { if (!perm.podeEditar) return; setSel(atual); setView("form"); }}
             onVoltar={() => { setView("lista"); setSel(null); }}
@@ -11292,7 +11295,7 @@ function Insumos({ data, save }) {
   // ── lista ──
   return (
     <div style={{ padding: isMobile ? 16 : "28px 32px", background: INS.fundo, minHeight: "100%", fontFamily: INS_FONT }}>
-      <div style={{ maxWidth: 1100, margin: "0 auto" }}>
+      <div style={{ maxWidth: VK_PAGINA_MAX, margin: 0 }}>
 
         <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 6, flexWrap: "wrap" }}>
           <div style={{ flex: 1, minWidth: 200 }}>
@@ -59084,9 +59087,33 @@ function PeTabelaDados({ linhas }) {
     </table>
   );
 }
-// Memorial de execução: serviço (com o memorial embaixo) e a quantidade
-function PeTabelaMemorial({ linhas, vazio }) {
+// tela larga (computador): o portal usa a largura do site; no celular, uma coluna
+function peUseLargo() {
+  const [w, setW] = useState(typeof window !== "undefined" ? window.innerWidth : 1200);
+  useEffect(() => { const f = () => setW(window.innerWidth); window.addEventListener("resize", f); return () => window.removeEventListener("resize", f); }, []);
+  return w >= 1000;
+}
+// Memorial de execução: serviço (com o memorial embaixo) e a quantidade; na
+// tela larga, o memorial vai numa coluna ao lado
+function PeTabelaMemorial({ linhas, vazio, largo }) {
   if (!linhas || !linhas.length) return <div style={{ fontSize: 12.5, color: "#6b7280" }}>{vazio || "Nada nesta fase."}</div>;
+  const th = { textAlign: "left", padding: "4px 8px 4px 0", fontSize: 11, color: "#6b7280", fontWeight: 600, textTransform: "uppercase", letterSpacing: 0.3 };
+  if (largo) return (
+    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+      <thead><tr style={{ borderBottom: "1px solid #e5e7eb" }}>
+        <th style={{ ...th, width: "34%" }}>Serviço</th><th style={th}>Memorial de execução</th><th style={{ ...th, textAlign: "right", paddingRight: 0, whiteSpace: "nowrap" }}>Quantidade</th>
+      </tr></thead>
+      <tbody>
+        {linhas.map((l, i) => (
+          <tr key={i} data-pe-memorial-linha style={{ borderBottom: "1px dashed #eceef1" }}>
+            <td style={{ padding: "7px 12px 7px 0", verticalAlign: "top", fontWeight: 600, color: "#111827" }}>{l.servico}</td>
+            <td style={{ padding: "7px 12px 7px 0", verticalAlign: "top", fontSize: 12.5, color: "#4b5563", lineHeight: 1.45 }}>{l.memorial}</td>
+            <td style={{ padding: "7px 0", textAlign: "right", fontWeight: 600, color: "#111827", whiteSpace: "nowrap", verticalAlign: "top" }}>{peQtd(l.qtd)} {l.un}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
   return (
     <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
       <thead><tr style={{ borderBottom: "1px solid #e5e7eb" }}>
@@ -59148,7 +59175,7 @@ function PePrevia({ obra, pub, portais, fornecedores, modelo3d, aoFechar, isMobi
   };
   return (
     <div onClick={aoFechar} style={{ position: "fixed", inset: 0, background: "rgba(17,24,39,0.55)", zIndex: 300, display: "flex", alignItems: "flex-start", justifyContent: "center", padding: isMobile ? 0 : "20px 12px", overflowY: "auto" }}>
-      <div onClick={(e) => e.stopPropagation()} data-pe-previa style={{ background: "#f6f7f9", width: "100%", maxWidth: 640, borderRadius: isMobile ? 0 : 16, overflow: "hidden", boxShadow: "0 10px 40px rgba(0,0,0,0.25)" }}>
+      <div onClick={(e) => e.stopPropagation()} data-pe-previa style={{ background: "#f6f7f9", width: "100%", maxWidth: isMobile ? 640 : 1400, borderRadius: isMobile ? 0 : 16, overflow: "hidden", boxShadow: "0 10px 40px rgba(0,0,0,0.25)" }}>
         <div style={{ background: "#111827", color: "#fff", padding: "10px 14px", display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
           <b style={{ fontSize: 13, flex: "1 1 160px" }}>Como o prestador vê</b>
           <select value={fid} onChange={(e) => setFid(e.target.value)} data-pe-previa-prestador
@@ -60004,6 +60031,7 @@ function EmpreiteiroPublico({ token: tokenProp }) {
   const [obraId, setObraId] = useState("");
   const [servicos, setServicos] = useState([]);
   const [servAberto, setServAberto] = useState("");
+  const largoL = peUseLargo();
   const carregar = () => pePublico("GET", encodeURIComponent(token) + (previa ? "?previa=1" : "")).then((d) => { setLista(d); setErro(""); }).catch((e) => setErro(e.message || "Não foi possível abrir o link."));
   useEffect(() => { carregar(); pePublico("GET", encodeURIComponent(token) + "/servicos").then((x) => setServicos(Array.isArray(x) ? x : [])).catch(() => setServicos([])); }, [token]);
   const pagina = { minHeight: "100vh", background: "#f6f7f9", fontFamily: "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif", color: "#1f2937" };
@@ -60020,7 +60048,7 @@ function EmpreiteiroPublico({ token: tokenProp }) {
     </div>
   );
   const faixa = previa ? <div data-pe-faixa-previa style={{ background: "#111827", color: "#fff", fontSize: 12.5, padding: "8px 16px" }}>{PE_PREVIA_AVISO}</div> : null;
-  if (obraId) return <div style={pagina}><div style={caixa}>{faixa}{topo}<EmpreiteiroObraPublica token={token} obraId={obraId} previa={previa} aoVoltar={() => { setObraId(""); carregar(); }} /></div></div>;
+  if (obraId) return <div style={pagina}><div style={{ ...caixa, maxWidth: largoL ? 1400 : 640 }}>{faixa}{topo}<EmpreiteiroObraPublica token={token} obraId={obraId} previa={previa} aoVoltar={() => { setObraId(""); carregar(); }} /></div></div>;
   return (
     <div style={pagina} data-pe-publico>
       <div style={caixa}>
@@ -60089,6 +60117,7 @@ function EmpreiteiroPublico({ token: tokenProp }) {
 
 // dadosPrevia: a prévia montada no escritório (nada vem do servidor)
 function EmpreiteiroObraPublica({ token, obraId, aoVoltar, previa, dadosPrevia, modelo3dPrevia }) {
+  const largo = peUseLargo(), cheia = largo ? { gridColumn: "1 / -1" } : {};
   const [d, setD] = useState(null);
   const [erro, setErro] = useState("");
   const [f, setF] = useState(null);
@@ -60175,9 +60204,9 @@ function EmpreiteiroObraPublica({ token, obraId, aoVoltar, previa, dadosPrevia, 
         <div style={{ fontSize: 12, color: "#4b5563" }}>{[ob.cidade, ob.prazoResposta ? `responder até ${peData(ob.prazoResposta)}` : ""].filter(Boolean).join(" · ")}</div>
         {d.orcamento && <div style={{ marginTop: 6 }}><PeSelo s={fechado ? (d.decisao.escolhido ? "escolhido" : "encerrado") : enviado ? "enviado" : "rascunho"} /></div>}
       </div>
-      <div style={{ padding: "14px 16px", display: "grid", gap: 12 }}>
+      <div style={{ padding: largo ? "18px 24px" : "14px 16px", display: "grid", gap: 12, gridTemplateColumns: largo ? "minmax(0,1fr) minmax(0,1fr)" : "minmax(0,1fr)", alignItems: "start" }}>
         {fechado && (
-          <div data-pe-decisao style={{ ...peS.card, background: d.decisao.escolhido ? "#ecfdf5" : "#f6f7f9", borderColor: d.decisao.escolhido ? "#a7f3d0" : undefined }}>
+          <div data-pe-decisao style={{ ...peS.card, ...cheia, background: d.decisao.escolhido ? "#ecfdf5" : "#f6f7f9", borderColor: d.decisao.escolhido ? "#a7f3d0" : undefined }}>
             {d.decisao.escolhido ? (
               <>
                 <b style={{ color: "#047857" }}>Você foi escolhido para esta obra.</b>
@@ -60193,7 +60222,7 @@ function EmpreiteiroObraPublica({ token, obraId, aoVoltar, previa, dadosPrevia, 
           </div>
         )}
         {(ob.arquivos || []).length > 0 && (
-          <div style={peS.card} data-pe-projeto>
+          <div style={{ ...peS.card, ...cheia }} data-pe-projeto>
             <h2 style={peS.h2}>Projeto</h2>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))", gap: 8 }}>
               {ob.arquivos.filter((a) => a.tipo === "imagem").map((a) => (
@@ -60221,7 +60250,7 @@ function EmpreiteiroObraPublica({ token, obraId, aoVoltar, previa, dadosPrevia, 
             <div style={{ ...peS.nota, marginTop: 6 }}>Os links valem por 15 minutos; se vencer, volte a abrir a obra.</div>
           </div>
         )}
-        <div style={peS.card}>
+        <div style={{ ...peS.card, ...(d.tem3d ? {} : cheia), ...(largo && d.tem3d ? { gridColumn: 2, gridRow: fechado ? 2 : 1 } : {}) }}>
           <h2 style={peS.h2}>Dados da obra</h2>
           <PeTabelaDados linhas={ob.dados} />
           {(ob.inicioPrevisto || ob.pagamentoProposto || ob.prazoResposta) && <>
@@ -60235,22 +60264,22 @@ function EmpreiteiroObraPublica({ token, obraId, aoVoltar, previa, dadosPrevia, 
           {ob.observacao && <div style={{ ...peS.mut, marginTop: 10, whiteSpace: "pre-wrap" }}>{ob.observacao}</div>}
         </div>
         {ob.memorial && <>
-          <div style={peS.card} data-pe-memorial="demolicao">
+          <div style={{ ...peS.card, ...cheia }} data-pe-memorial="demolicao">
             <h2 style={peS.h2}>Demolição</h2>
-            <PeTabelaMemorial linhas={ob.memorial.demolicao} vazio="Nada a demolir." />
+            <PeTabelaMemorial linhas={ob.memorial.demolicao} vazio="Nada a demolir." largo={largo} />
           </div>
-          <div style={peS.card} data-pe-memorial="construcao">
+          <div style={{ ...peS.card, ...cheia }} data-pe-memorial="construcao">
             <h2 style={peS.h2}>Construção nova</h2>
-            <PeTabelaMemorial linhas={ob.memorial.construcao} vazio="Nada a construir." />
+            <PeTabelaMemorial linhas={ob.memorial.construcao} vazio="Nada a construir." largo={largo} />
           </div>
         </>}
 
-        <div style={{ ...peS.card, display: "grid", gap: 8 }}>
+        <div style={{ ...peS.card, ...cheia, display: "grid", gap: 8 }}>
           <h2 style={{ ...peS.h2, margin: 0 }}>Seu orçamento, por etapa</h2>
           <div style={peS.mut}>Em cada etapa, dê o valor total <b>só da mão de obra</b> e o de <b>mão de obra + material</b>. Se fizer só uma modalidade, deixe a outra em branco. Se não faz a etapa, marque <b>Não faço</b>.</div>
           {grupos.map((g) => (
-            <div key={g || "outras"} style={{ display: "grid", gap: 8 }}>
-              {g && <div style={{ ...peS.rot, marginTop: 4 }}>{g}</div>}
+            <div key={g || "outras"} style={{ display: "grid", gap: 8, gridTemplateColumns: largo ? "minmax(0,1fr) minmax(0,1fr)" : "minmax(0,1fr)", alignItems: "start" }}>
+              {g && <div style={{ ...peS.rot, marginTop: 4, gridColumn: "1 / -1" }}>{g}</div>}
               {ob.etapas.filter((e) => (g ? e.grupo === g : !PE_GRUPOS.includes(e.grupo))).map((e) => {
                 const r = etapa(e.id);
                 return (
@@ -60296,9 +60325,9 @@ function EmpreiteiroObraPublica({ token, obraId, aoVoltar, previa, dadosPrevia, 
           </div>
           {contato("Chave PIX", "pix", "Digite a chave PIX")}
         </div>
-        {previa && <div data-pe-aviso-previa style={{ ...peS.card, background: "#111827", color: "#fff", fontSize: 12.5 }}>{PE_PREVIA_AVISO}</div>}
+        {previa && <div data-pe-aviso-previa style={{ ...peS.card, ...cheia, background: "#111827", color: "#fff", fontSize: 12.5 }}>{PE_PREVIA_AVISO}</div>}
         {!fechado && (
-          <div style={{ ...peS.card, display: "grid", gap: 6 }} data-pe-anexo>
+          <div style={{ ...peS.card, ...cheia, display: "grid", gap: 6 }} data-pe-anexo>
             <h2 style={{ ...peS.h2, margin: 0 }}>Seu orçamento em papel ou PDF</h2>
             <div style={peS.mut}>{d.leituraIA ? "Anexe o seu orçamento: o VICKE lê e preenche as etapas para você conferir." : "Se tiver o orçamento em papel ou PDF, anexe aqui para o escritório ver junto."}</div>
             {d.orcamento && d.orcamento.anexo && <div style={peS.nota}>Anexado: {d.orcamento.anexo.nome}{d.orcamento.anexo.enviadoEm ? ` · ${peData(d.orcamento.anexo.enviadoEm)}` : ""}</div>}
@@ -60310,7 +60339,7 @@ function EmpreiteiroObraPublica({ token, obraId, aoVoltar, previa, dadosPrevia, 
             )}
           </div>
         )}
-        {aviso && <div data-pe-aviso style={{ ...peS.card, fontSize: 13 }}>{aviso}</div>}
+        {aviso && <div data-pe-aviso style={{ ...peS.card, ...cheia, fontSize: 13 }}>{aviso}</div>}
       </div>
       <div style={{ position: "sticky", bottom: 0, background: "#fff", borderTop: "1px solid #e5e7eb", padding: "10px 16px", display: "grid", gap: 6 }}>
         <div style={peS.linha}><span style={peS.rot}>Só mão de obra</span><b data-pe-total-mo>{peMoeda(tot.mo)}</b></div>
@@ -62243,7 +62272,7 @@ function Clientes({ data, save, onAbrirOrcamento, abrirClienteDetail, onClienteD
         </div>
 
         {/* Kanban 4 colunas */}
-        <div style={{ display:"grid", gridTemplateColumns:"repeat(2, 1fr)", gap:12, flex:1, overflowY:"auto", maxWidth:960 }}>
+        <div style={{ display:"grid", gridTemplateColumns:"repeat(2, 1fr)", gap:12, flex:1, overflowY:"auto", maxWidth:VK_PAGINA_MAX }}>
           {COLUNAS.map(col => {
             const cards = filtrados.filter(c => colunaDoCliente(c) === col.key);
             const isOver = dragOver === col.key;
@@ -62302,7 +62331,7 @@ function Clientes({ data, save, onAbrirOrcamento, abrirClienteDetail, onClienteD
     });
     return (
       <div data-vk-ui="1" style={{ padding: isMobile ? "16px" : "28px 32px", fontFamily:"'Inter', system-ui, -apple-system, sans-serif" }}>
-        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:14, gap:8, maxWidth:960 }}>
+        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:14, gap:8, maxWidth:VK_PAGINA_MAX }}>
           <div style={{ minWidth:0 }}>
             <div style={{ fontSize:18, fontWeight:700, color:"#111827" }}>Clientes</div>
           </div>
@@ -62350,7 +62379,7 @@ function Clientes({ data, save, onAbrirOrcamento, abrirClienteDetail, onClienteD
             outline:none;
           }
         `}</style>
-        <div style={{ maxWidth:900, margin:"0 auto" }}>
+        <div style={{ maxWidth:VK_PAGINA_MAX, margin:0 }}>
           {/* Header */}
           <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:24, flexWrap:"wrap" }}>
             <button style={{ background:"none", border:"none", color:VKD.inkSoft, cursor:"pointer", fontFamily:"inherit", fontSize:13 }} onClick={()=>{ setView(telaInicial); setAbaCliente("cadastro"); }}>← Voltar</button>
@@ -87989,7 +88018,7 @@ function TemplateEdicao({ data, escritorio, onVoltar, onProsseguir, onPular, mod
 
   // Wrap maior pra caber sidebar + conteúdo. mantém centralização.
   const wrapNovo = {
-    maxWidth: 1080, margin: "0 auto",
+    maxWidth: VK_PAGINA_MAX, margin: 0,
     padding: "32px 24px 60px",
     fontFamily: "'Inter', system-ui, -apple-system, sans-serif",
   };
@@ -100442,13 +100471,13 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
   }
 
   const E = {
-    wrap: { fontFamily:"'Inter', system-ui, -apple-system, sans-serif", background:"#fff", minHeight:"100vh", color:"#111827", maxWidth:1200, margin:"0 auto" },
+    wrap: { fontFamily:"'Inter', system-ui, -apple-system, sans-serif", background:"#fff", minHeight:"100vh", color:"#111827", maxWidth:VK_PAGINA_MAX, margin:0 },
     header: { borderBottom:"1.5px solid rgba(38,36,33,0.14)", padding:"24px 32px", display:"flex", justifyContent:"space-between", alignItems:"center" },
     titulo: { fontSize:18, fontWeight:700, color:"#111827", margin:0 },
     sub: { fontSize:13, color:"#4b5563", marginTop:3 },
     abas: { display:"flex", gap:0, borderBottom:"1.5px solid rgba(38,36,33,0.14)", padding:"0 32px" },
     aba: (ativa) => ({ background:"none", border:"none", borderBottom: ativa ? "2px solid #0474f4" : "2px solid transparent", color: ativa ? "#0474f4" : "#4b5563", padding:"12px 16px", fontSize:13, fontWeight: ativa ? 600 : 400, cursor:"pointer", fontFamily:"inherit", marginBottom:-1 }),
-    body: { padding:"32px", maxWidth:760 },
+    body: { padding:"32px", maxWidth:VK_PAGINA_MAX },
     secao: { marginBottom:32 },
     secTitulo: { fontSize:11, fontWeight:700, color:"#4b5563", textTransform:"uppercase", letterSpacing:1, marginBottom:16 },
     grid2: { display:"grid", gridTemplateColumns:"1fr 1fr", gap:16 },
@@ -101872,7 +101901,7 @@ function Admin({ usuario, data, save, initialTab }) {
   }, [aba]);
 
   const S = {
-    wrap:    { fontFamily:"'Inter', system-ui, -apple-system, sans-serif", background:"#fff", minHeight:"100vh", color:"#111827", maxWidth:1200, margin:"0 auto" },
+    wrap:    { fontFamily:"'Inter', system-ui, -apple-system, sans-serif", background:"#fff", minHeight:"100vh", color:"#111827", maxWidth:VK_PAGINA_MAX, margin:0 },
     header:  { borderBottom:"1.5px solid rgba(38,36,33,0.16)", padding:"24px 32px" },
     titulo:  { fontSize:18, fontWeight:700, color:"#111827", margin:0 },
     sub:     { fontSize:13, color:"#4b5563", marginTop:3 },
@@ -108938,7 +108967,7 @@ function OrcamentoConfig({ usuario, data, setUsuario }) {
   // Estilos — mesma paleta minimalista do escritorio.jsx pra manter
   // consistência visual entre as abas de Configuração.
   const S = {
-    wrap:     { fontFamily:"'Inter', system-ui, -apple-system, sans-serif", background:"#fff", minHeight:"100vh", color:"#262421", maxWidth:1200, margin:"0 auto" },
+    wrap:     { fontFamily:"'Inter', system-ui, -apple-system, sans-serif", background:"#fff", minHeight:"100vh", color:"#262421", maxWidth:VK_PAGINA_MAX, margin:0 },
     header:   { borderBottom:"1.5px solid rgba(38,36,33,0.16)", padding:"24px 32px" },
     titulo:   { fontSize:18, fontWeight:700, color:"#262421", margin:0 },
     sub:      { fontSize:13, color:"#9ca3af", marginTop:3 },
@@ -121654,7 +121683,7 @@ function TesteProjeto({ data, usuario, save }) {
   const caixa = { background: "#fff", borderRadius: 12, padding: 20, width: "100%", maxWidth: 440, maxHeight: "calc(100vh - 32px)", overflowY: "auto", boxSizing: "border-box", boxShadow: "0 10px 30px rgba(0,0,0,0.2)" };
 
   return (
-    <div style={{ maxWidth: 1000, margin: "0 auto", display: "flex", flexDirection: "column", gap: 14 }}>
+    <div style={{ maxWidth: VK_PAGINA_MAX, margin: 0, display: "flex", flexDirection: "column", gap: 14 }}>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", justifyContent: "space-between" }}>
         <div>
           <div style={{ fontSize: 22, fontWeight: 700, color: "#111827" }}>Projetar</div>
@@ -122064,7 +122093,7 @@ function DashboardMaster({ data, setAba, tentarTrocar }) {
   ];
 
   return (
-    <div style={{ padding: isMobile ? "16px 14px 60px" : "32px 32px 60px", fontFamily:"'Inter', system-ui, -apple-system, sans-serif", maxWidth:1100, margin:"0 auto" }}>
+    <div style={{ padding: isMobile ? "16px 14px 60px" : "32px 32px 60px", fontFamily:"'Inter', system-ui, -apple-system, sans-serif", maxWidth:VK_PAGINA_MAX, margin:0 }}>
       <div style={{ marginBottom: isMobile ? 18 : 28 }}>
         <div style={{ fontSize: isMobile ? 20 : 24, fontWeight:600, color:"#111827", letterSpacing:-0.3 }}>Dashboard</div>
         <div style={{ fontSize:13, color:"#4b5563", marginTop:4 }}>Visão geral da plataforma VICKE</div>
@@ -124266,7 +124295,7 @@ export default function ModuloClientesFornecedores() {
             aoAbrirObra={(id) => { setObraParaAbrir(id || null); setObrasKey(n => n + 1); setAba("obras"); }} />}
           {aba === "orcamento"              && <OrcamentoConfig usuario={usuario} data={data} setUsuario={setUsuario} />}
           {aba === "planoContas" && typeof PlanoDeContasConfig === "function" && (
-            <div data-vk-ui="1" style={{ maxWidth: 980, border: "1px solid rgba(38,36,33,0.14)", borderRadius: 16, padding: 16, background: "#fff", boxSizing: "border-box" }}>
+            <div data-vk-ui="1" style={{ maxWidth: VK_PAGINA_MAX, border: "1px solid rgba(38,36,33,0.14)", borderRadius: 16, padding: 16, background: "#fff", boxSizing: "border-box" }}>
               <PlanoDeContasConfig data={data} save={save} podeEditar={!(usuario && usuario.perfil === "cliente")} /></div>
           )}
           {/* Sub-abas do menu Master — Admin recebe initialTab pra abrir direto na aba certa */}

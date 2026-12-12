@@ -140,7 +140,7 @@ function Admin({ usuario, data, save, initialTab }) {
   }, [aba]);
 
   const S = {
-    wrap:    { fontFamily:"'Inter', system-ui, -apple-system, sans-serif", background:"#fff", minHeight:"100vh", color:"#111827", maxWidth:1200, margin:"0 auto" },
+    wrap:    { fontFamily:"'Inter', system-ui, -apple-system, sans-serif", background:"#fff", minHeight:"100vh", color:"#111827", maxWidth:VK_PAGINA_MAX, margin:0 },
     header:  { borderBottom:"1.5px solid rgba(38,36,33,0.16)", padding:"24px 32px" },
     titulo:  { fontSize:18, fontWeight:700, color:"#111827", margin:0 },
     sub:     { fontSize:13, color:"#4b5563", marginTop:3 },

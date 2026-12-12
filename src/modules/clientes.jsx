@@ -864,7 +864,7 @@ function Clientes({ data, save, onAbrirOrcamento, abrirClienteDetail, onClienteD
         </div>
 
         {/* Kanban 4 colunas */}
-        <div style={{ display:"grid", gridTemplateColumns:"repeat(2, 1fr)", gap:12, flex:1, overflowY:"auto", maxWidth:960 }}>
+        <div style={{ display:"grid", gridTemplateColumns:"repeat(2, 1fr)", gap:12, flex:1, overflowY:"auto", maxWidth:VK_PAGINA_MAX }}>
           {COLUNAS.map(col => {
             const cards = filtrados.filter(c => colunaDoCliente(c) === col.key);
             const isOver = dragOver === col.key;
@@ -923,7 +923,7 @@ function Clientes({ data, save, onAbrirOrcamento, abrirClienteDetail, onClienteD
     });
     return (
       <div data-vk-ui="1" style={{ padding: isMobile ? "16px" : "28px 32px", fontFamily:"'Inter', system-ui, -apple-system, sans-serif" }}>
-        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:14, gap:8, maxWidth:960 }}>
+        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:14, gap:8, maxWidth:VK_PAGINA_MAX }}>
           <div style={{ minWidth:0 }}>
             <div style={{ fontSize:18, fontWeight:700, color:"#111827" }}>Clientes</div>
           </div>
@@ -971,7 +971,7 @@ function Clientes({ data, save, onAbrirOrcamento, abrirClienteDetail, onClienteD
             outline:none;
           }
         `}</style>
-        <div style={{ maxWidth:900, margin:"0 auto" }}>
+        <div style={{ maxWidth:VK_PAGINA_MAX, margin:0 }}>
           {/* Header */}
           <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:24, flexWrap:"wrap" }}>
             <button style={{ background:"none", border:"none", color:VKD.inkSoft, cursor:"pointer", fontFamily:"inherit", fontSize:13 }} onClick={()=>{ setView(telaInicial); setAbaCliente("cadastro"); }}>← Voltar</button>

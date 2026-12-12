@@ -388,13 +388,13 @@ function Escritorio({ data, save, onReload, abaInicial, aoTrocarAba, aoAbrirObra
   }
 
   const E = {
-    wrap: { fontFamily:"'Inter', system-ui, -apple-system, sans-serif", background:"#fff", minHeight:"100vh", color:"#111827", maxWidth:1200, margin:"0 auto" },
+    wrap: { fontFamily:"'Inter', system-ui, -apple-system, sans-serif", background:"#fff", minHeight:"100vh", color:"#111827", maxWidth:VK_PAGINA_MAX, margin:0 },
     header: { borderBottom:"1.5px solid rgba(38,36,33,0.14)", padding:"24px 32px", display:"flex", justifyContent:"space-between", alignItems:"center" },
     titulo: { fontSize:18, fontWeight:700, color:"#111827", margin:0 },
     sub: { fontSize:13, color:"#4b5563", marginTop:3 },
     abas: { display:"flex", gap:0, borderBottom:"1.5px solid rgba(38,36,33,0.14)", padding:"0 32px" },
     aba: (ativa) => ({ background:"none", border:"none", borderBottom: ativa ? "2px solid #0474f4" : "2px solid transparent", color: ativa ? "#0474f4" : "#4b5563", padding:"12px 16px", fontSize:13, fontWeight: ativa ? 600 : 400, cursor:"pointer", fontFamily:"inherit", marginBottom:-1 }),
-    body: { padding:"32px", maxWidth:760 },
+    body: { padding:"32px", maxWidth:VK_PAGINA_MAX },
     secao: { marginBottom:32 },
     secTitulo: { fontSize:11, fontWeight:700, color:"#4b5563", textTransform:"uppercase", letterSpacing:1, marginBottom:16 },
     grid2: { display:"grid", gridTemplateColumns:"1fr 1fr", gap:16 },

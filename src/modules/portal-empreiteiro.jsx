@@ -669,9 +669,33 @@ function PeTabelaDados({ linhas }) {
     </table>
   );
 }
-// Memorial de execução: serviço (com o memorial embaixo) e a quantidade
-function PeTabelaMemorial({ linhas, vazio }) {
+// tela larga (computador): o portal usa a largura do site; no celular, uma coluna
+function peUseLargo() {
+  const [w, setW] = useState(typeof window !== "undefined" ? window.innerWidth : 1200);
+  useEffect(() => { const f = () => setW(window.innerWidth); window.addEventListener("resize", f); return () => window.removeEventListener("resize", f); }, []);
+  return w >= 1000;
+}
+// Memorial de execução: serviço (com o memorial embaixo) e a quantidade; na
+// tela larga, o memorial vai numa coluna ao lado
+function PeTabelaMemorial({ linhas, vazio, largo }) {
   if (!linhas || !linhas.length) return <div style={{ fontSize: 12.5, color: "#6b7280" }}>{vazio || "Nada nesta fase."}</div>;
+  const th = { textAlign: "left", padding: "4px 8px 4px 0", fontSize: 11, color: "#6b7280", fontWeight: 600, textTransform: "uppercase", letterSpacing: 0.3 };
+  if (largo) return (
+    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+      <thead><tr style={{ borderBottom: "1px solid #e5e7eb" }}>
+        <th style={{ ...th, width: "34%" }}>Serviço</th><th style={th}>Memorial de execução</th><th style={{ ...th, textAlign: "right", paddingRight: 0, whiteSpace: "nowrap" }}>Quantidade</th>
+      </tr></thead>
+      <tbody>
+        {linhas.map((l, i) => (
+          <tr key={i} data-pe-memorial-linha style={{ borderBottom: "1px dashed #eceef1" }}>
+            <td style={{ padding: "7px 12px 7px 0", verticalAlign: "top", fontWeight: 600, color: "#111827" }}>{l.servico}</td>
+            <td style={{ padding: "7px 12px 7px 0", verticalAlign: "top", fontSize: 12.5, color: "#4b5563", lineHeight: 1.45 }}>{l.memorial}</td>
+            <td style={{ padding: "7px 0", textAlign: "right", fontWeight: 600, color: "#111827", whiteSpace: "nowrap", verticalAlign: "top" }}>{peQtd(l.qtd)} {l.un}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
   return (
     <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
       <thead><tr style={{ borderBottom: "1px solid #e5e7eb" }}>
@@ -733,7 +757,7 @@ function PePrevia({ obra, pub, portais, fornecedores, modelo3d, aoFechar, isMobi
   };
   return (
     <div onClick={aoFechar} style={{ position: "fixed", inset: 0, background: "rgba(17,24,39,0.55)", zIndex: 300, display: "flex", alignItems: "flex-start", justifyContent: "center", padding: isMobile ? 0 : "20px 12px", overflowY: "auto" }}>
-      <div onClick={(e) => e.stopPropagation()} data-pe-previa style={{ background: "#f6f7f9", width: "100%", maxWidth: 640, borderRadius: isMobile ? 0 : 16, overflow: "hidden", boxShadow: "0 10px 40px rgba(0,0,0,0.25)" }}>
+      <div onClick={(e) => e.stopPropagation()} data-pe-previa style={{ background: "#f6f7f9", width: "100%", maxWidth: isMobile ? 640 : 1400, borderRadius: isMobile ? 0 : 16, overflow: "hidden", boxShadow: "0 10px 40px rgba(0,0,0,0.25)" }}>
         <div style={{ background: "#111827", color: "#fff", padding: "10px 14px", display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
           <b style={{ fontSize: 13, flex: "1 1 160px" }}>Como o prestador vê</b>
           <select value={fid} onChange={(e) => setFid(e.target.value)} data-pe-previa-prestador
@@ -1589,6 +1613,7 @@ function EmpreiteiroPublico({ token: tokenProp }) {
   const [obraId, setObraId] = useState("");
   const [servicos, setServicos] = useState([]);
   const [servAberto, setServAberto] = useState("");
+  const largoL = peUseLargo();
   const carregar = () => pePublico("GET", encodeURIComponent(token) + (previa ? "?previa=1" : "")).then((d) => { setLista(d); setErro(""); }).catch((e) => setErro(e.message || "Não foi possível abrir o link."));
   useEffect(() => { carregar(); pePublico("GET", encodeURIComponent(token) + "/servicos").then((x) => setServicos(Array.isArray(x) ? x : [])).catch(() => setServicos([])); }, [token]);
   const pagina = { minHeight: "100vh", background: "#f6f7f9", fontFamily: "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif", color: "#1f2937" };
@@ -1605,7 +1630,7 @@ function EmpreiteiroPublico({ token: tokenProp }) {
     </div>
   );
   const faixa = previa ? <div data-pe-faixa-previa style={{ background: "#111827", color: "#fff", fontSize: 12.5, padding: "8px 16px" }}>{PE_PREVIA_AVISO}</div> : null;
-  if (obraId) return <div style={pagina}><div style={caixa}>{faixa}{topo}<EmpreiteiroObraPublica token={token} obraId={obraId} previa={previa} aoVoltar={() => { setObraId(""); carregar(); }} /></div></div>;
+  if (obraId) return <div style={pagina}><div style={{ ...caixa, maxWidth: largoL ? 1400 : 640 }}>{faixa}{topo}<EmpreiteiroObraPublica token={token} obraId={obraId} previa={previa} aoVoltar={() => { setObraId(""); carregar(); }} /></div></div>;
   return (
     <div style={pagina} data-pe-publico>
       <div style={caixa}>
@@ -1674,6 +1699,7 @@ function EmpreiteiroPublico({ token: tokenProp }) {
 
 // dadosPrevia: a prévia montada no escritório (nada vem do servidor)
 function EmpreiteiroObraPublica({ token, obraId, aoVoltar, previa, dadosPrevia, modelo3dPrevia }) {
+  const largo = peUseLargo(), cheia = largo ? { gridColumn: "1 / -1" } : {};
   const [d, setD] = useState(null);
   const [erro, setErro] = useState("");
   const [f, setF] = useState(null);
@@ -1760,9 +1786,9 @@ function EmpreiteiroObraPublica({ token, obraId, aoVoltar, previa, dadosPrevia, 
         <div style={{ fontSize: 12, color: "#4b5563" }}>{[ob.cidade, ob.prazoResposta ? `responder até ${peData(ob.prazoResposta)}` : ""].filter(Boolean).join(" · ")}</div>
         {d.orcamento && <div style={{ marginTop: 6 }}><PeSelo s={fechado ? (d.decisao.escolhido ? "escolhido" : "encerrado") : enviado ? "enviado" : "rascunho"} /></div>}
       </div>
-      <div style={{ padding: "14px 16px", display: "grid", gap: 12 }}>
+      <div style={{ padding: largo ? "18px 24px" : "14px 16px", display: "grid", gap: 12, gridTemplateColumns: largo ? "minmax(0,1fr) minmax(0,1fr)" : "minmax(0,1fr)", alignItems: "start" }}>
         {fechado && (
-          <div data-pe-decisao style={{ ...peS.card, background: d.decisao.escolhido ? "#ecfdf5" : "#f6f7f9", borderColor: d.decisao.escolhido ? "#a7f3d0" : undefined }}>
+          <div data-pe-decisao style={{ ...peS.card, ...cheia, background: d.decisao.escolhido ? "#ecfdf5" : "#f6f7f9", borderColor: d.decisao.escolhido ? "#a7f3d0" : undefined }}>
             {d.decisao.escolhido ? (
               <>
                 <b style={{ color: "#047857" }}>Você foi escolhido para esta obra.</b>
@@ -1778,7 +1804,7 @@ function EmpreiteiroObraPublica({ token, obraId, aoVoltar, previa, dadosPrevia, 
           </div>
         )}
         {(ob.arquivos || []).length > 0 && (
-          <div style={peS.card} data-pe-projeto>
+          <div style={{ ...peS.card, ...cheia }} data-pe-projeto>
             <h2 style={peS.h2}>Projeto</h2>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))", gap: 8 }}>
               {ob.arquivos.filter((a) => a.tipo === "imagem").map((a) => (
@@ -1806,7 +1832,7 @@ function EmpreiteiroObraPublica({ token, obraId, aoVoltar, previa, dadosPrevia, 
             <div style={{ ...peS.nota, marginTop: 6 }}>Os links valem por 15 minutos; se vencer, volte a abrir a obra.</div>
           </div>
         )}
-        <div style={peS.card}>
+        <div style={{ ...peS.card, ...(d.tem3d ? {} : cheia), ...(largo && d.tem3d ? { gridColumn: 2, gridRow: fechado ? 2 : 1 } : {}) }}>
           <h2 style={peS.h2}>Dados da obra</h2>
           <PeTabelaDados linhas={ob.dados} />
           {(ob.inicioPrevisto || ob.pagamentoProposto || ob.prazoResposta) && <>
@@ -1820,22 +1846,22 @@ function EmpreiteiroObraPublica({ token, obraId, aoVoltar, previa, dadosPrevia, 
           {ob.observacao && <div style={{ ...peS.mut, marginTop: 10, whiteSpace: "pre-wrap" }}>{ob.observacao}</div>}
         </div>
         {ob.memorial && <>
-          <div style={peS.card} data-pe-memorial="demolicao">
+          <div style={{ ...peS.card, ...cheia }} data-pe-memorial="demolicao">
             <h2 style={peS.h2}>Demolição</h2>
-            <PeTabelaMemorial linhas={ob.memorial.demolicao} vazio="Nada a demolir." />
+            <PeTabelaMemorial linhas={ob.memorial.demolicao} vazio="Nada a demolir." largo={largo} />
           </div>
-          <div style={peS.card} data-pe-memorial="construcao">
+          <div style={{ ...peS.card, ...cheia }} data-pe-memorial="construcao">
             <h2 style={peS.h2}>Construção nova</h2>
-            <PeTabelaMemorial linhas={ob.memorial.construcao} vazio="Nada a construir." />
+            <PeTabelaMemorial linhas={ob.memorial.construcao} vazio="Nada a construir." largo={largo} />
           </div>
         </>}
 
-        <div style={{ ...peS.card, display: "grid", gap: 8 }}>
+        <div style={{ ...peS.card, ...cheia, display: "grid", gap: 8 }}>
           <h2 style={{ ...peS.h2, margin: 0 }}>Seu orçamento, por etapa</h2>
           <div style={peS.mut}>Em cada etapa, dê o valor total <b>só da mão de obra</b> e o de <b>mão de obra + material</b>. Se fizer só uma modalidade, deixe a outra em branco. Se não faz a etapa, marque <b>Não faço</b>.</div>
           {grupos.map((g) => (
-            <div key={g || "outras"} style={{ display: "grid", gap: 8 }}>
-              {g && <div style={{ ...peS.rot, marginTop: 4 }}>{g}</div>}
+            <div key={g || "outras"} style={{ display: "grid", gap: 8, gridTemplateColumns: largo ? "minmax(0,1fr) minmax(0,1fr)" : "minmax(0,1fr)", alignItems: "start" }}>
+              {g && <div style={{ ...peS.rot, marginTop: 4, gridColumn: "1 / -1" }}>{g}</div>}
               {ob.etapas.filter((e) => (g ? e.grupo === g : !PE_GRUPOS.includes(e.grupo))).map((e) => {
                 const r = etapa(e.id);
                 return (
@@ -1881,9 +1907,9 @@ function EmpreiteiroObraPublica({ token, obraId, aoVoltar, previa, dadosPrevia, 
           </div>
           {contato("Chave PIX", "pix", "Digite a chave PIX")}
         </div>
-        {previa && <div data-pe-aviso-previa style={{ ...peS.card, background: "#111827", color: "#fff", fontSize: 12.5 }}>{PE_PREVIA_AVISO}</div>}
+        {previa && <div data-pe-aviso-previa style={{ ...peS.card, ...cheia, background: "#111827", color: "#fff", fontSize: 12.5 }}>{PE_PREVIA_AVISO}</div>}
         {!fechado && (
-          <div style={{ ...peS.card, display: "grid", gap: 6 }} data-pe-anexo>
+          <div style={{ ...peS.card, ...cheia, display: "grid", gap: 6 }} data-pe-anexo>
             <h2 style={{ ...peS.h2, margin: 0 }}>Seu orçamento em papel ou PDF</h2>
             <div style={peS.mut}>{d.leituraIA ? "Anexe o seu orçamento: o VICKE lê e preenche as etapas para você conferir." : "Se tiver o orçamento em papel ou PDF, anexe aqui para o escritório ver junto."}</div>
             {d.orcamento && d.orcamento.anexo && <div style={peS.nota}>Anexado: {d.orcamento.anexo.nome}{d.orcamento.anexo.enviadoEm ? ` · ${peData(d.orcamento.anexo.enviadoEm)}` : ""}</div>}
@@ -1895,7 +1921,7 @@ function EmpreiteiroObraPublica({ token, obraId, aoVoltar, previa, dadosPrevia, 
             )}
           </div>
         )}
-        {aviso && <div data-pe-aviso style={{ ...peS.card, fontSize: 13 }}>{aviso}</div>}
+        {aviso && <div data-pe-aviso style={{ ...peS.card, ...cheia, fontSize: 13 }}>{aviso}</div>}
       </div>
       <div style={{ position: "sticky", bottom: 0, background: "#fff", borderTop: "1px solid #e5e7eb", padding: "10px 16px", display: "grid", gap: 6 }}>
         <div style={peS.linha}><span style={peS.rot}>Só mão de obra</span><b data-pe-total-mo>{peMoeda(tot.mo)}</b></div>

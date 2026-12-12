@@ -511,7 +511,7 @@ function TemplateEdicao({ data, escritorio, onVoltar, onProsseguir, onPular, mod
 
   // Wrap maior pra caber sidebar + conteúdo. mantém centralização.
   const wrapNovo = {
-    maxWidth: 1080, margin: "0 auto",
+    maxWidth: VK_PAGINA_MAX, margin: 0,
     padding: "32px 24px 60px",
     fontFamily: "'Inter', system-ui, -apple-system, sans-serif",
   };

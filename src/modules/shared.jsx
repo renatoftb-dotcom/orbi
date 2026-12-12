@@ -1131,10 +1131,13 @@ function TutorialOverlay({ passos, welcome, onConcluir, onCancelar }) {
 // legibilidade em telas ultrawide. Kanbans não devem usar (precisam
 // de largura máxima).
 // ═══════════════════════════════════════════════════════════════
-function PageContainer({ children, maxWidth = 1200, padding = "24px 28px", style = {} }) {
+// Largura das páginas do sistema: encostadas no menu, à esquerda, até 1600 px
+// (em tela muito larga, a linha não fica comprida demais para ler)
+const VK_PAGINA_MAX = 1600;
+function PageContainer({ children, maxWidth = VK_PAGINA_MAX, padding = "24px 28px", style = {} }) {
   return (
     <div style={{ padding, ...style }}>
-      <div style={{ maxWidth, margin: "0 auto" }}>
+      <div style={{ maxWidth, margin: 0 }}>
         {children}
       </div>
     </div>
@@ -3041,7 +3044,7 @@ function ListaDeSelecao({ itens, aoEscolher, placeholder, vazio, isMobile, topo,
   const nome = nomeDoItem || ["item", "itens"];
   let letraAnterior = "";
   return (
-    <div data-vk-lista-selecao style={{ maxWidth: 960, minWidth: 0 }}>
+    <div data-vk-lista-selecao style={{ maxWidth: VK_PAGINA_MAX, minWidth: 0 }}>
       {/* A moldura é a da pílula: o campo de dentro não ganha a borda, o
           halo nem a altura mínima que a regra geral dos campos dá. */}
       <style>{`
