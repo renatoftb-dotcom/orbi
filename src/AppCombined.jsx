@@ -113551,8 +113551,9 @@ function tpEhMuro(w, cobPolys) {
 }
 // coberturaRef: a cobertura que separa casa e muro (na reforma, a do estado
 // final, já que no novo sozinho a parede nova pode estar sob telhado existente)
-function tpDesenhoParaObra(paredes, areas, coberturaRef) {
+function tpDesenhoParaObra(paredes, areas0, coberturaRef) {
   const r2 = (x) => Math.round(x * 100) / 100;
+  const areas = tpAmbientesValidos(areas0); // ambiente repetido (o mesmo cômodo duas vezes) não entra
   // casa = área coberta (laje/telhado); sem cobertura, contrapiso; sem nada, envoltória das paredes
   const cobertos = areas.filter((a) => (a.tipo === "laje" || a.tipo === "telhado") && a.pts && a.pts.length >= 3);
   const cobPolys = coberturaRef && coberturaRef.length ? coberturaRef : cobertos.map((a) => a.pts);
@@ -114855,10 +114856,25 @@ function tpMemorialReforma(pavs) {
   return { demolicao, construcao: lista(con), resumo: { areaExistente: r2(aExist), areaNova: r2(aNova), areaDemolida: r2(aDem) } };
 }
 
+// Ambiente repetido: o contorno dele cai (80% ou mais) dentro de um ambiente
+// que veio antes — é o mesmo cômodo duas vezes (no Revit, um ambiente sem as
+// paredes dele fechadas ocupa o cômodo vizinho). Não conta na área nem no
+// orçamento; a tabela avisa. Devolve o índice do ambiente que ele repete, por i.
+function tpAmbientesRepetidos(areas) {
+  const rep = new Map(), feitos = [];
+  (areas || []).forEach((a, i) => {
+    if (a.tipo !== "ambiente" || a.aberto || !a.pts || a.pts.length < 3) return;
+    const A = tpAreaPoli(a.pts); if (A < 0.01) return;
+    const de = feitos.find((f) => tpAreaDentro(a.pts, [f.pts]) >= 0.8 * A);
+    if (de) rep.set(i, de.i); else feitos.push({ i, pts: a.pts });
+  });
+  return rep;
+}
+function tpAmbientesValidos(areas) { const rep = tpAmbientesRepetidos(areas); return (areas || []).filter((a, i) => !rep.has(i)); }
 // Área bruta: os ambientes mais as paredes que os limitam, pela face de fora,
 // com os vãos de porta e janela. Muro afastado dos cômodos não entra.
 function tpAreaBruta(paredes, areas) {
-  const ambs = (areas || []).filter((a) => a.tipo === "ambiente" && !a.aberto && a.pts && a.pts.length >= 3);
+  const ambs = tpAmbientesValidos(areas).filter((a) => a.tipo === "ambiente" && !a.aberto && a.pts && a.pts.length >= 3);
   if (!ambs.length) return 0;
   const lados = ambs.flatMap((a) => a.pts.map((p, k) => [p, a.pts[(k + 1) % a.pts.length]]));
   const quads = [];
@@ -120665,35 +120681,38 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
             ))}
           </div>
       ))}
-      {areas.some((a) => a.tipo === "ambiente") && dobra("amb", "Ambientes", `${tpFmt(areas.filter((a) => a.tipo === "ambiente" && !a.aberto).reduce((t, a) => t + tpAreaPoli(a.pts), 0))} m²`, (
+      {areas.some((a) => a.tipo === "ambiente") && (() => {
+        // área útil sem o ambiente repetido; paredes = o que as paredes ocupam em planta
+        // em volta dos cômodos; área total = útil + paredes (nunca menor que a útil)
+        const repet = tpAmbientesRepetidos(areas);
+        const validos = areas.map((a, i) => ({ a, i })).filter(({ a, i }) => a.tipo === "ambiente" && !a.aberto && a.pts && a.pts.length >= 3 && !repet.has(i));
+        const util = validos.reduce((s, { a }) => s + tpAreaPoli(a.pts), 0);
+        const parUt = Math.max(0, tpAreaBruta(paredes, areas) - tpUniaoArea(validos.map(({ a }) => a.pts))), totalAmb = util + parUt;
+        return dobra("amb", "Ambientes", `${tpFmt(util)} m²`, (
           <div>
             {areas.map((a, i) => (a.tipo === "ambiente" ? (
-              <button key={i} onClick={() => { trocarFerramenta("selecionar"); setSel(["a" + i]); }} style={{ ...linhaQ, width: "100%", background: "none", border: "none", borderBottom: "1px solid #f0f2f5", cursor: "pointer", fontFamily: "inherit", textAlign: "left" }}>
-                <span>{a.nome || "Ambiente"}</span><span style={numQ}>{a.aberto ? "não fechado" : `${tpFmt(tpAreaPoli(a.pts))} m²`}</span>
+              <button key={i} onClick={() => { trocarFerramenta("selecionar"); setSel(["a" + i]); }} style={{ ...linhaQ, width: "100%", background: "none", border: "none", borderBottom: "1px solid #f0f2f5", cursor: "pointer", fontFamily: "inherit", textAlign: "left", alignItems: "flex-start" }}>
+                <span style={{ minWidth: 0 }}>{a.nome || "Ambiente"}{repet.has(i) && <span data-tp-amb-repetido="1" style={{ display: "block", fontSize: 11.5, color: "#b45309", lineHeight: 1.35 }}>no mesmo lugar de {(areas[repet.get(i)] || {}).nome || "outro ambiente"}: não conta (no Revit, feche as paredes dele)</span>}</span>
+                <span style={{ ...numQ, ...(repet.has(i) ? { color: "#9ca3af", textDecoration: "line-through" } : {}) }}>{a.aberto ? "não fechado" : `${tpFmt(tpAreaPoli(a.pts))} m²`}</span>
               </button>
             ) : null))}
-            <div style={{ ...linhaQ, fontWeight: 600 }}><span>Área útil{pavimentos.length > 1 ? ` (${pavAt.nome})` : ""}</span><span style={numQ}>{tpFmt(areas.filter((a) => a.tipo === "ambiente" && !a.aberto).reduce((t, a) => t + tpAreaPoli(a.pts), 0))} m²</span></div>
-            {(() => {
-              // paredes em planta (com os vãos) e a área total = útil + paredes, pela face de fora
-              const util = areas.filter((a) => a.tipo === "ambiente" && !a.aberto).reduce((t, a) => t + tpAreaPoli(a.pts), 0), total = tpAreaBruta(paredes, areas);
-              return (<>
-                <div data-tp-area-paredes="1" style={linhaQ} title="Área das paredes em planta (espessura × comprimento), com os vãos de porta e janela"><span>Paredes</span><span style={numQ}>{tpFmt(Math.max(0, total - util))} m²</span></div>
-                <div data-tp-area-bruta="1" style={{ ...linhaQ, fontWeight: 600 }} title="Os ambientes mais as paredes que os limitam, pela face de fora"><span>Área total{pavimentos.length > 1 ? ` (${pavAt.nome})` : ""}</span><span style={numQ}>{tpFmt(total)} m²</span></div>
-              </>);
-            })()}
+            <div style={{ ...linhaQ, fontWeight: 600 }}><span>Área útil{pavimentos.length > 1 ? ` (${pavAt.nome})` : ""}</span><span style={numQ}>{tpFmt(util)} m²</span></div>
+            <div data-tp-area-paredes="1" style={linhaQ} title="Área que as paredes em volta dos cômodos ocupam em planta (espessura × comprimento), com os vãos de porta e janela"><span>Paredes</span><span style={numQ}>{tpFmt(parUt)} m²</span></div>
+            <div data-tp-area-bruta="1" style={{ ...linhaQ, fontWeight: 600 }} title="Área útil mais as paredes, pela face de fora"><span>Área total{pavimentos.length > 1 ? ` (${pavAt.nome})` : ""}</span><span style={numQ}>{tpFmt(totalAmb)} m²</span></div>
             {pavimentos.length > 1 && pavsOrd.filter((p) => p.id !== pavAtivo).map((p) => {
               const am = (dadosDe(p.id).areas || []).filter((a) => a.tipo === "ambiente" && a.pts && a.pts.length >= 3);
               if (!am.length) return null;
               return (
                 <div key={p.id} style={{ marginTop: 6 }}>
                   <button onClick={() => irParaPav(p.id)} style={{ ...linhaQ, width: "100%", background: "none", border: "none", padding: "4px 0", cursor: "pointer", color: "#6b7280", fontFamily: "inherit", fontSize: 12 }}>
-                    <span>{p.nome} — {am.length} ambiente{am.length > 1 ? "s" : ""}</span><span style={numQ}>{tpFmt(am.filter((a) => !a.aberto).reduce((t, a) => t + tpAreaPoli(a.pts), 0))} m²</span>
+                    <span>{p.nome} — {am.length} ambiente{am.length > 1 ? "s" : ""}</span><span style={numQ}>{tpFmt(tpAmbientesValidos(am).filter((a) => !a.aberto).reduce((t, a) => t + tpAreaPoli(a.pts), 0))} m²</span>
                   </button>
                 </div>
               );
             })}
           </div>
-      ))}
+        ));
+      })()}
       {(() => {
         // tabelas de todos os elementos, e ao pé de cada uma o que vai para o orçamento da obra
         const cobFinal = vistaEf ? (tpSepararFase(tpJuntarFase({ paredes, areas }, ocultos), "final").areas || []).filter((a) => (a.tipo === "laje" || a.tipo === "telhado") && a.pts && a.pts.length >= 3).map((a) => a.pts) : null;

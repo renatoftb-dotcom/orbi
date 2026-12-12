@@ -10,7 +10,7 @@ const raiz = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(raiz, "src", "modules", "teste-projeto.jsx"), "utf8");
 const corte = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); if (i < 0 || j < 0) throw new Error("Marcador não encontrado: " + (i < 0 ? a : b)); return src.slice(i, j); };
 const puro = corte("const TP_AZUL", "let _tpThreePromise") + "\n" + corte("// Geometria de polígonos", "// Editor em tela cheia.");
-const T_ = new Function("useState", "useRef", "useEffect", puro + "\nreturn { tpDesenhoParaObra, tpDesenhoParaObraPavs, tpMesclarProjetoObra, tpSoNova, tpMatrizReforma, tpAssinaturaDesenho, tpMemorialReforma, tpAreaBruta, tpTabelasDesenho };")(() => [], () => ({}), () => {});
+const T_ = new Function("useState", "useRef", "useEffect", puro + "\nreturn { tpDesenhoParaObra, tpDesenhoParaObraPavs, tpMesclarProjetoObra, tpSoNova, tpMatrizReforma, tpAssinaturaDesenho, tpMemorialReforma, tpAreaBruta, tpTabelasDesenho, tpAmbientesRepetidos, tpAmbientesValidos };")(() => [], () => ({}), () => {});
 const T = T_;
 
 const testes = []; let falhas = 0; const teste = (n, f) => testes.push([n, f]);
@@ -127,6 +127,21 @@ teste("Tabelas do desenho: paredes por espessura, muro, laje e forro, contrapiso
   assert.deepStrictEqual([T.cpInterno.length, T.cpExterno.length, T.cpExterno[0].acab], [1, 1, "Pedra"]);
   assert.strictEqual(T.telhados[0].telha, "Metálica simples");
   assert.strictEqual(T.coberta, 28);
+});
+
+teste("Ambiente repetido (o mesmo cômodo duas vezes, como o Wc Loc. em cima da Locação) não conta na área nem no orçamento", () => {
+  const loc = { tipo: "ambiente", nome: "Locação", pts: ret(0.07, 0.07, 3.93, 2.93) };
+  const wc = { tipo: "ambiente", nome: "Wc Loc.", pts: ret(0.07, 0.07, 3.93, 2.93) };
+  const areas = [{ tipo: "laje", pts: ret(0, 0, 4, 3), cota: 2.8 }, loc, wc];
+  const rep = T.tpAmbientesRepetidos(areas);
+  assert.deepStrictEqual([...rep.entries()], [[2, 1]]);
+  assert.strictEqual(T.tpAmbientesValidos(areas).length, 2);
+  const ps = [W(0, 0, 4, 0), W(4, 0, 4, 3), W(4, 3, 0, 3), W(0, 3, 0, 0)];
+  const util = 3.86 * 2.86, total = T.tpAreaBruta(ps, areas);
+  assert.ok(Math.abs(total - 4.14 * 3.14) < 1e-6 && total > util);
+  // no orçamento: um cômodo só no piso por ambiente
+  const c = T.tpDesenhoParaObra(ps, areas);
+  assert.strictEqual((c.projeto.ambientesDesenho || []).length, 1);
 });
 
 for (const [n, f] of testes) { try { f(); console.log("  ✓", n); } catch (e) { falhas++; console.log("  ✗", n, "\n    ", e.message); } }
