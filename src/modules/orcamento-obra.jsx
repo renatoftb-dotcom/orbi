@@ -1684,6 +1684,14 @@ const AREA_CUMEEIRA_TELHA = {
 const TELHAS_BARRO_CONCRETO = ["Telha Barro Portuguesa", "Telha Barro Americana", "Telha Americana Concreto", "Telha Plana Concreto"];
 const TELHAS_FIBROCIMENTO = ["Telha Fibrocimento 6mm", "Telha Fibrocimento 8mm"];
 const TELHAS_METALICAS = ["Telha Metálica Termoacústica", "Telha Metálica Simples"];
+// Cobertura de vidro (do desenho ou digitada): não leva telha nem madeiramento —
+// entra por m² inclinado, vidro laminado + estrutura metálica instalados.
+// Referência (sem BDI): ~R$ 450/m² somando vidro e estrutura, faixa nacional
+// R$ 200 a 650/m² — Cronoshare, jan/2026. Com insumo cadastrado com o nome
+// do item, vale o do catálogo.
+const COBERTURA_VIDRO = "Cobertura de Vidro";
+const COBERTURA_VIDRO_ITEM = "Cobertura de vidro laminado (vidro + estrutura metálica)";
+const COBERTURA_VIDRO_REF = { preco: 450, ref: "vidro + estrutura, ~R$ 450/m² (faixa R$ 200 a 650/m²) — Cronoshare, jan/2026" };
 
 function calcularTelhado(t) {
   const tipo = t.tipo;
@@ -1791,9 +1799,10 @@ function cobertura(cp, out) {
   const telhasPorTipo = {};
   const cumeeiraPorTipo = {};
 
-  const det = [];
+  const det = [], vidros = [];
   for (const t of cp.coberturas) {
     if (!t || !t.tipo) continue;
+    if (t.tipo === COBERTURA_VIDRO) { vidros.push({ t, m2: numOrZero(t.comprimento) * numOrZero(t.largura) * Math.sqrt(numOrZero(t.inclinacao) ** 2 + 1) }); continue; }
     const r = calcularTelhado(t);
     det.push({ t, r });
     vigasTotal += r.vigas + r.espigao + r.maoFrancesa;
@@ -1859,6 +1868,19 @@ function cobertura(cp, out) {
   ] });
   emitir(out, { ...baseMad, item: "Aço - Pregos 18x27", unidade: "KG", qtd: prego1Total, memoria: memSoma("Pregos 18x27 do madeiramento, proporcionais aos metros de madeira de cada telhado.", (r) => r.prego1, prego1Total, "kg") });
   emitir(out, { ...baseMad, item: "Aço - Pregos 20x42", unidade: "KG", qtd: prego2Total, memoria: memSoma("Pregos 20x42 do madeiramento (peças mais grossas), proporcionais aos metros de madeira de cada telhado.", (r) => r.prego2, prego2Total, "kg") });
+
+  // cobertura de vidro: uma linha por m² inclinado
+  const m2Vidro = Math.round(vidros.reduce((s, v) => s + v.m2, 0) * 100) / 100;
+  if (m2Vidro > 0) {
+    const ins = precoDoInsumo(COBERTURA_VIDRO_ITEM, cp._dataCronograma);
+    const preco = ins.preco != null ? ins.preco : COBERTURA_VIDRO_REF.preco;
+    emitir(out, { ordem: ORD.cobertura, tipo: "Bruto", etapa: "Cobertura", subEtapa: "Cobertura de vidro", item: COBERTURA_VIDRO_ITEM, unidade: "m2", qtd: m2Vidro, preco,
+      confianca: ins.preco != null ? ins.confianca : "referencia", ...(ins.codigo ? { insumoCodigo: ins.codigo } : {}), memoria: [
+        MEM.nota("Cobertura de vidro: não leva telha, manta nem madeiramento. Entra pela área inclinada, com o vidro laminado e a estrutura metálica instalados."),
+        ...vidros.map((v, i) => MEM.dado(`Cobertura de vidro ${i + 1} — ${numMem(v.t.comprimento)} × ${numMem(v.t.largura)} m, inclinação ${numMem(numOrZero(v.t.inclinacao) * 100)}%`, Math.round(v.m2 * 100) / 100, "m²", "comprimento × largura × √(1 + inclinação²)")),
+        MEM.dado("Preço por m²", preco, "R$", ins.preco != null ? "Insumos" : `referência: ${COBERTURA_VIDRO_REF.ref}`),
+      ] });
+  }
 
   const baseCalha = { ordem: ORD.cobertura, tipo: "Bruto", etapa: "Cobertura", subEtapa: "Calha" };
   emitir(out, { ...baseCalha, item: "Telhado - Calha", unidade: "Mts", qtd: perimetroTotal2, memoria: memSoma("Calha: os metros de beiral de cada telhado que recebem calha (nos telhados de barro, a planilha zera o perímetro de rufo e conta só a calha).", (r) => r.perimetro2, perimetroTotal2, "m") });
@@ -3361,6 +3383,68 @@ function esquadrias(cp, out, data) {
 }
 
 // ═══════════════════════════════════════════════════════════════
+// PORTÕES — serralheria em aço (metalon), do desenho do Projetar (código PT
+// do quadro) ou digitados no bloco Portões. Cada portão: m² do vão × preço
+// por m² do modelo (fabricação + instalação), mais o automatizador (kit de
+// motor) quando marcado. Com insumo cadastrado com o nome do item (ex.:
+// "Portão de barras (metalon) - m²"), vale o do catálogo.
+// ═══════════════════════════════════════════════════════════════
+const PORTOES_TIPOS = [
+  { id: "BASCULANTE", nome: "Portão basculante" },
+  { id: "CORRER", nome: "Portão de correr" },
+  { id: "GIRO", nome: "Portão de abrir" },
+];
+const PORTOES_MODELOS = [
+  { id: "barras", nome: "Barras verticais (grade)", insumo: "Portão de barras (metalon) - m²" },
+  { id: "fechado", nome: "Fechado (chapa/lambril)", insumo: "Portão fechado (chapa/lambril) - m²" },
+];
+// Referências pesquisadas (out/2026, sem BDI)
+const PORTOES_REF_M2 = {
+  barras: { preco: 366.92, ref: "portão/grade em metalon (quadro 30×30, barras 20×20), fabricação e instalação, sem pintura — Lar Pontual, SP, out/2026" },
+  fechado: { preco: 651.31, ref: "portão em aço galvanizado chapa 26 tipo lambril com requadro — SINAPI 37563, ref. 10/2026" },
+};
+const PORTOES_REF_MOTOR = {
+  BASCULANTE: { insumo: "Automatizador de portão basculante (kit)", preco: 1200, ref: "kit motor basculante PPA, R$ 1.100 a 1.300 — CupomOnline, out/2026" },
+  CORRER: { insumo: "Automatizador de portão deslizante (kit)", preco: 1150, ref: "kit motor deslizante PPA/Rossi, R$ 900 a 1.400 — CupomOnline, out/2026" },
+  GIRO: { insumo: "Automatizador de portão pivotante (kit)", preco: 1600, ref: "kit motor pivotante PPA, R$ 1.500 a 1.700 — CupomOnline, out/2026" },
+};
+function rotuloPortao(p) {
+  const tp = PORTOES_TIPOS.find((x) => x.id === p.tipo) || PORTOES_TIPOS[0], md = PORTOES_MODELOS.find((x) => x.id === p.modelo) || PORTOES_MODELOS[0];
+  const fmt = (v) => Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const fol = p.tipo === "GIRO" ? ` ${numOrZero(p.folhas) || 1} folha${numOrZero(p.folhas) === 1 ? "" : "s"}` : "";
+  return `${p.codigo ? p.codigo + " · " : ""}${tp.nome}${fol} · ${md.nome.toLowerCase()} · ${fmt(p.largura)} × ${fmt(p.altura)} m${p.motor ? " · automatizado" : ""}`;
+}
+// preço unitário de um portão: { preco, composicao, ... }
+function precoPortao(p, data) {
+  const md = PORTOES_MODELOS.find((x) => x.id === p.modelo) || PORTOES_MODELOS[0], refM2 = PORTOES_REF_M2[md.id];
+  const m2 = Math.round(numOrZero(p.largura) * numOrZero(p.altura) * 100) / 100;
+  const i1 = precoDoInsumo(md.insumo, data), pm2 = i1.preco != null ? i1.preco : refM2.preco;
+  const comp = [{ item: md.insumo, unidade: "m2", qtd: m2, preco: pm2, fonte: i1.preco != null ? "insumo" : "referencia", ...(i1.preco == null ? { ref: refM2.ref } : {}), total: Math.round(m2 * pm2 * 100) / 100 }];
+  if (p.motor) {
+    const rm = PORTOES_REF_MOTOR[p.tipo] || PORTOES_REF_MOTOR.CORRER, i2 = precoDoInsumo(rm.insumo, data), pmo = i2.preco != null ? i2.preco : rm.preco;
+    comp.push({ item: rm.insumo, unidade: "Unidades", qtd: 1, preco: pmo, fonte: i2.preco != null ? "insumo" : "referencia", ...(i2.preco == null ? { ref: rm.ref } : {}), total: pmo });
+  }
+  return { m2, preco: Math.round(comp.reduce((s, c) => s + c.total, 0) * 100) / 100, composicao: comp };
+}
+function portoes(cp, out, data) {
+  for (const p of (Array.isArray(cp.portoes) ? cp.portoes : [])) {
+    if (!(numOrZero(p.qtd) > 0) || !(numOrZero(p.largura) > 0) || !(numOrZero(p.altura) > 0)) continue;
+    const r = precoPortao(p, data), ref = r.composicao.some((c) => c.fonte === "referencia");
+    emitir(out, {
+      ordem: ORD.esquadrias, item: rotuloPortao(p), tipo: "Acabamento", etapa: "Esquadrias", subEtapa: "Portões",
+      unidade: "Unidades", qtd: numOrZero(p.qtd), preco: r.preco, composicao: r.composicao, confianca: ref ? "referencia" : "modulo",
+      memoria: [
+        MEM.nota(`Portão de aço sob medida${p.codigo ? ` (${p.codigo} do quadro do desenho)` : ""}: m² do vão × preço por m² do modelo (fabricação e instalação)${p.motor ? ", mais o kit do automatizador" : ""}. Pintura, fechadura especial e a instalação elétrica do motor não estão no preço por m².`),
+        MEM.dado("Medidas do vão", `${numMem(p.largura)} × ${numMem(p.altura)} m`, "", p.codigo ? "desenho do Projetar" : "bloco Portões"),
+        ...r.composicao.map((c) => MEM.dado(c.item, c.total, "R$", `${numMem(c.qtd)} ${c.unidade === "m2" ? "m²" : "un"} × R$ ${numMem(c.preco)} — ${c.fonte === "insumo" ? "Insumos" : `referência: ${c.ref}`}`)),
+        MEM.conta("Preço de cada portão", r.composicao.map((c) => c.unidade === "m2" ? "portão (m²)" : "motor").join(" + "), r.composicao.map((c) => [c.unidade === "m2" ? "portão" : "motor", c.total]), r.preco, "R$"),
+        MEM.dado("Quantidade no orçamento", numOrZero(p.qtd), "unidades", p.codigo ? "desenho do Projetar" : "bloco Portões"),
+      ],
+    });
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
 // PISOS E REVESTIMENTOS — módulo novo (não existia no VBA)
 // ═══════════════════════════════════════════════════════════════
 // O NOVO MODELO ORÇAMENTO.xlsm tinha só os campos de entrada (GERAL!B49:B55:
@@ -4641,6 +4725,17 @@ function normalizarProjeto(projeto) {
     })),
     // preço de venda da serralheria (perda, fabricação, instalação, impostos, despesas, lucro)
     esquadriasPreco: precoVendaEsquadriaParams(p.esquadriasPreco),
+    // cp.portoes — portões de aço (bloco Portões / desenho do Projetar), usado por portoes()
+    portoes: (Array.isArray(p.portoes) ? p.portoes : []).slice(0, 40).map((x) => ({
+      codigo: (x && x.codigo) || "",
+      tipo: PORTOES_TIPOS.some((t) => t.id === (x && x.tipo)) ? x.tipo : "CORRER",
+      modelo: PORTOES_MODELOS.some((m) => m.id === (x && x.modelo)) ? x.modelo : "barras",
+      folhas: numOrZero(x && x.folhas) || 1,
+      qtd: numOrZero(x && x.qtd),
+      largura: numOrZero(x && x.largura),
+      altura: numOrZero(x && x.altura),
+      motor: !!(x && x.motor),
+    })),
 
     // cp.portasDesenho — portas internas contadas no desenho do Projetar
     // ({ interna, banheiro }); ausente = conta pelos cômodos (kit de porta)
@@ -4707,7 +4802,7 @@ function normalizarProjeto(projeto) {
   // projeto normalizado sem rodar cobertura(), e com 0 o Carpinteiro sumia
   // da tabela embora o orçamento o cobrasse. cobertura() regrava o mesmo valor.
   cpNorm.areaCoberturaTotal = cpNorm.coberturas
-    .filter((t) => t && t.tipo)
+    .filter((t) => t && t.tipo && t.tipo !== COBERTURA_VIDRO)
     .reduce((soma, t) => soma + calcularTelhado(t).areaInclinada, 0);
   return cpNorm;
 }
@@ -5415,6 +5510,7 @@ function gerarOrcamentoObra(projeto, data) {
   // linhas fixas — compactador, sarrafos — em obra sem piscina).
   if (cp.temPiscina) piscina(cp, out);
   esquadrias(cp, out, data);
+  portoes(cp, out, data);
   pisosRevestimentos(cp, out, data);
   forros(cp, out);
   instalacoesPorAmbiente(cp, out, data);
@@ -5511,7 +5607,7 @@ function rotuloConfianca(i) {
 // expõe ainda. Documentado aqui e no relatório final, não escondido.
 // ═══════════════════════════════════════════════════════════════
 
-const TIPOS_TELHA_UI = Object.keys(AREA_TELHA);
+const TIPOS_TELHA_UI = [...Object.keys(AREA_TELHA), COBERTURA_VIDRO];
 
 function setEmCaminho(obj, caminho, valor) {
   const partes = caminho.split(".");
@@ -5599,6 +5695,7 @@ function projetoVazio() {
     existente: {},   // reforma: o que se mexe no que já está construído
     cobertura: [],
     esquadrias: [],
+    portoes: [],
     pisos: {},
     // cômodos vêm do projeto (ambientes desenhados no Projetar); nenhum de
     // fábrica — antes nasciam Cozinha e Lavanderia e entravam até em reforma
@@ -6438,6 +6535,17 @@ function OrcamentoObraView({ obra, obras, data, save, onObraAtualizada, isMobile
   function removeEsquadria(idx) {
     set("esquadrias", esquadriasLista.filter((_, i) => i !== idx));
   }
+  const portoesLista = projetoDraft.portoes || [];
+  function addPortao() {
+    if (portoesLista.length >= 40) return;
+    set("portoes", [...portoesLista, { tipo: "CORRER", modelo: "barras", folhas: 1, qtd: 1, largura: "", altura: "", motor: false }]);
+  }
+  function updatePortao(idx, campo, valor) {
+    set("portoes", portoesLista.map((p, i) => (i === idx ? { ...p, [campo]: valor, ...(campo === "tipo" && valor !== "GIRO" ? { folhas: 1 } : {}) } : p)));
+  }
+  function removePortao(idx) {
+    set("portoes", portoesLista.filter((_, i) => i !== idx));
+  }
 
   // ── Itens do projeto de engenharia ──
   const itensProjetoLista = projetoDraft.itensProjeto || [];
@@ -6804,6 +6912,39 @@ function OrcamentoObraView({ obra, obras, data, save, onObraAtualizada, isMobile
             })()}
             <div style={{ fontSize: 11, color: "#6b7280" }}>
               Calcula o alumínio por perfil (código Alcoa e kg), o vidro 8mm (descontos de corte por tipo) e os acessórios (roldanas, fechos, dobradiças, braços, borrachas, conexões, chumbadores e parafusos), segundo a lista de perfis da linha. No orçamento aparece uma linha por esquadria com o preço de venda da serralheria; a memória de cálculo abre material, perda, fabricação, instalação, impostos, despesas e lucro. Correr e persiana: aba ESQUADRIAS da planilha; giro, maxim-ar e fixo: desenhos de montagem do catálogo Alcoa Gold. Para usar seus preços, cadastre o alumínio, o vidro e os acessórios em Insumos com o código Alcoa como alias.
+            </div>
+          </div>
+        </BlocoColapsavel>
+
+        <BlocoColapsavel titulo="Portões" subtitulo={`${portoesLista.length} portão${portoesLista.length !== 1 ? "es" : ""} · aço por m² + motor`} aberto={!!blocosAbertos.portoes} onToggle={() => toggleBloco("portoes")}>
+          <div data-vk-portoes style={{ gridColumn: "1 / -1", display: "flex", flexDirection: "column", gap: 12 }}>
+            {portoesLista.map((p, idx) => {
+              const r = precoPortao({ ...p, tipo: p.tipo || "CORRER", modelo: p.modelo || "barras" }, data);
+              return (
+                <div key={idx} style={{ padding: 10, background: "#fafafa", borderRadius: 8 }}>
+                  <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : (p.tipo === "GIRO" ? "2fr 2fr 1fr 1fr 1fr 1fr auto" : "2fr 2fr 1fr 1fr 1fr auto"), gap: 8, alignItems: "end" }}>
+                    <CampoSelect label="Tipo" valor={p.tipo || "CORRER"} onChange={(v) => updatePortao(idx, "tipo", v)} opcoes={PORTOES_TIPOS.map((x) => ({ value: x.id, label: x.nome }))} />
+                    <CampoSelect label="Modelo" valor={p.modelo || "barras"} onChange={(v) => updatePortao(idx, "modelo", v)} opcoes={PORTOES_MODELOS.map((x) => ({ value: x.id, label: x.nome }))} />
+                    {p.tipo === "GIRO" && <CampoSelect label="Folhas" valor={p.folhas || 1} onChange={(v) => updatePortao(idx, "folhas", Number(v))} opcoes={[1, 2]} />}
+                    <CampoNum label="Quantidade" valor={p.qtd} onChange={(v) => updatePortao(idx, "qtd", v)} inteiro />
+                    <CampoNum label="Largura (m)" valor={p.largura} onChange={(v) => updatePortao(idx, "largura", v)} />
+                    <CampoNum label="Altura (m)" valor={p.altura} onChange={(v) => updatePortao(idx, "altura", v)} />
+                    <button type="button" onClick={() => removePortao(idx)} style={{ ...C.btnGhost, color: "#dc2626", height: 36 }}>Remover</button>
+                  </div>
+                  <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12, marginTop: 8, fontSize: 12.5, color: "#374151" }}>
+                    <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+                      <input type="checkbox" checked={!!p.motor} onChange={(e) => updatePortao(idx, "motor", e.target.checked)} /> Automatizado (com motor)
+                    </label>
+                    {r.m2 > 0 && <span data-vk-portao-preco style={{ color: "#6b7280" }}>{numMem(r.m2)} m² · R$ {r.preco.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} cada{p.codigo ? ` · ${p.codigo} do desenho` : ""}</span>}
+                  </div>
+                </div>
+              );
+            })}
+            {portoesLista.length < 40 && (
+              <button type="button" style={{ ...C.btnSec, alignSelf: "flex-start" }} onClick={addPortao}>＋ Adicionar portão</button>
+            )}
+            <div style={{ fontSize: 11, color: "#6b7280" }}>
+              Preço por m² do vão (fabricação e instalação, sem pintura): barras verticais em metalon R$ {numMem(PORTOES_REF_M2.barras.preco)}/m² (Lar Pontual, out/2026); fechado em chapa/lambril R$ {numMem(PORTOES_REF_M2.fechado.preco)}/m² (SINAPI 37563, 10/2026). Motor: kit automatizador basculante R$ {numMem(PORTOES_REF_MOTOR.BASCULANTE.preco)}, deslizante R$ {numMem(PORTOES_REF_MOTOR.CORRER.preco)}, pivotante R$ {numMem(PORTOES_REF_MOTOR.GIRO.preco)}. Com insumo cadastrado com o mesmo nome, vale o preço do catálogo. Os portões desenhados no Projetar (código PT) entram aqui sozinhos.
             </div>
           </div>
         </BlocoColapsavel>

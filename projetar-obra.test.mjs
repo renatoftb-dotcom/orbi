@@ -10,7 +10,7 @@ const raiz = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(raiz, "src", "modules", "teste-projeto.jsx"), "utf8");
 const corte = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); if (i < 0 || j < 0) throw new Error("Marcador não encontrado: " + (i < 0 ? a : b)); return src.slice(i, j); };
 const puro = corte("const TP_AZUL", "let _tpThreePromise") + "\n" + corte("// Geometria de polígonos", "// Editor em tela cheia.");
-const T_ = new Function("useState", "useRef", "useEffect", puro + "\nreturn { tpDesenhoParaObra, tpDesenhoParaObraPavs, tpMesclarProjetoObra, tpSoNova, tpMatrizReforma, tpAssinaturaDesenho, tpMemorialReforma, tpAreaBruta, tpTabelasDesenho, tpAmbientesRepetidos, tpAmbientesValidos, tpContrapisosAmbientes, tpDetectarAmbiente, tpPegadaConstruida, tpParedesUnidas, tpAtualizarCotasLivres, tpAnguloCota, tpMedidaCota };")(() => [], () => ({}), () => {});
+const T_ = new Function("useState", "useRef", "useEffect", puro + "\nreturn { tpDesenhoParaObra, tpDesenhoParaObraPavs, tpMesclarProjetoObra, tpSoNova, tpMatrizReforma, tpAssinaturaDesenho, tpMemorialReforma, tpAreaBruta, tpTabelasDesenho, tpAmbientesRepetidos, tpAmbientesValidos, tpContrapisosAmbientes, tpDetectarAmbiente, tpPegadaConstruida, tpParedesUnidas, tpAtualizarCotasLivres, tpAnguloCota, tpMedidaCota, tpTelhadoGeo, tpQuadroEsquadrias, tpSoPortao };")(() => [], () => ({}), () => {});
 const T = T_;
 
 const testes = []; let falhas = 0; const teste = (n, f) => testes.push([n, f]);
@@ -222,6 +222,27 @@ teste("Cota presa nas paredes: mexeu a parede, a cota vai junto e a medida se re
   // parede oblíqua: a cota pode seguir a direção dela
   const ob = [W(0, 0, 3, 3)], ang = T.tpAnguloCota({ x: 0.5, y: 0.5 }, { x: 2.5, y: 2.5 }, null, ob);
   assert.ok(Math.abs(ang - Math.PI / 4) < 1e-6);
+});
+
+teste("Portões: código PT, vão para Portões do orçamento (com motor e modelo), fora das esquadrias; portão entre pilares não é alvenaria nem muro", () => {
+  const ps = [W(0, 0, 6, 0, { ab: [{ id: "g1", tipo: "portao_correr", x: 3, larg: 3, alt: 2.2, peit: 0, motor: true }, { id: "j1", tipo: "janela_correr", x: 0.9, larg: 1.2, alt: 1.2, peit: 1 }] }),
+    W(6, 0, 6, 4), W(6, 4, 0, 4), W(0, 4, 0, 0),
+    W(10, 0, 13, 0, { t: 0.06, h: 2.2, ab: [{ id: "g2", tipo: "portao_basculante", x: 1.5, larg: 3, alt: 2.2, peit: 0, modelo: "fechado" }] })];
+  const q = T.tpQuadroEsquadrias(ps);
+  assert.deepStrictEqual(q.grupos.filter((g) => g.portao).map((g) => g.codigo), ["PT1", "PT2"]);
+  assert.ok(T.tpSoPortao(ps[4]) && !T.tpSoPortao(ps[0]));
+  const c = T.tpDesenhoParaObra(ps, [{ tipo: "laje", pts: ret(0, 0, 6, 4), cota: 2.8 }]);
+  assert.deepStrictEqual(c.projeto.portoes.map((p) => [p.codigo, p.tipo, p.modelo, p.motor, p.largura]), [["PT1", "CORRER", "barras", true, 3], ["PT2", "BASCULANTE", "fechado", false, 3]]);
+  assert.deepStrictEqual(c.projeto.esquadrias.map((e) => e.familia), ["JANELA_CORRER"]); // portão não entra nas esquadrias de alumínio
+  assert.ok(!(c.projeto.externa || {}).muroDivisa, "a linha só do portão não vira muro de divisa");
+  assert.ok(T.tpTabelasDesenho(ps, [], null).paredes.every((g) => g.t !== 6), "nem parede de 6 cm");
+});
+
+teste("Telhado com beiral por lado (do IFC): o lado que termina na platibanda não sai para fora", () => {
+  const base = { tipo: "telhado", pts: ret(0, 0, 4, 4), cota: 3, beiral: 0.5, telha: "Telha Metálica Simples", lados: [{ inclina: true, pct: 10 }, { inclina: false }, { inclina: false }, { inclina: false }] };
+  assert.ok(Math.abs(T.tpTelhadoGeo(base).areaProjecao - 25) < 1e-9); // 0,5 nos 4 lados
+  const g = T.tpTelhadoGeo({ ...base, lados: base.lados.map((l, k) => (k === 0 ? l : { ...l, beiral: 0 })) });
+  assert.ok(Math.abs(g.areaProjecao - 4 * 4.5) < 1e-9, g.areaProjecao); // só o lado de baixo com beiral
 });
 
 for (const [n, f] of testes) { try { f(); console.log("  ✓", n); } catch (e) { falhas++; console.log("  ✗", n, "\n    ", e.message); } }

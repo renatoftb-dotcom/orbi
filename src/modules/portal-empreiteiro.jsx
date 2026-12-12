@@ -204,6 +204,12 @@ function peDadosDaObra(obra, cliente) {
     const linhasEsq = [...new Set(esq.map((e) => e.linha).filter(Boolean))].map((l) => `linha ${String(l).charAt(0) + String(l).slice(1).toLowerCase()}`);
     add("Esquadrias de alumínio", junta([...[...porFam].map(([k, q]) => `${peQtd(q)} ${q > 1 ? k.toLowerCase().replace(/^(\S*[aeo])\b/, "$1s") : k.toLowerCase()}`), ...linhasEsq]));
   }
+  const pts = (Array.isArray(cp.portoes) ? cp.portoes : []).filter((p) => peNum(p.qtd) > 0 && peNum(p.largura) > 0);
+  if (pts.length) {
+    const nomeT = (id) => ((typeof PORTOES_TIPOS !== "undefined" && (PORTOES_TIPOS.find((x) => x.id === id) || {}).nome) || "Portão").toLowerCase();
+    const f2 = (v) => peNum(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    add("Portões", junta(pts.map((p) => `${peQtd(peNum(p.qtd))} ${nomeT(p.tipo)} ${f2(p.largura)} × ${f2(p.altura)} m${p.modelo === "fechado" ? " fechado" : " de barras"}${p.motor ? " automatizado" : ""}`)));
+  }
   const pd = cp.portasDesenho;
   if (pd && (pd.interna || pd.banheiro)) add("Portas internas", junta([pd.interna ? plural(pd.interna, "porta", "portas") : "", pd.banheiro ? `${pd.banheiro} de banheiro` : ""]));
 

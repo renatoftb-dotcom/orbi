@@ -483,6 +483,7 @@ const TP_TELHAS = [
   { id: "Telha Fibrocimento 8mm", rotulo: "Fibrocimento 8 mm", pct: 15, cor: 0xb9bcb8 },
   { id: "Telha Metálica Termoacústica", rotulo: "Metálica termoacústica", pct: 10, cor: 0x9aa3ad },
   { id: "Telha Metálica Simples", rotulo: "Metálica simples", pct: 10, cor: 0x9aa3ad },
+  { id: "Cobertura de Vidro", rotulo: "Vidro (cobertura de vidro)", pct: 5, cor: 0xa9d6ee, vidro: true },
 ];
 const tpTelha = (id) => TP_TELHAS.find((t) => t.id === id) || TP_TELHAS[0];
 function tpConvexo(pts) {
@@ -515,16 +516,18 @@ function tpTelhadoGeo(t) {
     if ((cen.x - a.x) * nx + (cen.y - a.y) * ny < 0) { nx = -nx; ny = -ny; } // normal para dentro
     const cfg = (t.lados || [])[k] || {};
     const inclina = cfg.inclina !== false;
-    return { a, b, l, nx, ny, inclina, s: inclina ? Math.max(0, Number(cfg.pct != null ? cfg.pct : tpTelha(t.telha).pct)) / 100 : 0 };
+    // beiral do lado: o do lado (vindo do IFC: lado que termina na parede/platibanda não tem) ou o do telhado
+    const bei = cfg.beiral != null ? Math.max(0, Number(cfg.beiral) || 0) : beiral;
+    return { a, b, l, nx, ny, inclina, bei, s: inclina ? Math.max(0, Number(cfg.pct != null ? cfg.pct : tpTelha(t.telha).pct)) / 100 : 0 };
   });
   const convexo = n >= 3 && tpConvexo(pts);
-  // contorno com beiral: cada lado sai "beiral" para fora; vértices = cruzamento dos lados vizinhos
+  // contorno com beiral: cada lado sai o seu beiral para fora; vértices = cruzamento dos lados vizinhos
   let contorno = pts;
-  if (convexo && beiral > 0) {
+  if (convexo && lados.some((L) => L.bei > 0)) {
     contorno = lados.map((L, k) => {
       const P = lados[(k - 1 + n) % n];
-      const p1 = { x: P.a.x - P.nx * beiral, y: P.a.y - P.ny * beiral }, d1 = { x: P.b.x - P.a.x, y: P.b.y - P.a.y };
-      const p2 = { x: L.a.x - L.nx * beiral, y: L.a.y - L.ny * beiral }, d2 = { x: L.b.x - L.a.x, y: L.b.y - L.a.y };
+      const p1 = { x: P.a.x - P.nx * P.bei, y: P.a.y - P.ny * P.bei }, d1 = { x: P.b.x - P.a.x, y: P.b.y - P.a.y };
+      const p2 = { x: L.a.x - L.nx * L.bei, y: L.a.y - L.ny * L.bei }, d2 = { x: L.b.x - L.a.x, y: L.b.y - L.a.y };
       const den = d1.x * d2.y - d1.y * d2.x;
       if (Math.abs(den) < 1e-12) return p2;
       const u = ((p2.x - p1.x) * d2.y - (p2.y - p1.y) * d2.x) / den;
@@ -774,6 +777,7 @@ function tpDesenhoParaObra(paredes, areas0, coberturaRef) {
     const vaos = tpAbsVisiveis(w).reduce((t, o) => t + o.larg * Math.max(0, Math.min(o.alt, (w.h || 0) - (o.peit || 0))), 0);
     const m2 = Math.max(0, L * (w.h || 0) - vaos), nx = -(w.b.y - w.a.y) / L, ny = (w.b.x - w.a.x) / L, d = (w.t || 0) / 2 + 0.15;
     const mx = (w.a.x + w.b.x) / 2, my = (w.a.y + w.b.y) / 2;
+    if (tpSoPortao(w)) continue; // só o portão: entra em Portões, não em paredes/muro
     // muro (fora da cobertura) vai para o bloco Muro de divisa, não para as paredes da casa
     if (tpEhMuro(w, cobPolys)) { muro.n++; muro.L += L; muro.A += L * (w.h || 0); continue; }
     const externa = fora({ x: mx + nx * d, y: my + ny * d }) || fora({ x: mx - nx * d, y: my - ny * d });
@@ -891,13 +895,16 @@ function tpDesenhoParaObra(paredes, areas0, coberturaRef) {
   const temAberturas = paredes.some((w) => (w.ab || []).length);
   const esquadrias = quadro.grupos.filter((g) => g.familia && g.mat !== "madeira")
     .map((g) => ({ familia: g.familia, linha: "GOLD", folhas: g.folhas, qtd: g.qtd, largura: r2(g.larg), altura: r2(g.alt) }));
+  // portões (código PT): bloco Portões do orçamento — m² do vão pelo modelo + motor
+  const portoes = quadro.grupos.filter((g) => g.portao)
+    .map((g) => ({ codigo: g.codigo, tipo: g.portao, modelo: g.modelo || "barras", folhas: g.folhas || 1, qtd: g.qtd, largura: r2(g.larg), altura: r2(g.alt), motor: !!g.motor }));
   const areaAb = tpAreaAberturas(paredes);
   const com = tpComodosDoDesenho(paredes, areas);
   const escadasQ = areas.filter((a) => a.tipo === "escada").map((e) => { const q = tpQuantEscada(e); return { forma: q.forma, degraus: q.degraus, concreto: q.concreto, formaM2: q.formaM2, fundoM2: q.fundo || 0, acoKg: q.aco, revestimento: q.revestimento, corrimao: q.corrimao }; });
   const gabarito = tpGabaritoDaObra(paredes, pegadaCasa);
   const projeto = {
     tipologia: "Térrea",
-    ...(temAberturas ? { esquadrias } : {}),
+    ...(temAberturas ? { esquadrias, portoes } : {}),
     ...(com.temAmbientes ? { ambientes: com.ambientes, comodosCfg: com.comodosCfg } : {}),
     ...(ambientesDesenho.length ? { ambientesDesenho } : {}),
     ...(temAberturas ? { portasDesenho: { interna: portas.interna, banheiro: portas.banheiro, metros: r2(portas.metros), metrosBanheiro: r2(portas.metrosBanheiro) } } : {}),
@@ -929,6 +936,7 @@ function tpDesenhoParaObra(paredes, areas0, coberturaRef) {
     ] : []),
     ...(temAberturas ? [
       ["Esquadrias de alumínio", esquadrias.length ? quadro.grupos.filter((g) => g.familia && g.mat !== "madeira").map((g) => `${g.codigo}: ${g.qtd}× ${g.rot} ${tpFmt(g.larg)} × ${tpFmt(g.alt)}`).join(" · ") : "nenhuma"],
+      ...(portoes.length ? [["Portões", portoes.map((p) => `${p.codigo}: ${p.qtd}× ${tpEsq({ BASCULANTE: "portao_basculante", CORRER: "portao_correr", GIRO: "portao_giro" }[p.tipo]).rotulo} ${tpFmt(p.largura)} × ${tpFmt(p.altura)}${p.motor ? " com motor" : ""}`).join(" · ")]] : []),
       ["Portas internas (madeira)", `${portas.interna + portas.banheiro} — ${portas.interna} interna${portas.interna === 1 ? "" : "s"} + ${portas.banheiro} de banheiro (kit de porta por porta desenhada)`],
       ...(portas.externa ? [["Porta de madeira em parede externa", `${portas.externa} (não entra no kit de porta interna; lance na obra)`]] : []),
       ["Aberturas nas paredes", `${tpFmt(areaAb)} m² (já descontadas do m² de parede)`],
@@ -955,7 +963,7 @@ function tpDesenhoParaObraPavs(lista) {
   const projeto = {
     ...c0,
     tipologia: "Sobrado",
-    ...(todos.projeto.esquadrias ? { esquadrias: todos.projeto.esquadrias } : {}),
+    ...(todos.projeto.esquadrias ? { esquadrias: todos.projeto.esquadrias, portoes: todos.projeto.portoes || [] } : {}),
     ...(todos.projeto.ambientes ? { ambientes: todos.projeto.ambientes, comodosCfg: todos.projeto.comodosCfg } : {}),
     // portas: cada pavimento com as suas paredes e ambientes, depois soma.
     // Achatar os pavimentos fazia a porta do térreo "cair" no banheiro do
@@ -1029,6 +1037,8 @@ function tpMesclarProjetoObra(ant, conv, projetoId, vars) {
     // a linha (Gold/Suprema) escolhida no orçamento fica: a esquadria do desenho
     // com o mesmo tipo, folhas e medidas herda a linha que estava lá
     ...(conv.projeto.esquadrias ? { esquadrias: tpManterLinhaEsquadrias(conv.projeto.esquadrias, ant.esquadrias) } : ((ant.origemDesenho || {}).esquadrias ? { esquadrias: [] } : {})),
+    // portões: o desenho manda (com as aberturas desenhadas); sem aberturas, limpa só o que ele escreveu
+    ...(conv.projeto.portoes ? { portoes: conv.projeto.portoes } : ((ant.origemDesenho || {}).esquadrias ? { portoes: [] } : {})),
     // cômodos: com ambientes desenhados, o desenho manda na quantidade e nas
     // medidas (comprimento, largura, pé-direito); o resto do que foi editado
     // no cômodo (revestimento, bancada) fica
@@ -1111,7 +1121,7 @@ function tpAssinaturaDesenho(pr) {
   const a = pr.arquitetura || {}, t = pr.terreo || {};
   const p1 = pr.pav1 || {};
   return JSON.stringify([pr.tipologia, p1.area, p1.m2Parede15, p1.m2Parede20, p1.m2Parede25, p1.perimetroParedes, p1.areaLoje, a.areaConstruida, a.gabarito || 0, a.m2ParedesInternas, a.m2ParedesExternas, a.m2ParedesTotal,
-    t.area, t.m2Parede15, t.m2Parede20, t.m2Parede25, t.perimetroParedes, t.areaLoje, t.perimetroLoje, t.tipoLoje, pr.cobertura || null, (pr.externa || {}).pavimentacao || 0, (pr.externa || {}).muroDivisa || null, pr.esquadrias || null, pr.ambientes || null, pr.portasDesenho || null,
+    t.area, t.m2Parede15, t.m2Parede20, t.m2Parede25, t.perimetroParedes, t.areaLoje, t.perimetroLoje, t.tipoLoje, pr.cobertura || null, (pr.externa || {}).pavimentacao || 0, (pr.externa || {}).muroDivisa || null, pr.esquadrias || null, pr.portoes || null, pr.ambientes || null, pr.portasDesenho || null,
     pr.ambientes ? Object.keys(pr.ambientes).sort().map((id) => { const c = (pr.comodosCfg || {})[id] || {}; return [id, c.L, c.W, c.peDireito]; }) : null, pr.escadas || null, pr.ambientesDesenho || null,
     (pr.engenharia || {}).colunasTerreo || null, (pr.engenharia || {}).colunasPav1 || null, (((pr.engenharia || {}).fundacao || {}).ferro || {}) || null, (((pr.engenharia || {}).fundacao || {}).concreto || {}) || null, ((pr.engenharia || {}).fundacao || {}).qtdEstacas || 0, ((pr.engenharia || {}).fundacao || {}).profEstacas || 0,
     t.vigaRespaldo || null, t.concretoVigaRespaldo || 0, p1.vigaRespaldo || null, p1.concretoVigaRespaldo || 0,
@@ -1432,12 +1442,19 @@ const TP_ESQ = [
   { id: "janela_correr", rotulo: "Janela de correr", curto: "Janela", cat: "J", familia: "JANELA_CORRER", folhas: 2, larg: 1.20, alt: 1.20, peit: 1.00, mat: "aluminio" },
   { id: "maxim_ar", rotulo: "Janela maxim-ar", curto: "Maxim-ar", cat: "J", familia: "MAXIM_AR", folhas: 1, larg: 0.60, alt: 0.60, peit: 1.50, mat: "aluminio" },
   { id: "fixo", rotulo: "Vidro fixo", curto: "Fixo", cat: "J", familia: "QUADRO_FIXO", folhas: 1, larg: 1.00, alt: 1.00, peit: 1.00, mat: "aluminio" },
+  // portões (cat "G", código PT no quadro): serralheria em aço — vão para Portões do orçamento (m² + motor)
+  { id: "portao_basculante", rotulo: "Portão basculante", curto: "Basculante", cat: "G", familia: null, portao: "BASCULANTE", folhas: 1, larg: 3.00, alt: 2.50, peit: 0, mat: "aco" },
+  { id: "portao_correr", rotulo: "Portão de correr", curto: "Portão correr", cat: "G", familia: null, portao: "CORRER", folhas: 1, larg: 3.00, alt: 2.20, peit: 0, mat: "aco" },
+  { id: "portao_giro", rotulo: "Portão de abrir", curto: "Portão abrir", cat: "G", familia: null, portao: "GIRO", folhas: 2, larg: 3.00, alt: 2.20, peit: 0, mat: "aco" },
   { id: "vao", rotulo: "Vão livre", curto: "Vão", cat: "V", familia: null, folhas: 0, larg: 0.90, alt: 2.10, peit: 0, mat: null },
 ];
+const TP_PORTAO_MODELOS = [{ id: "barras", rotulo: "Barras verticais (grade)" }, { id: "fechado", rotulo: "Fechado (chapa/lambril)" }];
+const tpEhPortao = (tipo) => tpEsq(tipo).cat === "G";
+const tpMatRotulo = (m) => ({ madeira: "madeira", aco: "aço", aluminio: "alumínio" }[m] || m || "");
 const tpEsq = (id) => TP_ESQ.find((t) => t.id === id) || TP_ESQ[0];
 // Folhas: escolhidas nas propriedades (paramétrico, como família do Revit).
 // Porta de giro: 1 ou 2 folhas troca o tipo (porta_giro / porta_giro2).
-const TP_FOLHAS_OPC = { porta_giro: [1, 2], porta_giro2: [1, 2], porta_correr: [2, 3, 4, 6], janela_correr: [2, 3, 4], maxim_ar: [1, 2, 3], fixo: [1, 2, 3] };
+const TP_FOLHAS_OPC = { porta_giro: [1, 2], porta_giro2: [1, 2], porta_correr: [2, 3, 4, 6], janela_correr: [2, 3, 4], maxim_ar: [1, 2, 3], fixo: [1, 2, 3], portao_giro: [1, 2] };
 // Cota de ambiente (padrão de prancha): medida interna de face a face, numa
 // linha paralela à parede de referência, a "desl" metros dela (desl >= 0: a
 // partir da parede de cima/esquerda; < 0: a partir da de baixo/direita).
@@ -1860,6 +1877,9 @@ function tpVizinhos(paredes, i, s0, s1) {
 }
 // Esquadrias que cabem na parede (se a parede encolheu, a que sobrou fica de fora do desenho)
 const tpAbsVisiveis = (w) => { const L = tpLen(w); return (w.ab || []).filter((o) => o.x - o.larg / 2 >= -1e-6 && o.x + o.larg / 2 <= L + 1e-6); };
+// "parede" que é só o portão (portão entre pilares, do IFC ou desenhado): não é
+// alvenaria nem muro — fica fora das paredes, do reboco e do muro de divisa
+const tpSoPortao = (w) => !!(w && (w.soPortao || ((w.ab || []).some((o) => tpEsq(o.tipo).cat === "G") && tpAbsVisiveis(w).reduce((s, o) => s + (o.larg || 0), 0) >= 0.95 * tpLen(w))));
 // Trechos cheios da parede ao longo do eixo (de −t/2 a L+t/2, como o canto quadrado), sem os vãos
 function tpTrechosParede(w) {
   const L = tpLen(w), h = (w.t || 0) / 2;
@@ -1969,12 +1989,13 @@ function tpCotasParede(paredes, i) {
 // J1, V1...), na ordem em que aparecem. É o que vai para a etiqueta da planta.
 function tpQuadroEsquadrias(paredes) {
   const r2 = (x) => Math.round((x || 0) * 100) / 100;
-  const grupos = [], mapa = new Map(), codigoDe = new Map(), cont = { P: 0, J: 0, V: 0 };
+  const grupos = [], mapa = new Map(), codigoDe = new Map(), cont = { P: 0, J: 0, V: 0, G: 0 };
   paredes.forEach((w) => [...tpAbsVisiveis(w)].sort((a, b) => a.x - b.x).forEach((o) => {
-    const t = tpEsq(o.tipo), mat = t.mat ? (o.mat || t.mat) : null;
-    const k = [t.id, mat, r2(o.larg), r2(o.alt), r2(o.peit), tpFolhas(o)].join("|");
+    const t = tpEsq(o.tipo), mat = t.mat ? (o.mat || t.mat) : null, pt = t.cat === "G";
+    const k = [t.id, mat, r2(o.larg), r2(o.alt), r2(o.peit), tpFolhas(o), pt ? o.modelo || "barras" : "", pt && o.motor ? 1 : 0].join("|");
     let g = mapa.get(k);
-    if (!g) { cont[t.cat]++; g = { codigo: t.cat + cont[t.cat], tipo: t.id, rot: t.rotulo, mat, larg: o.larg, alt: o.alt, peit: o.peit || 0, qtd: 0, ids: [], familia: t.familia, folhas: tpFolhas(o) }; mapa.set(k, g); grupos.push(g); }
+    if (!g) { cont[t.cat]++; g = { codigo: (pt ? "PT" : t.cat) + cont[t.cat], tipo: t.id, rot: t.rotulo, mat, larg: o.larg, alt: o.alt, peit: o.peit || 0, qtd: 0, ids: [], familia: t.familia, folhas: tpFolhas(o),
+      ...(pt ? { portao: t.portao, modelo: o.modelo || "barras", motor: !!o.motor } : {}) }; mapa.set(k, g); grupos.push(g); }
     g.qtd++; g.ids.push(o.id); codigoDe.set(o.id, g.codigo);
   }));
   return { grupos, codigoDe };
@@ -2122,7 +2143,7 @@ function tpMemorialReforma(pavs) {
   const area = (P) => { let A = 0; for (let i = 0; i < P.length; i++) { const q = P[i], s = P[(i + 1) % P.length]; A += q.x * s.y - s.x * q.y; } return Math.abs(A) / 2; };
   const dem = new Map(), con = new Map();
   const somar = (mapa, chave, base, qtd, extra) => { const x = mapa.get(chave) || { ...base, qtd: 0, n: 0, L: 0, hS: 0 }; x.qtd += qtd; x.n++; if (extra) { x.L += extra.L || 0; x.hS += (extra.h || 0) * (extra.L || 0); } mapa.set(chave, x); };
-  const esqRot = (o) => { const t = tpEsq(o.tipo); return `${t.rotulo}${(o.mat || t.mat) ? ` de ${(o.mat || t.mat) === "madeira" ? "madeira" : "alumínio"}` : ""} ${f(o.larg)} × ${f(o.alt)} m`; };
+  const esqRot = (o) => { const t = tpEsq(o.tipo); return `${t.rotulo}${(o.mat || t.mat) ? ` de ${tpMatRotulo(o.mat || t.mat)}` : ""}${t.cat === "G" && o.motor ? " automatizado" : ""} ${f(o.larg)} × ${f(o.alt)} m`; };
   let entulho = 0, aExist = 0, aNova = 0, aDem = 0;
   for (const d of pavs || []) {
     for (const w of d.paredes || []) {
@@ -2238,7 +2259,7 @@ function tpTabelasDesenho(paredes, areas, coberturaRef) {
   const an = tpAnaliseAreas(areas, paredes);
   const porT = new Map(), muros = { idx: [], L: 0, A: 0 };
   paredes.forEach((w, i) => {
-    const L = tpLen(w); if (!L) return;
+    const L = tpLen(w); if (!L || tpSoPortao(w)) return;
     const vaos = tpAbsVisiveis(w).reduce((t, o) => t + o.larg * Math.max(0, Math.min(o.alt, (w.h || 0) - (o.peit || 0))), 0), A = Math.max(0, L * (w.h || 0) - vaos);
     if (tpEhMuro(w, cobPolys)) { muros.idx.push(i); muros.L += L; muros.A += L * (w.h || 0); return; }
     const t = Math.round((w.t || 0) * 100), g = porT.get(t) || { t, idx: [], L: 0, A: 0 };
@@ -4227,6 +4248,37 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
           for (let k = 0; k < nF; k++) { const sa = e0 + o.larg * k / nF, sbb = e0 + o.larg * (k + 1) / nF, sm = (sa + sbb) / 2, q = Math.min(0.3, (sbb - sa) * 0.4);
             seg(P(sa, -fora * h), P(sm, -fora * (h + q)), 1, [4 * dpr, 3 * dpr]); seg(P(sm, -fora * (h + q)), P(sbb, -fora * h), 1, [4 * dpr, 3 * dpr]); }
         }
+      } else if (tpEhPortao(o.tipo)) {
+        // portão: folha escura na parede. Basculante: projeção tracejada de
+        // quando sobe; correr: o trecho onde a folha estaciona (tracejado) e a
+        // seta para onde corre; abrir: folhas a 90° com o giro tracejado
+        const escuro = normal ? "#2f2f2f" : cor, tr = [5 * dpr, 4 * dpr];
+        if (o.tipo === "portao_giro") {
+          const nF = Math.max(1, tpFolhas(o)), r = o.larg / nF, n0 = ld * h * 0.2;
+          const fol = nF >= 2 ? [[e0, 1], [e1, -1]] : [[md > 0 ? e0 : e1, md > 0 ? 1 : -1]];
+          for (const [sh, dir] of fol) {
+            ctx.strokeStyle = escuro; seg(P(sh, n0), P(sh, n0 + ld * r), 2);
+            ctx.strokeStyle = fraco; ctx.lineWidth = 1 * dpr; ctx.setLineDash(tr); ctx.beginPath();
+            for (let k = 0; k <= 32; k++) { const an = (k / 32) * Math.PI / 2; const [x, y] = T(P(sh + dir * r * Math.sin(an), n0 + ld * r * Math.cos(an))); k ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+            ctx.stroke(); ctx.setLineDash([]);
+          }
+        } else {
+          const nn = o.tipo === "portao_correr" ? ld * h * 0.35 : 0;
+          ctx.strokeStyle = escuro; seg(P(e0, nn), P(e1, nn), 2.4);
+          // barras verticais: tracinhos ao longo da folha
+          if ((o.modelo || "barras") === "barras") { const nb = Math.max(2, Math.round(o.larg / 0.25)); for (let k = 1; k < nb; k++) { const sk = e0 + o.larg * k / nb; seg(P(sk, nn - h * 0.25), P(sk, nn + h * 0.25), 0.8); } }
+          ctx.strokeStyle = fraco;
+          if (o.tipo === "portao_basculante") {
+            const d = Math.min(1.0, (o.alt || 2.5) * 0.4), nb0 = ld * h, nb1 = ld * (h + d);
+            seg(P(e0, nb0), P(e0, nb1), 1, tr); seg(P(e1, nb0), P(e1, nb1), 1, tr); seg(P(e0, nb1), P(e1, nb1), 1, tr);
+          } else {
+            const dir = md > 0 ? 1 : -1, s0 = dir > 0 ? e1 : e0;
+            seg(P(s0, nn), P(s0 + dir * o.larg, nn), 1.2, tr);
+            const sm = (e0 + e1) / 2, aL = Math.min(0.5, o.larg * 0.2), ah = Math.min(0.12, aL * 0.35), ny0 = nn + ld * (h * 0.6 + 0.08);
+            ctx.strokeStyle = escuro; seg(P(sm - dir * aL / 2, ny0), P(sm + dir * aL / 2, ny0), 1.2);
+            seg(P(sm + dir * aL / 2, ny0), P(sm + dir * (aL / 2 - ah), ny0 + ah * 0.6), 1.2); seg(P(sm + dir * aL / 2, ny0), P(sm + dir * (aL / 2 - ah), ny0 - ah * 0.6), 1.2);
+          }
+        }
       } else { ctx.strokeStyle = fraco; seg(P(e0, -h), P(e1, -h), 1, [5 * dpr, 4 * dpr]); seg(P(e0, h), P(e1, h), 1, [5 * dpr, 4 * dpr]); }
       if (opts.codigo) {
         // lado da etiqueta: porta do lado oposto ao giro; janela/vão do lado
@@ -4795,7 +4847,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       for (const f of g.facetas) for (let k = 1; k + 1 < f.pts.length; k++) pos.push(...V(f.pts[0], g.z(f.pts[0])), ...V(f.pts[k], g.z(f.pts[k])), ...V(f.pts[k + 1], g.z(f.pts[k + 1])));
       if (pos.length) {
         const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); geo.computeVertexNormals();
-        const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: marc ? 0x8dbbff : tpTelha(a.telha).cor, side: THREE.DoubleSide }));
+        const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: marc ? 0x8dbbff : tpTelha(a.telha).cor, side: THREE.DoubleSide, ...(tpTelha(a.telha).vidro && !marc ? { transparent: true, opacity: 0.45 } : {}) }));
         mesh.userData.chave = "a" + i; G.add(mesh);
         const lin = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 1), new THREE.LineBasicMaterial({ color: marc ? 0x0474f4 : 0x5b2a14 })); G.add(lin);
       }
@@ -4891,6 +4943,25 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       for (const o of vis) {
         const t = tpEsq(o.tipo); if (t.cat === "V") continue;
         const z0 = o.peit || 0, z1 = topoDe(o); if (z1 <= z0 + 1e-3) continue;
+        if (t.cat === "G") {
+          // portão de aço (grafite): quadro + barras verticais, ou folha fechada (chapa)
+          const mo = marcadas.has("o" + o.id), matP = new THREE.MeshLambertMaterial({ color: mo ? 0x8dbbff : 0x3a3d42 });
+          const peca = (dx, zc, gx, gy, gz, borda) => {
+            const g = new THREE.BoxGeometry(gx, gy, gz), m = new THREE.Mesh(g, matP);
+            m.position.set(w.a.x + ux * (o.x + dx) - cx, zc, w.a.y + uy * (o.x + dx) - cz); m.rotation.y = rot; m.userData.chave = "o" + o.id; G.add(m);
+            if (borda) contorno(g, m, mo ? 0x0474f4 : 0x111827);
+          };
+          const H = z1 - z0, Lg = Math.max(0.1, o.larg - 0.01), q = 0.05, zm = (z0 + z1) / 2, nF = o.tipo === "portao_giro" ? Math.max(1, tpFolhas(o)) : 1;
+          if ((o.modelo || "barras") === "fechado") {
+            for (let f2 = 0; f2 < nF; f2++) peca(-Lg / 2 + (f2 + 0.5) * Lg / nF, zm, Lg / nF - (nF > 1 ? 0.01 : 0), H, 0.04, true);
+          } else {
+            peca(0, z0 + q / 2, Lg, q, q, true); peca(0, z1 - q / 2, Lg, q, q, true);
+            for (let f2 = 0; f2 <= nF; f2++) peca(-Lg / 2 + q / 2 + (Lg - q) * f2 / nF, zm, q, H, q, true);
+            const nb = Math.max(2, Math.round((Lg - 2 * q) / 0.11));
+            for (let k = 1; k < nb; k++) peca(-Lg / 2 + q + (Lg - 2 * q) * k / nb, zm, 0.022, H - 2 * q, 0.022, false);
+          }
+          continue;
+        }
         const mo = marcadas.has("o" + o.id), madeira = (o.mat || t.mat) === "madeira";
         const gg = new THREE.BoxGeometry(o.larg, z1 - z0, madeira ? 0.04 : 0.02);
         const mt = new THREE.MeshLambertMaterial({ color: mo ? 0x8dbbff : (madeira ? 0xa47148 : 0x9cc9f0), transparent: !madeira && !mo, opacity: !madeira && !mo ? 0.5 : 1 });
@@ -6907,6 +6978,22 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                   </select>
                 </div>
               ) : <TpCampo id="tp-o-area" rotulo="Área do vão (m²)" valor={comum(selO, (x) => x.o.larg * x.o.alt)} somenteLeitura onConfirmar={() => {}} />}
+              {t && t.cat === "G" && (() => {
+                const md0 = selO.map((x) => x.o.modelo || "barras"), mc = md0.every((v) => v === md0[0]) ? md0[0] : null, mo = comum(selO, (x) => (x.o.motor ? 1 : 0));
+                return (<>
+                  <div style={{ gridColumn: "1 / -1" }}>
+                    <label htmlFor="tp-o-modelo" style={{ display: "block", fontSize: 12, color: "#4b5563", marginBottom: 4 }}>Modelo</label>
+                    <select id="tp-o-modelo" value={mc || ""} style={selStyle} onChange={(e) => editarAberturas(ids, (o) => ({ ...o, modelo: e.target.value }))}>
+                      {mc == null && <option value="">vários</option>}
+                      {TP_PORTAO_MODELOS.map((m) => <option key={m.id} value={m.id}>{m.rotulo}</option>)}
+                    </select>
+                  </div>
+                  <label data-tp-portao-motor="1" style={{ gridColumn: "1 / -1", display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "#111827", cursor: "pointer" }}>
+                    <input type="checkbox" checked={mo === 1} onChange={(e) => editarAberturas(ids, (o) => ({ ...o, motor: e.target.checked }))} />
+                    Automatizado (com motor)
+                  </label>
+                </>);
+              })()}
               {um && <TpCampo id="tp-o-da" rotulo="Até a parede (lado A)" min={-0.0001} valor={Math.max(0, dA)} onConfirmar={(v) => editarAberturas(ids, (o) => ({ ...o, x: r3(viz.antes + v + o.larg / 2) }))} />}
               {um && <TpCampo id="tp-o-db" rotulo="Até a parede (lado B)" min={-0.0001} valor={Math.max(0, dB)} onConfirmar={(v) => editarAberturas(ids, (o) => ({ ...o, x: r3(viz.depois - v - o.larg / 2) }))} />}
               {um && (
@@ -6925,6 +7012,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                 {madeiraSel
                   ? "Porta de madeira: no orçamento entra pelos Cômodos da obra (kit de porta)."
                   : t && t.cat === "V" ? "Vão livre: abre a parede, sem esquadria. Entra no desconto de aberturas."
+                  : t && t.cat === "G" ? "Portão de aço: vai para Portões do orçamento de obra (m² do vão pelo modelo, mais o motor se automatizado), pelo código PT do quadro."
                   : "Alumínio: vai para as esquadrias do orçamento de obra (linha Gold), agrupada pelo código do quadro."}
                 {" "}Arraste na planta para mudar de posição ou de parede.
               </div>
@@ -7115,7 +7203,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                   {notaNorma(ES_CARGAS.telhas.fonte)}
                 </>);
               })()}
-              <TpCampo id="tp-t-beiral" rotulo="Beiral (cm)" casas={0} min={-0.0001} valor={Math.round((a.beiral || 0) * 100)} onConfirmar={(v) => editarAreas([ai], (x) => ({ ...x, beiral: v / 100 }))} />
+              <TpCampo id="tp-t-beiral" rotulo="Beiral (cm)" casas={0} min={-0.0001} valor={Math.round((a.beiral || 0) * 100)} onConfirmar={(v) => editarAreas([ai], (x) => ({ ...x, beiral: v / 100, ...(x.lados ? { lados: x.lados.map((l) => { if (!l || l.beiral == null) return l; const { beiral: _b, ...r } = l; return r; }) } : {}) }))} />
+              {(a.lados || []).some((l) => l && l.beiral != null) && <div data-tp-beiral-lados="1" style={{ gridColumn: "1 / -1", fontSize: 11.5, color: "#6b7280", lineHeight: 1.4 }}>Do IFC: beiral por lado ({(a.lados || []).map((l) => tpFmt(((l && l.beiral != null ? l.beiral : a.beiral) || 0) * 100, 0)).join(" · ")} cm); o lado que termina na parede ou platibanda fica sem beiral. Digitar o beiral vale para todos os lados.</div>}
               <div style={{ minWidth: 0 }}>
                 <TpCampo id="tp-a-cota" rotulo="Nível do apoio (m)" min={-0.0001} valor={g.cota} onConfirmar={(v) => editarAreas([ai], (x) => ({ ...x, cota: v, cotaManual: true }))} />
                 {a.cotaManual
@@ -8015,6 +8104,18 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                       if (im) paginas.push({ titulo: `Planta baixa — ${p.nome || (p.nivel ? "Pavimento" : "Térreo")}`, img: im.url, escala: im.escala });
                     }
                     atual.current.irParaPav(antes.pav); await espera(300);
+                    // quadro de esquadrias e portões (tabelas, os mesmos códigos da planta)
+                    { const tabs = [];
+                      for (const p of pavsOrd) {
+                        const ps = (p.id === pavAtivo ? paredes : ((visDe(dadosDe(p.id)) || {}).paredes || []));
+                        const q = tpQuadroEsquadrias(ps), nome = pavsOrd.length > 1 ? ` — ${p.nome || "Pavimento"}` : "";
+                        const esq = q.grupos.filter((g) => !g.portao), pt = q.grupos.filter((g) => g.portao);
+                        if (esq.length) tabs.push({ titulo: "Esquadrias" + nome, cab: ["Código", "Tipo", "Material", "Folhas", "Largura (m)", "Altura (m)", "Peitoril (m)", "Qtd."],
+                          linhas: esq.map((g) => [g.codigo, g.rot, tpMatRotulo(g.mat) || "—", g.folhas || "—", tpFmt(g.larg), tpFmt(g.alt), g.peit ? tpFmt(g.peit) : "—", g.qtd]) });
+                        if (pt.length) tabs.push({ titulo: "Portões" + nome, cab: ["Código", "Tipo", "Modelo", "Folhas", "Largura (m)", "Altura (m)", "Área (m2)", "Motor", "Qtd."],
+                          linhas: pt.map((g) => [g.codigo, g.rot, (TP_PORTAO_MODELOS.find((m) => m.id === g.modelo) || TP_PORTAO_MODELOS[0]).rotulo, g.folhas || 1, tpFmt(g.larg), tpFmt(g.alt), tpFmt(g.larg * g.alt), g.motor ? "sim" : "não", g.qtd]) });
+                      }
+                      if (tabs.length) paginas.push({ titulo: "Quadro de esquadrias e portões", tabelas: tabs, escala: null }); }
                     // cada corte
                     if (cortes.length) {
                       setModo("corte"); await espera(600);
@@ -8078,9 +8179,9 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       )}
       {tabelasAberto && (
         <div style={{ marginTop: 2 }}>
-      {quadro.grupos.length > 0 && dobra("esq", "Esquadrias", `${quadro.grupos.reduce((t, g) => t + g.qtd, 0)} un`, (
+      {quadro.grupos.some((g) => !g.portao) && dobra("esq", "Esquadrias", `${quadro.grupos.filter((g) => !g.portao).reduce((t, g) => t + g.qtd, 0)} un`, (
           <div>
-            {quadro.grupos.map((g) => (
+            {quadro.grupos.filter((g) => !g.portao).map((g) => (
               <button key={g.codigo} onClick={() => { trocarFerramenta("selecionar"); setSel(g.ids.map((id) => "o" + id)); }}
                 style={{ ...linhaQ, width: "100%", background: "none", border: "none", borderBottom: "1px solid #f0f2f5", cursor: "pointer", fontFamily: "inherit", textAlign: "left", alignItems: "flex-start" }}>
                 <span style={{ minWidth: 0 }}>
@@ -8090,6 +8191,23 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                 <span style={numQ}>{g.qtd} un</span>
               </button>
             ))}
+          </div>
+      ))}
+      {quadro.grupos.some((g) => g.portao) && dobra("portoes", "Portões", `${quadro.grupos.filter((g) => g.portao).reduce((t, g) => t + g.qtd, 0)} un`, (
+          <div data-tp-tab="portoes">
+            {quadro.grupos.filter((g) => g.portao).map((g) => (
+              <button key={g.codigo} onClick={() => { trocarFerramenta("selecionar"); setSel(g.ids.map((id) => "o" + id)); }}
+                style={{ ...linhaQ, width: "100%", background: "none", border: "none", borderBottom: "1px solid #f0f2f5", cursor: "pointer", fontFamily: "inherit", textAlign: "left", alignItems: "flex-start" }}>
+                <span style={{ minWidth: 0 }}>
+                  <strong style={{ color: "#111827" }}>{g.codigo}</strong> {g.rot}{g.portao === "GIRO" ? ` ${g.folhas} folha${g.folhas > 1 ? "s" : ""}` : ""}
+                  <span style={{ display: "block", fontSize: 11.5, color: "#6b7280" }}>{tpFmt(g.larg)} × {tpFmt(g.alt)} m · {tpFmt(g.larg * g.alt)} m² · {(TP_PORTAO_MODELOS.find((m) => m.id === g.modelo) || TP_PORTAO_MODELOS[0]).rotulo.toLowerCase()}{g.motor ? " · com motor" : ""}</span>
+                </span>
+                <span style={numQ}>{g.qtd} un</span>
+              </button>
+            ))}
+            <div data-tp-tab-orc="1" style={{ fontSize: 11.5, color: "#1e3a8a", background: "#eff6ff", borderRadius: 6, padding: "5px 7px", margin: "6px 0 2px", lineHeight: 1.4 }}>
+              No orçamento: bloco Portões — {tpFmt(quadro.grupos.filter((g) => g.portao).reduce((s, g) => s + g.qtd * g.larg * g.alt, 0))} m² de portão{quadro.grupos.some((g) => g.portao && g.motor) ? ` e ${quadro.grupos.filter((g) => g.portao && g.motor).reduce((s, g) => s + g.qtd, 0)} motor(es)` : ""}{ehReforma ? " (só os novos da reforma)" : ""}.
+            </div>
           </div>
       ))}
       {areas.some((a) => a.tipo === "ambiente") && (() => {
@@ -8764,6 +8882,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
               {item("Desenhar terreno", "R", () => trocarFerramenta("terreno"))}
               {item("Inserir porta", "D", () => { trocarFerramenta("esquadria"); setTipoEsq("porta_giro"); })}
               {item("Inserir janela", "J", () => { trocarFerramenta("esquadria"); setTipoEsq("janela_correr"); })}
+              {item("Inserir portão", null, () => { trocarFerramenta("esquadria"); setTipoEsq("portao_correr"); })}
               {menuCtx.mundo && item("Inserir ambiente aqui", "A", () => inserirAmbienteEm(menuCtx.mundo))}
               {selA.length === 1 && !selP.length && areas[selA[0]].tipo === "ambiente" && item("Dividir ambiente", null, () => { const ai = selA[0]; setFerramenta("separador"); setInicio(null); setDividir({ ai }); avisar(`Dividir "${areas[ai].nome || "ambiente"}": desenhe a linha de uma parede até a outra.`); })}
               {item("Separador de ambiente", "S", () => trocarFerramenta("separador"))}
@@ -9063,6 +9182,27 @@ function tpPdfDasPranchas(jsPDF, paginas, info) {
       doc.addImage(url, fmt || "PNG", x + (w - iw) / 2, y + (h - ih) / 2, iw, ih, undefined, "FAST");
     };
     if (pg.img) caber(pg.img, area.x, area.y, area.w, area.h, pg.formato);
+    // tabelas (quadro de esquadrias e portões)
+    if (pg.tabelas) {
+      let y = area.y + 6; const largT = Math.min(area.w, 330);
+      for (const tb of pg.tabelas) {
+        const n = tb.cab.length, c0 = 20, c1 = 62, resto = (largT - c0 - c1) / Math.max(1, n - 2), xs = [area.x];
+        for (let k = 0; k < n; k++) xs.push(xs[k] + (k === 0 ? c0 : k === 1 ? c1 : resto));
+        if (y + 16 > area.y + area.h) break;
+        doc.setFontSize(11); doc.setTextColor(17, 24, 39); doc.text(String(tb.titulo), area.x, y); y += 3;
+        doc.setFillColor(243, 244, 246); doc.rect(area.x, y, largT, 7, "F");
+        doc.setFontSize(8.5); doc.setTextColor(55, 65, 81);
+        tb.cab.forEach((c, k) => doc.text(String(c), xs[k] + 1.5, y + 4.8));
+        y += 7;
+        doc.setTextColor(17, 24, 39); doc.setDrawColor(229, 231, 235); doc.setLineWidth(0.2);
+        for (const l of tb.linhas) {
+          if (y + 6.5 > area.y + area.h) break;
+          l.forEach((c, k) => doc.text(String(c), xs[k] + 1.5, y + 4.5, { maxWidth: (xs[k + 1] - xs[k]) - 2 }));
+          y += 6.5; doc.line(area.x, y, area.x + largT, y);
+        }
+        doc.setDrawColor(17, 24, 39); y += 9;
+      }
+    }
     if (pg.imgs) {
       const cw = area.w / 2, ch = area.h / 2;
       pg.imgs.forEach((im, k) => {

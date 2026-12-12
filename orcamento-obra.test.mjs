@@ -2018,5 +2018,22 @@ teste("pingadeira é por telhado: barro não leva, nem desconta do metálico", (
   assert.ok(ping && Math.abs(ping.qtd - 29.6) < 1e-9, ping && ping.qtd);
 });
 
+teste("portões: m² do vão pelo modelo + motor; vidro: m² inclinado sem madeiramento", () => {
+  const p = { tipologia: "Térrea", arquitetura: { areaConstruida: 100 },
+    portoes: [{ codigo: "PT1", tipo: "CORRER", modelo: "barras", qtd: 2, largura: 3, altura: 2, motor: true }, { tipo: "BASCULANTE", modelo: "fechado", qtd: 1, largura: 2.5, altura: 2.2 }],
+    cobertura: [{ tipo: "Cobertura de Vidro", comprimento: 5, largura: 4, aguas: 1, inclinacao: 0.05 }] };
+  const r = modulo.gerarOrcamentoObra(p, {});
+  const pts = r.itens.filter((i) => i.subEtapa === "Portões");
+  assert.strictEqual(pts.length, 2);
+  const c = pts.find((i) => /correr/.test(i.item));
+  assert.strictEqual(c.qtd, 2); assert.ok(Math.abs(c.preco - (6 * 366.92 + 1150)) < 0.01, c.preco); assert.ok(/PT1/.test(c.item) && /automatizado/.test(c.item));
+  const b = pts.find((i) => /basculante/.test(i.item));
+  assert.ok(Math.abs(b.preco - 5.5 * 651.31) < 0.01, b.preco);
+  const v = r.itens.find((i) => i.subEtapa === "Cobertura de vidro");
+  assert.ok(v && Math.abs(v.qtd - Math.round(20 * Math.sqrt(1.0025) * 100) / 100) < 1e-9 && v.preco === 450, JSON.stringify(v));
+  // vidro não gera madeiramento nem telha
+  assert.ok(!r.itens.some((i) => i.etapa === "Cobertura" && i.subEtapa === "Madeiramento" && i.qtd > 0), "madeiramento no vidro");
+});
+
 console.log(`\n${passou} passou, ${falhou} falhou`);
 if (falhou > 0) process.exit(1);

@@ -2,7 +2,7 @@
 import { readFileSync } from "fs";
 import assert from "assert";
 const src = readFileSync(new URL("./src/modules/ifc-import.jsx", import.meta.url), "utf-8");
-const M = new Function(src + "\nreturn { tpLerIfc, ifcLerEntidades, ifcSeparadores, ifcTipoTelha, ifcInclinacao };")();
+const M = new Function(src + "\nreturn { tpLerIfc, ifcLerEntidades, ifcSeparadores, ifcTipoTelha, ifcInclinacao, ifcTipoPortao, ifcModeloPortao };")();
 let ok = 0, falhou = 0;
 const t = (nome, fn) => { try { fn(); ok++; } catch (e) { falhou++; console.log("FALHOU:", nome, "\n ", e.message); } };
 
@@ -150,5 +150,16 @@ t("telha: pelo material do arquivo; sem material, pela inclinação", () => {
   assert.ok(Math.abs(M.ifcInclinacao([[0, 0, 0], [5, 0, 0], [0, 4, 0.8], [5, 4, 0.8], [2, 2, 0.4]]) - 0.2) < 1e-9);
 });
 
+t("portão: tipo e modelo pelo nome; cobertura de vidro", () => {
+  assert.strictEqual(M.ifcTipoPortao("Portão basculante - barras verticais:3,69X2,50", 3.69), "portao_basculante");
+  assert.strictEqual(M.ifcTipoPortao("Portão de correr metalon", 4), "portao_correr");
+  assert.strictEqual(M.ifcTipoPortao("Portão de abrir 2 folhas", 3), "portao_giro");
+  assert.strictEqual(M.ifcTipoPortao("Portão social", 1.0), "portao_giro");       // estreito: de pedestre
+  assert.strictEqual(M.ifcTipoPortao("Portão garagem", 3), "portao_basculante");
+  assert.strictEqual(M.ifcModeloPortao("Portão basculante - barras verticais"), "barras");
+  assert.strictEqual(M.ifcModeloPortao("Portão basculante chapa lambril"), "fechado");
+  assert.strictEqual(M.ifcTipoTelha("Telhado básico:vidro | vidro laminado", 5).telha, "Cobertura de Vidro");
+  assert.strictEqual(M.ifcTipoTelha("telha metálica sanduíche", 8).telha, "Telha Metálica Termoacústica");
+});
 console.log(`${ok} passou, ${falhou} falhou`);
 if (falhou) process.exitCode = 1;
