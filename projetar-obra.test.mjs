@@ -10,7 +10,8 @@ const raiz = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(raiz, "src", "modules", "teste-projeto.jsx"), "utf8");
 const corte = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); if (i < 0 || j < 0) throw new Error("Marcador não encontrado: " + (i < 0 ? a : b)); return src.slice(i, j); };
 const puro = corte("const TP_AZUL", "let _tpThreePromise") + "\n" + corte("// Geometria de polígonos", "// Editor em tela cheia.");
-const T = new Function("useState", "useRef", "useEffect", puro + "\nreturn { tpDesenhoParaObra, tpDesenhoParaObraPavs, tpMesclarProjetoObra, tpSoNova, tpMatrizReforma, tpAssinaturaDesenho, tpMemorialReforma, tpAreaBruta };")(() => [], () => ({}), () => {});
+const T_ = new Function("useState", "useRef", "useEffect", puro + "\nreturn { tpDesenhoParaObra, tpDesenhoParaObraPavs, tpMesclarProjetoObra, tpSoNova, tpMatrizReforma, tpAssinaturaDesenho, tpMemorialReforma, tpAreaBruta, tpTabelasDesenho };")(() => [], () => ({}), () => {});
+const T = T_;
 
 const testes = []; let falhas = 0; const teste = (n, f) => testes.push([n, f]);
 const W = (ax, ay, bx, by, x = {}) => ({ a: { x: ax, y: ay }, b: { x: bx, y: by }, t: 0.14, h: 2.8, ...x });
@@ -23,6 +24,10 @@ teste("Área construída é a área coberta: o lote fechado por muros não vira 
   const c = T.tpDesenhoParaObra([...casa, ...muros], [{ tipo: "laje", pts: ret(0, 0, 6, 4), esp: 0.1, cota: 2.8 }]);
   assert.strictEqual(c.projeto.arquitetura.areaConstruida, 24);
   assert.strictEqual(c.projeto.terreo.area, 24);
+  // os muros do lote (fora da cobertura) vão para o Muro de divisa, não para as paredes da casa
+  assert.deepStrictEqual(c.projeto.externa.muroDivisa, { comprimento: 60, altura: 2.2 });
+  assert.strictEqual(c.projeto.arquitetura.m2ParedesTotal, 56);   // 20 m × 2,8
+  assert.strictEqual(c.projeto.arquitetura.m2ParedesExternas, 56); // a casa tem só paredes de fora
 });
 
 teste("Sem laje nem telhado no desenho: área construída zero, com aviso (nada de pegada das paredes)", () => {
@@ -108,6 +113,20 @@ teste("Tabela de ambientes: área total = ambientes + paredes que os limitam (o 
   const total = T.tpAreaBruta(ps, amb);
   assert.ok(Math.abs(total - 4.14 * 3.14) < 1e-6, total);  // pela face de fora
   assert.strictEqual(T.tpAreaBruta(ps, []), 0);
+});
+
+teste("Tabelas do desenho: paredes por espessura, muro, laje e forro, contrapiso interno e calçada, telhado", () => {
+  const areas = [{ tipo: "laje", pts: ret(0, 0, 6, 4), esp: 0.1, cota: 2.8 },
+    { tipo: "contrapiso", pts: ret(0.07, 0.07, 5.93, 3.93), esp: 0.05, acabamento: "Porcelanato 80x80 cm" },
+    { tipo: "contrapiso", pts: ret(-1, 4.2, 7, 5.2), esp: 0.08, acab: "pedra" },
+    { tipo: "telhado", pts: ret(6, 0, 7, 4), cota: 2.8, cotaManual: true, telha: "Telha Metálica Simples", lados: [{ inclina: true, pct: 10 }, { inclina: false }, { inclina: false }, { inclina: false }] }];
+  const T = T_.tpTabelasDesenho([...casa, W(3, 0, 3, 4, { t: 0.1 }), ...muros], areas);
+  assert.deepStrictEqual(T.paredes.map((g) => [g.t, g.idx.length]), [[10, 1], [14, 4]]);
+  assert.deepStrictEqual([T.muros.idx.length, T.muros.L, T.muros.altura], [4, 60, 2.2]);
+  assert.strictEqual(T.lajes[0].area, 24); assert.strictEqual(T.forro.laje, 24); assert.strictEqual(T.forro.semLaje, 4); // o telhado sem laje
+  assert.deepStrictEqual([T.cpInterno.length, T.cpExterno.length, T.cpExterno[0].acab], [1, 1, "Pedra"]);
+  assert.strictEqual(T.telhados[0].telha, "Metálica simples");
+  assert.strictEqual(T.coberta, 28);
 });
 
 for (const [n, f] of testes) { try { f(); console.log("  ✓", n); } catch (e) { falhas++; console.log("  ✗", n, "\n    ", e.message); } }
