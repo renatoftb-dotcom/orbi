@@ -27928,7 +27928,7 @@ function fundacao(cp, out) {
 // E_CONTRAPISO_INTERNO_TERREO.bas
 // ═══════════════════════════════════════════════════════════════
 function contrapisoInternoTerreo(cp, out) {
-  const area = cp.areaTerreo;
+  const area = cp.areaContrapisoTerreo != null ? cp.areaContrapisoTerreo : cp.areaTerreo;
   const areiaGrossaContrapBruto = area * 0.6 * 0.1 * PERDA;
   const areiaGrossaContrap = teto(areiaGrossaContrapBruto);
   const pedraContrapBruto = area * 0.1 * PERDA;
@@ -27944,7 +27944,7 @@ function contrapisoInternoTerreo(cp, out) {
   const biancoMassiamBruto = area / 60 * PERDA;
   const biancoMassiam = teto(biancoMassiamBruto);
 
-  const memArea = MEM.dado("Área do pavimento térreo", area, "m²", "bloco Pav. Térreo");
+  const memArea = cp.contrapisoPelosAmbientes ? MEM.dado("Área dos ambientes cobertos (desenho)", area, "m²", "Projetar — a mesma área do piso") : MEM.dado("Área do pavimento térreo", area, "m²", "bloco Pav. Térreo");
   const notaContrap = MEM.nota("Contrapiso do térreo: 10 cm de concreto magro sobre o solo compactado, traço com 60% de areia por volume de pedra.");
   const notaMassiam = MEM.nota("Massiamento: a camada fina de 5 cm de argamassa que nivela o contrapiso para receber o piso.");
 
@@ -31366,6 +31366,9 @@ function normalizarProjeto(projeto) {
     ca60_5mmColunaTerreo: numOrZero(ferroColunasTerreo.CA60_5MM),
     perimetroParedesTerreo: perimetroTerreo,
     areaTerreo: numOrZero(terreoIn.area),
+    // contrapiso interno: a área dos ambientes cobertos do desenho (é onde vai piso); sem ela, a área do térreo
+    areaContrapisoTerreo: numOrZero(terreoIn.areaContrapiso) || numOrZero(terreoIn.area),
+    contrapisoPelosAmbientes: numOrZero(terreoIn.areaContrapiso) > 0,
 
     // cp.terreo — usado por vigaRespaldoLajeTerreo() (Pav. Térreo)
     terreo: {
@@ -113668,6 +113671,11 @@ function tpDesenhoParaObra(paredes, areas0, coberturaRef) {
   // área construída é a área coberta (laje e telhado), sempre: muro de divisa
   // e piso descoberto não entram. Sem cobertura desenhada, é zero (e avisa).
   const areaConstruida = an.coberta;
+  // contrapiso interno = a área dos ambientes que estão sob a cobertura (onde vai o piso);
+  // sem cobertura desenhada, todos os ambientes
+  const ambsCp = areas.filter((a) => a.tipo === "ambiente" && !a.aberto && a.pts && a.pts.length >= 3)
+    .filter((a) => !cobPolys.length || cobPolys.some((P) => tpDentroPoli(tpCentro(a.pts), P)));
+  const areaCpAmb = ambsCp.reduce((s, a) => s + tpAreaPoli(a.pts), 0);
   const cobertura = areas.filter((a) => a.tipo === "telhado" && a.pts && a.pts.length >= 3).map((a) => {
     const g = tpTelhadoGeo(a), aguas = g.lados.filter((L) => L.inclina && L.s > 0);
     const maior = g.lados.reduce((m, L) => (L.l > m.l ? L : m), g.lados[0]);
@@ -113701,13 +113709,14 @@ function tpDesenhoParaObra(paredes, areas0, coberturaRef) {
     arquitetura: { areaConstruida: r2(areaConstruida), m2ParedesInternas: r2(m2Int), m2ParedesExternas: r2(m2Ext), m2ParedesTotal: r2(m2Int + m2Ext),
       ...(gabarito > 0 ? { gabarito } : {}) },
     ...(an.pisoExterno > 0 || muro.L > 0 ? { externa: { ...(an.pisoExterno > 0 ? { pavimentacao: r2(an.pisoExterno) } : {}), ...(muro.L > 0 ? { muroDivisa: { comprimento: r2(muro.L), altura: r2(muro.A / muro.L) } } : {}) } } : {}),
-    terreo: { area: r2(areaConstruida), m2Parede15: r2(m15), m2Parede20: r2(m20), m2Parede25: r2(m25), perimetroParedes: r2(perim),
+    terreo: { area: r2(areaConstruida), ...(areaCpAmb > 0 ? { areaContrapiso: r2(areaCpAmb) } : {}), m2Parede15: r2(m15), m2Parede20: r2(m20), m2Parede25: r2(m25), perimetroParedes: r2(perim),
       ...(areaLj ? { areaLoje: r2(areaLj), perimetroLoje: r2(perLj), tipoLoje: "Treliça" } : {}) },
     ...(cobertura.length ? { cobertura } : {}),
     ...(escadasQ.length ? { escadas: escadasQ } : {}),
   };
   const linhas = [
     ["Tipologia", "Térrea"],
+    ...(areaCpAmb > 0 ? [["Contrapiso interno", `${tpFmt(areaCpAmb)} m² (a área dos ambientes${cobPolys.length ? " cobertos" : ""}, a mesma do piso)`]] : []),
     ["Área construída", an.temCobertura ? tpFmt(areaConstruida) + " m² (área coberta: laje e telhado)" : "0 m² — sem laje nem telhado no desenho: a área construída é a área coberta; desenhe a cobertura"],
     ...(an.pisoExterno > 0 ? [["Pavimentação externa", tpFmt(an.pisoExterno) + " m² (contrapiso fora da casa)"]] : []),
     ...(muro.L > 0 ? [["Muro", `${muro.n} trecho${muro.n > 1 ? "s" : ""}, ${tpFmt(muro.L)} m × altura média ${tpFmt(muro.A / muro.L)} m = ${tpFmt(muro.A)} m² (paredes fora da cobertura)`]] : []),
@@ -113799,7 +113808,7 @@ function tpMesclarProjetoObra(ant, conv, projetoId, vars) {
   // ele não tem mais (pavimento de cima, laje, telhado, gabarito, piso externo)
   // sai — nada de número antigo ficando para trás.
   const cp = conv.projeto, temDes = ((cp.arquitetura || {}).m2ParedesTotal || 0) > 0 || ((cp.arquitetura || {}).areaConstruida || 0) > 0;
-  const semLaje = { areaLoje: 0, perimetroLoje: 0 };
+  const semLaje = { areaLoje: 0, perimetroLoje: 0, areaContrapiso: 0 };
   // a tipologia definida antes de projetar vale enquanto não há desenho
   const r = { ...ant, tipologia: temDes ? cp.tipologia : ((vars && vars.tipologia) || cp.tipologia),
     arquitetura: { ...(ant.arquitetura || {}), gabarito: 0, ...cp.arquitetura },
@@ -120740,9 +120749,10 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
             {T.forro.semLaje > 0.5 && linha("sl", "Coberto sem laje", "telhado direto, sem forro no orçamento", m2(T.forro.semLaje))}
             {orc(`Laje ${m2(te.areaLoje || 0)}${P.pav1 ? ` + ${m2(P.pav1.areaLoje || 0)} no pavimento de cima` : ""}; Forros pela área da laje (o tipo de forro escolhe-se no orçamento).`)}
           </div>))}
-          {T.cpInterno.length > 0 && dobra("tcpi", "Contrapiso e piso interno", m2(soma(T.cpInterno)), (<div data-tp-tab="contrapiso">
-            {T.cpInterno.map((c) => linha("c" + c.i, c.acab || "Contrapiso", `${Math.round(c.esp * 100)} cm`, m2(c.area), ["a" + c.i]))}
-            {orc(`Contrapiso interno pela área construída (coberta): ${m2(ar.areaConstruida || 0)}; o piso de cada ambiente vem da tabela de Pisos e rodapés.`)}
+          {(T.cpInterno.length > 0 || te.areaContrapiso > 0) && dobra("tcpi", "Contrapiso e piso interno", m2(te.areaContrapiso > 0 ? te.areaContrapiso : soma(T.cpInterno)), (<div data-tp-tab="contrapiso">
+            {te.areaContrapiso > 0 && total("Contrapiso sob o piso dos ambientes", m2(te.areaContrapiso))}
+            {T.cpInterno.map((c) => linha("c" + c.i, c.acab || "Contrapiso desenhado", `${Math.round(c.esp * 100)} cm`, m2(c.area), ["a" + c.i]))}
+            {orc(te.areaContrapiso > 0 ? `Contrapiso interno ${m2(te.areaContrapiso)} — a área dos ambientes cobertos, a mesma do piso de cada ambiente (tabela de Pisos e rodapés).` : ehReforma ? `Contrapiso interno pela área nova coberta: ${m2(ar.areaConstruida || 0)} (nenhum ambiente novo desenhado; o contrapiso dos ambientes existentes que ficam não entra).` : `Contrapiso interno pela área construída (coberta): ${m2(ar.areaConstruida || 0)}; desenhe os ambientes para o contrapiso seguir a área do piso.`)}
           </div>))}
           {T.cpExterno.length > 0 && dobra("tcpe", "Calçada e piso externo", m2(soma(T.cpExterno)), (<div data-tp-tab="calcada">
             {T.cpExterno.map((c) => linha("c" + c.i, c.acab || "Piso externo", `${Math.round(c.esp * 100)} cm`, m2(c.area), ["a" + c.i]))}

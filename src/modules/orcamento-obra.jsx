@@ -1013,7 +1013,7 @@ function fundacao(cp, out) {
 // E_CONTRAPISO_INTERNO_TERREO.bas
 // ═══════════════════════════════════════════════════════════════
 function contrapisoInternoTerreo(cp, out) {
-  const area = cp.areaTerreo;
+  const area = cp.areaContrapisoTerreo != null ? cp.areaContrapisoTerreo : cp.areaTerreo;
   const areiaGrossaContrapBruto = area * 0.6 * 0.1 * PERDA;
   const areiaGrossaContrap = teto(areiaGrossaContrapBruto);
   const pedraContrapBruto = area * 0.1 * PERDA;
@@ -1029,7 +1029,7 @@ function contrapisoInternoTerreo(cp, out) {
   const biancoMassiamBruto = area / 60 * PERDA;
   const biancoMassiam = teto(biancoMassiamBruto);
 
-  const memArea = MEM.dado("Área do pavimento térreo", area, "m²", "bloco Pav. Térreo");
+  const memArea = cp.contrapisoPelosAmbientes ? MEM.dado("Área dos ambientes cobertos (desenho)", area, "m²", "Projetar — a mesma área do piso") : MEM.dado("Área do pavimento térreo", area, "m²", "bloco Pav. Térreo");
   const notaContrap = MEM.nota("Contrapiso do térreo: 10 cm de concreto magro sobre o solo compactado, traço com 60% de areia por volume de pedra.");
   const notaMassiam = MEM.nota("Massiamento: a camada fina de 5 cm de argamassa que nivela o contrapiso para receber o piso.");
 
@@ -4451,6 +4451,9 @@ function normalizarProjeto(projeto) {
     ca60_5mmColunaTerreo: numOrZero(ferroColunasTerreo.CA60_5MM),
     perimetroParedesTerreo: perimetroTerreo,
     areaTerreo: numOrZero(terreoIn.area),
+    // contrapiso interno: a área dos ambientes cobertos do desenho (é onde vai piso); sem ela, a área do térreo
+    areaContrapisoTerreo: numOrZero(terreoIn.areaContrapiso) || numOrZero(terreoIn.area),
+    contrapisoPelosAmbientes: numOrZero(terreoIn.areaContrapiso) > 0,
 
     // cp.terreo — usado por vigaRespaldoLajeTerreo() (Pav. Térreo)
     terreo: {

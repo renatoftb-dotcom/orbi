@@ -144,5 +144,16 @@ teste("Ambiente repetido (o mesmo cômodo duas vezes, como o Wc Loc. em cima da 
   assert.strictEqual((c.projeto.ambientesDesenho || []).length, 1);
 });
 
+teste("Ambiente inserido: o piso vai por ambiente e o contrapiso interno acompanha a mesma área (só os cobertos)", () => {
+  const ps = [W(0, 0, 4, 0), W(4, 0, 4, 3), W(4, 3, 0, 3), W(0, 3, 0, 0)];
+  const sala = { tipo: "ambiente", nome: "Sala", pts: ret(0.07, 0.07, 3.93, 2.93) };
+  const quintal = { tipo: "ambiente", nome: "Quintal", pts: ret(5, 0, 8, 3) }; // fora da laje
+  const c = T.tpDesenhoParaObra(ps, [{ tipo: "laje", pts: ret(0, 0, 4, 3), cota: 2.8 }, sala, quintal]);
+  assert.strictEqual(c.projeto.terreo.areaContrapiso, 11.04);       // 3,86 × 2,86 — só a Sala, sob a laje
+  assert.strictEqual(c.projeto.terreo.area, 12);                    // área construída (coberta) continua
+  // sem cobertura desenhada: todos os ambientes
+  assert.strictEqual(T.tpDesenhoParaObra(ps, [sala]).projeto.terreo.areaContrapiso, 11.04);
+});
+
 for (const [n, f] of testes) { try { f(); console.log("  ✓", n); } catch (e) { falhas++; console.log("  ✗", n, "\n    ", e.message); } }
 console.log(`\n${testes.length - falhas}/${testes.length} passaram`); if (falhas) process.exit(1);
