@@ -114945,7 +114945,8 @@ function tpVizinhos(paredes, i, s0, s1) {
   return { antes, depois };
 }
 // Esquadrias que cabem na parede (se a parede encolheu, a que sobrou fica de fora do desenho)
-const tpAbsVisiveis = (w) => { const L = tpLen(w); return (w.ab || []).filter((o) => o.x - o.larg / 2 >= -1e-6 && o.x + o.larg / 2 <= L + 1e-6); };
+// (5 mm de folga: o IFC arredonda posição e largura ao milímetro e o vão podia passar 0,5 mm da ponta e sumir)
+const tpAbsVisiveis = (w) => { const L = tpLen(w); return (w.ab || []).filter((o) => o.x - o.larg / 2 >= -0.005 && o.x + o.larg / 2 <= L + 0.005); };
 // "parede" que é só o portão (portão entre pilares, do IFC ou desenhado): não é
 // alvenaria nem muro — fica fora das paredes, do reboco e do muro de divisa
 const tpSoPortao = (w) => !!(w && (w.soPortao || ((w.ab || []).some((o) => tpEsq(o.tipo).cat === "G") && tpAbsVisiveis(w).reduce((s, o) => s + (o.larg || 0), 0) >= 0.95 * tpLen(w))));
@@ -115690,7 +115691,14 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       if (!(w.ab || []).some((o) => s.has(o.id))) return w;
       const ab = w.ab.map((o) => (s.has(o.id) ? fn(o, w) : o));
       const tmp = paredes.slice(); tmp[i] = { ...w, ab };
-      for (const o of ab) if (s.has(o.id)) { const m = tpValidarAbertura(tmp, i, o, o.id); if (m) erro = m; }
+      // a abertura que já vinha assim (do IFC: até a ponta da parede, sob a face da outra)
+      // pode mudar tipo, modelo, material etc. — só não pode crescer ou andar para fora de onde estava
+      for (const o of ab) if (s.has(o.id)) {
+        const m = tpValidarAbertura(tmp, i, o, o.id); if (!m) continue;
+        const o0 = w.ab.find((x) => x.id === o.id), m0 = o0 && tpValidarAbertura(paredes, i, o0, o0.id);
+        const dentro = o0 && o.x - o.larg / 2 >= o0.x - o0.larg / 2 - 1e-6 && o.x + o.larg / 2 <= o0.x + o0.larg / 2 + 1e-6 && (o.peit || 0) + o.alt <= Math.max((o0.peit || 0) + o0.alt, w.h || 0) + 1e-6;
+        if (!(m0 && dentro)) erro = m;
+      }
       return { ...w, ab };
     });
     if (erro) { avisar(erro + ". Nada foi alterado."); return false; }
@@ -120028,7 +120036,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
               <div style={{ gridColumn: "1 / -1" }}>
                 <label htmlFor="tp-o-tipo" style={{ display: "block", fontSize: 12, color: "#4b5563", marginBottom: 4 }}>Tipo</label>
                 <select id="tp-o-tipo" value={t ? t.id : ""} style={selStyle}
-                  onChange={(e) => { const n = tpEsq(e.target.value); editarAberturas(ids, (o) => ({ ...o, tipo: n.id, larg: n.larg, alt: n.alt, peit: n.peit, ...(n.cat === "G" && tpEhPortao(o.tipo) ? {} : n.mat ? { mat: n.mat } : { mat: undefined }), ...(n.cat === "G" && !(TP_FOLHAS_OPC[n.id] || []).includes(o.folhas) ? { folhas: undefined } : {}) })); }}>
+                  onChange={(e) => { const n = tpEsq(e.target.value); editarAberturas(ids, (o) => ({ ...o, tipo: n.id, ...((tpEsq(o.tipo).cat === "J") === (n.cat === "J") ? {} : { alt: n.alt, peit: n.peit }), ...(n.cat === "G" && tpEhPortao(o.tipo) ? {} : n.mat ? { mat: n.mat } : { mat: undefined }), ...(n.cat === "G" && !(TP_FOLHAS_OPC[n.id] || []).includes(o.folhas) ? { folhas: undefined } : {}) })); }}>
                   {!t && <option value="">vários</option>}
                   {TP_ESQ.map((x) => <option key={x.id} value={x.id}>{x.rotulo}</option>)}
                 </select>

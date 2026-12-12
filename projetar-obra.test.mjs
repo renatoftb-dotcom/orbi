@@ -260,5 +260,11 @@ teste("Grade fixa (código GR, sem motor) e portão paramétrico: material, perf
   assert.deepStrictEqual(q2.grupos.map((g) => g.codigo), ["GR1", "GR2"]);
 });
 
+teste("Vão do IFC que passa 0,5 mm da ponta da parede (arredondamento) continua valendo (Tiago: portão de 3,69 m)", () => {
+  const w = { a: { x: -5.963, y: -14.695 }, b: { x: 2.252, y: -14.695 }, t: 0.15, h: 2.9, ab: [{ id: "p", tipo: "portao_basculante", x: 6.371, larg: 3.689, alt: 2.5, peit: 0.4, mat: "aco" }] };
+  assert.deepStrictEqual(T.tpQuadroEsquadrias([w]).grupos.map((g) => g.codigo), ["PT1"]);
+  assert.strictEqual(T.tpDesenhoParaObra([w], []).projeto.portoes.length, 1);
+});
+
 for (const [n, f] of testes) { try { f(); console.log("  ✓", n); } catch (e) { falhas++; console.log("  ✗", n, "\n    ", e.message); } }
 console.log(`\n${testes.length - falhas}/${testes.length} passaram`); if (falhas) process.exit(1);
