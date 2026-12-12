@@ -10,7 +10,7 @@ const raiz = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(raiz, "src", "modules", "teste-projeto.jsx"), "utf8");
 const corte = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); if (i < 0 || j < 0) throw new Error("Marcador não encontrado: " + (i < 0 ? a : b)); return src.slice(i, j); };
 const puro = corte("const TP_AZUL", "let _tpThreePromise") + "\n" + corte("// Geometria de polígonos", "// Editor em tela cheia.");
-const T = new Function("useState", "useRef", "useEffect", puro + "\nreturn { tpDesenhoParaObra, tpDesenhoParaObraPavs, tpMesclarProjetoObra, tpSoNova, tpMatrizReforma, tpAssinaturaDesenho };")(() => [], () => ({}), () => {});
+const T = new Function("useState", "useRef", "useEffect", puro + "\nreturn { tpDesenhoParaObra, tpDesenhoParaObraPavs, tpMesclarProjetoObra, tpSoNova, tpMatrizReforma, tpAssinaturaDesenho, tpMemorialReforma };")(() => [], () => ({}), () => {});
 
 const testes = []; let falhas = 0; const teste = (n, f) => testes.push([n, f]);
 const W = (ax, ay, bx, by, x = {}) => ({ a: { x: ax, y: ay }, b: { x: bx, y: by }, t: 0.14, h: 2.8, ...x });
@@ -71,6 +71,34 @@ teste("Reforma: nos blocos só o novo; Construção existente com o demolido e a
   assert.strictEqual(r2.existente.banheiro.executar, 1);
   // mudou só a demolição: a assinatura muda (a obra é atualizada)
   assert.notStrictEqual(T.tpAssinaturaDesenho(r), T.tpAssinaturaDesenho({ ...r, existente: { ...r.existente, alvenaria: { remover: 1, executar: 0 } } }));
+});
+
+teste("Memorial da reforma (portal): demolição e construção nova, serviço por serviço, pelas fases", () => {
+  const pav = { paredes: [
+      W(0, 0, 6, 0, { fase: "existente", ab: [{ id: "jn", tipo: "janela_correr", x: 3, larg: 1.2, alt: 1, peit: 1.1, fase: "nova", mat: "aluminio" }, { id: "pv", tipo: "porta_giro", x: 1, larg: 0.8, alt: 2.1, peit: 0, fase: "existente", demolir: true }] }),
+      W(6, 0, 6, 4, { fase: "existente", demolir: true, t: 0.15, ab: [{ id: "pd", tipo: "porta_giro", x: 2, larg: 0.8, alt: 2.1, peit: 0, fase: "existente" }] }),
+      W(6, 4, 0, 4, { fase: "existente" }), W(0, 4, 0, 0, { fase: "existente" }),
+      W(6, 0, 10, 0, { fase: "nova" }), W(10, 0, 10, 4, { fase: "nova" }), W(10, 4, 6, 4, { fase: "nova" })],
+    areas: [{ tipo: "laje", fase: "existente", pts: ret(0, 0, 6, 4), cota: 2.8, esp: 0.1 },
+      { tipo: "telhado", fase: "nova", telha: "Telha Metálica Simples", pts: ret(6, 0, 10, 4), cota: 2.8, cotaManual: true, lados: [{ inclina: true, pct: 10 }, { inclina: false }, { inclina: false }, { inclina: false }] },
+      { tipo: "contrapiso", fase: "existente", demolir: true, acabamento: "Porcelanato 80x80 cm", pts: ret(0, 0, 2, 2) },
+      { tipo: "contrapiso", fase: "nova", esp: 0.05, acabamento: "Porcelanato 80x80 cm", pts: ret(6, 0, 10, 4) }] };
+  const m = T.tpMemorialReforma([pav]);
+  const d = Object.fromEntries(m.demolicao.map((l) => [l.servico, l.qtd]));
+  assert.strictEqual(d["Demolição de parede de alvenaria (15 cm)"], 9.52);
+  assert.strictEqual(d["Retirada de porta de giro de madeira 0,80 × 2,10 m"], 2); // a da parede demolida e a da parede que fica
+  assert.strictEqual(d["Demolição de contrapiso e piso porcelanato 80x80 cm"], 4);
+  assert.ok(d["Retirada de entulho em caçamba"] > 0);
+  const c = Object.fromEntries(m.construcao.map((l) => [l.servico, l.qtd]));
+  assert.strictEqual(c["Alvenaria de vedação (14 cm)"], 33.6);       // 12 m × 2,8
+  assert.strictEqual(c["Chapisco e reboco das paredes novas"], 67.2);
+  assert.strictEqual(c["Abertura de vão em parede existente"], 1);    // a janela nova na parede que fica
+  assert.strictEqual(c["Fornecimento e instalação de janela de correr de alumínio 1,20 × 1,00 m"], 1);
+  assert.strictEqual(c["Fechamento de vão em parede existente"], 1.68); // a porta retirada da parede que fica
+  assert.strictEqual(c["Contrapiso de 5 cm e piso porcelanato 80x80 cm"], 16);
+  assert.ok(c["Telhado em telha metálica simples, inclinação 10%"] > 16); // área real (com a inclinação)
+  assert.ok(/3 trechos, 12,00 m, altura média 2,80 m/.test(m.construcao.find((l) => l.servico.startsWith("Alvenaria")).memorial));
+  assert.deepStrictEqual(m.resumo, { areaExistente: 24, areaNova: 16, areaDemolida: 0 });
 });
 
 for (const [n, f] of testes) { try { f(); console.log("  ✓", n); } catch (e) { falhas++; console.log("  ✗", n, "\n    ", e.message); } }

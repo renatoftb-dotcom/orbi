@@ -14,7 +14,7 @@ const M = new Function("_API_URL", arquivo.slice(0, corte) + `
   return { peNum, peNumeroDigitado, peIdDaEtapa, peEtapasDoOrcamento, peDadosDaObra, peTituloPadrao, pePublicacaoInicial,
            peEtapasAtualizadas, pePublicar, peTotais, peOrcamentosEnviados, peComparativo, peEhEmpreiteiro, peTelefoneWhats,
            peEscolhasPadrao, peGruposDaEscolha, peCotacoesDoFechamento, peSomaDias,
-           peEtapaAvulsa, peOficio, peEtapasSugeridas, peContaDoPrestador, pePublicacaoParaPrestador, peOrdemPrestadores, peLinkDoPortal, peDiasParaOPrazo, peMensagemLembrete, peSituacaoParcela, peLinkDoConvite, PE_CATEGORIAS_CONVITE };`)("");
+           peEtapaAvulsa, peOficio, peEtapasSugeridas, peContaDoPrestador, pePublicacaoParaPrestador, peOrdemPrestadores, peLinkDoPortal, peDiasParaOPrazo, peMensagemLembrete, peSituacaoParcela, peLinkDoConvite, PE_CATEGORIAS_CONVITE, peMemorialDaObra };`)("");
 
 const testes = [];
 const teste = (nome, fn) => testes.push([nome, fn]);
@@ -58,22 +58,40 @@ teste("Dados da obra em tabela, sem endereço nem proprietário", () => {
     ambientes: { dormitorio: 2, suite: 1, wc: 1, wcSuite: 1 } } };
   const d = M.peDadosDaObra(obra);
   const v = Object.fromEntries(d);
-  assert.strictEqual(v["Tipo"], "Casa térrea");
+  assert.strictEqual(v["Tipo"], "Construção nova · casa térrea");
   assert.strictEqual(v["Área construída"], "142 m²");
   assert.strictEqual(v["Pavimentos"], "1");
   assert.strictEqual(v["Cômodos"], "3 dormitórios (1 suíte) · 2 banheiros");
   assert.strictEqual(v["Pavimentação externa"], "36 m²");
   assert.strictEqual(v["Muro de divisa"], "26,7 m × 1,8 m · 48,06 m²");
   assert.ok(!JSON.stringify(d).includes("Fulano") && !JSON.stringify(d).includes("Rua X"));
-  assert.strictEqual(M.peTituloPadrao(obra), "Casa térrea · 142 m²");
+  assert.strictEqual(M.peTituloPadrao(obra), "Construção nova · casa térrea · 142 m²");
   const pub = M.pePublicacaoInicial({ ...obra, orcamento: ORC });
-  assert.strictEqual(pub.titulo, "Casa térrea · 142 m²");
+  assert.strictEqual(pub.titulo, "Construção nova · casa térrea · 142 m²");
   assert.strictEqual(pub.publicadoEm, "");
   assert.strictEqual(pub.etapas.length, 4);
   // já publicada: volta o que foi publicado
   const ja = M.pePublicar({ ...pub, titulo: "Obra 014" }, "2026-12-09T10:00:00Z", "Renato");
   assert.strictEqual(M.pePublicacaoInicial({ ...obra, portalEmpreiteiro: ja }).titulo, "Obra 014");
   assert.strictEqual(ja.publicadoPor, "Renato");
+});
+
+teste("Reforma no portal: Dados da obra com as áreas e o memorial em Demolição e Construção nova", () => {
+  const memorialReforma = { demolicao: [{ servico: "Demolição de parede de alvenaria (15 cm)", memorial: "Demolir…", qtd: 50.32, un: "m²" }],
+    construcao: [{ servico: "Alvenaria de vedação (15 cm)", memorial: "Bloco cerâmico…", qtd: 129.7, un: "m²" }, { servico: "Zero", qtd: 0, un: "m²" }],
+    resumo: { areaExistente: 198, areaNova: 60, areaDemolida: 12 } };
+  const obra = { projeto: { tipoObra: "reforma", padrao: "Médio", arquitetura: { areaConstruida: 60 }, existente: { alvenaria: { remover: 50.32 } }, memorialReforma } };
+  const v = Object.fromEntries(M.peDadosDaObra(obra));
+  assert.strictEqual(v["Tipo"], "Reforma");
+  assert.deepStrictEqual([v["Área construída existente (que fica)"], v["Área nova (ampliação)"], v["Área coberta demolida"]], ["198 m²", "60 m²", "12 m²"]);
+  assert.ok(!("Paredes de alvenaria" in v), "o que se faz vai para o memorial");
+  const pub = M.pePublicacaoInicial(obra);
+  assert.strictEqual(pub.memorial.demolicao[0].qtd, 50.32);
+  assert.deepStrictEqual(pub.memorial.construcao.map((l) => l.servico), ["Alvenaria de vedação (15 cm)"]); // linha zerada sai
+  const ob = M.pePublicacaoParaPrestador(pub, null);
+  assert.strictEqual(ob.memorial.construcao.length, 1);
+  // obra nova não tem memorial de reforma
+  assert.strictEqual(M.peMemorialDaObra({ projeto: { tipologia: "Térrea" } }), null);
 });
 
 teste("Número em português: milhar com ponto, decimal com vírgula", () => {

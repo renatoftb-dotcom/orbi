@@ -58539,7 +58539,12 @@ function peDadosDaObra(obra, cliente) {
   // ── A obra ──
   add("Cidade", cidade);
   add("Tipo", reforma ? "Reforma" : cp.tipologia === "Sobrado" ? "Construção nova · sobrado" : "Construção nova · casa térrea");
-  add("Área construída", m2(cp.areaConstruida));
+  const memo = reforma ? peMemorialDaObra(obra) : null, res = memo && memo.resumo;
+  if (reforma && res) {
+    add("Área construída existente (que fica)", m2(res.areaExistente));
+    add("Área nova (ampliação)", m2(res.areaNova));
+    add("Área coberta demolida", m2(res.areaDemolida));
+  } else add(reforma ? "Área nova (ampliação)" : "Área construída", m2(cp.areaConstruida));
   if (!reforma) add("Pavimentos", cp.tipologia === "Sobrado" ? "2" : "1");
   add("Padrão", cp.padrao);
   const amb = cp.ambientes || pr.ambientes || {};
@@ -58554,7 +58559,9 @@ function peDadosDaObra(obra, cliente) {
   if (cp.tamanhoComodos && cp.tamanhoComodos !== "Médio") add("Tamanho dos cômodos", cp.tamanhoComodos);
 
   // ── O que se faz ──
-  if (reforma && cp.existente && typeof ITENS_EXISTENTE !== "undefined") {
+  if (reforma && memo) {
+    // o que se demole e o que se constrói estão nas tabelas Demolição e Construção nova
+  } else if (reforma && cp.existente && typeof ITENS_EXISTENTE !== "undefined") {
     for (const it of ITENS_EXISTENTE) {
       const l = cp.existente[it.id] || {};
       const un = (v) => (it.unidade === "un" ? (peNum(v) > 0 ? `${peQtd(v)} un` : "") : m2(v));
@@ -58631,6 +58638,24 @@ function peDadosDaObra(obra, cliente) {
   if (cp.temPiscina) add("Piscina", m2(cp.areaConstruidaPiscina) || "Sim");
   return linhas;
 }
+// Reforma: o memorial de execução com os quantitativos, em duas tabelas —
+// Demolição e Construção nova. Vem do desenho do Projetar (pelas fases); sem
+// desenho, da Construção existente do Orçamento. Linha: { servico, memorial, qtd, un }.
+function peMemorialDaObra(obra) {
+  const pr = obra && obra.projeto; if (!pr || pr.tipoObra !== "reforma") return null;
+  const lin = (l) => ({ servico: String(l.servico || ""), memorial: String(l.memorial || ""), qtd: peR2(peNum(l.qtd)), un: String(l.un || "") });
+  const m = pr.memorialReforma;
+  if (m && (Array.isArray(m.demolicao) || Array.isArray(m.construcao))) {
+    return { demolicao: (m.demolicao || []).map(lin).filter((l) => l.servico && l.qtd > 0), construcao: (m.construcao || []).map(lin).filter((l) => l.servico && l.qtd > 0), resumo: m.resumo || null, doDesenho: true };
+  }
+  const ex = pr.existente || {}, dem = [], con = [];
+  if (typeof ITENS_EXISTENTE !== "undefined") for (const it of ITENS_EXISTENTE) {
+    const l = ex[it.id] || {}, un = it.unidade === "un" ? "un" : "m²";
+    if (it.remover && peNum(l.remover) > 0) dem.push({ servico: (it.remover.item || `Retirada: ${it.nome}`), memorial: it.nome, qtd: peR2(peNum(l.remover)), un });
+    if (it.executar && peNum(l.executar) > 0) con.push({ servico: (it.executar && it.executar.item) || it.nome, memorial: it.nome, qtd: peR2(peNum(l.executar)), un });
+  }
+  return dem.length || con.length ? { demolicao: dem, construcao: con, resumo: null, doDesenho: false } : null;
+}
 // Cidade da obra; sem endereço próprio, a do cliente
 function peCidadeDaObra(obra, cliente) {
   const c = String((obra && obra.cidade) || (cliente && cliente.cidade) || "").trim();
@@ -58650,7 +58675,7 @@ function pePublicacaoInicial(obra, cliente) {
   if (ant && Array.isArray(ant.etapas)) return { ...ant, dados: Array.isArray(ant.dados) ? ant.dados : [] };
   return {
     titulo: peTituloPadrao(obra), cidade: peCidadeDaObra(obra, cliente),
-    dados: peDadosDaObra(obra, cliente), prazoResposta: "", inicioPrevisto: "", pagamentoProposto: "Medição quinzenal", observacao: "",
+    dados: peDadosDaObra(obra, cliente), memorial: peMemorialDaObra(obra), prazoResposta: "", inicioPrevisto: "", pagamentoProposto: "Medição quinzenal", observacao: "",
     etapas: peEtapasDoOrcamento(obra && obra.orcamento), publicadoEm: "",
   };
 }
@@ -58707,6 +58732,8 @@ function pePublicacaoParaPrestador(pub, ids) {
   const so = Array.isArray(ids) ? new Set(ids) : null;
   return {
     titulo: p.titulo || "", cidade: p.cidade || "", dados: (p.dados || []).filter((l) => l && l[0] && l[1]),
+    memorial: p.memorial && (Array.isArray(p.memorial.demolicao) || Array.isArray(p.memorial.construcao))
+      ? { demolicao: (p.memorial.demolicao || []).filter((l) => l && l.servico), construcao: (p.memorial.construcao || []).filter((l) => l && l.servico) } : null,
     prazoResposta: p.prazoResposta || "", inicioPrevisto: p.inicioPrevisto || "", pagamentoProposto: p.pagamentoProposto || "", observacao: p.observacao || "",
     etapas: (p.etapas || []).filter((e) => e && e.incluir !== false && (!so || so.has(e.id)))
       .map((e) => ({ id: e.id, nome: e.nome, grupo: e.grupo, itens: (e.itens || []).filter((i) => i && i.nome).map((i) => ({ nome: i.nome, unidade: i.unidade || "", qtd: i.qtd })) })),
@@ -59051,6 +59078,29 @@ function PeTabelaDados({ linhas }) {
           <tr key={i} style={{ borderBottom: "1px dashed #eceef1" }}>
             <td style={{ padding: "5px 8px 5px 0", color: "#6b7280", width: "42%", verticalAlign: "top" }}>{a}</td>
             <td style={{ padding: "5px 0", fontWeight: 600, color: "#111827", textAlign: "right" }}>{b}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+// Memorial de execução: serviço (com o memorial embaixo) e a quantidade
+function PeTabelaMemorial({ linhas, vazio }) {
+  if (!linhas || !linhas.length) return <div style={{ fontSize: 12.5, color: "#6b7280" }}>{vazio || "Nada nesta fase."}</div>;
+  return (
+    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+      <thead><tr style={{ borderBottom: "1px solid #e5e7eb" }}>
+        <th style={{ textAlign: "left", padding: "4px 8px 4px 0", fontSize: 11, color: "#6b7280", fontWeight: 600, textTransform: "uppercase", letterSpacing: 0.3 }}>Serviço e memorial de execução</th>
+        <th style={{ textAlign: "right", padding: "4px 0", fontSize: 11, color: "#6b7280", fontWeight: 600, textTransform: "uppercase", letterSpacing: 0.3, whiteSpace: "nowrap" }}>Quantidade</th>
+      </tr></thead>
+      <tbody>
+        {linhas.map((l, i) => (
+          <tr key={i} data-pe-memorial-linha style={{ borderBottom: "1px dashed #eceef1" }}>
+            <td style={{ padding: "6px 8px 6px 0", verticalAlign: "top" }}>
+              <div style={{ fontWeight: 600, color: "#111827" }}>{l.servico}</div>
+              {l.memorial && <div style={{ fontSize: 12, color: "#6b7280", lineHeight: 1.4, marginTop: 1 }}>{l.memorial}</div>}
+            </td>
+            <td style={{ padding: "6px 0", textAlign: "right", fontWeight: 600, color: "#111827", whiteSpace: "nowrap", verticalAlign: "top" }}>{peQtd(l.qtd)} {l.un}</td>
           </tr>
         ))}
       </tbody>
@@ -59822,7 +59872,7 @@ function PortalEmpreiteiroDaObra({ obra, obras, data, save, onObraAtualizada, is
         <div>
           <div style={{ ...peS.linha, marginBottom: 4 }}><span style={peS.rot}>Dados da obra</span>
             <span style={{ display: "flex", gap: 6 }}>
-              <button style={{ ...peS.btn, padding: "4px 9px", fontSize: 12 }} onClick={() => setCampo("dados", peDadosDaObra(obra, clienteDaObra))}>Refazer pelo projeto</button>
+              <button style={{ ...peS.btn, padding: "4px 9px", fontSize: 12 }} onClick={() => { setCampo("dados", peDadosDaObra(obra, clienteDaObra)); setCampo("memorial", peMemorialDaObra(obra)); }}>Refazer pelo projeto</button>
               <button style={{ ...peS.btn, padding: "4px 9px", fontSize: 12 }} onClick={() => setCampo("dados", [...(pub.dados || []), ["", ""]])}>+ Linha</button>
             </span></div>
           {(pub.dados || []).map((l, i) => (
@@ -59835,6 +59885,18 @@ function PortalEmpreiteiroDaObra({ obra, obras, data, save, onObraAtualizada, is
             </div>
           ))}
         </div>
+        {(pub.memorial || peMemorialDaObra(obra)) && (
+          <div data-pe-memorial-escritorio style={{ display: "grid", gap: 10 }}>
+            <div style={{ ...peS.linha, marginBottom: 0 }}><span style={peS.rot}>Reforma: memorial de execução</span>
+              <button style={{ ...peS.btn, padding: "4px 9px", fontSize: 12 }} onClick={() => { setCampo("memorial", peMemorialDaObra(obra)); setCampo("dados", peDadosDaObra(obra, clienteDaObra)); }}>Refazer pelo projeto</button></div>
+            {!pub.memorial && <div style={{ ...peS.mut, color: "#92400e" }}>Esta publicação ainda não tem o memorial: use "Refazer pelo projeto".</div>}
+            {pub.memorial && <>
+              <div><div style={{ fontSize: 13, fontWeight: 700, margin: "2px 0 4px" }}>Demolição</div><PeTabelaMemorial linhas={pub.memorial.demolicao} vazio="Nada a demolir." /></div>
+              <div><div style={{ fontSize: 13, fontWeight: 700, margin: "2px 0 4px" }}>Construção nova</div><PeTabelaMemorial linhas={pub.memorial.construcao} vazio="Nada a construir." /></div>
+              <div style={peS.nota}>{pub.memorial.doDesenho === false ? "Sem desenho no Projetar: as linhas vêm da Construção existente do Orçamento." : "Pelas fases do desenho do Projetar (paredes, esquadrias, pisos, lajes e telhados)."}</div>
+            </>}
+          </div>
+        )}
         <div data-pe-3d-escritorio>
           <div style={{ ...peS.linha, marginBottom: 4 }}><span style={peS.rot}>3D do projeto</span>
             {modelo3d && <span style={{ display: "flex", gap: 6 }}>
@@ -60172,6 +60234,16 @@ function EmpreiteiroObraPublica({ token, obraId, aoVoltar, previa, dadosPrevia, 
           </>}
           {ob.observacao && <div style={{ ...peS.mut, marginTop: 10, whiteSpace: "pre-wrap" }}>{ob.observacao}</div>}
         </div>
+        {ob.memorial && <>
+          <div style={peS.card} data-pe-memorial="demolicao">
+            <h2 style={peS.h2}>Demolição</h2>
+            <PeTabelaMemorial linhas={ob.memorial.demolicao} vazio="Nada a demolir." />
+          </div>
+          <div style={peS.card} data-pe-memorial="construcao">
+            <h2 style={peS.h2}>Construção nova</h2>
+            <PeTabelaMemorial linhas={ob.memorial.construcao} vazio="Nada a construir." />
+          </div>
+        </>}
 
         <div style={{ ...peS.card, display: "grid", gap: 8 }}>
           <h2 style={{ ...peS.h2, margin: 0 }}>Seu orçamento, por etapa</h2>
@@ -113689,6 +113761,7 @@ function tpMesclarProjetoObra(ant, conv, projetoId, vars) {
     // reforma: as linhas da Construção existente que o desenho mede; na
     // primeira vez, sai o que o "Levar para o Orçamento" tinha posto e que
     // agora vem pelos blocos normais (piso e banheiros novos)
+    ...(cp.memorialReforma ? { memorialReforma: cp.memorialReforma } : {}),
     ...(cp.existente ? { existente: (() => {
       const ex = { ...(ant.existente || {}) };
       if (!(ant.origemDesenho || {}).reforma) for (const id of ["piso", "banheiro"]) if (ex[id] && ex[id].executar) ex[id] = { ...ex[id], executar: 0 };
@@ -113789,7 +113862,7 @@ function tpAssinaturaDesenho(pr) {
     pr.ambientes ? Object.keys(pr.ambientes).sort().map((id) => { const c = (pr.comodosCfg || {})[id] || {}; return [id, c.L, c.W, c.peDireito]; }) : null, pr.escadas || null, pr.ambientesDesenho || null,
     (pr.engenharia || {}).colunasTerreo || null, (pr.engenharia || {}).colunasPav1 || null, (((pr.engenharia || {}).fundacao || {}).ferro || {}) || null, (((pr.engenharia || {}).fundacao || {}).concreto || {}) || null, ((pr.engenharia || {}).fundacao || {}).qtdEstacas || 0, ((pr.engenharia || {}).fundacao || {}).profEstacas || 0,
     t.vigaRespaldo || null, t.concretoVigaRespaldo || 0, p1.vigaRespaldo || null, p1.concretoVigaRespaldo || 0,
-    ["alvenaria", "esquadria", "contrapiso", "piso", "banheiro"].map((id) => ((pr.existente || {})[id] || null)), !!pr.pav1]);
+    ["alvenaria", "esquadria", "contrapiso", "piso", "banheiro"].map((id) => ((pr.existente || {})[id] || null)), !!pr.pav1, pr.memorialReforma || null]);
 }
 
 // Arco por 3 pontos (início, fim e um ponto da curva), devolvido como
@@ -114671,6 +114744,69 @@ function tpMatrizReforma(pavs) {
   };
 }
 
+// Memorial da reforma para o portal do prestador: o que se demole e o que se
+// constrói, serviço por serviço, com o memorial de execução e a quantidade —
+// tudo pelas fases do desenho (paredes, esquadrias, pisos, lajes, telhados).
+// Linha: { servico, memorial, qtd, un }.
+function tpMemorialReforma(pavs) {
+  const r2 = (x) => Math.round(x * 100) / 100, cm = (m) => Math.round((m || 0) * 100), f = (x) => tpFmt(x);
+  const area = (P) => { let A = 0; for (let i = 0; i < P.length; i++) { const q = P[i], s = P[(i + 1) % P.length]; A += q.x * s.y - s.x * q.y; } return Math.abs(A) / 2; };
+  const dem = new Map(), con = new Map();
+  const somar = (mapa, chave, base, qtd, extra) => { const x = mapa.get(chave) || { ...base, qtd: 0, n: 0, L: 0, hS: 0 }; x.qtd += qtd; x.n++; if (extra) { x.L += extra.L || 0; x.hS += (extra.h || 0) * (extra.L || 0); } mapa.set(chave, x); };
+  const esqRot = (o) => { const t = tpEsq(o.tipo); return `${t.rotulo}${(o.mat || t.mat) ? ` de ${(o.mat || t.mat) === "madeira" ? "madeira" : "alumínio"}` : ""} ${f(o.larg)} × ${f(o.alt)} m`; };
+  let entulho = 0, aExist = 0, aNova = 0, aDem = 0;
+  for (const d of pavs || []) {
+    for (const w of d.paredes || []) {
+      const L = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y); if (L < 0.01) continue;
+      const vaos = (w.ab || []).reduce((s, o) => s + (o.larg || 0) * Math.max(0, Math.min(o.alt || 0, (w.h || 0) - (o.peit || 0))), 0);
+      const liq = Math.max(0, L * (w.h || 0) - vaos), t = cm(w.t), nova = tpFaseEl(w) === "nova";
+      if (w.demolir) {
+        somar(dem, "par" + t, { ordem: 1, servico: `Demolição de parede de alvenaria (${t} cm)`, memorial: "Demolir a parede inteira, com cuidado nas que ficam; retirar o entulho", un: "m²" }, liq, { L, h: w.h });
+        entulho += liq * (w.t || 0.15);
+      } else if (nova) {
+        somar(con, "par" + t, { ordem: 1, servico: `Alvenaria de vedação (${t} cm)`, memorial: "Bloco cerâmico assentado com argamassa, prumo e nível; vergas e contravergas nos vãos; amarração nas paredes existentes", un: "m²" }, liq, { L, h: w.h });
+        somar(con, "reb", { ordem: 2, servico: "Chapisco e reboco das paredes novas", memorial: "Chapisco e reboco nas duas faces, sarrafeado e desempenado, pronto para pintura ou revestimento", un: "m²" }, 2 * liq);
+      }
+      for (const o of w.ab || []) {
+        const esq = o.tipo && o.tipo !== "vao", nv = tpFaseEl(o) === "nova";
+        if (w.demolir || o.demolir) {
+          if (esq) { somar(dem, "esq|" + esqRot(o), { ordem: 2, servico: `Retirada de ${esqRot(o).charAt(0).toLowerCase() + esqRot(o).slice(1)}`, memorial: w.demolir ? "Retirar antes de demolir a parede; guardar se for reaproveitar" : "Retirar com o batente/contramarco, sem danificar a parede que fica", un: "un" }, 1); entulho += 0.05; }
+          // vão de porta/janela retirada numa parede que fica: fechar
+          if (!w.demolir && !nv) somar(con, "fech", { ordem: 4, servico: "Fechamento de vão em parede existente", memorial: "Fechar com alvenaria do mesmo bloco, amarrar nas laterais, chapiscar e rebocar nas duas faces", un: "m²" }, (o.larg || 0) * Math.min(o.alt || 0, (w.h || 0) - (o.peit || 0)));
+        } else if (nv) {
+          if (!nova) somar(con, "abr", { ordem: 3, servico: "Abertura de vão em parede existente", memorial: "Cortar a parede na medida do vão, executar verga (e contraverga em janela), acertar o reboco em volta", un: "un" }, 1);
+          if (esq) somar(con, "esq|" + esqRot(o), { ordem: 5, servico: `Fornecimento e instalação de ${esqRot(o).charAt(0).toLowerCase() + esqRot(o).slice(1)}`, memorial: "Instalar no prumo e nível, com vedação; ferragens e acabamento", un: "un" }, 1);
+        }
+      }
+    }
+    for (const a of d.areas || []) {
+      if (!a.pts || a.pts.length < 3) continue;
+      const A = area(a.pts), nova = tpFaseEl(a) === "nova";
+      if (a.tipo === "contrapiso") {
+        const acab = a.acabamento ? ` e piso ${a.acabamento.toLowerCase()}` : "";
+        if (a.demolir) { somar(dem, "cp|" + acab, { ordem: 3, servico: `Demolição de contrapiso${acab}`, memorial: "Quebrar e retirar até a base; deixar o terreno ou a laje limpos e nivelados", un: "m²" }, A); entulho += A * Math.max(0.05, a.esp || 0.07); }
+        else if (nova) somar(con, "cp|" + cm(a.esp) + acab, { ordem: 6, servico: `Contrapiso de ${cm(a.esp || 0.05)} cm${acab}`, memorial: "Contrapiso nivelado e curado; piso assentado com argamassa colante, juntas e rejunte", un: "m²" }, A);
+      } else if (a.tipo === "laje") {
+        if (a.demolir) { somar(dem, "lj" + cm(a.esp), { ordem: 4, servico: `Demolição de laje (${cm(a.esp || 0.1)} cm)`, memorial: "Escorar, demolir por partes e retirar o entulho; proteger o que fica embaixo", un: "m²" }, A); entulho += A * (a.esp || 0.1); }
+        else if (nova) somar(con, "lj" + cm(a.esp), { ordem: 7, servico: `Laje (${cm(a.esp || 0.1)} cm)`, memorial: "Laje com escoramento, armação e concretagem conforme o projeto estrutural; cura", un: "m²" }, A);
+      } else if (a.tipo === "telhado") {
+        let g = null; try { g = tpTelhadoGeo(a); } catch (e) { g = null; }
+        const real = g && g.areaReal > 0 ? g.areaReal : A, tel = tpTelha(a.telha).rotulo.toLowerCase();
+        const pct = Math.max(0, ...(a.lados || []).filter((l) => l && l.inclina !== false).map((l) => +l.pct || 0));
+        if (a.demolir) { somar(dem, "tel|" + tel, { ordem: 5, servico: `Desmontagem de telhado (telha ${tel})`, memorial: "Retirar telhas, calhas e estrutura; separar o que for reaproveitado", un: "m²" }, real); entulho += real * 0.03; }
+        else if (nova) somar(con, "tel|" + tel + pct, { ordem: 8, servico: `Telhado em telha ${tel}${pct ? `, inclinação ${tpFmt(pct, 0)}%` : ""}`, memorial: "Estrutura, telhas, cumeeiras e arremates; rufos e calhas onde encontra parede", un: "m²" }, real);
+      }
+      // área coberta (laje e telhado): existente que fica, nova e demolida
+      if (a.tipo === "laje" || a.tipo === "telhado") { if (a.demolir) aDem += A; else if (nova) aNova += A; else aExist += A; }
+    }
+  }
+  const lista = (m) => [...m.values()].sort((x, y) => x.ordem - y.ordem || y.qtd - x.qtd).map((x) => ({ servico: x.servico,
+    memorial: x.L > 0 ? `${x.memorial}. ${x.n} trecho${x.n > 1 ? "s" : ""}, ${f(x.L)} m, altura média ${f(x.hS / x.L)} m` : x.memorial, qtd: r2(x.qtd), un: x.un })).filter((x) => x.qtd > 0);
+  const demolicao = lista(dem);
+  if (entulho > 0) { const m3 = entulho * 1.4; demolicao.push({ servico: "Retirada de entulho em caçamba", memorial: `Volume solto (já com o empolamento); ${Math.max(1, Math.ceil(m3 / 5))} caçamba${Math.ceil(m3 / 5) > 1 ? "s" : ""} de 5 m³`, qtd: r2(m3), un: "m³" }); }
+  return { demolicao, construcao: lista(con), resumo: { areaExistente: r2(aExist), areaNova: r2(aNova), areaDemolida: r2(aDem) } };
+}
+
 // Editor em tela cheia. Elementos: paredes (segmentos) e áreas (contrapiso e
 // laje, polígonos). Seleção compartilhada entre planta e 3D: chaves "p3"
 // (parede 3) e "a1" (área 1). Ferramentas: Selecionar, Parede, Contrapiso,
@@ -115299,7 +115435,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     const cheios = pavsOrd.map((p) => ({ ...(p.id === pavAtivo ? tpJuntarFase({ paredes, areas }, ocultos) : dadosDe(p.id)), nome: p.nome }));
     const novos = cheios.map(tpSoNova).filter((d, k) => k === 0 || d.paredes.length || d.areas.length);
     const conv = tpComEstrutura(tpDesenhoParaObraPavs(novos), estOrc), mx = tpMatrizReforma(cheios);
-    return { ...conv, projeto: { ...conv.projeto, existente: mx }, linhas: [
+    return { ...conv, projeto: { ...conv.projeto, existente: mx, memorialReforma: tpMemorialReforma(cheios) }, linhas: [
       ["Reforma", "nos blocos do orçamento entra só o que é novo no desenho; o existente que fica não é orçado de novo"],
       ...conv.linhas,
       ["Demolir (Construção existente)", `${tpFmt(mx.alvenaria.remover)} m² de parede · ${mx.esquadria.remover} esquadria${mx.esquadria.remover === 1 ? "" : "s"} · ${tpFmt(mx.contrapiso.remover)} m² de contrapiso`],

@@ -977,6 +977,7 @@ function tpMesclarProjetoObra(ant, conv, projetoId, vars) {
     // reforma: as linhas da Construção existente que o desenho mede; na
     // primeira vez, sai o que o "Levar para o Orçamento" tinha posto e que
     // agora vem pelos blocos normais (piso e banheiros novos)
+    ...(cp.memorialReforma ? { memorialReforma: cp.memorialReforma } : {}),
     ...(cp.existente ? { existente: (() => {
       const ex = { ...(ant.existente || {}) };
       if (!(ant.origemDesenho || {}).reforma) for (const id of ["piso", "banheiro"]) if (ex[id] && ex[id].executar) ex[id] = { ...ex[id], executar: 0 };
@@ -1077,7 +1078,7 @@ function tpAssinaturaDesenho(pr) {
     pr.ambientes ? Object.keys(pr.ambientes).sort().map((id) => { const c = (pr.comodosCfg || {})[id] || {}; return [id, c.L, c.W, c.peDireito]; }) : null, pr.escadas || null, pr.ambientesDesenho || null,
     (pr.engenharia || {}).colunasTerreo || null, (pr.engenharia || {}).colunasPav1 || null, (((pr.engenharia || {}).fundacao || {}).ferro || {}) || null, (((pr.engenharia || {}).fundacao || {}).concreto || {}) || null, ((pr.engenharia || {}).fundacao || {}).qtdEstacas || 0, ((pr.engenharia || {}).fundacao || {}).profEstacas || 0,
     t.vigaRespaldo || null, t.concretoVigaRespaldo || 0, p1.vigaRespaldo || null, p1.concretoVigaRespaldo || 0,
-    ["alvenaria", "esquadria", "contrapiso", "piso", "banheiro"].map((id) => ((pr.existente || {})[id] || null)), !!pr.pav1]);
+    ["alvenaria", "esquadria", "contrapiso", "piso", "banheiro"].map((id) => ((pr.existente || {})[id] || null)), !!pr.pav1, pr.memorialReforma || null]);
 }
 
 // Arco por 3 pontos (início, fim e um ponto da curva), devolvido como
@@ -1959,6 +1960,69 @@ function tpMatrizReforma(pavs) {
   };
 }
 
+// Memorial da reforma para o portal do prestador: o que se demole e o que se
+// constrói, serviço por serviço, com o memorial de execução e a quantidade —
+// tudo pelas fases do desenho (paredes, esquadrias, pisos, lajes, telhados).
+// Linha: { servico, memorial, qtd, un }.
+function tpMemorialReforma(pavs) {
+  const r2 = (x) => Math.round(x * 100) / 100, cm = (m) => Math.round((m || 0) * 100), f = (x) => tpFmt(x);
+  const area = (P) => { let A = 0; for (let i = 0; i < P.length; i++) { const q = P[i], s = P[(i + 1) % P.length]; A += q.x * s.y - s.x * q.y; } return Math.abs(A) / 2; };
+  const dem = new Map(), con = new Map();
+  const somar = (mapa, chave, base, qtd, extra) => { const x = mapa.get(chave) || { ...base, qtd: 0, n: 0, L: 0, hS: 0 }; x.qtd += qtd; x.n++; if (extra) { x.L += extra.L || 0; x.hS += (extra.h || 0) * (extra.L || 0); } mapa.set(chave, x); };
+  const esqRot = (o) => { const t = tpEsq(o.tipo); return `${t.rotulo}${(o.mat || t.mat) ? ` de ${(o.mat || t.mat) === "madeira" ? "madeira" : "alumínio"}` : ""} ${f(o.larg)} × ${f(o.alt)} m`; };
+  let entulho = 0, aExist = 0, aNova = 0, aDem = 0;
+  for (const d of pavs || []) {
+    for (const w of d.paredes || []) {
+      const L = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y); if (L < 0.01) continue;
+      const vaos = (w.ab || []).reduce((s, o) => s + (o.larg || 0) * Math.max(0, Math.min(o.alt || 0, (w.h || 0) - (o.peit || 0))), 0);
+      const liq = Math.max(0, L * (w.h || 0) - vaos), t = cm(w.t), nova = tpFaseEl(w) === "nova";
+      if (w.demolir) {
+        somar(dem, "par" + t, { ordem: 1, servico: `Demolição de parede de alvenaria (${t} cm)`, memorial: "Demolir a parede inteira, com cuidado nas que ficam; retirar o entulho", un: "m²" }, liq, { L, h: w.h });
+        entulho += liq * (w.t || 0.15);
+      } else if (nova) {
+        somar(con, "par" + t, { ordem: 1, servico: `Alvenaria de vedação (${t} cm)`, memorial: "Bloco cerâmico assentado com argamassa, prumo e nível; vergas e contravergas nos vãos; amarração nas paredes existentes", un: "m²" }, liq, { L, h: w.h });
+        somar(con, "reb", { ordem: 2, servico: "Chapisco e reboco das paredes novas", memorial: "Chapisco e reboco nas duas faces, sarrafeado e desempenado, pronto para pintura ou revestimento", un: "m²" }, 2 * liq);
+      }
+      for (const o of w.ab || []) {
+        const esq = o.tipo && o.tipo !== "vao", nv = tpFaseEl(o) === "nova";
+        if (w.demolir || o.demolir) {
+          if (esq) { somar(dem, "esq|" + esqRot(o), { ordem: 2, servico: `Retirada de ${esqRot(o).charAt(0).toLowerCase() + esqRot(o).slice(1)}`, memorial: w.demolir ? "Retirar antes de demolir a parede; guardar se for reaproveitar" : "Retirar com o batente/contramarco, sem danificar a parede que fica", un: "un" }, 1); entulho += 0.05; }
+          // vão de porta/janela retirada numa parede que fica: fechar
+          if (!w.demolir && !nv) somar(con, "fech", { ordem: 4, servico: "Fechamento de vão em parede existente", memorial: "Fechar com alvenaria do mesmo bloco, amarrar nas laterais, chapiscar e rebocar nas duas faces", un: "m²" }, (o.larg || 0) * Math.min(o.alt || 0, (w.h || 0) - (o.peit || 0)));
+        } else if (nv) {
+          if (!nova) somar(con, "abr", { ordem: 3, servico: "Abertura de vão em parede existente", memorial: "Cortar a parede na medida do vão, executar verga (e contraverga em janela), acertar o reboco em volta", un: "un" }, 1);
+          if (esq) somar(con, "esq|" + esqRot(o), { ordem: 5, servico: `Fornecimento e instalação de ${esqRot(o).charAt(0).toLowerCase() + esqRot(o).slice(1)}`, memorial: "Instalar no prumo e nível, com vedação; ferragens e acabamento", un: "un" }, 1);
+        }
+      }
+    }
+    for (const a of d.areas || []) {
+      if (!a.pts || a.pts.length < 3) continue;
+      const A = area(a.pts), nova = tpFaseEl(a) === "nova";
+      if (a.tipo === "contrapiso") {
+        const acab = a.acabamento ? ` e piso ${a.acabamento.toLowerCase()}` : "";
+        if (a.demolir) { somar(dem, "cp|" + acab, { ordem: 3, servico: `Demolição de contrapiso${acab}`, memorial: "Quebrar e retirar até a base; deixar o terreno ou a laje limpos e nivelados", un: "m²" }, A); entulho += A * Math.max(0.05, a.esp || 0.07); }
+        else if (nova) somar(con, "cp|" + cm(a.esp) + acab, { ordem: 6, servico: `Contrapiso de ${cm(a.esp || 0.05)} cm${acab}`, memorial: "Contrapiso nivelado e curado; piso assentado com argamassa colante, juntas e rejunte", un: "m²" }, A);
+      } else if (a.tipo === "laje") {
+        if (a.demolir) { somar(dem, "lj" + cm(a.esp), { ordem: 4, servico: `Demolição de laje (${cm(a.esp || 0.1)} cm)`, memorial: "Escorar, demolir por partes e retirar o entulho; proteger o que fica embaixo", un: "m²" }, A); entulho += A * (a.esp || 0.1); }
+        else if (nova) somar(con, "lj" + cm(a.esp), { ordem: 7, servico: `Laje (${cm(a.esp || 0.1)} cm)`, memorial: "Laje com escoramento, armação e concretagem conforme o projeto estrutural; cura", un: "m²" }, A);
+      } else if (a.tipo === "telhado") {
+        let g = null; try { g = tpTelhadoGeo(a); } catch (e) { g = null; }
+        const real = g && g.areaReal > 0 ? g.areaReal : A, tel = tpTelha(a.telha).rotulo.toLowerCase();
+        const pct = Math.max(0, ...(a.lados || []).filter((l) => l && l.inclina !== false).map((l) => +l.pct || 0));
+        if (a.demolir) { somar(dem, "tel|" + tel, { ordem: 5, servico: `Desmontagem de telhado (telha ${tel})`, memorial: "Retirar telhas, calhas e estrutura; separar o que for reaproveitado", un: "m²" }, real); entulho += real * 0.03; }
+        else if (nova) somar(con, "tel|" + tel + pct, { ordem: 8, servico: `Telhado em telha ${tel}${pct ? `, inclinação ${tpFmt(pct, 0)}%` : ""}`, memorial: "Estrutura, telhas, cumeeiras e arremates; rufos e calhas onde encontra parede", un: "m²" }, real);
+      }
+      // área coberta (laje e telhado): existente que fica, nova e demolida
+      if (a.tipo === "laje" || a.tipo === "telhado") { if (a.demolir) aDem += A; else if (nova) aNova += A; else aExist += A; }
+    }
+  }
+  const lista = (m) => [...m.values()].sort((x, y) => x.ordem - y.ordem || y.qtd - x.qtd).map((x) => ({ servico: x.servico,
+    memorial: x.L > 0 ? `${x.memorial}. ${x.n} trecho${x.n > 1 ? "s" : ""}, ${f(x.L)} m, altura média ${f(x.hS / x.L)} m` : x.memorial, qtd: r2(x.qtd), un: x.un })).filter((x) => x.qtd > 0);
+  const demolicao = lista(dem);
+  if (entulho > 0) { const m3 = entulho * 1.4; demolicao.push({ servico: "Retirada de entulho em caçamba", memorial: `Volume solto (já com o empolamento); ${Math.max(1, Math.ceil(m3 / 5))} caçamba${Math.ceil(m3 / 5) > 1 ? "s" : ""} de 5 m³`, qtd: r2(m3), un: "m³" }); }
+  return { demolicao, construcao: lista(con), resumo: { areaExistente: r2(aExist), areaNova: r2(aNova), areaDemolida: r2(aDem) } };
+}
+
 // Editor em tela cheia. Elementos: paredes (segmentos) e áreas (contrapiso e
 // laje, polígonos). Seleção compartilhada entre planta e 3D: chaves "p3"
 // (parede 3) e "a1" (área 1). Ferramentas: Selecionar, Parede, Contrapiso,
@@ -2587,7 +2651,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     const cheios = pavsOrd.map((p) => ({ ...(p.id === pavAtivo ? tpJuntarFase({ paredes, areas }, ocultos) : dadosDe(p.id)), nome: p.nome }));
     const novos = cheios.map(tpSoNova).filter((d, k) => k === 0 || d.paredes.length || d.areas.length);
     const conv = tpComEstrutura(tpDesenhoParaObraPavs(novos), estOrc), mx = tpMatrizReforma(cheios);
-    return { ...conv, projeto: { ...conv.projeto, existente: mx }, linhas: [
+    return { ...conv, projeto: { ...conv.projeto, existente: mx, memorialReforma: tpMemorialReforma(cheios) }, linhas: [
       ["Reforma", "nos blocos do orçamento entra só o que é novo no desenho; o existente que fica não é orçado de novo"],
       ...conv.linhas,
       ["Demolir (Construção existente)", `${tpFmt(mx.alvenaria.remover)} m² de parede · ${mx.esquadria.remover} esquadria${mx.esquadria.remover === 1 ? "" : "s"} · ${tpFmt(mx.contrapiso.remover)} m² de contrapiso`],

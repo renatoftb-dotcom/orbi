@@ -124,7 +124,12 @@ function peDadosDaObra(obra, cliente) {
   // ── A obra ──
   add("Cidade", cidade);
   add("Tipo", reforma ? "Reforma" : cp.tipologia === "Sobrado" ? "Construção nova · sobrado" : "Construção nova · casa térrea");
-  add("Área construída", m2(cp.areaConstruida));
+  const memo = reforma ? peMemorialDaObra(obra) : null, res = memo && memo.resumo;
+  if (reforma && res) {
+    add("Área construída existente (que fica)", m2(res.areaExistente));
+    add("Área nova (ampliação)", m2(res.areaNova));
+    add("Área coberta demolida", m2(res.areaDemolida));
+  } else add(reforma ? "Área nova (ampliação)" : "Área construída", m2(cp.areaConstruida));
   if (!reforma) add("Pavimentos", cp.tipologia === "Sobrado" ? "2" : "1");
   add("Padrão", cp.padrao);
   const amb = cp.ambientes || pr.ambientes || {};
@@ -139,7 +144,9 @@ function peDadosDaObra(obra, cliente) {
   if (cp.tamanhoComodos && cp.tamanhoComodos !== "Médio") add("Tamanho dos cômodos", cp.tamanhoComodos);
 
   // ── O que se faz ──
-  if (reforma && cp.existente && typeof ITENS_EXISTENTE !== "undefined") {
+  if (reforma && memo) {
+    // o que se demole e o que se constrói estão nas tabelas Demolição e Construção nova
+  } else if (reforma && cp.existente && typeof ITENS_EXISTENTE !== "undefined") {
     for (const it of ITENS_EXISTENTE) {
       const l = cp.existente[it.id] || {};
       const un = (v) => (it.unidade === "un" ? (peNum(v) > 0 ? `${peQtd(v)} un` : "") : m2(v));
@@ -216,6 +223,24 @@ function peDadosDaObra(obra, cliente) {
   if (cp.temPiscina) add("Piscina", m2(cp.areaConstruidaPiscina) || "Sim");
   return linhas;
 }
+// Reforma: o memorial de execução com os quantitativos, em duas tabelas —
+// Demolição e Construção nova. Vem do desenho do Projetar (pelas fases); sem
+// desenho, da Construção existente do Orçamento. Linha: { servico, memorial, qtd, un }.
+function peMemorialDaObra(obra) {
+  const pr = obra && obra.projeto; if (!pr || pr.tipoObra !== "reforma") return null;
+  const lin = (l) => ({ servico: String(l.servico || ""), memorial: String(l.memorial || ""), qtd: peR2(peNum(l.qtd)), un: String(l.un || "") });
+  const m = pr.memorialReforma;
+  if (m && (Array.isArray(m.demolicao) || Array.isArray(m.construcao))) {
+    return { demolicao: (m.demolicao || []).map(lin).filter((l) => l.servico && l.qtd > 0), construcao: (m.construcao || []).map(lin).filter((l) => l.servico && l.qtd > 0), resumo: m.resumo || null, doDesenho: true };
+  }
+  const ex = pr.existente || {}, dem = [], con = [];
+  if (typeof ITENS_EXISTENTE !== "undefined") for (const it of ITENS_EXISTENTE) {
+    const l = ex[it.id] || {}, un = it.unidade === "un" ? "un" : "m²";
+    if (it.remover && peNum(l.remover) > 0) dem.push({ servico: (it.remover.item || `Retirada: ${it.nome}`), memorial: it.nome, qtd: peR2(peNum(l.remover)), un });
+    if (it.executar && peNum(l.executar) > 0) con.push({ servico: (it.executar && it.executar.item) || it.nome, memorial: it.nome, qtd: peR2(peNum(l.executar)), un });
+  }
+  return dem.length || con.length ? { demolicao: dem, construcao: con, resumo: null, doDesenho: false } : null;
+}
 // Cidade da obra; sem endereço próprio, a do cliente
 function peCidadeDaObra(obra, cliente) {
   const c = String((obra && obra.cidade) || (cliente && cliente.cidade) || "").trim();
@@ -235,7 +260,7 @@ function pePublicacaoInicial(obra, cliente) {
   if (ant && Array.isArray(ant.etapas)) return { ...ant, dados: Array.isArray(ant.dados) ? ant.dados : [] };
   return {
     titulo: peTituloPadrao(obra), cidade: peCidadeDaObra(obra, cliente),
-    dados: peDadosDaObra(obra, cliente), prazoResposta: "", inicioPrevisto: "", pagamentoProposto: "Medição quinzenal", observacao: "",
+    dados: peDadosDaObra(obra, cliente), memorial: peMemorialDaObra(obra), prazoResposta: "", inicioPrevisto: "", pagamentoProposto: "Medição quinzenal", observacao: "",
     etapas: peEtapasDoOrcamento(obra && obra.orcamento), publicadoEm: "",
   };
 }
@@ -292,6 +317,8 @@ function pePublicacaoParaPrestador(pub, ids) {
   const so = Array.isArray(ids) ? new Set(ids) : null;
   return {
     titulo: p.titulo || "", cidade: p.cidade || "", dados: (p.dados || []).filter((l) => l && l[0] && l[1]),
+    memorial: p.memorial && (Array.isArray(p.memorial.demolicao) || Array.isArray(p.memorial.construcao))
+      ? { demolicao: (p.memorial.demolicao || []).filter((l) => l && l.servico), construcao: (p.memorial.construcao || []).filter((l) => l && l.servico) } : null,
     prazoResposta: p.prazoResposta || "", inicioPrevisto: p.inicioPrevisto || "", pagamentoProposto: p.pagamentoProposto || "", observacao: p.observacao || "",
     etapas: (p.etapas || []).filter((e) => e && e.incluir !== false && (!so || so.has(e.id)))
       .map((e) => ({ id: e.id, nome: e.nome, grupo: e.grupo, itens: (e.itens || []).filter((i) => i && i.nome).map((i) => ({ nome: i.nome, unidade: i.unidade || "", qtd: i.qtd })) })),
@@ -636,6 +663,29 @@ function PeTabelaDados({ linhas }) {
           <tr key={i} style={{ borderBottom: "1px dashed #eceef1" }}>
             <td style={{ padding: "5px 8px 5px 0", color: "#6b7280", width: "42%", verticalAlign: "top" }}>{a}</td>
             <td style={{ padding: "5px 0", fontWeight: 600, color: "#111827", textAlign: "right" }}>{b}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+// Memorial de execução: serviço (com o memorial embaixo) e a quantidade
+function PeTabelaMemorial({ linhas, vazio }) {
+  if (!linhas || !linhas.length) return <div style={{ fontSize: 12.5, color: "#6b7280" }}>{vazio || "Nada nesta fase."}</div>;
+  return (
+    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+      <thead><tr style={{ borderBottom: "1px solid #e5e7eb" }}>
+        <th style={{ textAlign: "left", padding: "4px 8px 4px 0", fontSize: 11, color: "#6b7280", fontWeight: 600, textTransform: "uppercase", letterSpacing: 0.3 }}>Serviço e memorial de execução</th>
+        <th style={{ textAlign: "right", padding: "4px 0", fontSize: 11, color: "#6b7280", fontWeight: 600, textTransform: "uppercase", letterSpacing: 0.3, whiteSpace: "nowrap" }}>Quantidade</th>
+      </tr></thead>
+      <tbody>
+        {linhas.map((l, i) => (
+          <tr key={i} data-pe-memorial-linha style={{ borderBottom: "1px dashed #eceef1" }}>
+            <td style={{ padding: "6px 8px 6px 0", verticalAlign: "top" }}>
+              <div style={{ fontWeight: 600, color: "#111827" }}>{l.servico}</div>
+              {l.memorial && <div style={{ fontSize: 12, color: "#6b7280", lineHeight: 1.4, marginTop: 1 }}>{l.memorial}</div>}
+            </td>
+            <td style={{ padding: "6px 0", textAlign: "right", fontWeight: 600, color: "#111827", whiteSpace: "nowrap", verticalAlign: "top" }}>{peQtd(l.qtd)} {l.un}</td>
           </tr>
         ))}
       </tbody>
@@ -1407,7 +1457,7 @@ function PortalEmpreiteiroDaObra({ obra, obras, data, save, onObraAtualizada, is
         <div>
           <div style={{ ...peS.linha, marginBottom: 4 }}><span style={peS.rot}>Dados da obra</span>
             <span style={{ display: "flex", gap: 6 }}>
-              <button style={{ ...peS.btn, padding: "4px 9px", fontSize: 12 }} onClick={() => setCampo("dados", peDadosDaObra(obra, clienteDaObra))}>Refazer pelo projeto</button>
+              <button style={{ ...peS.btn, padding: "4px 9px", fontSize: 12 }} onClick={() => { setCampo("dados", peDadosDaObra(obra, clienteDaObra)); setCampo("memorial", peMemorialDaObra(obra)); }}>Refazer pelo projeto</button>
               <button style={{ ...peS.btn, padding: "4px 9px", fontSize: 12 }} onClick={() => setCampo("dados", [...(pub.dados || []), ["", ""]])}>+ Linha</button>
             </span></div>
           {(pub.dados || []).map((l, i) => (
@@ -1420,6 +1470,18 @@ function PortalEmpreiteiroDaObra({ obra, obras, data, save, onObraAtualizada, is
             </div>
           ))}
         </div>
+        {(pub.memorial || peMemorialDaObra(obra)) && (
+          <div data-pe-memorial-escritorio style={{ display: "grid", gap: 10 }}>
+            <div style={{ ...peS.linha, marginBottom: 0 }}><span style={peS.rot}>Reforma: memorial de execução</span>
+              <button style={{ ...peS.btn, padding: "4px 9px", fontSize: 12 }} onClick={() => { setCampo("memorial", peMemorialDaObra(obra)); setCampo("dados", peDadosDaObra(obra, clienteDaObra)); }}>Refazer pelo projeto</button></div>
+            {!pub.memorial && <div style={{ ...peS.mut, color: "#92400e" }}>Esta publicação ainda não tem o memorial: use "Refazer pelo projeto".</div>}
+            {pub.memorial && <>
+              <div><div style={{ fontSize: 13, fontWeight: 700, margin: "2px 0 4px" }}>Demolição</div><PeTabelaMemorial linhas={pub.memorial.demolicao} vazio="Nada a demolir." /></div>
+              <div><div style={{ fontSize: 13, fontWeight: 700, margin: "2px 0 4px" }}>Construção nova</div><PeTabelaMemorial linhas={pub.memorial.construcao} vazio="Nada a construir." /></div>
+              <div style={peS.nota}>{pub.memorial.doDesenho === false ? "Sem desenho no Projetar: as linhas vêm da Construção existente do Orçamento." : "Pelas fases do desenho do Projetar (paredes, esquadrias, pisos, lajes e telhados)."}</div>
+            </>}
+          </div>
+        )}
         <div data-pe-3d-escritorio>
           <div style={{ ...peS.linha, marginBottom: 4 }}><span style={peS.rot}>3D do projeto</span>
             {modelo3d && <span style={{ display: "flex", gap: 6 }}>
@@ -1757,6 +1819,16 @@ function EmpreiteiroObraPublica({ token, obraId, aoVoltar, previa, dadosPrevia, 
           </>}
           {ob.observacao && <div style={{ ...peS.mut, marginTop: 10, whiteSpace: "pre-wrap" }}>{ob.observacao}</div>}
         </div>
+        {ob.memorial && <>
+          <div style={peS.card} data-pe-memorial="demolicao">
+            <h2 style={peS.h2}>Demolição</h2>
+            <PeTabelaMemorial linhas={ob.memorial.demolicao} vazio="Nada a demolir." />
+          </div>
+          <div style={peS.card} data-pe-memorial="construcao">
+            <h2 style={peS.h2}>Construção nova</h2>
+            <PeTabelaMemorial linhas={ob.memorial.construcao} vazio="Nada a construir." />
+          </div>
+        </>}
 
         <div style={{ ...peS.card, display: "grid", gap: 8 }}>
           <h2 style={{ ...peS.h2, margin: 0 }}>Seu orçamento, por etapa</h2>
