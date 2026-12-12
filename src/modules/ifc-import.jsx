@@ -474,15 +474,15 @@ function tpLerIfc(txt, opcoes = {}) {
       let tipo;
       if (!el) tipo = "vao";
       // portão (garagem, basculante, de correr de lote, de abrir): pelo nome, a operação e a largura
-      else if (el.t === "IFCDOOR" && (/PORT[ÃA]O|GATE|GARAG/i.test(txtEl) || w0SoPortao(ab))) tipo = ifcTipoPortao(`${txtEl} ${opTipo}`, larg);
+      else if (el.t === "IFCDOOR" && (/PORT[ÃA]O|GATE|GARAG|GRADE|GRADIL/i.test(txtEl) || w0SoPortao(ab))) tipo = ifcTipoPortao(`${txtEl} ${opTipo}`, larg);
       else if (el.t === "IFCDOOR") tipo = IFC_DOOR_CORRER.test(opTipo + " " + txtEl) ? "porta_correr" : folhas === 1 || /PIVOT/i.test(txtEl) ? "porta_giro" : folhas === 2 || IFC_DOOR_DUPLA.test(opTipo) || larg > 1.2 ? "porta_giro2" : "porta_giro";
       else tipo = /MAXIM|BASCUL|AWNING|TOPHUNG/i.test(opTipo + " " + txtEl) ? "maxim_ar" : /FIX/i.test(opTipo + " " + txtEl) ? "fixo" : "janela_correr";
       const opcFolhas = { porta_correr: [2, 3, 4, 6], janela_correr: [2, 3, 4], maxim_ar: [1, 2, 3], fixo: [1, 2, 3], portao_giro: [1, 2] }[tipo];
-      const portao = tipo.startsWith("portao") ? { modelo: ifcModeloPortao(txtEl), ...(tipo === "portao_giro" ? { folhas: folhas === 1 || folhas === 2 ? folhas : larg > 1.3 ? 2 : 1 } : {}) } : null;
+      const portao = tipo.startsWith("portao") ? { modelo: ifcModeloPortao(txtEl), ...(tipo === "portao_giro" ? { folhas: folhas === 1 || folhas === 2 ? folhas : larg > 1.3 ? 2 : 1 } : tipo === "portao_correr" && folhas === 2 ? { folhas: 2 } : {}) } : null;
       // para que lado a porta abre: eixo y local da porta em relação à normal da parede
       const Md = el ? m.placement(el.a[5]) : null; let lado = 1, mao = 1;
       if (Md && (tipo.startsWith("porta_giro") || tipo === "portao_giro")) { const yd = [Md[1], -Md[4]]; lado = yd[0] * -uy + yd[1] * ux >= 0 ? 1 : -1; if (/LEFT/i.test(opTipo)) mao = -1; }
-      const mat = tipo === "porta_giro" || tipo === "porta_giro2" ? "madeira" : tipo === "vao" ? null : portao ? "aco" : "aluminio";
+      const mat = tipo === "porta_giro" || tipo === "porta_giro2" ? "madeira" : tipo === "vao" ? null : portao ? ifcMaterialPortao(`${txtEl} ${ab.elId != null ? textoDe(ab.elId) : ""}`) : "aluminio";
       pw.ab = [...(pw.ab || []), { id: novoId(), tipo, x: r3((s0 + s1) / 2), larg, alt, peit, lado, mao, ...(mat ? { mat } : {}), ...(opcFolhas && folhas && opcFolhas.includes(folhas) ? { folhas } : {}), ...(portao || {}), ...(el && el.a[2] ? { nomeIfc: String(el.a[2]).replace(/:\d+$/, "") } : {}), ...(faseDe(ab.elId) || {}) }];
     }
     // pele de vidro: um vidro fixo do comprimento dela
@@ -672,6 +672,7 @@ function ifcTipoTelha(txt, pct) {
 // basculante; acima disso, de correr)
 function ifcTipoPortao(txt, larg) {
   const s = String(txt || "").toLocaleUpperCase("pt-BR").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (/GRADE FIXA|GRADIL|GRADE\b/.test(s) && !/PORTAO|GATE/.test(s)) return "grade_fixa";
   if (/BASCUL|OVERHEAD|TILT|UP.?AND.?OVER|SECCIONA|SECTIONAL|ENROL|ROLL|ROLLING/.test(s)) return "portao_basculante";
   if (/CORRER|DESLIZ|SLID|CORREDI/.test(s)) return "portao_correr";
   if (/ABRIR|GIRO|PIVO|SWING|DOUBLE_DOOR|SINGLE_SWING|DOUBLE_SWING|FOLHAS?/.test(s)) return "portao_giro";
@@ -681,6 +682,11 @@ function ifcTipoPortao(txt, larg) {
 function ifcModeloPortao(txt) {
   const s = String(txt || "").toLocaleUpperCase("pt-BR").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   return /CHAPA|LAMBRI|FECHAD|CEGO|MACIC|PAINEL|PANEL|SOLID/.test(s) && !/BARRA|GRADE|VAZAD|TUBO/.test(s) ? "fechado" : "barras";
+}
+// material do portão pelo nome/material do arquivo: alumínio, madeira ou aço (padrão)
+function ifcMaterialPortao(txt) {
+  const s = String(txt || "").toLocaleUpperCase("pt-BR").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  return /ALUMIN/.test(s) ? "aluminio" : /MADEIR|\bIPE\b|ANGELIM|CUMARU|JATOBA|\bWOOD|TIMBER/.test(s) ? "madeira" : "aco";
 }
 function ifcAreaPoli(poli) { let A = 0; for (let i = 0; i < (poli || []).length; i++) { const p = poli[i], q = poli[(i + 1) % poli.length]; A += p[0] * q[1] - q[0] * p[1]; } return Math.abs(A) / 2; }
 // Quantidades do arquivo inteiro (m², un), com o que tpLerIfc já montou.

@@ -2,7 +2,7 @@
 import { readFileSync } from "fs";
 import assert from "assert";
 const src = readFileSync(new URL("./src/modules/ifc-import.jsx", import.meta.url), "utf-8");
-const M = new Function(src + "\nreturn { tpLerIfc, ifcLerEntidades, ifcSeparadores, ifcTipoTelha, ifcInclinacao, ifcTipoPortao, ifcModeloPortao };")();
+const M = new Function(src + "\nreturn { tpLerIfc, ifcLerEntidades, ifcSeparadores, ifcTipoTelha, ifcInclinacao, ifcTipoPortao, ifcModeloPortao, ifcMaterialPortao };")();
 let ok = 0, falhou = 0;
 const t = (nome, fn) => { try { fn(); ok++; } catch (e) { falhou++; console.log("FALHOU:", nome, "\n ", e.message); } };
 
@@ -160,6 +160,13 @@ t("portão: tipo e modelo pelo nome; cobertura de vidro", () => {
   assert.strictEqual(M.ifcModeloPortao("Portão basculante chapa lambril"), "fechado");
   assert.strictEqual(M.ifcTipoTelha("Telhado básico:vidro | vidro laminado", 5).telha, "Cobertura de Vidro");
   assert.strictEqual(M.ifcTipoTelha("telha metálica sanduíche", 8).telha, "Telha Metálica Termoacústica");
+});
+t("grade fixa e material do portão pelo nome", () => {
+  assert.strictEqual(M.ifcTipoPortao("Gradil fixo metalon", 2), "grade_fixa");
+  assert.strictEqual(M.ifcTipoPortao("Portão de giro com grade", 1), "portao_giro");
+  assert.strictEqual(M.ifcMaterialPortao("Portão de correr alumínio"), "aluminio");
+  assert.strictEqual(M.ifcMaterialPortao("Portão pivotante em ipê"), "madeira");
+  assert.strictEqual(M.ifcMaterialPortao("Portão basculante - barras verticais"), "aco");
 });
 console.log(`${ok} passou, ${falhou} falhou`);
 if (falhou) process.exitCode = 1;

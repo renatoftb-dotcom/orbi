@@ -2035,5 +2035,18 @@ teste("portões: m² do vão pelo modelo + motor; vidro: m² inclinado sem madei
   assert.ok(!r.itens.some((i) => i.etapa === "Cobertura" && i.subEtapa === "Madeiramento" && i.qtd > 0), "madeiramento no vidro");
 });
 
+teste("portões por material, 2 folhas de correr = 2 motores, grade fixa sem motor, madeira sem referência avisa", () => {
+  const p = { tipologia: "Térrea", arquitetura: { areaConstruida: 100 }, portoes: [
+    { tipo: "CORRER", folhas: 2, modelo: "barras", material: "aluminio", qtd: 1, largura: 4, altura: 2, motor: true },
+    { codigo: "GR1", tipo: "GRADE", modelo: "barras", material: "aco", qtd: 3, largura: 2, altura: 1.5, motor: true },
+    { tipo: "GIRO", folhas: 2, modelo: "fechado", material: "madeira", qtd: 1, largura: 3, altura: 2 }] };
+  const r = modulo.gerarOrcamentoObra(p, {});
+  const pts = r.itens.filter((i) => i.subEtapa === "Portões");
+  const c = pts.find((i) => /correr/.test(i.item)); assert.ok(Math.abs(c.preco - (8 * 665.95 + 2 * 1150)) < 0.01, c.preco); assert.ok(/alumínio/.test(c.item) && /2 folhas/.test(c.item));
+  const g = pts.find((i) => /Grade fixa/.test(i.item)); assert.ok(Math.abs(g.preco - 3 * 366.92) < 0.01, g.preco); assert.ok(!/automatizado/.test(g.item)); assert.strictEqual(g.qtd, 3);
+  const m = pts.find((i) => /madeira/.test(i.item)); assert.strictEqual(m.preco, 0);
+  assert.ok((r.avisos || []).some((a) => a.tipo === "portao_sem_preco"), "aviso de madeira sem preço");
+});
+
 console.log(`\n${passou} passou, ${falhou} falhou`);
 if (falhou > 0) process.exit(1);

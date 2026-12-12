@@ -3392,17 +3392,31 @@ function esquadrias(cp, out, data) {
 const PORTOES_TIPOS = [
   { id: "BASCULANTE", nome: "Portão basculante" },
   { id: "CORRER", nome: "Portão de correr" },
-  { id: "GIRO", nome: "Portão de abrir" },
+  { id: "GIRO", nome: "Portão de giro" },
+  { id: "GRADE", nome: "Grade fixa" },
 ];
 const PORTOES_MODELOS = [
   { id: "barras", nome: "Barras verticais (grade)", insumo: "Portão de barras (metalon) - m²" },
   { id: "fechado", nome: "Fechado (chapa/lambril)", insumo: "Portão fechado (chapa/lambril) - m²" },
 ];
-// Referências pesquisadas (out/2026, sem BDI)
+const PORTOES_MATERIAIS = [
+  { id: "aco", nome: "Aço (metalon)" },
+  { id: "aluminio", nome: "Alumínio" },
+  { id: "madeira", nome: "Madeira" },
+];
+// Referências pesquisadas (out/2026, sem BDI), por material e modelo
 const PORTOES_REF_M2 = {
   barras: { preco: 366.92, ref: "portão/grade em metalon (quadro 30×30, barras 20×20), fabricação e instalação, sem pintura — Lar Pontual, SP, out/2026" },
   fechado: { preco: 651.31, ref: "portão em aço galvanizado chapa 26 tipo lambril com requadro — SINAPI 37563, ref. 10/2026" },
+  aluminio: { preco: 665.95, ref: "esquadria de abrir em alumínio anodizado com lambri (material, sem instalação) — SINAPI 4914, ref. 10/2026" },
 };
+// item do catálogo e referência de cada material/modelo (madeira: sem referência pública — cadastre em Insumos)
+function portaoInsumoRef(material, modelo) {
+  if (material === "aluminio") return { insumo: "Portão de alumínio - m²", ref: PORTOES_REF_M2.aluminio };
+  if (material === "madeira") return { insumo: "Portão de madeira - m²", ref: null };
+  const md = PORTOES_MODELOS.find((x) => x.id === modelo) || PORTOES_MODELOS[0];
+  return { insumo: md.insumo, ref: PORTOES_REF_M2[md.id] };
+}
 const PORTOES_REF_MOTOR = {
   BASCULANTE: { insumo: "Automatizador de portão basculante (kit)", preco: 1200, ref: "kit motor basculante PPA, R$ 1.100 a 1.300 — CupomOnline, out/2026" },
   CORRER: { insumo: "Automatizador de portão deslizante (kit)", preco: 1150, ref: "kit motor deslizante PPA/Rossi, R$ 900 a 1.400 — CupomOnline, out/2026" },
@@ -3411,32 +3425,38 @@ const PORTOES_REF_MOTOR = {
 function rotuloPortao(p) {
   const tp = PORTOES_TIPOS.find((x) => x.id === p.tipo) || PORTOES_TIPOS[0], md = PORTOES_MODELOS.find((x) => x.id === p.modelo) || PORTOES_MODELOS[0];
   const fmt = (v) => Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const fol = p.tipo === "GIRO" ? ` ${numOrZero(p.folhas) || 1} folha${numOrZero(p.folhas) === 1 ? "" : "s"}` : "";
-  return `${p.codigo ? p.codigo + " · " : ""}${tp.nome}${fol} · ${md.nome.toLowerCase()} · ${fmt(p.largura)} × ${fmt(p.altura)} m${p.motor ? " · automatizado" : ""}`;
+  const fol = p.tipo === "GIRO" || p.tipo === "CORRER" ? ` ${numOrZero(p.folhas) || 1} folha${numOrZero(p.folhas) === 1 ? "" : "s"}` : "";
+  const mt = (PORTOES_MATERIAIS.find((x) => x.id === p.material) || PORTOES_MATERIAIS[0]).nome.toLowerCase();
+  const barras = p.modelo !== "fechado" && numOrZero(p.perfil) > 0 ? ` ${numMem(p.perfil)} mm a cada ${numMem(numOrZero(p.vaoBarras))} cm` : "";
+  return `${p.codigo ? p.codigo + " · " : ""}${tp.nome}${fol} · ${mt} · ${md.nome.toLowerCase()}${barras} · ${fmt(p.largura)} × ${fmt(p.altura)} m${p.motor && p.tipo !== "GRADE" ? " · automatizado" : ""}`;
 }
 // preço unitário de um portão: { preco, composicao, ... }
 function precoPortao(p, data) {
-  const md = PORTOES_MODELOS.find((x) => x.id === p.modelo) || PORTOES_MODELOS[0], refM2 = PORTOES_REF_M2[md.id];
+  const ir = portaoInsumoRef(p.material || "aco", p.modelo), refM2 = ir.ref;
   const m2 = Math.round(numOrZero(p.largura) * numOrZero(p.altura) * 100) / 100;
-  const i1 = precoDoInsumo(md.insumo, data), pm2 = i1.preco != null ? i1.preco : refM2.preco;
-  const comp = [{ item: md.insumo, unidade: "m2", qtd: m2, preco: pm2, fonte: i1.preco != null ? "insumo" : "referencia", ...(i1.preco == null ? { ref: refM2.ref } : {}), total: Math.round(m2 * pm2 * 100) / 100 }];
-  if (p.motor) {
+  const i1 = precoDoInsumo(ir.insumo, data), pm2 = i1.preco != null ? i1.preco : refM2 ? refM2.preco : 0;
+  const fonte1 = i1.preco != null ? "insumo" : refM2 ? "referencia" : "sem_preco";
+  const comp = [{ item: ir.insumo, unidade: "m2", qtd: m2, preco: pm2, fonte: fonte1, ...(fonte1 === "referencia" ? { ref: refM2.ref } : {}), total: Math.round(m2 * pm2 * 100) / 100 }];
+  if (p.motor && p.tipo !== "GRADE") {
+    // de correr com 2 folhas: um kit por folha
     const rm = PORTOES_REF_MOTOR[p.tipo] || PORTOES_REF_MOTOR.CORRER, i2 = precoDoInsumo(rm.insumo, data), pmo = i2.preco != null ? i2.preco : rm.preco;
-    comp.push({ item: rm.insumo, unidade: "Unidades", qtd: 1, preco: pmo, fonte: i2.preco != null ? "insumo" : "referencia", ...(i2.preco == null ? { ref: rm.ref } : {}), total: pmo });
+    const nM = p.tipo === "CORRER" && numOrZero(p.folhas) >= 2 ? 2 : 1;
+    comp.push({ item: rm.insumo, unidade: "Unidades", qtd: nM, preco: pmo, fonte: i2.preco != null ? "insumo" : "referencia", ...(i2.preco == null ? { ref: rm.ref } : {}), total: Math.round(nM * pmo * 100) / 100 });
   }
   return { m2, preco: Math.round(comp.reduce((s, c) => s + c.total, 0) * 100) / 100, composicao: comp };
 }
 function portoes(cp, out, data) {
   for (const p of (Array.isArray(cp.portoes) ? cp.portoes : [])) {
     if (!(numOrZero(p.qtd) > 0) || !(numOrZero(p.largura) > 0) || !(numOrZero(p.altura) > 0)) continue;
-    const r = precoPortao(p, data), ref = r.composicao.some((c) => c.fonte === "referencia");
+    const r = precoPortao(p, data), ref = r.composicao.some((c) => c.fonte === "referencia"), semPreco = r.composicao.filter((c) => c.fonte === "sem_preco");
+    if (semPreco.length) (cp._avisos || (cp._avisos = [])).push({ tipo: "portao_sem_preco", mensagem: `Portão sem preço: cadastre "${semPreco[0].item}" em Insumos (não há referência pública para esse material) — entra com R$ 0 no material.` });
     emitir(out, {
       ordem: ORD.esquadrias, item: rotuloPortao(p), tipo: "Acabamento", etapa: "Esquadrias", subEtapa: "Portões",
-      unidade: "Unidades", qtd: numOrZero(p.qtd), preco: r.preco, composicao: r.composicao, confianca: ref ? "referencia" : "modulo",
+      unidade: "Unidades", qtd: numOrZero(p.qtd), preco: r.preco, composicao: r.composicao, confianca: semPreco.length ? "parcial" : ref ? "referencia" : "modulo",
       memoria: [
         MEM.nota(`Portão de aço sob medida${p.codigo ? ` (${p.codigo} do quadro do desenho)` : ""}: m² do vão × preço por m² do modelo (fabricação e instalação)${p.motor ? ", mais o kit do automatizador" : ""}. Pintura, fechadura especial e a instalação elétrica do motor não estão no preço por m².`),
         MEM.dado("Medidas do vão", `${numMem(p.largura)} × ${numMem(p.altura)} m`, "", p.codigo ? "desenho do Projetar" : "bloco Portões"),
-        ...r.composicao.map((c) => MEM.dado(c.item, c.total, "R$", `${numMem(c.qtd)} ${c.unidade === "m2" ? "m²" : "un"} × R$ ${numMem(c.preco)} — ${c.fonte === "insumo" ? "Insumos" : `referência: ${c.ref}`}`)),
+        ...r.composicao.map((c) => MEM.dado(c.item, c.total, "R$", `${numMem(c.qtd)} ${c.unidade === "m2" ? "m²" : "un"} × R$ ${numMem(c.preco)} — ${c.fonte === "insumo" ? "Insumos" : c.fonte === "sem_preco" ? "sem preço (cadastre em Insumos)" : `referência: ${c.ref}`}`)),
         MEM.conta("Preço de cada portão", r.composicao.map((c) => c.unidade === "m2" ? "portão (m²)" : "motor").join(" + "), r.composicao.map((c) => [c.unidade === "m2" ? "portão" : "motor", c.total]), r.preco, "R$"),
         MEM.dado("Quantidade no orçamento", numOrZero(p.qtd), "unidades", p.codigo ? "desenho do Projetar" : "bloco Portões"),
       ],
@@ -4730,6 +4750,8 @@ function normalizarProjeto(projeto) {
       codigo: (x && x.codigo) || "",
       tipo: PORTOES_TIPOS.some((t) => t.id === (x && x.tipo)) ? x.tipo : "CORRER",
       modelo: PORTOES_MODELOS.some((m) => m.id === (x && x.modelo)) ? x.modelo : "barras",
+      material: PORTOES_MATERIAIS.some((m) => m.id === (x && x.material)) ? x.material : "aco",
+      perfil: numOrZero(x && x.perfil), vaoBarras: numOrZero(x && x.vaoBarras),
       folhas: numOrZero(x && x.folhas) || 1,
       qtd: numOrZero(x && x.qtd),
       largura: numOrZero(x && x.largura),
@@ -6538,10 +6560,10 @@ function OrcamentoObraView({ obra, obras, data, save, onObraAtualizada, isMobile
   const portoesLista = projetoDraft.portoes || [];
   function addPortao() {
     if (portoesLista.length >= 40) return;
-    set("portoes", [...portoesLista, { tipo: "CORRER", modelo: "barras", folhas: 1, qtd: 1, largura: "", altura: "", motor: false }]);
+    set("portoes", [...portoesLista, { tipo: "CORRER", modelo: "barras", material: "aco", folhas: 1, qtd: 1, largura: "", altura: "", motor: false }]);
   }
   function updatePortao(idx, campo, valor) {
-    set("portoes", portoesLista.map((p, i) => (i === idx ? { ...p, [campo]: valor, ...(campo === "tipo" && valor !== "GIRO" ? { folhas: 1 } : {}) } : p)));
+    set("portoes", portoesLista.map((p, i) => (i === idx ? { ...p, [campo]: valor, ...(campo === "tipo" && (valor === "BASCULANTE" || valor === "GRADE") ? { folhas: 1, ...(valor === "GRADE" ? { motor: false } : {}) } : {}) } : p)));
   }
   function removePortao(idx) {
     set("portoes", portoesLista.filter((_, i) => i !== idx));
@@ -6916,35 +6938,36 @@ function OrcamentoObraView({ obra, obras, data, save, onObraAtualizada, isMobile
           </div>
         </BlocoColapsavel>
 
-        <BlocoColapsavel titulo="Portões" subtitulo={`${portoesLista.length} portão${portoesLista.length !== 1 ? "es" : ""} · aço por m² + motor`} aberto={!!blocosAbertos.portoes} onToggle={() => toggleBloco("portoes")}>
+        <BlocoColapsavel titulo="Portões" subtitulo={`${portoesLista.length} ${portoesLista.length !== 1 ? "itens" : "item"} · portões e grades por m² + motor`} aberto={!!blocosAbertos.portoes} onToggle={() => toggleBloco("portoes")}>
           <div data-vk-portoes style={{ gridColumn: "1 / -1", display: "flex", flexDirection: "column", gap: 12 }}>
             {portoesLista.map((p, idx) => {
-              const r = precoPortao({ ...p, tipo: p.tipo || "CORRER", modelo: p.modelo || "barras" }, data);
+              const r = precoPortao({ ...p, tipo: p.tipo || "CORRER", modelo: p.modelo || "barras", material: p.material || "aco" }, data);
               return (
                 <div key={idx} style={{ padding: 10, background: "#fafafa", borderRadius: 8 }}>
-                  <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : (p.tipo === "GIRO" ? "2fr 2fr 1fr 1fr 1fr 1fr auto" : "2fr 2fr 1fr 1fr 1fr auto"), gap: 8, alignItems: "end" }}>
+                  <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : (p.tipo === "GIRO" || p.tipo === "CORRER" ? "2fr 2fr 2fr 1fr 1fr 1fr 1fr auto" : "2fr 2fr 2fr 1fr 1fr 1fr auto"), gap: 8, alignItems: "end" }}>
                     <CampoSelect label="Tipo" valor={p.tipo || "CORRER"} onChange={(v) => updatePortao(idx, "tipo", v)} opcoes={PORTOES_TIPOS.map((x) => ({ value: x.id, label: x.nome }))} />
                     <CampoSelect label="Modelo" valor={p.modelo || "barras"} onChange={(v) => updatePortao(idx, "modelo", v)} opcoes={PORTOES_MODELOS.map((x) => ({ value: x.id, label: x.nome }))} />
-                    {p.tipo === "GIRO" && <CampoSelect label="Folhas" valor={p.folhas || 1} onChange={(v) => updatePortao(idx, "folhas", Number(v))} opcoes={[1, 2]} />}
+                    <CampoSelect label="Material" valor={p.material || "aco"} onChange={(v) => updatePortao(idx, "material", v)} opcoes={PORTOES_MATERIAIS.map((x) => ({ value: x.id, label: x.nome }))} />
+                    {(p.tipo === "GIRO" || p.tipo === "CORRER") && <CampoSelect label="Folhas" valor={p.folhas || 1} onChange={(v) => updatePortao(idx, "folhas", Number(v))} opcoes={[1, 2]} />}
                     <CampoNum label="Quantidade" valor={p.qtd} onChange={(v) => updatePortao(idx, "qtd", v)} inteiro />
                     <CampoNum label="Largura (m)" valor={p.largura} onChange={(v) => updatePortao(idx, "largura", v)} />
                     <CampoNum label="Altura (m)" valor={p.altura} onChange={(v) => updatePortao(idx, "altura", v)} />
                     <button type="button" onClick={() => removePortao(idx)} style={{ ...C.btnGhost, color: "#dc2626", height: 36 }}>Remover</button>
                   </div>
                   <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12, marginTop: 8, fontSize: 12.5, color: "#374151" }}>
-                    <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+                    {p.tipo !== "GRADE" && <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
                       <input type="checkbox" checked={!!p.motor} onChange={(e) => updatePortao(idx, "motor", e.target.checked)} /> Automatizado (com motor)
-                    </label>
+                    </label>}
                     {r.m2 > 0 && <span data-vk-portao-preco style={{ color: "#6b7280" }}>{numMem(r.m2)} m² · R$ {r.preco.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} cada{p.codigo ? ` · ${p.codigo} do desenho` : ""}</span>}
                   </div>
                 </div>
               );
             })}
             {portoesLista.length < 40 && (
-              <button type="button" style={{ ...C.btnSec, alignSelf: "flex-start" }} onClick={addPortao}>＋ Adicionar portão</button>
+              <button type="button" style={{ ...C.btnSec, alignSelf: "flex-start" }} onClick={addPortao}>＋ Adicionar portão ou grade</button>
             )}
             <div style={{ fontSize: 11, color: "#6b7280" }}>
-              Preço por m² do vão (fabricação e instalação, sem pintura): barras verticais em metalon R$ {numMem(PORTOES_REF_M2.barras.preco)}/m² (Lar Pontual, out/2026); fechado em chapa/lambril R$ {numMem(PORTOES_REF_M2.fechado.preco)}/m² (SINAPI 37563, 10/2026). Motor: kit automatizador basculante R$ {numMem(PORTOES_REF_MOTOR.BASCULANTE.preco)}, deslizante R$ {numMem(PORTOES_REF_MOTOR.CORRER.preco)}, pivotante R$ {numMem(PORTOES_REF_MOTOR.GIRO.preco)}. Com insumo cadastrado com o mesmo nome, vale o preço do catálogo. Os portões desenhados no Projetar (código PT) entram aqui sozinhos.
+              Preço por m² do vão (fabricação e instalação, sem pintura): barras verticais em metalon R$ {numMem(PORTOES_REF_M2.barras.preco)}/m² (Lar Pontual, out/2026); fechado em chapa/lambril R$ {numMem(PORTOES_REF_M2.fechado.preco)}/m² (SINAPI 37563, 10/2026); alumínio R$ {numMem(PORTOES_REF_M2.aluminio.preco)}/m² (SINAPI 4914, material); madeira sem referência pública — cadastre "Portão de madeira - m²" em Insumos. Motor: kit automatizador basculante R$ {numMem(PORTOES_REF_MOTOR.BASCULANTE.preco)}, deslizante R$ {numMem(PORTOES_REF_MOTOR.CORRER.preco)}, pivotante R$ {numMem(PORTOES_REF_MOTOR.GIRO.preco)}. Com insumo cadastrado com o mesmo nome, vale o preço do catálogo. Os portões desenhados no Projetar (código PT) entram aqui sozinhos.
             </div>
           </div>
         </BlocoColapsavel>

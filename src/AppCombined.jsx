@@ -30307,17 +30307,31 @@ function esquadrias(cp, out, data) {
 const PORTOES_TIPOS = [
   { id: "BASCULANTE", nome: "Portão basculante" },
   { id: "CORRER", nome: "Portão de correr" },
-  { id: "GIRO", nome: "Portão de abrir" },
+  { id: "GIRO", nome: "Portão de giro" },
+  { id: "GRADE", nome: "Grade fixa" },
 ];
 const PORTOES_MODELOS = [
   { id: "barras", nome: "Barras verticais (grade)", insumo: "Portão de barras (metalon) - m²" },
   { id: "fechado", nome: "Fechado (chapa/lambril)", insumo: "Portão fechado (chapa/lambril) - m²" },
 ];
-// Referências pesquisadas (out/2026, sem BDI)
+const PORTOES_MATERIAIS = [
+  { id: "aco", nome: "Aço (metalon)" },
+  { id: "aluminio", nome: "Alumínio" },
+  { id: "madeira", nome: "Madeira" },
+];
+// Referências pesquisadas (out/2026, sem BDI), por material e modelo
 const PORTOES_REF_M2 = {
   barras: { preco: 366.92, ref: "portão/grade em metalon (quadro 30×30, barras 20×20), fabricação e instalação, sem pintura — Lar Pontual, SP, out/2026" },
   fechado: { preco: 651.31, ref: "portão em aço galvanizado chapa 26 tipo lambril com requadro — SINAPI 37563, ref. 10/2026" },
+  aluminio: { preco: 665.95, ref: "esquadria de abrir em alumínio anodizado com lambri (material, sem instalação) — SINAPI 4914, ref. 10/2026" },
 };
+// item do catálogo e referência de cada material/modelo (madeira: sem referência pública — cadastre em Insumos)
+function portaoInsumoRef(material, modelo) {
+  if (material === "aluminio") return { insumo: "Portão de alumínio - m²", ref: PORTOES_REF_M2.aluminio };
+  if (material === "madeira") return { insumo: "Portão de madeira - m²", ref: null };
+  const md = PORTOES_MODELOS.find((x) => x.id === modelo) || PORTOES_MODELOS[0];
+  return { insumo: md.insumo, ref: PORTOES_REF_M2[md.id] };
+}
 const PORTOES_REF_MOTOR = {
   BASCULANTE: { insumo: "Automatizador de portão basculante (kit)", preco: 1200, ref: "kit motor basculante PPA, R$ 1.100 a 1.300 — CupomOnline, out/2026" },
   CORRER: { insumo: "Automatizador de portão deslizante (kit)", preco: 1150, ref: "kit motor deslizante PPA/Rossi, R$ 900 a 1.400 — CupomOnline, out/2026" },
@@ -30326,32 +30340,38 @@ const PORTOES_REF_MOTOR = {
 function rotuloPortao(p) {
   const tp = PORTOES_TIPOS.find((x) => x.id === p.tipo) || PORTOES_TIPOS[0], md = PORTOES_MODELOS.find((x) => x.id === p.modelo) || PORTOES_MODELOS[0];
   const fmt = (v) => Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const fol = p.tipo === "GIRO" ? ` ${numOrZero(p.folhas) || 1} folha${numOrZero(p.folhas) === 1 ? "" : "s"}` : "";
-  return `${p.codigo ? p.codigo + " · " : ""}${tp.nome}${fol} · ${md.nome.toLowerCase()} · ${fmt(p.largura)} × ${fmt(p.altura)} m${p.motor ? " · automatizado" : ""}`;
+  const fol = p.tipo === "GIRO" || p.tipo === "CORRER" ? ` ${numOrZero(p.folhas) || 1} folha${numOrZero(p.folhas) === 1 ? "" : "s"}` : "";
+  const mt = (PORTOES_MATERIAIS.find((x) => x.id === p.material) || PORTOES_MATERIAIS[0]).nome.toLowerCase();
+  const barras = p.modelo !== "fechado" && numOrZero(p.perfil) > 0 ? ` ${numMem(p.perfil)} mm a cada ${numMem(numOrZero(p.vaoBarras))} cm` : "";
+  return `${p.codigo ? p.codigo + " · " : ""}${tp.nome}${fol} · ${mt} · ${md.nome.toLowerCase()}${barras} · ${fmt(p.largura)} × ${fmt(p.altura)} m${p.motor && p.tipo !== "GRADE" ? " · automatizado" : ""}`;
 }
 // preço unitário de um portão: { preco, composicao, ... }
 function precoPortao(p, data) {
-  const md = PORTOES_MODELOS.find((x) => x.id === p.modelo) || PORTOES_MODELOS[0], refM2 = PORTOES_REF_M2[md.id];
+  const ir = portaoInsumoRef(p.material || "aco", p.modelo), refM2 = ir.ref;
   const m2 = Math.round(numOrZero(p.largura) * numOrZero(p.altura) * 100) / 100;
-  const i1 = precoDoInsumo(md.insumo, data), pm2 = i1.preco != null ? i1.preco : refM2.preco;
-  const comp = [{ item: md.insumo, unidade: "m2", qtd: m2, preco: pm2, fonte: i1.preco != null ? "insumo" : "referencia", ...(i1.preco == null ? { ref: refM2.ref } : {}), total: Math.round(m2 * pm2 * 100) / 100 }];
-  if (p.motor) {
+  const i1 = precoDoInsumo(ir.insumo, data), pm2 = i1.preco != null ? i1.preco : refM2 ? refM2.preco : 0;
+  const fonte1 = i1.preco != null ? "insumo" : refM2 ? "referencia" : "sem_preco";
+  const comp = [{ item: ir.insumo, unidade: "m2", qtd: m2, preco: pm2, fonte: fonte1, ...(fonte1 === "referencia" ? { ref: refM2.ref } : {}), total: Math.round(m2 * pm2 * 100) / 100 }];
+  if (p.motor && p.tipo !== "GRADE") {
+    // de correr com 2 folhas: um kit por folha
     const rm = PORTOES_REF_MOTOR[p.tipo] || PORTOES_REF_MOTOR.CORRER, i2 = precoDoInsumo(rm.insumo, data), pmo = i2.preco != null ? i2.preco : rm.preco;
-    comp.push({ item: rm.insumo, unidade: "Unidades", qtd: 1, preco: pmo, fonte: i2.preco != null ? "insumo" : "referencia", ...(i2.preco == null ? { ref: rm.ref } : {}), total: pmo });
+    const nM = p.tipo === "CORRER" && numOrZero(p.folhas) >= 2 ? 2 : 1;
+    comp.push({ item: rm.insumo, unidade: "Unidades", qtd: nM, preco: pmo, fonte: i2.preco != null ? "insumo" : "referencia", ...(i2.preco == null ? { ref: rm.ref } : {}), total: Math.round(nM * pmo * 100) / 100 });
   }
   return { m2, preco: Math.round(comp.reduce((s, c) => s + c.total, 0) * 100) / 100, composicao: comp };
 }
 function portoes(cp, out, data) {
   for (const p of (Array.isArray(cp.portoes) ? cp.portoes : [])) {
     if (!(numOrZero(p.qtd) > 0) || !(numOrZero(p.largura) > 0) || !(numOrZero(p.altura) > 0)) continue;
-    const r = precoPortao(p, data), ref = r.composicao.some((c) => c.fonte === "referencia");
+    const r = precoPortao(p, data), ref = r.composicao.some((c) => c.fonte === "referencia"), semPreco = r.composicao.filter((c) => c.fonte === "sem_preco");
+    if (semPreco.length) (cp._avisos || (cp._avisos = [])).push({ tipo: "portao_sem_preco", mensagem: `Portão sem preço: cadastre "${semPreco[0].item}" em Insumos (não há referência pública para esse material) — entra com R$ 0 no material.` });
     emitir(out, {
       ordem: ORD.esquadrias, item: rotuloPortao(p), tipo: "Acabamento", etapa: "Esquadrias", subEtapa: "Portões",
-      unidade: "Unidades", qtd: numOrZero(p.qtd), preco: r.preco, composicao: r.composicao, confianca: ref ? "referencia" : "modulo",
+      unidade: "Unidades", qtd: numOrZero(p.qtd), preco: r.preco, composicao: r.composicao, confianca: semPreco.length ? "parcial" : ref ? "referencia" : "modulo",
       memoria: [
         MEM.nota(`Portão de aço sob medida${p.codigo ? ` (${p.codigo} do quadro do desenho)` : ""}: m² do vão × preço por m² do modelo (fabricação e instalação)${p.motor ? ", mais o kit do automatizador" : ""}. Pintura, fechadura especial e a instalação elétrica do motor não estão no preço por m².`),
         MEM.dado("Medidas do vão", `${numMem(p.largura)} × ${numMem(p.altura)} m`, "", p.codigo ? "desenho do Projetar" : "bloco Portões"),
-        ...r.composicao.map((c) => MEM.dado(c.item, c.total, "R$", `${numMem(c.qtd)} ${c.unidade === "m2" ? "m²" : "un"} × R$ ${numMem(c.preco)} — ${c.fonte === "insumo" ? "Insumos" : `referência: ${c.ref}`}`)),
+        ...r.composicao.map((c) => MEM.dado(c.item, c.total, "R$", `${numMem(c.qtd)} ${c.unidade === "m2" ? "m²" : "un"} × R$ ${numMem(c.preco)} — ${c.fonte === "insumo" ? "Insumos" : c.fonte === "sem_preco" ? "sem preço (cadastre em Insumos)" : `referência: ${c.ref}`}`)),
         MEM.conta("Preço de cada portão", r.composicao.map((c) => c.unidade === "m2" ? "portão (m²)" : "motor").join(" + "), r.composicao.map((c) => [c.unidade === "m2" ? "portão" : "motor", c.total]), r.preco, "R$"),
         MEM.dado("Quantidade no orçamento", numOrZero(p.qtd), "unidades", p.codigo ? "desenho do Projetar" : "bloco Portões"),
       ],
@@ -31645,6 +31665,8 @@ function normalizarProjeto(projeto) {
       codigo: (x && x.codigo) || "",
       tipo: PORTOES_TIPOS.some((t) => t.id === (x && x.tipo)) ? x.tipo : "CORRER",
       modelo: PORTOES_MODELOS.some((m) => m.id === (x && x.modelo)) ? x.modelo : "barras",
+      material: PORTOES_MATERIAIS.some((m) => m.id === (x && x.material)) ? x.material : "aco",
+      perfil: numOrZero(x && x.perfil), vaoBarras: numOrZero(x && x.vaoBarras),
       folhas: numOrZero(x && x.folhas) || 1,
       qtd: numOrZero(x && x.qtd),
       largura: numOrZero(x && x.largura),
@@ -33453,10 +33475,10 @@ function OrcamentoObraView({ obra, obras, data, save, onObraAtualizada, isMobile
   const portoesLista = projetoDraft.portoes || [];
   function addPortao() {
     if (portoesLista.length >= 40) return;
-    set("portoes", [...portoesLista, { tipo: "CORRER", modelo: "barras", folhas: 1, qtd: 1, largura: "", altura: "", motor: false }]);
+    set("portoes", [...portoesLista, { tipo: "CORRER", modelo: "barras", material: "aco", folhas: 1, qtd: 1, largura: "", altura: "", motor: false }]);
   }
   function updatePortao(idx, campo, valor) {
-    set("portoes", portoesLista.map((p, i) => (i === idx ? { ...p, [campo]: valor, ...(campo === "tipo" && valor !== "GIRO" ? { folhas: 1 } : {}) } : p)));
+    set("portoes", portoesLista.map((p, i) => (i === idx ? { ...p, [campo]: valor, ...(campo === "tipo" && (valor === "BASCULANTE" || valor === "GRADE") ? { folhas: 1, ...(valor === "GRADE" ? { motor: false } : {}) } : {}) } : p)));
   }
   function removePortao(idx) {
     set("portoes", portoesLista.filter((_, i) => i !== idx));
@@ -33831,35 +33853,36 @@ function OrcamentoObraView({ obra, obras, data, save, onObraAtualizada, isMobile
           </div>
         </BlocoColapsavel>
 
-        <BlocoColapsavel titulo="Portões" subtitulo={`${portoesLista.length} portão${portoesLista.length !== 1 ? "es" : ""} · aço por m² + motor`} aberto={!!blocosAbertos.portoes} onToggle={() => toggleBloco("portoes")}>
+        <BlocoColapsavel titulo="Portões" subtitulo={`${portoesLista.length} ${portoesLista.length !== 1 ? "itens" : "item"} · portões e grades por m² + motor`} aberto={!!blocosAbertos.portoes} onToggle={() => toggleBloco("portoes")}>
           <div data-vk-portoes style={{ gridColumn: "1 / -1", display: "flex", flexDirection: "column", gap: 12 }}>
             {portoesLista.map((p, idx) => {
-              const r = precoPortao({ ...p, tipo: p.tipo || "CORRER", modelo: p.modelo || "barras" }, data);
+              const r = precoPortao({ ...p, tipo: p.tipo || "CORRER", modelo: p.modelo || "barras", material: p.material || "aco" }, data);
               return (
                 <div key={idx} style={{ padding: 10, background: "#fafafa", borderRadius: 8 }}>
-                  <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : (p.tipo === "GIRO" ? "2fr 2fr 1fr 1fr 1fr 1fr auto" : "2fr 2fr 1fr 1fr 1fr auto"), gap: 8, alignItems: "end" }}>
+                  <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : (p.tipo === "GIRO" || p.tipo === "CORRER" ? "2fr 2fr 2fr 1fr 1fr 1fr 1fr auto" : "2fr 2fr 2fr 1fr 1fr 1fr auto"), gap: 8, alignItems: "end" }}>
                     <CampoSelect label="Tipo" valor={p.tipo || "CORRER"} onChange={(v) => updatePortao(idx, "tipo", v)} opcoes={PORTOES_TIPOS.map((x) => ({ value: x.id, label: x.nome }))} />
                     <CampoSelect label="Modelo" valor={p.modelo || "barras"} onChange={(v) => updatePortao(idx, "modelo", v)} opcoes={PORTOES_MODELOS.map((x) => ({ value: x.id, label: x.nome }))} />
-                    {p.tipo === "GIRO" && <CampoSelect label="Folhas" valor={p.folhas || 1} onChange={(v) => updatePortao(idx, "folhas", Number(v))} opcoes={[1, 2]} />}
+                    <CampoSelect label="Material" valor={p.material || "aco"} onChange={(v) => updatePortao(idx, "material", v)} opcoes={PORTOES_MATERIAIS.map((x) => ({ value: x.id, label: x.nome }))} />
+                    {(p.tipo === "GIRO" || p.tipo === "CORRER") && <CampoSelect label="Folhas" valor={p.folhas || 1} onChange={(v) => updatePortao(idx, "folhas", Number(v))} opcoes={[1, 2]} />}
                     <CampoNum label="Quantidade" valor={p.qtd} onChange={(v) => updatePortao(idx, "qtd", v)} inteiro />
                     <CampoNum label="Largura (m)" valor={p.largura} onChange={(v) => updatePortao(idx, "largura", v)} />
                     <CampoNum label="Altura (m)" valor={p.altura} onChange={(v) => updatePortao(idx, "altura", v)} />
                     <button type="button" onClick={() => removePortao(idx)} style={{ ...C.btnGhost, color: "#dc2626", height: 36 }}>Remover</button>
                   </div>
                   <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12, marginTop: 8, fontSize: 12.5, color: "#374151" }}>
-                    <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+                    {p.tipo !== "GRADE" && <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
                       <input type="checkbox" checked={!!p.motor} onChange={(e) => updatePortao(idx, "motor", e.target.checked)} /> Automatizado (com motor)
-                    </label>
+                    </label>}
                     {r.m2 > 0 && <span data-vk-portao-preco style={{ color: "#6b7280" }}>{numMem(r.m2)} m² · R$ {r.preco.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} cada{p.codigo ? ` · ${p.codigo} do desenho` : ""}</span>}
                   </div>
                 </div>
               );
             })}
             {portoesLista.length < 40 && (
-              <button type="button" style={{ ...C.btnSec, alignSelf: "flex-start" }} onClick={addPortao}>＋ Adicionar portão</button>
+              <button type="button" style={{ ...C.btnSec, alignSelf: "flex-start" }} onClick={addPortao}>＋ Adicionar portão ou grade</button>
             )}
             <div style={{ fontSize: 11, color: "#6b7280" }}>
-              Preço por m² do vão (fabricação e instalação, sem pintura): barras verticais em metalon R$ {numMem(PORTOES_REF_M2.barras.preco)}/m² (Lar Pontual, out/2026); fechado em chapa/lambril R$ {numMem(PORTOES_REF_M2.fechado.preco)}/m² (SINAPI 37563, 10/2026). Motor: kit automatizador basculante R$ {numMem(PORTOES_REF_MOTOR.BASCULANTE.preco)}, deslizante R$ {numMem(PORTOES_REF_MOTOR.CORRER.preco)}, pivotante R$ {numMem(PORTOES_REF_MOTOR.GIRO.preco)}. Com insumo cadastrado com o mesmo nome, vale o preço do catálogo. Os portões desenhados no Projetar (código PT) entram aqui sozinhos.
+              Preço por m² do vão (fabricação e instalação, sem pintura): barras verticais em metalon R$ {numMem(PORTOES_REF_M2.barras.preco)}/m² (Lar Pontual, out/2026); fechado em chapa/lambril R$ {numMem(PORTOES_REF_M2.fechado.preco)}/m² (SINAPI 37563, 10/2026); alumínio R$ {numMem(PORTOES_REF_M2.aluminio.preco)}/m² (SINAPI 4914, material); madeira sem referência pública — cadastre "Portão de madeira - m²" em Insumos. Motor: kit automatizador basculante R$ {numMem(PORTOES_REF_MOTOR.BASCULANTE.preco)}, deslizante R$ {numMem(PORTOES_REF_MOTOR.CORRER.preco)}, pivotante R$ {numMem(PORTOES_REF_MOTOR.GIRO.preco)}. Com insumo cadastrado com o mesmo nome, vale o preço do catálogo. Os portões desenhados no Projetar (código PT) entram aqui sozinhos.
             </div>
           </div>
         </BlocoColapsavel>
@@ -112648,15 +112671,15 @@ function tpLerIfc(txt, opcoes = {}) {
       let tipo;
       if (!el) tipo = "vao";
       // portão (garagem, basculante, de correr de lote, de abrir): pelo nome, a operação e a largura
-      else if (el.t === "IFCDOOR" && (/PORT[ÃA]O|GATE|GARAG/i.test(txtEl) || w0SoPortao(ab))) tipo = ifcTipoPortao(`${txtEl} ${opTipo}`, larg);
+      else if (el.t === "IFCDOOR" && (/PORT[ÃA]O|GATE|GARAG|GRADE|GRADIL/i.test(txtEl) || w0SoPortao(ab))) tipo = ifcTipoPortao(`${txtEl} ${opTipo}`, larg);
       else if (el.t === "IFCDOOR") tipo = IFC_DOOR_CORRER.test(opTipo + " " + txtEl) ? "porta_correr" : folhas === 1 || /PIVOT/i.test(txtEl) ? "porta_giro" : folhas === 2 || IFC_DOOR_DUPLA.test(opTipo) || larg > 1.2 ? "porta_giro2" : "porta_giro";
       else tipo = /MAXIM|BASCUL|AWNING|TOPHUNG/i.test(opTipo + " " + txtEl) ? "maxim_ar" : /FIX/i.test(opTipo + " " + txtEl) ? "fixo" : "janela_correr";
       const opcFolhas = { porta_correr: [2, 3, 4, 6], janela_correr: [2, 3, 4], maxim_ar: [1, 2, 3], fixo: [1, 2, 3], portao_giro: [1, 2] }[tipo];
-      const portao = tipo.startsWith("portao") ? { modelo: ifcModeloPortao(txtEl), ...(tipo === "portao_giro" ? { folhas: folhas === 1 || folhas === 2 ? folhas : larg > 1.3 ? 2 : 1 } : {}) } : null;
+      const portao = tipo.startsWith("portao") ? { modelo: ifcModeloPortao(txtEl), ...(tipo === "portao_giro" ? { folhas: folhas === 1 || folhas === 2 ? folhas : larg > 1.3 ? 2 : 1 } : tipo === "portao_correr" && folhas === 2 ? { folhas: 2 } : {}) } : null;
       // para que lado a porta abre: eixo y local da porta em relação à normal da parede
       const Md = el ? m.placement(el.a[5]) : null; let lado = 1, mao = 1;
       if (Md && (tipo.startsWith("porta_giro") || tipo === "portao_giro")) { const yd = [Md[1], -Md[4]]; lado = yd[0] * -uy + yd[1] * ux >= 0 ? 1 : -1; if (/LEFT/i.test(opTipo)) mao = -1; }
-      const mat = tipo === "porta_giro" || tipo === "porta_giro2" ? "madeira" : tipo === "vao" ? null : portao ? "aco" : "aluminio";
+      const mat = tipo === "porta_giro" || tipo === "porta_giro2" ? "madeira" : tipo === "vao" ? null : portao ? ifcMaterialPortao(`${txtEl} ${ab.elId != null ? textoDe(ab.elId) : ""}`) : "aluminio";
       pw.ab = [...(pw.ab || []), { id: novoId(), tipo, x: r3((s0 + s1) / 2), larg, alt, peit, lado, mao, ...(mat ? { mat } : {}), ...(opcFolhas && folhas && opcFolhas.includes(folhas) ? { folhas } : {}), ...(portao || {}), ...(el && el.a[2] ? { nomeIfc: String(el.a[2]).replace(/:\d+$/, "") } : {}), ...(faseDe(ab.elId) || {}) }];
     }
     // pele de vidro: um vidro fixo do comprimento dela
@@ -112846,6 +112869,7 @@ function ifcTipoTelha(txt, pct) {
 // basculante; acima disso, de correr)
 function ifcTipoPortao(txt, larg) {
   const s = String(txt || "").toLocaleUpperCase("pt-BR").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (/GRADE FIXA|GRADIL|GRADE\b/.test(s) && !/PORTAO|GATE/.test(s)) return "grade_fixa";
   if (/BASCUL|OVERHEAD|TILT|UP.?AND.?OVER|SECCIONA|SECTIONAL|ENROL|ROLL|ROLLING/.test(s)) return "portao_basculante";
   if (/CORRER|DESLIZ|SLID|CORREDI/.test(s)) return "portao_correr";
   if (/ABRIR|GIRO|PIVO|SWING|DOUBLE_DOOR|SINGLE_SWING|DOUBLE_SWING|FOLHAS?/.test(s)) return "portao_giro";
@@ -112855,6 +112879,11 @@ function ifcTipoPortao(txt, larg) {
 function ifcModeloPortao(txt) {
   const s = String(txt || "").toLocaleUpperCase("pt-BR").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   return /CHAPA|LAMBRI|FECHAD|CEGO|MACIC|PAINEL|PANEL|SOLID/.test(s) && !/BARRA|GRADE|VAZAD|TUBO/.test(s) ? "fechado" : "barras";
+}
+// material do portão pelo nome/material do arquivo: alumínio, madeira ou aço (padrão)
+function ifcMaterialPortao(txt) {
+  const s = String(txt || "").toLocaleUpperCase("pt-BR").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  return /ALUMIN/.test(s) ? "aluminio" : /MADEIR|\bIPE\b|ANGELIM|CUMARU|JATOBA|\bWOOD|TIMBER/.test(s) ? "madeira" : "aco";
 }
 function ifcAreaPoli(poli) { let A = 0; for (let i = 0; i < (poli || []).length; i++) { const p = poli[i], q = poli[(i + 1) % poli.length]; A += p[0] * q[1] - q[0] * p[1]; } return Math.abs(A) / 2; }
 // Quantidades do arquivo inteiro (m², un), com o que tpLerIfc já montou.
@@ -113931,7 +113960,8 @@ function tpDesenhoParaObra(paredes, areas0, coberturaRef) {
     .map((g) => ({ familia: g.familia, linha: "GOLD", folhas: g.folhas, qtd: g.qtd, largura: r2(g.larg), altura: r2(g.alt) }));
   // portões (código PT): bloco Portões do orçamento — m² do vão pelo modelo + motor
   const portoes = quadro.grupos.filter((g) => g.portao)
-    .map((g) => ({ codigo: g.codigo, tipo: g.portao, modelo: g.modelo || "barras", folhas: g.folhas || 1, qtd: g.qtd, largura: r2(g.larg), altura: r2(g.alt), motor: !!g.motor }));
+    .map((g) => ({ codigo: g.codigo, tipo: g.portao, modelo: g.modelo || "barras", material: g.mat || "aco", folhas: g.folhas || 1, qtd: g.qtd, largura: r2(g.larg), altura: r2(g.alt), motor: !!g.motor && g.portao !== "GRADE",
+      ...(g.modelo !== "fechado" ? { perfil: g.perfil, vaoBarras: g.vaoBarras } : {}) }));
   const areaAb = tpAreaAberturas(paredes);
   const com = tpComodosDoDesenho(paredes, areas);
   const escadasQ = areas.filter((a) => a.tipo === "escada").map((e) => { const q = tpQuantEscada(e); return { forma: q.forma, degraus: q.degraus, concreto: q.concreto, formaM2: q.formaM2, fundoM2: q.fundo || 0, acoKg: q.aco, revestimento: q.revestimento, corrimao: q.corrimao }; });
@@ -113970,7 +114000,7 @@ function tpDesenhoParaObra(paredes, areas0, coberturaRef) {
     ] : []),
     ...(temAberturas ? [
       ["Esquadrias de alumínio", esquadrias.length ? quadro.grupos.filter((g) => g.familia && g.mat !== "madeira").map((g) => `${g.codigo}: ${g.qtd}× ${g.rot} ${tpFmt(g.larg)} × ${tpFmt(g.alt)}`).join(" · ") : "nenhuma"],
-      ...(portoes.length ? [["Portões", portoes.map((p) => `${p.codigo}: ${p.qtd}× ${tpEsq({ BASCULANTE: "portao_basculante", CORRER: "portao_correr", GIRO: "portao_giro" }[p.tipo]).rotulo} ${tpFmt(p.largura)} × ${tpFmt(p.altura)}${p.motor ? " com motor" : ""}`).join(" · ")]] : []),
+      ...(portoes.length ? [["Portões e grades", portoes.map((p) => `${p.codigo}: ${p.qtd}× ${tpEsq({ BASCULANTE: "portao_basculante", CORRER: "portao_correr", GIRO: "portao_giro", GRADE: "grade_fixa" }[p.tipo]).rotulo} ${tpFmt(p.largura)} × ${tpFmt(p.altura)}${p.motor ? " com motor" : ""}`).join(" · ")]] : []),
       ["Portas internas (madeira)", `${portas.interna + portas.banheiro} — ${portas.interna} interna${portas.interna === 1 ? "" : "s"} + ${portas.banheiro} de banheiro (kit de porta por porta desenhada)`],
       ...(portas.externa ? [["Porta de madeira em parede externa", `${portas.externa} (não entra no kit de porta interna; lance na obra)`]] : []),
       ["Aberturas nas paredes", `${tpFmt(areaAb)} m² (já descontadas do m² de parede)`],
@@ -114479,16 +114509,21 @@ const TP_ESQ = [
   // portões (cat "G", código PT no quadro): serralheria em aço — vão para Portões do orçamento (m² + motor)
   { id: "portao_basculante", rotulo: "Portão basculante", curto: "Basculante", cat: "G", familia: null, portao: "BASCULANTE", folhas: 1, larg: 3.00, alt: 2.50, peit: 0, mat: "aco" },
   { id: "portao_correr", rotulo: "Portão de correr", curto: "Portão correr", cat: "G", familia: null, portao: "CORRER", folhas: 1, larg: 3.00, alt: 2.20, peit: 0, mat: "aco" },
-  { id: "portao_giro", rotulo: "Portão de abrir", curto: "Portão abrir", cat: "G", familia: null, portao: "GIRO", folhas: 2, larg: 3.00, alt: 2.20, peit: 0, mat: "aco" },
+  { id: "portao_giro", rotulo: "Portão de giro", curto: "Portão giro", cat: "G", familia: null, portao: "GIRO", folhas: 2, larg: 3.00, alt: 2.20, peit: 0, mat: "aco" },
+  { id: "grade_fixa", rotulo: "Grade fixa", curto: "Grade", cat: "G", familia: null, portao: "GRADE", folhas: 1, larg: 2.00, alt: 1.80, peit: 0, mat: "aco" },
   { id: "vao", rotulo: "Vão livre", curto: "Vão", cat: "V", familia: null, folhas: 0, larg: 0.90, alt: 2.10, peit: 0, mat: null },
 ];
 const TP_PORTAO_MODELOS = [{ id: "barras", rotulo: "Barras verticais (grade)" }, { id: "fechado", rotulo: "Fechado (chapa/lambril)" }];
+const TP_PORTAO_MATERIAIS = [{ id: "aco", rotulo: "Aço (metalon)", cor: 0x3a3d42 }, { id: "aluminio", rotulo: "Alumínio", cor: 0xb3bac2 }, { id: "madeira", rotulo: "Madeira", cor: 0x8b5a2b }];
+// barras do portão: perfil (lado da barra, mm) e vão livre entre elas (cm)
+const TP_PORTAO_PERFIL = 20, TP_PORTAO_VAO = 9;
+const tpPortaoParams = (o) => ({ modelo: o.modelo || "barras", perfil: +o.perfil > 0 ? +o.perfil : TP_PORTAO_PERFIL, vaoBarras: +o.vaoBarras > 0 ? +o.vaoBarras : TP_PORTAO_VAO });
 const tpEhPortao = (tipo) => tpEsq(tipo).cat === "G";
 const tpMatRotulo = (m) => ({ madeira: "madeira", aco: "aço", aluminio: "alumínio" }[m] || m || "");
 const tpEsq = (id) => TP_ESQ.find((t) => t.id === id) || TP_ESQ[0];
 // Folhas: escolhidas nas propriedades (paramétrico, como família do Revit).
 // Porta de giro: 1 ou 2 folhas troca o tipo (porta_giro / porta_giro2).
-const TP_FOLHAS_OPC = { porta_giro: [1, 2], porta_giro2: [1, 2], porta_correr: [2, 3, 4, 6], janela_correr: [2, 3, 4], maxim_ar: [1, 2, 3], fixo: [1, 2, 3], portao_giro: [1, 2] };
+const TP_FOLHAS_OPC = { porta_giro: [1, 2], porta_giro2: [1, 2], porta_correr: [2, 3, 4, 6], janela_correr: [2, 3, 4], maxim_ar: [1, 2, 3], fixo: [1, 2, 3], portao_giro: [1, 2], portao_correr: [1, 2] };
 // Cota de ambiente (padrão de prancha): medida interna de face a face, numa
 // linha paralela à parede de referência, a "desl" metros dela (desl >= 0: a
 // partir da parede de cima/esquerda; < 0: a partir da de baixo/direita).
@@ -115026,10 +115061,11 @@ function tpQuadroEsquadrias(paredes) {
   const grupos = [], mapa = new Map(), codigoDe = new Map(), cont = { P: 0, J: 0, V: 0, G: 0 };
   paredes.forEach((w) => [...tpAbsVisiveis(w)].sort((a, b) => a.x - b.x).forEach((o) => {
     const t = tpEsq(o.tipo), mat = t.mat ? (o.mat || t.mat) : null, pt = t.cat === "G";
-    const k = [t.id, mat, r2(o.larg), r2(o.alt), r2(o.peit), tpFolhas(o), pt ? o.modelo || "barras" : "", pt && o.motor ? 1 : 0].join("|");
+    const k = [t.id, mat, r2(o.larg), r2(o.alt), r2(o.peit), tpFolhas(o), pt ? o.modelo || "barras" : "", pt && o.motor ? 1 : 0, pt && (o.modelo || "barras") === "barras" ? `${tpPortaoParams(o).perfil}/${tpPortaoParams(o).vaoBarras}` : ""].join("|");
     let g = mapa.get(k);
-    if (!g) { cont[t.cat]++; g = { codigo: (pt ? "PT" : t.cat) + cont[t.cat], tipo: t.id, rot: t.rotulo, mat, larg: o.larg, alt: o.alt, peit: o.peit || 0, qtd: 0, ids: [], familia: t.familia, folhas: tpFolhas(o),
-      ...(pt ? { portao: t.portao, modelo: o.modelo || "barras", motor: !!o.motor } : {}) }; mapa.set(k, g); grupos.push(g); }
+    const pre = pt ? (t.portao === "GRADE" ? "GR" : "PT") : t.cat;
+    if (!g) { cont[pre] = (cont[pre] || 0) + 1; g = { codigo: pre + cont[pre], tipo: t.id, rot: t.rotulo, mat, larg: o.larg, alt: o.alt, peit: o.peit || 0, qtd: 0, ids: [], familia: t.familia, folhas: tpFolhas(o),
+      ...(pt ? { portao: t.portao, modelo: o.modelo || "barras", motor: !!o.motor, perfil: tpPortaoParams(o).perfil, vaoBarras: tpPortaoParams(o).vaoBarras } : {}) }; mapa.set(k, g); grupos.push(g); }
     g.qtd++; g.ids.push(o.id); codigoDe.set(o.id, g.codigo);
   }));
   return { grupos, codigoDe };
@@ -116394,13 +116430,14 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     const dm = dimsEsq[tipoEsq] || tpEsq(tipoEsq);
     const h = hospedar(pt, dm.larg); if (!h) return null;
     const ab = { x: h.x, larg: dm.larg, alt: dm.alt, peit: dm.peit || 0 };
-    return { ...h, tipo: tipoEsq, ...ab, mao, mat: dm.mat, motivo: tpValidarAbertura(paredes, h.i, ab, null) };
+    const pp = tpEhPortao(tipoEsq) ? Object.fromEntries(Object.entries({ modelo: dm.modelo, motor: dm.motor || undefined, folhas: dm.folhas, perfil: dm.perfil, vaoBarras: dm.vaoBarras }).filter(([, v]) => v != null && v !== "")) : null;
+    return { ...h, tipo: tipoEsq, ...ab, mao, mat: dm.mat, ...(pp ? { portaoP: pp } : {}), motivo: tpValidarAbertura(paredes, h.i, ab, null) };
   };
   const colocarEsquadria = (p) => {
     if (!p) { avisar("Clique em cima de uma parede."); return; }
     if (p.motivo) { avisar(p.motivo + "."); return; }
     const t = tpEsq(p.tipo), id = "e" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
-    const o = { id, tipo: t.id, x: p.x, larg: p.larg, alt: p.alt, peit: p.peit, lado: p.lado, mao: p.mao, ...(t.mat ? { mat: p.mat || t.mat } : {}) };
+    const o = { id, tipo: t.id, x: p.x, larg: p.larg, alt: p.alt, peit: p.peit, lado: p.lado, mao: p.mao, ...(t.mat ? { mat: p.mat || t.mat } : {}), ...(p.portaoP || {}) };
     mudar(paredes.map((w, i) => (i === p.i ? { ...w, ab: [...(w.ab || []), o] } : w)), null, true);
     setSel(["o" + id]); setPreviaEsq(null);
   };
@@ -117300,17 +117337,24 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
           const nn = o.tipo === "portao_correr" ? ld * h * 0.35 : 0;
           ctx.strokeStyle = escuro; seg(P(e0, nn), P(e1, nn), 2.4);
           // barras verticais: tracinhos ao longo da folha
-          if ((o.modelo || "barras") === "barras") { const nb = Math.max(2, Math.round(o.larg / 0.25)); for (let k = 1; k < nb; k++) { const sk = e0 + o.larg * k / nb; seg(P(sk, nn - h * 0.25), P(sk, nn + h * 0.25), 0.8); } }
+          if ((o.modelo || "barras") === "barras") { const pp = tpPortaoParams(o), passoPl = Math.max(0.15, 2 * (pp.perfil / 1000 + pp.vaoBarras / 100)), nb = Math.max(2, Math.round(o.larg / passoPl)); for (let k = 1; k < nb; k++) { const sk = e0 + o.larg * k / nb; seg(P(sk, nn - h * 0.25), P(sk, nn + h * 0.25), 0.8); } }
           ctx.strokeStyle = fraco;
-          if (o.tipo === "portao_basculante") {
+          if (o.tipo === "grade_fixa") { /* fixa: só a grade na parede */ }
+          else if (o.tipo === "portao_basculante") {
             const d = Math.min(1.0, (o.alt || 2.5) * 0.4), nb0 = ld * h, nb1 = ld * (h + d);
             seg(P(e0, nb0), P(e0, nb1), 1, tr); seg(P(e1, nb0), P(e1, nb1), 1, tr); seg(P(e0, nb1), P(e1, nb1), 1, tr);
           } else {
-            const dir = md > 0 ? 1 : -1, s0 = dir > 0 ? e1 : e0;
-            seg(P(s0, nn), P(s0 + dir * o.larg, nn), 1.2, tr);
-            const sm = (e0 + e1) / 2, aL = Math.min(0.5, o.larg * 0.2), ah = Math.min(0.12, aL * 0.35), ny0 = nn + ld * (h * 0.6 + 0.08);
-            ctx.strokeStyle = escuro; seg(P(sm - dir * aL / 2, ny0), P(sm + dir * aL / 2, ny0), 1.2);
-            seg(P(sm + dir * aL / 2, ny0), P(sm + dir * (aL / 2 - ah), ny0 + ah * 0.6), 1.2); seg(P(sm + dir * aL / 2, ny0), P(sm + dir * (aL / 2 - ah), ny0 - ah * 0.6), 1.2);
+            // 1 folha: estaciona para o lado da mão; 2 folhas: cada metade para um lado
+            const dois = tpFolhas(o) >= 2, metade = o.larg / 2;
+            const folhasC = dois ? [[(e0 + e1) / 2 - metade / 2, -1, metade], [(e0 + e1) / 2 + metade / 2, 1, metade]] : [[(e0 + e1) / 2, md > 0 ? 1 : -1, o.larg]];
+            if (dois) { ctx.strokeStyle = escuro; seg(P((e0 + e1) / 2, nn - h * 0.4), P((e0 + e1) / 2, nn + h * 0.4), 1.4); ctx.strokeStyle = fraco; }
+            for (const [sm, dir, lf] of folhasC) {
+              const s0 = dir > 0 ? (dois ? e1 : e1) : e0;
+              ctx.strokeStyle = fraco; seg(P(s0, nn), P(s0 + dir * lf, nn), 1.2, tr);
+              const aL = Math.min(0.5, lf * 0.25), ah = Math.min(0.12, aL * 0.35), ny0 = nn + ld * (h * 0.6 + 0.08);
+              ctx.strokeStyle = escuro; seg(P(sm - dir * aL / 2, ny0), P(sm + dir * aL / 2, ny0), 1.2);
+              seg(P(sm + dir * aL / 2, ny0), P(sm + dir * (aL / 2 - ah), ny0 + ah * 0.6), 1.2); seg(P(sm + dir * aL / 2, ny0), P(sm + dir * (aL / 2 - ah), ny0 - ah * 0.6), 1.2);
+            }
           }
         }
       } else { ctx.strokeStyle = fraco; seg(P(e0, -h), P(e1, -h), 1, [5 * dpr, 4 * dpr]); seg(P(e0, h), P(e1, h), 1, [5 * dpr, 4 * dpr]); }
@@ -117978,21 +118022,22 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         const t = tpEsq(o.tipo); if (t.cat === "V") continue;
         const z0 = o.peit || 0, z1 = topoDe(o); if (z1 <= z0 + 1e-3) continue;
         if (t.cat === "G") {
-          // portão de aço (grafite): quadro + barras verticais, ou folha fechada (chapa)
-          const mo = marcadas.has("o" + o.id), matP = new THREE.MeshLambertMaterial({ color: mo ? 0x8dbbff : 0x3a3d42 });
+          // portão: quadro + barras verticais (perfil e vão do portão), ou folha fechada; cor pelo material
+          const mo = marcadas.has("o" + o.id), corM = (TP_PORTAO_MATERIAIS.find((m) => m.id === (o.mat || "aco")) || TP_PORTAO_MATERIAIS[0]).cor;
+          const matP = new THREE.MeshLambertMaterial({ color: mo ? 0x8dbbff : corM }), pp = tpPortaoParams(o);
           const peca = (dx, zc, gx, gy, gz, borda) => {
             const g = new THREE.BoxGeometry(gx, gy, gz), m = new THREE.Mesh(g, matP);
             m.position.set(w.a.x + ux * (o.x + dx) - cx, zc, w.a.y + uy * (o.x + dx) - cz); m.rotation.y = rot; m.userData.chave = "o" + o.id; G.add(m);
             if (borda) contorno(g, m, mo ? 0x0474f4 : 0x111827);
           };
-          const H = z1 - z0, Lg = Math.max(0.1, o.larg - 0.01), q = 0.05, zm = (z0 + z1) / 2, nF = o.tipo === "portao_giro" ? Math.max(1, tpFolhas(o)) : 1;
+          const H = z1 - z0, Lg = Math.max(0.1, o.larg - 0.01), q = 0.05, zm = (z0 + z1) / 2, nF = o.tipo !== "portao_basculante" ? Math.max(1, tpFolhas(o)) : 1;
           if ((o.modelo || "barras") === "fechado") {
             for (let f2 = 0; f2 < nF; f2++) peca(-Lg / 2 + (f2 + 0.5) * Lg / nF, zm, Lg / nF - (nF > 1 ? 0.01 : 0), H, 0.04, true);
           } else {
             peca(0, z0 + q / 2, Lg, q, q, true); peca(0, z1 - q / 2, Lg, q, q, true);
             for (let f2 = 0; f2 <= nF; f2++) peca(-Lg / 2 + q / 2 + (Lg - q) * f2 / nF, zm, q, H, q, true);
-            const nb = Math.max(2, Math.round((Lg - 2 * q) / 0.11));
-            for (let k = 1; k < nb; k++) peca(-Lg / 2 + q + (Lg - 2 * q) * k / nb, zm, 0.022, H - 2 * q, 0.022, false);
+            const pb = pp.perfil / 1000, passo = pb + pp.vaoBarras / 100, nb = Math.max(2, Math.round((Lg - 2 * q) / passo));
+            for (let k = 1; k < nb; k++) peca(-Lg / 2 + q + (Lg - 2 * q) * k / nb, zm, pb, H - 2 * q, pb, false);
           }
           continue;
         }
@@ -119983,7 +120028,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
               <div style={{ gridColumn: "1 / -1" }}>
                 <label htmlFor="tp-o-tipo" style={{ display: "block", fontSize: 12, color: "#4b5563", marginBottom: 4 }}>Tipo</label>
                 <select id="tp-o-tipo" value={t ? t.id : ""} style={selStyle}
-                  onChange={(e) => { const n = tpEsq(e.target.value); editarAberturas(ids, (o) => ({ ...o, tipo: n.id, larg: n.larg, alt: n.alt, peit: n.peit, ...(n.mat ? { mat: n.mat } : { mat: undefined }) })); }}>
+                  onChange={(e) => { const n = tpEsq(e.target.value); editarAberturas(ids, (o) => ({ ...o, tipo: n.id, larg: n.larg, alt: n.alt, peit: n.peit, ...(n.cat === "G" && tpEhPortao(o.tipo) ? {} : n.mat ? { mat: n.mat } : { mat: undefined }), ...(n.cat === "G" && !(TP_FOLHAS_OPC[n.id] || []).includes(o.folhas) ? { folhas: undefined } : {}) })); }}>
                   {!t && <option value="">vários</option>}
                   {TP_ESQ.map((x) => <option key={x.id} value={x.id}>{x.rotulo}</option>)}
                 </select>
@@ -120003,7 +120048,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
               })()}
               <TpCampo id="tp-o-larg" rotulo="Largura (m)" valor={comum(selO, (x) => x.o.larg)} onConfirmar={(v) => editarAberturas(ids, (o) => ({ ...o, larg: v }))} />
               <TpCampo id="tp-o-alt" rotulo="Altura (m)" valor={comum(selO, (x) => x.o.alt)} onConfirmar={(v) => editarAberturas(ids, (o) => ({ ...o, alt: v }))} />
-              <TpCampo id="tp-o-peit" rotulo="Peitoril (m)" min={-0.0001} valor={comum(selO, (x) => x.o.peit || 0)} somenteLeitura={!!t && t.cat !== "J"} onConfirmar={(v) => editarAberturas(ids, (o) => ({ ...o, peit: v }))} />
+              <TpCampo id="tp-o-peit" rotulo="Peitoril (m)" min={-0.0001} valor={comum(selO, (x) => x.o.peit || 0)} somenteLeitura={!!t && t.cat !== "J" && t.cat !== "G"} onConfirmar={(v) => editarAberturas(ids, (o) => ({ ...o, peit: v }))} />
               {t && t.mat && tpGiro(t.id) ? (
                 <div style={{ minWidth: 0 }}>
                   <label htmlFor="tp-o-mat" style={{ display: "block", fontSize: 12, color: "#4b5563", marginBottom: 4 }}>Material</label>
@@ -120022,10 +120067,20 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                       {TP_PORTAO_MODELOS.map((m) => <option key={m.id} value={m.id}>{m.rotulo}</option>)}
                     </select>
                   </div>
-                  <label data-tp-portao-motor="1" style={{ gridColumn: "1 / -1", display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "#111827", cursor: "pointer" }}>
+                  {(() => { const ma0 = selO.map((x) => x.o.mat || "aco"), mac = ma0.every((v) => v === ma0[0]) ? ma0[0] : null; return (
+                    <div style={{ gridColumn: "1 / -1" }}>
+                      <label htmlFor="tp-o-pmat" style={{ display: "block", fontSize: 12, color: "#4b5563", marginBottom: 4 }}>Material</label>
+                      <select id="tp-o-pmat" value={mac || ""} style={selStyle} onChange={(e) => editarAberturas(ids, (o) => ({ ...o, mat: e.target.value }))}>
+                        {mac == null && <option value="">vários</option>}
+                        {TP_PORTAO_MATERIAIS.map((m) => <option key={m.id} value={m.id}>{m.rotulo}</option>)}
+                      </select>
+                    </div>); })()}
+                  {mc === "barras" && <TpCampo id="tp-o-perfil" rotulo="Perfil da barra (mm)" casas={0} valor={comum(selO, (x) => tpPortaoParams(x.o).perfil)} onConfirmar={(v) => editarAberturas(ids, (o) => ({ ...o, perfil: Math.max(10, Math.min(80, v)) }))} />}
+                  {mc === "barras" && <TpCampo id="tp-o-vaob" rotulo="Vão entre barras (cm)" casas={1} valor={comum(selO, (x) => tpPortaoParams(x.o).vaoBarras)} onConfirmar={(v) => editarAberturas(ids, (o) => ({ ...o, vaoBarras: Math.max(2, Math.min(40, v)) }))} />}
+                  {t.id !== "grade_fixa" && <label data-tp-portao-motor="1" style={{ gridColumn: "1 / -1", display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "#111827", cursor: "pointer" }}>
                     <input type="checkbox" checked={mo === 1} onChange={(e) => editarAberturas(ids, (o) => ({ ...o, motor: e.target.checked }))} />
                     Automatizado (com motor)
-                  </label>
+                  </label>}
                 </>);
               })()}
               {um && <TpCampo id="tp-o-da" rotulo="Até a parede (lado A)" min={-0.0001} valor={Math.max(0, dA)} onConfirmar={(v) => editarAberturas(ids, (o) => ({ ...o, x: r3(viz.antes + v + o.larg / 2) }))} />}
@@ -120036,7 +120091,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                   {Math.abs(dA - dB) < 0.005 ? "Centralizada entre as paredes" : "Centralizar entre as paredes (EQ)"}
                 </button>
               )}
-              {t && t.cat !== "V" && t.id !== "fixo" && (
+              {t && t.cat !== "V" && t.id !== "fixo" && t.id !== "grade_fixa" && (
                 <div style={{ gridColumn: "1 / -1", display: "flex", gap: 6 }}>
                   <button style={{ ...btn, flex: 1, minHeight: 30, padding: "4px 8px", fontSize: 12.5 }} title="Espaço" onClick={() => inverterAberturas("mao")}>Inverter mão</button>
                   <button style={{ ...btn, flex: 1, minHeight: 30, padding: "4px 8px", fontSize: 12.5 }} title="Shift + Espaço" onClick={() => inverterAberturas("lado")}>Inverter lado</button>
@@ -120046,7 +120101,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                 {madeiraSel
                   ? "Porta de madeira: no orçamento entra pelos Cômodos da obra (kit de porta)."
                   : t && t.cat === "V" ? "Vão livre: abre a parede, sem esquadria. Entra no desconto de aberturas."
-                  : t && t.cat === "G" ? "Portão de aço: vai para Portões do orçamento de obra (m² do vão pelo modelo, mais o motor se automatizado), pelo código PT do quadro."
+                  : t && t.id === "grade_fixa" ? "Grade fixa: vai para Portões do orçamento de obra (m² do vão pelo material e modelo), pelo código GR do quadro."
+                  : t && t.cat === "G" ? "Portão: vai para Portões do orçamento de obra (m² do vão pelo material e modelo, mais o motor se automatizado), pelo código PT do quadro."
                   : "Alumínio: vai para as esquadrias do orçamento de obra (linha Gold), agrupada pelo código do quadro."}
                 {" "}Arraste na planta para mudar de posição ou de parede.
               </div>
@@ -121146,8 +121202,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                         const esq = q.grupos.filter((g) => !g.portao), pt = q.grupos.filter((g) => g.portao);
                         if (esq.length) tabs.push({ titulo: "Esquadrias" + nome, cab: ["Código", "Tipo", "Material", "Folhas", "Largura (m)", "Altura (m)", "Peitoril (m)", "Qtd."],
                           linhas: esq.map((g) => [g.codigo, g.rot, tpMatRotulo(g.mat) || "—", g.folhas || "—", tpFmt(g.larg), tpFmt(g.alt), g.peit ? tpFmt(g.peit) : "—", g.qtd]) });
-                        if (pt.length) tabs.push({ titulo: "Portões" + nome, cab: ["Código", "Tipo", "Modelo", "Folhas", "Largura (m)", "Altura (m)", "Área (m2)", "Motor", "Qtd."],
-                          linhas: pt.map((g) => [g.codigo, g.rot, (TP_PORTAO_MODELOS.find((m) => m.id === g.modelo) || TP_PORTAO_MODELOS[0]).rotulo, g.folhas || 1, tpFmt(g.larg), tpFmt(g.alt), tpFmt(g.larg * g.alt), g.motor ? "sim" : "não", g.qtd]) });
+                        if (pt.length) tabs.push({ titulo: "Portões e grades" + nome, cab: ["Código", "Tipo", "Material", "Modelo", "Folhas", "Largura (m)", "Altura (m)", "Área (m2)", "Motor", "Qtd."],
+                          linhas: pt.map((g) => [g.codigo, g.rot, tpMatRotulo(g.mat || "aco"), g.modelo === "fechado" ? "fechado" : `barras ${g.perfil} mm / ${tpFmt(g.vaoBarras, 1)} cm`, g.folhas || 1, tpFmt(g.larg), tpFmt(g.alt), tpFmt(g.larg * g.alt), g.portao === "GRADE" ? "—" : g.motor ? "sim" : "não", g.qtd]) });
                       }
                       if (tabs.length) paginas.push({ titulo: "Quadro de esquadrias e portões", tabelas: tabs, escala: null }); }
                     // cada corte
@@ -121227,20 +121283,20 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
             ))}
           </div>
       ))}
-      {quadro.grupos.some((g) => g.portao) && dobra("portoes", "Portões", `${quadro.grupos.filter((g) => g.portao).reduce((t, g) => t + g.qtd, 0)} un`, (
+      {quadro.grupos.some((g) => g.portao) && dobra("portoes", "Portões e grades", `${quadro.grupos.filter((g) => g.portao).reduce((t, g) => t + g.qtd, 0)} un`, (
           <div data-tp-tab="portoes">
             {quadro.grupos.filter((g) => g.portao).map((g) => (
               <button key={g.codigo} onClick={() => { trocarFerramenta("selecionar"); setSel(g.ids.map((id) => "o" + id)); }}
                 style={{ ...linhaQ, width: "100%", background: "none", border: "none", borderBottom: "1px solid #f0f2f5", cursor: "pointer", fontFamily: "inherit", textAlign: "left", alignItems: "flex-start" }}>
                 <span style={{ minWidth: 0 }}>
-                  <strong style={{ color: "#111827" }}>{g.codigo}</strong> {g.rot}{g.portao === "GIRO" ? ` ${g.folhas} folha${g.folhas > 1 ? "s" : ""}` : ""}
-                  <span style={{ display: "block", fontSize: 11.5, color: "#6b7280" }}>{tpFmt(g.larg)} × {tpFmt(g.alt)} m · {tpFmt(g.larg * g.alt)} m² · {(TP_PORTAO_MODELOS.find((m) => m.id === g.modelo) || TP_PORTAO_MODELOS[0]).rotulo.toLowerCase()}{g.motor ? " · com motor" : ""}</span>
+                  <strong style={{ color: "#111827" }}>{g.codigo}</strong> {g.rot}{g.portao === "GIRO" || g.portao === "CORRER" ? ` ${g.folhas} folha${g.folhas > 1 ? "s" : ""}` : ""}
+                  <span style={{ display: "block", fontSize: 11.5, color: "#6b7280" }}>{tpFmt(g.larg)} × {tpFmt(g.alt)} m · {tpFmt(g.larg * g.alt)} m² · {tpMatRotulo(g.mat || "aco")} · {g.modelo === "fechado" ? "fechado" : `barras ${g.perfil} mm, vão ${tpFmt(g.vaoBarras, 1)} cm`}{g.motor ? " · com motor" : ""}</span>
                 </span>
                 <span style={numQ}>{g.qtd} un</span>
               </button>
             ))}
             <div data-tp-tab-orc="1" style={{ fontSize: 11.5, color: "#1e3a8a", background: "#eff6ff", borderRadius: 6, padding: "5px 7px", margin: "6px 0 2px", lineHeight: 1.4 }}>
-              No orçamento: bloco Portões — {tpFmt(quadro.grupos.filter((g) => g.portao).reduce((s, g) => s + g.qtd * g.larg * g.alt, 0))} m² de portão{quadro.grupos.some((g) => g.portao && g.motor) ? ` e ${quadro.grupos.filter((g) => g.portao && g.motor).reduce((s, g) => s + g.qtd, 0)} motor(es)` : ""}{ehReforma ? " (só os novos da reforma)" : ""}.
+              No orçamento: bloco Portões — {tpFmt(quadro.grupos.filter((g) => g.portao).reduce((s, g) => s + g.qtd * g.larg * g.alt, 0))} m² de portão e grade{quadro.grupos.some((g) => g.portao && g.motor) ? ` e ${quadro.grupos.filter((g) => g.portao && g.motor).reduce((s, g) => s + g.qtd, 0)} motor(es)` : ""}{ehReforma ? " (só os novos da reforma)" : ""}.
             </div>
           </div>
       ))}
@@ -121408,7 +121464,24 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginTop: 8 }}>
               <TpCampo id="tp-ne-larg" rotulo="Largura (m)" valor={dm.larg} onConfirmar={(v) => setDm({ larg: v })} />
               <TpCampo id="tp-ne-alt" rotulo="Altura (m)" valor={dm.alt} onConfirmar={(v) => setDm({ alt: v })} />
-              {t.cat === "J" && <TpCampo id="tp-ne-peit" rotulo="Peitoril (m)" min={-0.0001} valor={dm.peit} onConfirmar={(v) => setDm({ peit: v })} />}
+              {(t.cat === "J" || t.cat === "G") && <TpCampo id="tp-ne-peit" rotulo="Peitoril (m)" min={-0.0001} valor={dm.peit} onConfirmar={(v) => setDm({ peit: v })} />}
+              {t.cat === "G" && (() => {
+                const sel2 = { width: "100%", padding: "7px 8px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 13.5, fontFamily: "inherit", background: "#fff" }, lb = { display: "block", fontSize: 12, color: "#4b5563", marginBottom: 4 };
+                const modelo = dm.modelo || "barras";
+                return (<>
+                  <div style={{ minWidth: 0 }}><label htmlFor="tp-ne-pmod" style={lb}>Modelo</label>
+                    <select id="tp-ne-pmod" value={modelo} onChange={(e) => setDm({ modelo: e.target.value })} style={sel2}>{TP_PORTAO_MODELOS.map((m) => <option key={m.id} value={m.id}>{m.id === "barras" ? "Barras" : "Fechado"}</option>)}</select></div>
+                  <div style={{ minWidth: 0 }}><label htmlFor="tp-ne-pmat" style={lb}>Material</label>
+                    <select id="tp-ne-pmat" value={dm.mat || "aco"} onChange={(e) => setDm({ mat: e.target.value })} style={sel2}>{TP_PORTAO_MATERIAIS.map((m) => <option key={m.id} value={m.id}>{m.rotulo}</option>)}</select></div>
+                  {TP_FOLHAS_OPC[t.id] && <div style={{ minWidth: 0 }}><label htmlFor="tp-ne-pfol" style={lb}>Folhas</label>
+                    <select id="tp-ne-pfol" value={String(dm.folhas || t.folhas)} onChange={(e) => setDm({ folhas: +e.target.value })} style={sel2}>{TP_FOLHAS_OPC[t.id].map((n) => <option key={n} value={n}>{n} folha{n > 1 ? "s" : ""}</option>)}</select></div>}
+                  {modelo === "barras" && <TpCampo id="tp-ne-pperf" rotulo="Perfil da barra (mm)" casas={0} valor={dm.perfil || TP_PORTAO_PERFIL} onConfirmar={(v) => setDm({ perfil: Math.max(10, Math.min(80, v)) })} />}
+                  {modelo === "barras" && <TpCampo id="tp-ne-pvao" rotulo="Vão entre barras (cm)" casas={1} valor={dm.vaoBarras || TP_PORTAO_VAO} onConfirmar={(v) => setDm({ vaoBarras: Math.max(2, Math.min(40, v)) })} />}
+                  {t.id !== "grade_fixa" && <label data-tp-ne-motor="1" style={{ gridColumn: "1 / -1", display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "#111827", cursor: "pointer" }}>
+                    <input type="checkbox" checked={!!dm.motor} onChange={(e) => setDm({ motor: e.target.checked })} /> Automatizado (com motor)
+                  </label>}
+                </>);
+              })()}
               {tpGiro(t.id) && (
                 <div style={{ minWidth: 0 }}>
                   <label htmlFor="tp-ne-mat" style={{ display: "block", fontSize: 12, color: "#4b5563", marginBottom: 4 }}>Material</label>

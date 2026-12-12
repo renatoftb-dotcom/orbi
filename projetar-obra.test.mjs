@@ -245,5 +245,20 @@ teste("Telhado com beiral por lado (do IFC): o lado que termina na platibanda n�
   assert.ok(Math.abs(g.areaProjecao - 4 * 4.5) < 1e-9, g.areaProjecao); // só o lado de baixo com beiral
 });
 
+teste("Grade fixa (código GR, sem motor) e portão paramétrico: material, perfil, vão das barras e 2 folhas no de correr", () => {
+  const ps = [W(0, 0, 8, 0, { ab: [
+    { id: "g1", tipo: "portao_correr", x: 2, larg: 3, alt: 2.2, peit: 0, folhas: 2, mat: "aluminio", perfil: 30, vaoBarras: 10, motor: true },
+    { id: "g2", tipo: "grade_fixa", x: 6, larg: 2, alt: 1.5, peit: 0.5, motor: true }] })];
+  const q = T.tpQuadroEsquadrias(ps);
+  assert.deepStrictEqual(q.grupos.map((g) => g.codigo), ["PT1", "GR1"]);
+  const c = T.tpDesenhoParaObra(ps, []);
+  const [pc, gr] = c.projeto.portoes;
+  assert.deepStrictEqual([pc.tipo, pc.folhas, pc.material, pc.perfil, pc.vaoBarras, pc.motor], ["CORRER", 2, "aluminio", 30, 10, true]);
+  assert.deepStrictEqual([gr.codigo, gr.tipo, gr.motor, gr.material, gr.perfil, gr.vaoBarras], ["GR1", "GRADE", false, "aco", 20, 9]);
+  // perfil/vão diferentes = outro código
+  const q2 = T.tpQuadroEsquadrias([W(0, 0, 8, 0, { ab: [{ id: "a", tipo: "grade_fixa", x: 1.5, larg: 2, alt: 1.5, peit: 0 }, { id: "b", tipo: "grade_fixa", x: 5, larg: 2, alt: 1.5, peit: 0, vaoBarras: 12 }] })]);
+  assert.deepStrictEqual(q2.grupos.map((g) => g.codigo), ["GR1", "GR2"]);
+});
+
 for (const [n, f] of testes) { try { f(); console.log("  ✓", n); } catch (e) { falhas++; console.log("  ✗", n, "\n    ", e.message); } }
 console.log(`\n${testes.length - falhas}/${testes.length} passaram`); if (falhas) process.exit(1);
