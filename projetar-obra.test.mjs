@@ -10,7 +10,7 @@ const raiz = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(raiz, "src", "modules", "teste-projeto.jsx"), "utf8");
 const corte = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); if (i < 0 || j < 0) throw new Error("Marcador não encontrado: " + (i < 0 ? a : b)); return src.slice(i, j); };
 const puro = corte("const TP_AZUL", "let _tpThreePromise") + "\n" + corte("// Geometria de polígonos", "// Editor em tela cheia.");
-const T_ = new Function("useState", "useRef", "useEffect", puro + "\nreturn { tpDesenhoParaObra, tpDesenhoParaObraPavs, tpMesclarProjetoObra, tpSoNova, tpMatrizReforma, tpAssinaturaDesenho, tpMemorialReforma, tpAreaBruta, tpTabelasDesenho, tpAmbientesRepetidos, tpAmbientesValidos };")(() => [], () => ({}), () => {});
+const T_ = new Function("useState", "useRef", "useEffect", puro + "\nreturn { tpDesenhoParaObra, tpDesenhoParaObraPavs, tpMesclarProjetoObra, tpSoNova, tpMatrizReforma, tpAssinaturaDesenho, tpMemorialReforma, tpAreaBruta, tpTabelasDesenho, tpAmbientesRepetidos, tpAmbientesValidos, tpContrapisosAmbientes };")(() => [], () => ({}), () => {});
 const T = T_;
 
 const testes = []; let falhas = 0; const teste = (n, f) => testes.push([n, f]);
@@ -153,6 +153,23 @@ teste("Ambiente inserido: o piso vai por ambiente e o contrapiso interno acompan
   assert.strictEqual(c.projeto.terreo.area, 12);                    // área construída (coberta) continua
   // sem cobertura desenhada: todos os ambientes
   assert.strictEqual(T.tpDesenhoParaObra(ps, [sala]).projeto.terreo.areaContrapiso, 11.04);
+});
+
+teste("Contrapiso dos ambientes: cada ambiente leva o seu (3D e quantitativo); o desenhado vale onde já existe", () => {
+  const sala = { tipo: "ambiente", nome: "Sala", pts: ret(0, 0, 4, 3) }, quarto = { tipo: "ambiente", nome: "Quarto", pts: ret(5, 0, 8, 3), cpEsp: 0.08 };
+  let c = T.tpContrapisosAmbientes([sala, quarto]);
+  assert.deepStrictEqual(c.map((x) => [x.nome, x.area, x.esp]), [["Sala", 12, 0.05], ["Quarto", 9, 0.08]]);
+  assert.ok(Math.abs(c[1].vol - 0.72) < 1e-9);
+  // contrapiso já desenhado (IFC) debaixo da Sala: não duplica
+  c = T.tpContrapisosAmbientes([{ tipo: "contrapiso", pts: ret(0, 0, 4, 3) }, sala, quarto]);
+  assert.deepStrictEqual(c.map((x) => x.nome), ["Quarto"]);
+  // desligado no ambiente, ambiente aberto e ambiente repetido não entram
+  assert.strictEqual(T.tpContrapisosAmbientes([{ ...sala, semContrapiso: true }, { ...quarto, aberto: true }]).length, 0);
+  assert.strictEqual(T.tpContrapisosAmbientes([sala, { ...sala, nome: "Wc" }]).length, 1);
+  // tabelas e orçamento contam a mesma coisa, sem somar duas vezes
+  const ps = [W(0, 0, 4, 0), W(4, 0, 4, 3), W(4, 3, 0, 3), W(0, 3, 0, 0)];
+  assert.strictEqual(T.tpTabelasDesenho(ps, [sala, quarto], null).cpAmbientes.length, 2);
+  assert.strictEqual(T.tpDesenhoParaObra(ps, [sala, { ...sala, nome: "Wc" }]).projeto.terreo.areaContrapiso, 12);
 });
 
 for (const [n, f] of testes) { try { f(); console.log("  ✓", n); } catch (e) { falhas++; console.log("  ✗", n, "\n    ", e.message); } }

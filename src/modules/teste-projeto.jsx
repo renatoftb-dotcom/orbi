@@ -857,9 +857,10 @@ function tpDesenhoParaObra(paredes, areas0, coberturaRef) {
   const areaConstruida = an.coberta;
   // contrapiso interno = a área dos ambientes que estão sob a cobertura (onde vai o piso);
   // sem cobertura desenhada, todos os ambientes
-  const ambsCp = areas.filter((a) => a.tipo === "ambiente" && !a.aberto && a.pts && a.pts.length >= 3)
-    .filter((a) => !cobPolys.length || cobPolys.some((P) => tpDentroPoli(tpCentro(a.pts), P)));
-  const areaCpAmb = ambsCp.reduce((s, a) => s + tpAreaPoli(a.pts), 0);
+  // (o contrapiso de cada ambiente, mais o contrapiso interno desenhado à mão ou do IFC)
+  const sobCob = (pts) => !cobPolys.length || cobPolys.some((P) => tpDentroPoli(tpCentro(pts), P));
+  const areaCpAmb = tpContrapisosAmbientes(areas).filter((c) => sobCob(c.pts)).reduce((s, c) => s + c.area, 0)
+    + areas.filter((a) => a.tipo === "contrapiso" && a.pts && a.pts.length >= 3 && sobCob(a.pts) && tpTipoContrapiso(a.pts, an.pegada || [], cobPolys) === "interno").reduce((s, a) => s + tpAreaPoli(a.pts), 0);
   const cobertura = areas.filter((a) => a.tipo === "telhado" && a.pts && a.pts.length >= 3).map((a) => {
     const g = tpTelhadoGeo(a), aguas = g.lados.filter((L) => L.inclina && L.s > 0);
     const maior = g.lados.reduce((m, L) => (L.l > m.l ? L : m), g.lados[0]);
@@ -2064,6 +2065,23 @@ function tpAmbientesRepetidos(areas) {
   return rep;
 }
 function tpAmbientesValidos(areas) { const rep = tpAmbientesRepetidos(areas); return (areas || []).filter((a, i) => !rep.has(i)); }
+// Contrapiso dos ambientes: todo ambiente fechado leva contrapiso sob o piso, com o
+// contorno do ambiente (acompanha o ambiente quando as paredes mudam). Onde já há
+// contrapiso desenhado (à mão ou do IFC) cobrindo o ambiente, vale o desenhado.
+const TP_CP_AMB_ESP = 0.05;
+function tpContrapisosAmbientes(areas) {
+  const ars = areas || [], rep = tpAmbientesRepetidos(ars);
+  const cps = ars.filter((a) => a.tipo === "contrapiso" && a.pts && a.pts.length >= 3).map((a) => a.pts);
+  const out = [];
+  ars.forEach((a, i) => {
+    if (a.tipo !== "ambiente" || a.aberto || a.semContrapiso || !a.pts || a.pts.length < 3 || rep.has(i)) return;
+    const area = tpAreaPoli(a.pts); if (area < 0.01) return;
+    if (cps.length && tpAreaDentro(a.pts, cps) >= 0.8 * area) return;
+    const esp = a.cpEsp > 0 ? a.cpEsp : TP_CP_AMB_ESP;
+    out.push({ i, nome: a.nome || "Ambiente", pts: a.pts, area, esp, vol: area * esp });
+  });
+  return out;
+}
 // Área bruta: os ambientes mais as paredes que os limitam, pela face de fora,
 // com os vãos de porta e janela. Muro afastado dos cômodos não entra.
 function tpAreaBruta(paredes, areas) {
@@ -2112,7 +2130,7 @@ function tpTabelasDesenho(paredes, areas, coberturaRef) {
   const areaLajes = tpUniaoArea(lajes.map((l) => areas[l.i].pts));
   return {
     paredes: [...porT.values()].sort((x, y) => x.t - y.t), muros: { ...muros, altura: muros.L ? muros.A / muros.L : 0 },
-    lajes, cpInterno: cps.filter((c) => c.tipo === "interno"), cpExterno: cps.filter((c) => c.tipo !== "interno"), telhados, escadas,
+    lajes, cpAmbientes: tpContrapisosAmbientes(areas), cpInterno: cps.filter((c) => c.tipo === "interno"), cpExterno: cps.filter((c) => c.tipo !== "interno"), telhados, escadas,
     coberta: an.coberta, terreno: an.terreno, forro: { laje: areaLajes, semLaje: Math.max(0, an.coberta - areaLajes) },
   };
 }
@@ -4621,6 +4639,19 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       mesh.userData.chave = "a" + i; G.add(mesh);
       contorno(g, mesh, marc ? 0x0474f4 : 0x6b7280);
     });
+    // ambientes: contrapiso (com a espessura do ambiente) e, por cima, o piso (1 cm);
+    // clicar seleciona o ambiente. Fases: demolição em vermelho, o novo em laranja claro.
+    for (const c of tpContrapisosAmbientes(areas)) {
+      const a = areas[c.i], marc = marcadas.has("a" + c.i);
+      const corFase = vistaEf === "demolicao" && a.demolir ? 0xf87171 : vistaEf === "construcao" && tpFaseEl(a) === "nova" ? 0xf6c77f : null;
+      const shape = new THREE.Shape(c.pts.map((p) => new THREE.Vector2(p.x - cx, -(p.y - cz))));
+      [[0, c.esp, TP_AREA_TIPOS.contrapiso.cor3d, 0x8b8578], [c.esp, 0.01, 0xc9bda8, 0x9a9183]].forEach(([z0, esp, cor, corL], k) => {
+        const g = new THREE.ExtrudeGeometry(shape, { depth: esp, bevelEnabled: false });
+        const mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: marc ? 0x8dbbff : (corFase != null ? corFase : cor) }));
+        mesh.rotation.x = -Math.PI / 2; mesh.position.y = z0; mesh.userData.chave = "a" + c.i; mesh.userData.camada = k ? "piso" : "contrapiso"; G.add(mesh);
+        contorno(g, mesh, marc ? 0x0474f4 : corL);
+      });
+    }
     const nTel0 = G.children.length;
     // telhados: cada água é um polígono plano levantado por z(p); oitões
     // (lados sem inclinação) fecham a empena na linha do contorno
@@ -6307,10 +6338,11 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     const soma = (tipo, f) => ars.filter((a) => a.tipo === tipo).reduce((t, a) => t + f(a), 0);
     const cob = ars.filter((a) => (a.tipo === "laje" || a.tipo === "telhado") && a.pts && a.pts.length >= 3).map((a) => a.pts);
     const liq = (a) => (a.tipo === "contrapiso" && a.pts && a.pts.length >= 3 && tpTipoContrapiso(a.pts, an.pegada, cob) === "furado" ? Math.max(0, tpAreaPoli(a.pts) - tpAreaDentro(a.pts, an.pegada)) : tpAreaPoli(a.pts || []));
+    const cpAmb = tpContrapisosAmbientes(ars), cpA = cpAmb.reduce((s, c) => s + c.area, 0), volA = cpAmb.reduce((s, c) => s + c.vol, 0);
     return {
       n: ps.length, L: ps.reduce((t, w) => t + tpLen(w), 0), A: ps.reduce((t, w) => t + tpLen(w) * w.h, 0), ab: tpAreaAberturas(ps),
-      coberta: an.coberta || 0, cp: soma("contrapiso", liq), volCp: soma("contrapiso", (a) => liq(a) * (a.esp || 0)),
-      cpInt: an.pisoInterno || 0, cpExt: an.pisoExterno || 0, mostraIntExt: !!(an.temCobertura || (an.pegada || []).length),
+      coberta: an.coberta || 0, cp: soma("contrapiso", liq) + cpA, volCp: soma("contrapiso", (a) => liq(a) * (a.esp || 0)) + volA, cpAmb: cpA,
+      cpInt: (an.pisoInterno || 0) + cpA, cpExt: an.pisoExterno || 0, mostraIntExt: !!(an.temCobertura || (an.pegada || []).length),
       lj: soma("laje", (a) => tpAreaPoli(a.pts)), volLj: soma("laje", (a) => tpAreaPoli(a.pts) * (a.esp || 0)),
       telP: soma("telhado", (a) => geoT(a).areaProjecao), telR: soma("telhado", (a) => geoT(a).areaReal),
       terreno: an.terreno || 0, ocupada: (an.taxaOcupacao || 0) * (an.terreno || 0), livre: an.permeavel || 0,
@@ -6848,6 +6880,23 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
               <div style={{ gridColumn: "1 / -1", fontSize: 11.5, color: a.aberto ? "#92400e" : "#4b5563", lineHeight: 1.4 }}>
                 {a.aberto ? "As paredes em volta não fecham mais este cômodo; a área mostrada é a última válida." : "Área pela face interna das paredes. Mexeu nas paredes, ela se refaz sozinha."}
               </div>
+              {(() => {
+                const cpA = tpContrapisosAmbientes(areas).find((c) => c.i === ai);
+                const cpDesenhado = !a.semContrapiso && !a.aberto && !cpA;
+                return (
+                  <div data-tp-amb-contrapiso="1" style={{ gridColumn: "1 / -1", borderTop: "1px solid #f0f2f5", paddingTop: 8, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, alignItems: "end" }}>
+                    <label style={{ gridColumn: "1 / -1", display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "#111827", cursor: "pointer" }}>
+                      <input type="checkbox" checked={!a.semContrapiso} onChange={(e) => editarAreas([ai], (x) => { const { semContrapiso: _s, ...y } = x; return e.target.checked ? y : { ...y, semContrapiso: true }; })} />
+                      Contrapiso sob o piso
+                    </label>
+                    {!a.semContrapiso && !cpDesenhado && <TpCampo id="tp-amb-cpesp" rotulo="Espessura (cm)" casas={0} valor={Math.round((a.cpEsp > 0 ? a.cpEsp : TP_CP_AMB_ESP) * 100)} onConfirmar={(v) => editarAreas([ai], (x) => ({ ...x, cpEsp: Math.max(1, v) / 100 }))} />}
+                    {cpA && <TpCampo id="tp-amb-cpvol" rotulo="Volume (m³)" valor={cpA.vol} somenteLeitura onConfirmar={() => {}} />}
+                    <div style={{ gridColumn: "1 / -1", fontSize: 11.5, color: "#4b5563", lineHeight: 1.4 }}>
+                      {a.semContrapiso ? "Sem contrapiso neste ambiente (não entra no 3D nem no quantitativo)." : cpDesenhado ? "Já há um contrapiso desenhado debaixo deste ambiente; vale o desenhado." : "Mesma área do piso; aparece no 3D e entra no quantitativo e no orçamento."}
+                    </div>
+                  </div>
+                );
+              })()}
               {!(a.id && areas.some((x) => x.tipo === "cota" && x.amb === a.id)) && (
                 <button style={{ ...btn, gridColumn: "1 / -1", minHeight: 30, padding: "4px 8px", fontSize: 12.5 }}
                   onClick={() => { const id = a.id || tpNovoIdAmb(), am = { ...a, id }; mudar(null, [...areas.map((x, i) => (i === ai ? am : x)), ...tpCotasNovas(am, areas, paredes)]); }}>
@@ -7452,6 +7501,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         {!qFechado("are") && (<>
         {linhaTab("Construída (coberta)", tpFmt(qtd.coberta), "m²")}
         {linhaTab("Contrapiso", tpFmt(qtd.cp), "m²")}
+        {qtd.cpAmb > 0 && linhaTab("dos ambientes", tpFmt(qtd.cpAmb), "m²", true)}
         {qtd.mostraIntExt && qtd.cp > 0 && linhaTab("interno", tpFmt(qtd.cpInt), "m²", true)}
         {qtd.mostraIntExt && qtd.cp > 0 && linhaTab("externo", tpFmt(qtd.cpExt), "m²", true)}
         {linhaTab("Volume contrapiso", tpFmt(qtd.volCp), "m³", true)}
@@ -7933,10 +7983,11 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
             {T.forro.semLaje > 0.5 && linha("sl", "Coberto sem laje", "telhado direto, sem forro no orçamento", m2(T.forro.semLaje))}
             {orc(`Laje ${m2(te.areaLoje || 0)}${P.pav1 ? ` + ${m2(P.pav1.areaLoje || 0)} no pavimento de cima` : ""}; Forros pela área da laje (o tipo de forro escolhe-se no orçamento).`)}
           </div>))}
-          {(T.cpInterno.length > 0 || te.areaContrapiso > 0) && dobra("tcpi", "Contrapiso e piso interno", m2(te.areaContrapiso > 0 ? te.areaContrapiso : soma(T.cpInterno)), (<div data-tp-tab="contrapiso">
-            {te.areaContrapiso > 0 && total("Contrapiso sob o piso dos ambientes", m2(te.areaContrapiso))}
+          {(T.cpInterno.length > 0 || T.cpAmbientes.length > 0 || te.areaContrapiso > 0) && dobra("tcpi", "Contrapiso e piso interno", m2(soma(T.cpAmbientes) + soma(T.cpInterno)), (<div data-tp-tab="contrapiso">
+            {T.cpAmbientes.map((c) => linha("ca" + c.i, `Contrapiso — ${c.nome}`, `${Math.round(c.esp * 100)} cm · ${tpFmt(c.vol)} m³`, m2(c.area), ["a" + c.i]))}
             {T.cpInterno.map((c) => linha("c" + c.i, c.acab || "Contrapiso desenhado", `${Math.round(c.esp * 100)} cm`, m2(c.area), ["a" + c.i]))}
-            {orc(te.areaContrapiso > 0 ? `Contrapiso interno ${m2(te.areaContrapiso)} — a área dos ambientes cobertos, a mesma do piso de cada ambiente (tabela de Pisos e rodapés).` : ehReforma ? `Contrapiso interno pela área nova coberta: ${m2(ar.areaConstruida || 0)} (nenhum ambiente novo desenhado; o contrapiso dos ambientes existentes que ficam não entra).` : `Contrapiso interno pela área construída (coberta): ${m2(ar.areaConstruida || 0)}; desenhe os ambientes para o contrapiso seguir a área do piso.`)}
+            {T.cpAmbientes.length + T.cpInterno.length > 1 && total("Total", `${m2(soma(T.cpAmbientes) + soma(T.cpInterno))} · ${tpFmt(soma(T.cpAmbientes, "vol") + T.cpInterno.reduce((s, c) => s + c.area * c.esp, 0))} m³`)}
+            {orc(te.areaContrapiso > 0 ? `Contrapiso interno ${m2(te.areaContrapiso)} — o contrapiso dos ambientes${T.coberta > 0 ? " cobertos" : ""} (a mesma área do piso, tabela de Pisos e rodapés)${T.cpInterno.length ? " e o desenhado dentro da casa" : ""}.` : ehReforma ? `Contrapiso interno pela área nova coberta: ${m2(ar.areaConstruida || 0)} (nenhum ambiente novo desenhado; o contrapiso dos ambientes existentes que ficam não entra).` : `Contrapiso interno pela área construída (coberta): ${m2(ar.areaConstruida || 0)}; desenhe os ambientes para o contrapiso seguir a área do piso.`)}
           </div>))}
           {T.cpExterno.length > 0 && dobra("tcpe", "Calçada e piso externo", m2(soma(T.cpExterno)), (<div data-tp-tab="calcada">
             {T.cpExterno.map((c) => linha("c" + c.i, c.acab || "Piso externo", `${Math.round(c.esp * 100)} cm`, m2(c.area), ["a" + c.i]))}
