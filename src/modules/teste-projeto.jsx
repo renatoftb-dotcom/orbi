@@ -2023,6 +2023,26 @@ function tpMemorialReforma(pavs) {
   return { demolicao, construcao: lista(con), resumo: { areaExistente: r2(aExist), areaNova: r2(aNova), areaDemolida: r2(aDem) } };
 }
 
+// Área bruta: os ambientes mais as paredes que os limitam, pela face de fora,
+// com os vãos de porta e janela. Muro afastado dos cômodos não entra.
+function tpAreaBruta(paredes, areas) {
+  const ambs = (areas || []).filter((a) => a.tipo === "ambiente" && !a.aberto && a.pts && a.pts.length >= 3);
+  if (!ambs.length) return 0;
+  const lados = ambs.flatMap((a) => a.pts.map((p, k) => [p, a.pts[(k + 1) % a.pts.length]]));
+  const quads = [];
+  for (const w of tpParedesDesenho(paredes || [])) {
+    const L = tpLen(w); if (!L) continue;
+    const ux = (w.b.x - w.a.x) / L, uy = (w.b.y - w.a.y) / L, nx = -uy, ny = ux, h = (w.t || 0) / 2, tol = h + 0.05;
+    const meio = { x: (w.a.x + w.b.x) / 2, y: (w.a.y + w.b.y) / 2 };
+    // encosta num cômodo: um lado do ambiente corre junto da parede
+    const toca = lados.some(([p, q]) => tpDistSeg({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }, w.a, w.b) <= tol || tpDistSeg(meio, p, q) <= tol);
+    if (!toca) continue;
+    const P = (s, n) => ({ x: w.a.x + ux * s + nx * n, y: w.a.y + uy * s + ny * n });
+    quads.push([P(-h, -h), P(L + h, -h), P(L + h, h), P(-h, h)]);
+  }
+  return tpUniaoArea([...ambs.map((a) => a.pts), ...quads]);
+}
+
 // Editor em tela cheia. Elementos: paredes (segmentos) e áreas (contrapiso e
 // laje, polígonos). Seleção compartilhada entre planta e 3D: chaves "p3"
 // (parede 3) e "a1" (área 1). Ferramentas: Selecionar, Parede, Contrapiso,
@@ -7787,6 +7807,14 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
               </button>
             ) : null))}
             <div style={{ ...linhaQ, fontWeight: 600 }}><span>Área útil{pavimentos.length > 1 ? ` (${pavAt.nome})` : ""}</span><span style={numQ}>{tpFmt(areas.filter((a) => a.tipo === "ambiente" && !a.aberto).reduce((t, a) => t + tpAreaPoli(a.pts), 0))} m²</span></div>
+            {(() => {
+              // paredes em planta (com os vãos) e a área total = útil + paredes, pela face de fora
+              const util = areas.filter((a) => a.tipo === "ambiente" && !a.aberto).reduce((t, a) => t + tpAreaPoli(a.pts), 0), total = tpAreaBruta(paredes, areas);
+              return (<>
+                <div data-tp-area-paredes="1" style={linhaQ} title="Área das paredes em planta (espessura × comprimento), com os vãos de porta e janela"><span>Paredes</span><span style={numQ}>{tpFmt(Math.max(0, total - util))} m²</span></div>
+                <div data-tp-area-bruta="1" style={{ ...linhaQ, fontWeight: 600 }} title="Os ambientes mais as paredes que os limitam, pela face de fora"><span>Área total{pavimentos.length > 1 ? ` (${pavAt.nome})` : ""}</span><span style={numQ}>{tpFmt(total)} m²</span></div>
+              </>);
+            })()}
             {pavimentos.length > 1 && pavsOrd.filter((p) => p.id !== pavAtivo).map((p) => {
               const am = (dadosDe(p.id).areas || []).filter((a) => a.tipo === "ambiente" && a.pts && a.pts.length >= 3);
               if (!am.length) return null;

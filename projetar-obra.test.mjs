@@ -10,7 +10,7 @@ const raiz = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(raiz, "src", "modules", "teste-projeto.jsx"), "utf8");
 const corte = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); if (i < 0 || j < 0) throw new Error("Marcador não encontrado: " + (i < 0 ? a : b)); return src.slice(i, j); };
 const puro = corte("const TP_AZUL", "let _tpThreePromise") + "\n" + corte("// Geometria de polígonos", "// Editor em tela cheia.");
-const T = new Function("useState", "useRef", "useEffect", puro + "\nreturn { tpDesenhoParaObra, tpDesenhoParaObraPavs, tpMesclarProjetoObra, tpSoNova, tpMatrizReforma, tpAssinaturaDesenho, tpMemorialReforma };")(() => [], () => ({}), () => {});
+const T = new Function("useState", "useRef", "useEffect", puro + "\nreturn { tpDesenhoParaObra, tpDesenhoParaObraPavs, tpMesclarProjetoObra, tpSoNova, tpMatrizReforma, tpAssinaturaDesenho, tpMemorialReforma, tpAreaBruta };")(() => [], () => ({}), () => {});
 
 const testes = []; let falhas = 0; const teste = (n, f) => testes.push([n, f]);
 const W = (ax, ay, bx, by, x = {}) => ({ a: { x: ax, y: ay }, b: { x: bx, y: by }, t: 0.14, h: 2.8, ...x });
@@ -99,6 +99,15 @@ teste("Memorial da reforma (portal): demolição e construção nova, serviço p
   assert.ok(c["Telhado em telha metálica simples, inclinação 10%"] > 16); // área real (com a inclinação)
   assert.ok(/3 trechos, 12,00 m, altura média 2,80 m/.test(m.construcao.find((l) => l.servico.startsWith("Alvenaria")).memorial));
   assert.deepStrictEqual(m.resumo, { areaExistente: 24, areaNova: 16, areaDemolida: 0 });
+});
+
+teste("Tabela de ambientes: área total = ambientes + paredes que os limitam (o muro afastado não entra)", () => {
+  // caixa 4 × 3 pelo eixo, paredes de 14 cm; ambiente pela face de dentro (3,86 × 2,86)
+  const ps = [W(0, 0, 4, 0), W(4, 0, 4, 3), W(4, 3, 0, 3), W(0, 3, 0, 0), W(-3, -3, 7, -3, { h: 2 })];
+  const amb = [{ tipo: "ambiente", pts: ret(0.07, 0.07, 3.93, 2.93) }];
+  const total = T.tpAreaBruta(ps, amb);
+  assert.ok(Math.abs(total - 4.14 * 3.14) < 1e-6, total);  // pela face de fora
+  assert.strictEqual(T.tpAreaBruta(ps, []), 0);
 });
 
 for (const [n, f] of testes) { try { f(); console.log("  ✓", n); } catch (e) { falhas++; console.log("  ✗", n, "\n    ", e.message); } }
