@@ -114343,6 +114343,122 @@ function tpAtualizarCotas(ars, paredes) {
   }
   return mudou ? out : ars;
 }
+// Cotas livres presas aos elementos (como no Revit): cada ponta medida guarda
+// onde está — numa parede (ponta, distância e face), na beirada de uma porta ou
+// janela, ou num canto/lado de uma área. Mexeu no elemento, a ponta vai junto e
+// a medida se refaz. A cota mede sempre numa direção fixa (ang): fica reta.
+const TP_COTA_TOL = 0.015;
+const tpNovoIdEl = (pre) => pre + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const tpLocalParede = (w, q) => { const L = tpLen(w); if (!L) return null; const ux = (w.b.x - w.a.x) / L, uy = (w.b.y - w.a.y) / L;
+  return { L, ux, uy, s: (q.x - w.a.x) * ux + (q.y - w.a.y) * uy, n: -(q.x - w.a.x) * uy + (q.y - w.a.y) * ux, h: (w.t || 0) / 2 }; };
+const tpFaceDe = (n, h) => (h > 0 && Math.abs(Math.abs(n) - h) <= TP_COTA_TOL ? (n < 0 ? -1 : 1) : 0);
+// onde a ponta está presa (sem id ainda: i = índice da parede / área)
+function tpAncoraPonto(q, paredes, areas) {
+  let melhor = null;
+  (paredes || []).forEach((w, i) => {
+    const g = tpLocalParede(w, q); if (!g) return;
+    if (g.s < -g.h - TP_COTA_TOL || g.s > g.L + g.h + TP_COTA_TOL || Math.abs(g.n) > g.h + TP_COTA_TOL) return;
+    const face = tpFaceDe(g.n, g.h);
+    // beirada de porta/janela/vão: gruda nela (anda com a esquadria)
+    for (const o of tpAbsVisiveis(w)) for (const e of [-1, 1]) {
+      const s0 = o.x + e * o.larg / 2;
+      if (Math.abs(g.s - s0) <= TP_COTA_TOL && o.id) { const nota = 3 - Math.abs(g.s - s0); if (!melhor || nota > melhor.nota) melhor = { nota, r: { o: o.id, e, face, n: face ? 0 : g.n }, i }; }
+    }
+    const fim = g.s <= g.L / 2 ? "a" : "b", d = fim === "a" ? g.s : g.L - g.s;
+    // na face (ou no eixo) da parede; entre duas (canto), a de que a ponta está mais perto da ponta
+    const nota = (face || Math.abs(g.n) < TP_COTA_TOL ? 2 : 1) - Math.min(1, Math.abs(d) / 100);
+    if (!melhor || nota > melhor.nota) melhor = { nota, r: { w: true, fim, d, face, n: face ? 0 : g.n }, i };
+  });
+  if (melhor) return melhor;
+  (areas || []).forEach((a, i) => {
+    if (!a.pts || a.pts.length < 3 || !["laje", "contrapiso", "telhado", "terreno"].includes(a.tipo)) return;
+    a.pts.forEach((p0, k) => {
+      const p1 = a.pts[(k + 1) % a.pts.length], dx = p1.x - p0.x, dy = p1.y - p0.y, l2 = dx * dx + dy * dy; if (!l2) return;
+      const tt = Math.max(0, Math.min(1, ((q.x - p0.x) * dx + (q.y - p0.y) * dy) / l2));
+      const dd = Math.hypot(p0.x + dx * tt - q.x, p0.y + dy * tt - q.y);
+      if (dd <= TP_COTA_TOL && (!melhor || dd < melhor.dd)) melhor = { dd, nota: 0, r: { ar: true, k, t: tt < 1e-6 ? 0 : tt }, i };
+    });
+  });
+  return melhor;
+}
+// ponto onde a âncora está agora (null: o elemento não está nesta vista/pavimento)
+function tpPontoDaAncora(r, paredes, areas, perto) {
+  if (!r) return null;
+  const melhorDe = (lista) => (lista.length <= 1 ? lista[0] : lista.reduce((m, x) => (Math.hypot(x.x - perto.x, x.y - perto.y) < Math.hypot(m.x - perto.x, m.y - perto.y) ? x : m)));
+  if (r.w) {
+    const c = (paredes || []).filter((w) => w.id === r.w && tpLen(w) > 0).map((w) => {
+      const L = tpLen(w), ux = (w.b.x - w.a.x) / L, uy = (w.b.y - w.a.y) / L, s = r.fim === "a" ? r.d : L - r.d, n = r.face ? r.face * (w.t || 0) / 2 : (r.n || 0);
+      return { x: w.a.x + ux * s - uy * n, y: w.a.y + uy * s + ux * n };
+    });
+    return c.length ? melhorDe(c) : null;
+  }
+  if (r.o) {
+    for (const w of paredes || []) {
+      const o = (w.ab || []).find((x) => x.id === r.o); if (!o) continue;
+      const L = tpLen(w); if (!L) return null;
+      const ux = (w.b.x - w.a.x) / L, uy = (w.b.y - w.a.y) / L, s = o.x + r.e * o.larg / 2, n = r.face ? r.face * (w.t || 0) / 2 : (r.n || 0);
+      return { x: w.a.x + ux * s - uy * n, y: w.a.y + uy * s + ux * n };
+    }
+    return null;
+  }
+  if (r.ar) {
+    const a = (areas || []).find((x) => x.id === r.ar && x.pts && x.pts.length >= 3); if (!a || r.k >= a.pts.length) return null;
+    const p0 = a.pts[r.k], p1 = a.pts[(r.k + 1) % a.pts.length];
+    return { x: p0.x + (p1.x - p0.x) * r.t, y: p0.y + (p1.y - p0.y) * r.t };
+  }
+  return null;
+}
+// direção da cota: reta (horizontal/vertical, ou a da parede oblíqua em que
+// está presa). Pontos fora de esquadro: decide pelo lado em que a linha é posta.
+function tpAnguloCota(p, q, cur, paredes) {
+  const dx = q.x - p.x, dy = q.y - p.y; if (Math.hypot(dx, dy) < 1e-9) return 0;
+  const a0 = Math.atan2(dy, dx), cands = [0, Math.PI / 2];
+  for (const pt of [p, q]) { const m = tpAncoraPonto(pt, paredes, []); if (m && m.r.w) { const w = paredes[m.i], aw = Math.atan2(w.b.y - w.a.y, w.b.x - w.a.x); cands.push(aw, aw + Math.PI / 2); } }
+  const dif = (a, b) => { const d = (((a - b) % Math.PI) + Math.PI) % Math.PI; return Math.min(d, Math.PI - d); };
+  for (const c of cands) if (dif(a0, c) < 2 * Math.PI / 180) return Math.round((((c % Math.PI) + Math.PI) % Math.PI) * 1e6) / 1e6;
+  if (cur) {
+    const fx = cur.x < Math.min(p.x, q.x) || cur.x > Math.max(p.x, q.x), fy = cur.y < Math.min(p.y, q.y) || cur.y > Math.max(p.y, q.y);
+    if (fy && !fx) return 0;
+    if (fx && !fy) return Math.round(Math.PI / 2 * 1e6) / 1e6;
+  }
+  return Math.abs(dx) >= Math.abs(dy) ? 0 : Math.round(Math.PI / 2 * 1e6) / 1e6;
+}
+const tpAngDaCota = (c) => (c.ang != null ? c.ang : Math.atan2(c.pts[1].y - c.pts[0].y, c.pts[1].x - c.pts[0].x));
+// medida da cota livre: a distância na direção dela
+const tpMedidaCota = (c) => { if (!c.pts || c.pts.length !== 2) return 0; const a = tpAngDaCota(c); return Math.abs((c.pts[1].x - c.pts[0].x) * Math.cos(a) + (c.pts[1].y - c.pts[0].y) * Math.sin(a)); };
+// Prende as cotas novas (sem ref) e leva as presas para onde os elementos estão.
+// Dá id às paredes/áreas que passam a ter cota presa. Devolve { ars, ps } (os
+// mesmos objetos quando nada muda).
+function tpAtualizarCotasLivres(ars, ps) {
+  const livre = (a) => a.tipo === "cota" && !a.amb && a.pts && a.pts.length === 2;
+  if (!(ars || []).some(livre)) return { ars, ps };
+  let ps2 = ps, ars2 = ars, mudouA = false;
+  const idParede = (i) => { if (ps2[i].id) return ps2[i].id; if (ps2 === ps) ps2 = ps.slice(); const id = tpNovoIdEl("w"); ps2[i] = { ...ps2[i], id }; return id; };
+  const idArea = (i) => { if (ars2[i].id) return ars2[i].id; if (ars2 === ars) ars2 = ars.slice(); const id = tpNovoIdEl("ar"); ars2[i] = { ...ars2[i], id }; mudouA = true; return id; };
+  const out = ars.map((a) => a);
+  ars.forEach((c, ci) => {
+    if (!livre(c)) return;
+    // sem âncora, ou a própria cota foi mexida (movida, colada, girada, ponta
+    // puxada): prende de novo onde ela está agora
+    const igual = (P, Q) => P && Q && P.length === 2 && Q.length === 2 && P.every((q, k) => Math.abs(q.x - Q[k].x) < 1e-6 && Math.abs(q.y - Q[k].y) < 1e-6);
+    if (!c.ref || !igual(c.pts, c.refPts)) {
+      const ref = c.pts.map((q) => {
+        const m = tpAncoraPonto(q, ps2, ars); if (!m) return null;
+        if (m.r.w) return { ...m.r, w: idParede(m.i) };
+        if (m.r.ar) return { ...m.r, ar: idArea(m.i) };
+        return m.r;
+      });
+      out[ci] = { ...c, ref, refPts: c.pts, ...(c.ang == null ? { ang: Math.round(tpAngDaCota(c) * 1e6) / 1e6 } : {}) }; mudouA = true; return;
+    }
+    const pts = c.pts.map((q, k) => tpPontoDaAncora(c.ref[k], ps2, ars, q) || q);
+    if (pts.every((q, k) => Math.abs(q.x - c.pts[k].x) < 1e-6 && Math.abs(q.y - c.pts[k].y) < 1e-6)) return;
+    out[ci] = { ...c, pts, refPts: pts }; mudouA = true;
+  });
+  if (!mudouA) return { ars, ps: ps2 };
+  // junta: ids dados às áreas (ars2) com as cotas atualizadas (out)
+  const fim = out.map((a, i) => (a !== ars[i] ? a : ars2[i]));
+  return { ars: fim, ps: ps2 };
+}
 // Paredes de periferia (um lado dentro da casa, o outro fora) — o pavimento
 // novo nasce com elas (sem portas/janelas), como base para desenhar o miolo
 function tpParedesExternas(ps) {
@@ -117202,11 +117318,15 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         const g2 = amb && tpCotaAmbiente(amb.pts, a.eixo, (a.desl || 0) >= 0 ? -0.025 : 0.025);
         return { A: p, B: q, lado: g ? g.dentro : { x: nx, y: ny }, ext: null, so: { canto, pos: a.pos, alt: g2 ? { A: g2.pts[0], B: g2.pts[1], lado: g2.dentro } : null } };
       }
-      const off = offTmp != null ? offTmp : (a.off || 0), A = { x: p.x + nx * off, y: p.y + ny * off }, B = { x: q.x + nx * off, y: q.y + ny * off };
-      const sg = off < 0 ? -1 : 1, lado = { x: nx * sg, y: ny * sg };
-      let ext = null;
-      if (Math.abs(off) * v.s > 6 * dpr) { const gp = 3 * dpr / v.s, ps = 4 * dpr / v.s, E = (o, d) => ({ x: o.x + lado.x * d, y: o.y + lado.y * d }); ext = [[E(p, gp), E(A, ps)], [E(q, gp), E(B, ps)]]; }
-      return { A, B, lado, ext };
+      // cota livre: mede na direção fixa dela (reta); a linha fica a "off" da ponta 0
+      const an = tpAngDaCota(a), mx = -Math.sin(an), my = Math.cos(an);
+      const off = offTmp != null ? offTmp : (a.off || 0), offB = (p.x - q.x) * mx + (p.y - q.y) * my + off;
+      const A = { x: p.x + mx * off, y: p.y + my * off }, B = { x: q.x + mx * offB, y: q.y + my * offB };
+      if (Math.hypot(B.x - A.x, B.y - A.y) < 1e-6) return null;
+      const sg = (Math.abs(off) >= Math.abs(offB) ? off : offB) < 0 ? -1 : 1, lado = { x: mx * sg, y: my * sg };
+      const gp = 3 * dpr / v.s, ps = 4 * dpr / v.s, E = (o, d, s) => ({ x: o.x + mx * s * d, y: o.y + my * s * d });
+      const ext = [[p, A, off], [q, B, offB]].filter(([, , o]) => Math.abs(o) * v.s > 6 * dpr).map(([P, Q, o]) => { const s = o < 0 ? -1 : 1; return [E(P, gp, s), E(Q, ps, s)]; });
+      return { A, B, lado, ext: ext.length ? ext : null };
     };
     areas.forEach((a, i) => {
       if (a.tipo !== "cota" || !a.pts || a.pts.length !== 2) return;
@@ -117252,10 +117372,10 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     }
     if (ferramenta === "cota" && hover) {
       if (ancora && ancora.cotaB) {
-        const p = ancora.cotaA, q = ancora.cotaB, l = Math.hypot(q.x - p.x, q.y - p.y) || 1, off = (hover.x - p.x) * -(q.y - p.y) / l + (hover.y - p.y) * (q.x - p.x) / l;
-        const gc = geoCota({ pts: [p, q] }, areas, off); if (gc) cotaDes(gc.A, gc.B, gc.lado, true, gc.ext);
+        const p = ancora.cotaA, q = ancora.cotaB, an = tpAnguloCota(p, q, hover, paredes), off = -(hover.x - p.x) * Math.sin(an) + (hover.y - p.y) * Math.cos(an);
+        const gc = geoCota({ pts: [p, q], ang: an }, areas, off); if (gc) cotaDes(gc.A, gc.B, gc.lado, true, gc.ext);
       } else if (inicio && (hover.x !== inicio.x || hover.y !== inicio.y)) {
-        const gc = geoCota({ pts: [inicio, hover] }, areas, 0); if (gc) cotaDes(gc.A, gc.B, gc.lado, true, null);
+        const gc = geoCota({ pts: [inicio, hover], ang: tpAnguloCota(inicio, hover, null, paredes) }, areas, 0); if (gc) cotaDes(gc.A, gc.B, gc.lado, true, gc.ext);
       }
     }
     // parede selecionada sozinha: cotas temporárias (comprimento, vão até a
@@ -117361,7 +117481,9 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       const gcS = tpGruposCurva(paredes), cmS = tpParesPonta(paredes);
       for (const i of selP) for (const f of ["a", "b"]) { if (gcS[i] >= 0 && cmS[i][f] && gcS[cmS[i][f].j] === gcS[i]) continue; quadradinho(paredes[i][f]); }
     }
-    for (const i of selA) if (areas[i].pts && areas[i].tipo !== "ambiente" && !(areas[i].tipo === "cota" && areas[i].amb)) areas[i].pts.forEach(quadradinho);
+    for (const i of selA) if (areas[i].pts && areas[i].tipo !== "ambiente" && areas[i].tipo !== "cota") areas[i].pts.forEach(quadradinho);
+    // cota livre selecionada: quadradinho nas pontas da linha (puxa a ponta até outro elemento)
+    for (const i of selA) if (areas[i].tipo === "cota" && !areas[i].amb) { const cd = cotasDes.current.find((c) => c.ai === i && c.A !== c.B); if (cd) { quadradinho(cd.A); quadradinho(cd.B); } }
     // editar contorno: com uma área só selecionada, bolinhas no meio de cada lado
     if (selA.length === 1 && !selP.length && areas[selA[0]].tipo !== "ambiente" && areas[selA[0]].tipo !== "cota" && areas[selA[0]].tipo !== "escada") {
       const pts = areas[selA[0]].pts;
@@ -118159,6 +118281,12 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     // quadro repetir a posição, só as linhas não mudariam e o contorno velho
     // ficaria. Com esta chave, qualquer contorno desatualizado é refeito.
   }, [paredes, JSON.stringify(areas.filter((a) => a.tipo === "separador").map((a) => a.pts)), JSON.stringify(areas.filter((a) => a.tipo === "ambiente").map((a) => [a.ponto, a.pts]))]);
+  // cotas presas aos elementos: mexeu na parede/esquadria/área, a cota vai junto
+  useEffect(() => {
+    const r = tpAtualizarCotasLivres(areas, paredes);
+    if (r.ps !== paredes) setParedes((cur) => (cur === paredes ? r.ps : cur));
+    if (r.ars !== areas) setAreas((cur) => (cur === areas ? r.ars : tpAtualizarCotasLivres(cur, r.ps).ars));
+  }, [paredes, areas]); // eslint-disable-line react-hooks/exhaustive-deps
   // 3D: refazer a cena inteira é o passo mais caro; durante um arraste ele
   // acompanha a ~7 quadros/s (e sempre fecha na posição final), a planta segue em tempo real
   const tempo3d = useRef(null);
@@ -118263,6 +118391,17 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     return null;
   };
   // cota do desenho embaixo do cursor (linha ou número)
+  // ponta da linha de uma cota livre (clicar nela pega a ponta para puxar)
+  const pontaCotaNoPonto = (d) => {
+    const v = vista.current; if (!v) return null;
+    const tol = 9 * (window.devicePixelRatio || 1);
+    let melhor = null, menor = Infinity;
+    for (const c of cotasDes.current) {
+      const a = areas[c.ai]; if (!a || a.tipo !== "cota" || a.amb || c.A === c.B) continue;
+      [c.A, c.B].forEach((q, k) => { const dd = Math.hypot(q.x * v.s + v.ox - d.x, q.y * v.s + v.oy - d.y); if (dd <= tol && dd < menor) { menor = dd; melhor = { tipo: "pontaCota", ai: c.ai, k, chave: "a" + c.ai }; } });
+    }
+    return melhor;
+  };
   const cotaNoPonto = (d) => {
     const v = vista.current; if (!v) return null;
     const p = paraMundoLivre(d), tol = 7 * (window.devicePixelRatio || 1) / v.s;
@@ -118342,8 +118481,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     const perto = (q) => Math.hypot(q.x * v.s + v.ox - d.x, q.y * v.s + v.oy - d.y) <= tol;
     if (selA.length === 1 && !selP.length && areas[selA[0]].tipo !== "ambiente" && areas[selA[0]].tipo !== "escada" && !(areas[selA[0]].tipo === "cota" && areas[selA[0]].amb)) {
       const ai = selA[0], pts = areas[ai].pts;
+      if (areas[ai].tipo === "cota") return pontaCotaNoPonto(d);
       for (let k = 0; k < pts.length; k++) if (perto(pts[k])) return { tipo: "vertice", ai, k };
-      if (areas[ai].tipo === "cota") return null;
       for (let k = 0; k < pts.length; k++) { const r = pts[(k + 1) % pts.length]; if (perto({ x: (pts[k].x + r.x) / 2, y: (pts[k].y + r.y) / 2 })) return { tipo: "lado", ai, k }; }
     }
     if (selP.length === 1 && !selA.length) {
@@ -118552,7 +118691,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         const pos = al.fr0 != null ? Math.round(Math.max(0, Math.min(1, al.fr0 + (ddx * (qb.x - qa.x) + ddy * (qb.y - qa.y)) / (lq * lq))) * 1000) / 1000 : c0.pos;
         nc = { ...c0, desl, pts: g1.pts, ...(pos != null ? { pos } : {}) };
       } else {
-        const [a, b] = c0.pts, l = Math.hypot(b.x - a.x, b.y - a.y) || 1, nx = -(b.y - a.y) / l, ny = (b.x - a.x) / l;
+        const an = tpAngDaCota(c0), nx = -Math.sin(an), ny = Math.cos(an);
         nc = { ...c0, off: Math.round(Math.round(((c0.off || 0) + ddx * nx + ddy * ny) / p5) * p5 * 1000) / 1000 };
       }
       setAreas(orig.areas.map((x, i) => (i === al.ai ? nc : x)));
@@ -118649,6 +118788,18 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       const lig = e.altKey ? { ps: r.paredes, seguiram: [] } : tpSeguirLigadas(orig.paredes, r.paredes, movidas, dx, dy);
       const perto = [...movidas, ...lig.seguiram].flatMap((i) => [orig.paredes[i], lig.ps[i]]);
       setParedes(lig.ps); setAreas(comAmbientes(lig.ps, r.areas, movidas.size ? perto : null));
+      return;
+    }
+    if (al.tipo === "pontaCota") {
+      // a ponta medida vai para o elemento onde soltar (gruda pelo ímã); a linha
+      // de cota fica onde está e a cota segue reta (mesma direção)
+      const c0 = orig.areas[al.ai]; if (!c0 || !c0.pts) return;
+      const pc = pontoDoCursor(e, { ignorar: { area: al.ai, vertices: [al.k] }, base: c0.pts[1 - al.k] });
+      setHover(pc);
+      const np = limpo(pc), an = tpAngDaCota(c0), nx = -Math.sin(an), ny = Math.cos(an);
+      const off = al.k === 0 ? Math.round(((c0.off || 0) + (c0.pts[0].x - np.x) * nx + (c0.pts[0].y - np.y) * ny) * 1000) / 1000 : (c0.off || 0);
+      const { ref: _r, ...semRef } = c0; // prende de novo nos elementos das pontas
+      setAreas(orig.areas.map((a, i) => (i === al.ai ? { ...semRef, ang: an, off, pts: c0.pts.map((q, k) => (k === al.k ? np : q)) } : a)));
       return;
     }
     if (al.tipo === "vertice") {
@@ -118790,6 +118941,12 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         gesto.current = { x: d.x, y: d.y, x0: d.x, y0: d.y, moveu: false, grip: { tipo: "rotParede", chave: "l" + rp.i, i: rp.i, ang: rp.ang, p0: paraMundoLivre(d) }, orig: { paredes, areas } };
         e.currentTarget.setPointerCapture(e.pointerId); return;
       }
+      const pk = !e.ctrlKey && !e.metaKey && !e.shiftKey && pontaCotaNoPonto(d);
+      if (pk) {
+        if (!sel.includes(pk.chave)) setSel([pk.chave]);
+        gesto.current = { x: d.x, y: d.y, x0: d.x, y0: d.y, moveu: false, grip: pk, orig: { paredes, areas } };
+        e.currentTarget.setPointerCapture(e.pointerId); return;
+      }
       const kc = !e.ctrlKey && !e.metaKey && !e.shiftKey && cotaNoPonto(d);
       if (kc) {
         gesto.current = { x: d.x, y: d.y, x0: d.x, y0: d.y, moveu: false, grip: { tipo: "cota", chave: kc, ai: +kc.slice(1), p0: paraMundoLivre(d), fr0: ((cotasDes.current.find((c) => c.ai === +kc.slice(1)) || {}).fr) }, orig: { paredes, areas } };
@@ -118901,7 +119058,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       // posição final com tudo recalculado (ambientes e análise)
       if (g.moveu && g.ultimo) { g.forcarAmb = true; arrastarAlca(g.ultimo, g); }
       if (g.moveu) registrar(g.orig);
-      else if (g.grip.tipo === "mover" || g.grip.tipo === "abertura" || g.grip.tipo === "cota" || g.grip.tipo === "rotParede" || g.grip.tipo === "rotEsq") aplicarSelecao([g.grip.chave], g); // só clicou: seleciona
+      else if (g.grip.tipo === "mover" || g.grip.tipo === "abertura" || g.grip.tipo === "cota" || g.grip.tipo === "pontaCota" || g.grip.tipo === "rotParede" || g.grip.tipo === "rotEsq") aplicarSelecao([g.grip.chave], g); // só clicou: seleciona
       else if (g.grip.tipo === "rotulo" && g.grip.ja) abrirEditNome(g.grip.ai, e); // clicou no nome já selecionado: edita
       setHover(null); return;
     }
@@ -118983,9 +119140,10 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       // 1º e 2º cliques: os pontos medidos; 3º: onde fica a linha de cota
       const pc = pontoDoCursor(e), p2 = limpo(pc); setHover(pc);
       if (ancora && ancora.cotaB) {
-        const a = ancora.cotaA, b = ancora.cotaB, l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-        const off = Math.round(((p2.x - a.x) * -(b.y - a.y) / l + (p2.y - a.y) * (b.x - a.x) / l) * 1000) / 1000;
-        mudar(null, [...areas, { tipo: "cota", pts: [a, b], off }]); setAncora(null); return;
+        // reta: horizontal/vertical (ou na direção da parede oblíqua), nunca na diagonal entre os pontos
+        const a = ancora.cotaA, b = ancora.cotaB, ang = tpAnguloCota(a, b, p2, paredes);
+        const off = Math.round((-(p2.x - a.x) * Math.sin(ang) + (p2.y - a.y) * Math.cos(ang)) * 1000) / 1000;
+        mudar(null, [...areas, { tipo: "cota", pts: [a, b], off, ang }]); setAncora(null); return;
       }
       if (!inicio) { setInicio(p2); return; }
       if (p2.x === inicio.x && p2.y === inicio.y) return;
@@ -119852,11 +120010,11 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
           );
         })()}
         {selA.length === 1 && !selP.length && areas[selA[0]].tipo === "cota" && (() => {
-          const c = areas[selA[0]], m = c.pts && c.pts.length === 2 ? Math.hypot(c.pts[1].x - c.pts[0].x, c.pts[1].y - c.pts[0].y) : 0;
+          const c = areas[selA[0]], m = c.amb ? (c.pts && c.pts.length === 2 ? Math.hypot(c.pts[1].x - c.pts[0].x, c.pts[1].y - c.pts[0].y) : 0) : tpMedidaCota(c);
           return (
             <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 8 }}>
               <TpCampo id="tp-cota-med" rotulo="Medida (m)" valor={m} somenteLeitura onConfirmar={() => {}} />
-              <div style={{ fontSize: 11.5, color: "#4b5563", lineHeight: 1.4 }}>{c.amb ? "Cota do ambiente: mede de face a face e acompanha as paredes. Arraste o número para mudar de lugar." : "Arraste a linha para afastar; os quadradinhos mudam os pontos medidos."}</div>
+              <div style={{ fontSize: 11.5, color: "#4b5563", lineHeight: 1.4 }}>{c.amb ? "Cota do ambiente: mede de face a face e acompanha as paredes. Arraste o número para mudar de lugar." : "Presa aos elementos: mexeu na parede, porta ou área, a cota vai junto e a medida se refaz. Arraste a linha para afastar; puxe uma ponta até outro elemento para medir dele."}</div>
               <button style={{ ...btn, minHeight: 30, padding: "4px 8px", fontSize: 12.5, color: "#b91c1c" }} onClick={excluirSelecao}>Excluir cota</button>
             </div>
           );

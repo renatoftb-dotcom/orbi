@@ -10,7 +10,7 @@ const raiz = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(raiz, "src", "modules", "teste-projeto.jsx"), "utf8");
 const corte = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); if (i < 0 || j < 0) throw new Error("Marcador não encontrado: " + (i < 0 ? a : b)); return src.slice(i, j); };
 const puro = corte("const TP_AZUL", "let _tpThreePromise") + "\n" + corte("// Geometria de polígonos", "// Editor em tela cheia.");
-const T_ = new Function("useState", "useRef", "useEffect", puro + "\nreturn { tpDesenhoParaObra, tpDesenhoParaObraPavs, tpMesclarProjetoObra, tpSoNova, tpMatrizReforma, tpAssinaturaDesenho, tpMemorialReforma, tpAreaBruta, tpTabelasDesenho, tpAmbientesRepetidos, tpAmbientesValidos, tpContrapisosAmbientes, tpDetectarAmbiente, tpPegadaConstruida, tpParedesUnidas };")(() => [], () => ({}), () => {});
+const T_ = new Function("useState", "useRef", "useEffect", puro + "\nreturn { tpDesenhoParaObra, tpDesenhoParaObraPavs, tpMesclarProjetoObra, tpSoNova, tpMatrizReforma, tpAssinaturaDesenho, tpMemorialReforma, tpAreaBruta, tpTabelasDesenho, tpAmbientesRepetidos, tpAmbientesValidos, tpContrapisosAmbientes, tpDetectarAmbiente, tpPegadaConstruida, tpParedesUnidas, tpAtualizarCotasLivres, tpAnguloCota, tpMedidaCota };")(() => [], () => ({}), () => {});
 const T = T_;
 
 const testes = []; let falhas = 0; const teste = (n, f) => testes.push([n, f]);
@@ -189,6 +189,39 @@ teste("Parede que chegou na outra é unida (como no 3D): distância zero e o cô
   const r = T.tpDetectarAmbiente(pop, { x: 1, y: 0 }, [{ a: { x: 1.79, y: 2.07 }, b: { x: 0.19, y: 2.075 } }]);
   assert.deepStrictEqual(r.pts, [{ x: 0.19, y: -1.88 }, { x: 1.79, y: -1.88 }, { x: 1.79, y: 2.07 }, { x: 0.19, y: 2.07 }]);
   assert.strictEqual(T.tpPegadaConstruida(pop).length, 1);
+});
+
+teste("Cota presa nas paredes: mexeu a parede, a cota vai junto e a medida se refaz; fica reta", () => {
+  const ps = [W(0, 0, 0, 3), W(4, 0, 4, 3, { ab: [{ id: "j1", tipo: "janela", x: 1.5, larg: 1, alt: 1.2, peit: 1 }] })];
+  // cota da face de dentro da parede da esquerda (x=0,07) à face da direita (x=3,93), a 1 m
+  let ars = [{ tipo: "cota", pts: [{ x: 0.07, y: 0.5 }, { x: 3.93, y: 0.5 }], off: 0.5, ang: 0 }];
+  let r = T.tpAtualizarCotasLivres(ars, ps);
+  assert.ok(r.ps[0].id && r.ps[1].id, "paredes ganham id");
+  assert.strictEqual(r.ars[0].ref.length, 2); assert.strictEqual(r.ars[0].ref[1].face, 1);
+  assert.strictEqual(T.tpAtualizarCotasLivres(r.ars, r.ps).ars, r.ars, "parado: nada muda");
+  // a parede da direita anda 50 cm para a direita (e engorda para 20 cm): a ponta fica na face
+  const ps2 = r.ps.map((w, i) => (i === 1 ? { ...w, a: { x: 4.5, y: 0 }, b: { x: 4.5, y: 3 }, t: 0.2 } : w));
+  const r2 = T.tpAtualizarCotasLivres(r.ars, ps2);
+  assert.deepStrictEqual(r2.ars[0].pts.map((q) => [+q.x.toFixed(3), +q.y.toFixed(3)]), [[0.07, 0.5], [4.4, 0.5]]);
+  assert.ok(Math.abs(T.tpMedidaCota(r2.ars[0]) - 4.33) < 1e-9);
+  // cota na beirada da janela: a janela anda 40 cm, a ponta vai junto
+  ars = [{ tipo: "cota", pts: [{ x: 0.07, y: 1 }, { x: 3.93, y: 2 }], off: 0.3, ang: Math.PI / 2 }];
+  r = T.tpAtualizarCotasLivres(ars, ps);
+  assert.strictEqual(r.ars[0].ref[1].o, "j1");
+  const ps3 = r.ps.map((w, i) => (i === 1 ? { ...w, ab: [{ ...w.ab[0], x: 1.9 }] } : w));
+  assert.ok(Math.abs(T.tpAtualizarCotasLivres(r.ars, ps3).ars[0].pts[1].y - 2.4) < 1e-9);
+  // a própria cota foi movida pelo usuário: não volta; prende onde ficou
+  const movida = { ...r.ars[0], pts: r.ars[0].pts.map((q) => ({ x: q.x, y: q.y + 0.2 })) };
+  const r4 = T.tpAtualizarCotasLivres([movida], r.ps);
+  assert.deepStrictEqual(r4.ars[0].pts, movida.pts); assert.deepStrictEqual(r4.ars[0].refPts, movida.pts);
+  // reta: pontos fora de esquadro medem na horizontal ou na vertical, conforme onde a linha é posta
+  const p = { x: 0, y: 0 }, q = { x: 3, y: 1 };
+  assert.strictEqual(T.tpAnguloCota(p, q, { x: 1.5, y: -1 }, []), 0);
+  assert.ok(Math.abs(T.tpAnguloCota(p, q, { x: 4, y: 0.5 }, []) - Math.PI / 2) < 1e-6);
+  assert.strictEqual(T.tpMedidaCota({ pts: [p, q], ang: 0 }), 3);
+  // parede oblíqua: a cota pode seguir a direção dela
+  const ob = [W(0, 0, 3, 3)], ang = T.tpAnguloCota({ x: 0.5, y: 0.5 }, { x: 2.5, y: 2.5 }, null, ob);
+  assert.ok(Math.abs(ang - Math.PI / 4) < 1e-6);
 });
 
 for (const [n, f] of testes) { try { f(); console.log("  ✓", n); } catch (e) { falhas++; console.log("  ✗", n, "\n    ", e.message); } }
