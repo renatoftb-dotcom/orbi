@@ -114729,6 +114729,91 @@ function tpAtualizarCotasLivres(ars, ps) {
   const fim = out.map((a, i) => (a !== ars[i] ? a : ars2[i]));
   return { ars: fim, ps: ps2 };
 }
+// Quantitativo da obra no 3D: cada elemento na cor da etapa do orçamento em
+// que entra; o que não entra fica fantasma, com o motivo. Mesmas regras de
+// tpDesenhoParaObra (reforma: só o novo; o que se demole vai para a demolição).
+const TP_QTD_ETAPAS = [
+  { id: "alvenaria", nome: "Alvenaria (paredes)", cor: 0xf2c46d, un: "m²" },
+  { id: "muro", nome: "Muro de divisa", cor: 0xb08968, un: "m²" },
+  { id: "laje", nome: "Lajes", cor: 0x6fa8dc, un: "m²" },
+  { id: "telhado", nome: "Telhados (projeção)", cor: 0xe07a5f, un: "m²" },
+  { id: "vidro", nome: "Cobertura de vidro", cor: 0x8fd3e8, un: "m²" },
+  { id: "cpInt", nome: "Contrapiso interno", cor: 0x9c89b8, un: "m²" },
+  { id: "piso", nome: "Piso dos ambientes", cor: 0xf4a6c0, un: "m²" },
+  { id: "cpExt", nome: "Calçada e piso externo", cor: 0x8fbf88, un: "m²" },
+  { id: "esq", nome: "Esquadrias de alumínio", cor: 0x2f80ed, un: "un" },
+  { id: "portas", nome: "Portas de madeira (kit)", cor: 0xa47148, un: "un" },
+  { id: "portao", nome: "Portões e grades", cor: 0x343a40, un: "un" },
+  { id: "escada", nome: "Escadas", cor: 0xffb703, un: "un" },
+  { id: "demolir", nome: "Demolição (reforma)", cor: 0xef4444, un: "itens" },
+  { id: "estrutura", nome: "Estrutura", cor: 0x9aa0a6, un: "peças" },
+];
+// chave do 3D ("p3", "o<id>", "a5", "a5|piso" / "a5|contrapiso" no ambiente) → { etapa, txt, val, conta, motivo }
+function tpClassificarQtd(paredes, areas0, opts = {}) {
+  const ps = paredes || [], ars = areas0 || [], reforma = !!opts.reforma, cls = new Map(), f2 = (x) => tpFmt(x);
+  const FORA_EX = "existente que fica: a reforma orça só o novo";
+  const rep = tpAmbientesRepetidos(ars);
+  const cob = ars.filter((a) => (a.tipo === "laje" || a.tipo === "telhado") && a.pts && a.pts.length >= 3).map((a) => a.pts);
+  const peg = (tpAnaliseAreas(ars, ps).pegada) || [];
+  const faseDe = (el) => (!reforma ? "conta" : el.demolir ? "demolir" : tpFaseEl(el) === "nova" ? "conta" : "existente");
+  const pus = (k, etapa, txt, val, conta, motivo) => cls.set(k, { etapa, txt, val: conta ? val : 0, conta, ...(motivo ? { motivo } : {}) });
+  ps.forEach((w, i) => {
+    const L = tpLen(w); if (!L) return;
+    const fw = faseDe(w), bruto = L * (w.h || 0);
+    const vaos = tpAbsVisiveis(w).reduce((s, o) => s + o.larg * Math.max(0, Math.min(o.alt, (w.h || 0) - (o.peit || 0))), 0), m2 = Math.max(0, bruto - vaos);
+    if (fw === "demolir") pus("p" + i, "demolir", `Demolir parede — ${f2(bruto)} m²`, 1, true);
+    else if (fw === "existente") pus("p" + i, null, "Parede existente", 0, false, FORA_EX);
+    else if (tpSoPortao(w)) pus("p" + i, null, "Linha só do portão", 0, false, "não é alvenaria nem muro: o portão entra em Portões");
+    else if (tpEhMuro(w, cob)) pus("p" + i, "muro", `Muro de divisa — ${f2(L)} × ${f2(w.h || 0)} m = ${f2(bruto)} m²`, bruto, true);
+    else { const cm = (w.t || 0) * 100, fx = cm <= 16.5 ? 15 : cm <= 22.5 ? 20 : 25; pus("p" + i, "alvenaria", `Alvenaria ${fx} cm — ${f2(m2)} m² (sem os vãos)`, m2, true); }
+    for (const o of tpAbsVisiveis(w)) {
+      const te = tpEsq(o.tipo), k = "o" + o.id;
+      const fo = !reforma ? "conta" : o.demolir || (fw === "demolir" && tpFaseEl(o) !== "nova") ? "demolir" : tpFaseEl(o) === "nova" ? "conta" : "existente";
+      if (te.cat === "V") { pus(k, null, "Vão livre", 0, false, "vão livre: só desconta a parede"); continue; }
+      if (fo === "demolir") { pus(k, "demolir", `Retirar ${te.rotulo.toLowerCase()}`, 1, true); continue; }
+      if (fo === "existente") { pus(k, null, `${te.rotulo} existente`, 0, false, FORA_EX); continue; }
+      const dim = `${f2(o.larg)} × ${f2(o.alt)} m`;
+      if (te.cat === "G") pus(k, "portao", `${te.rotulo} ${dim} (${tpMatRotulo(o.mat || "aco")})${o.motor && te.id !== "grade_fixa" ? " com motor" : ""}`, 1, true);
+      else if ((o.mat || te.mat) === "madeira") pus(k, "portas", `Porta de madeira ${dim} (kit de porta)`, 1, true);
+      else pus(k, "esq", `${te.rotulo} ${dim} (alumínio)`, 1, true);
+    }
+  });
+  const cpAmb = new Map(tpContrapisosAmbientes(ars).map((c) => [c.i, c]));
+  const sobCob = (pts) => !cob.length || cob.some((P) => tpDentroPoli(tpCentro(pts), P));
+  ars.forEach((a, i) => {
+    const k = "a" + i, fa = faseDe(a);
+    if (a.tipo === "escada") {
+      if (fa === "existente") { pus(k, null, "Escada existente", 0, false, FORA_EX); return; }
+      let q = null; try { q = tpQuantEscada(a); } catch (e) { q = null; }
+      pus(k, "escada", `Escada — ${q ? q.degraus : "?"} degraus${q ? `, ${f2(q.concreto)} m³ de concreto` : ""}`, 1, true); return;
+    }
+    if (!a.pts || a.pts.length < 3) return;
+    const A = tpAreaPoli(a.pts);
+    if (a.tipo === "ambiente") {
+      const nome = a.nome || "Ambiente";
+      if (a.aberto) { for (const c of ["piso", "contrapiso"]) pus(`${k}|${c}`, null, nome, 0, false, "ambiente não fechado"); return; }
+      if (rep.has(i)) { for (const c of ["piso", "contrapiso"]) pus(`${k}|${c}`, null, `${nome} (repetido)`, 0, false, "repete outro ambiente no mesmo lugar: não conta"); return; }
+      if (fa === "existente") { for (const c of ["piso", "contrapiso"]) pus(`${k}|${c}`, null, `${nome} (existente)`, 0, false, FORA_EX); return; }
+      pus(`${k}|piso`, "piso", `Piso — ${nome}: ${f2(A)} m²`, A, true);
+      const c = cpAmb.get(i);
+      if (c) { if (sobCob(c.pts)) pus(`${k}|contrapiso`, "cpInt", `Contrapiso — ${nome}: ${f2(c.area)} m², ${Math.round(c.esp * 100)} cm`, c.area, true);
+        else pus(`${k}|contrapiso`, null, `Contrapiso — ${nome}`, 0, false, "fora da cobertura: não entra no contrapiso interno"); }
+      return;
+    }
+    if (a.tipo === "terreno") { pus(k, null, "Terreno", 0, false, "terreno: não é orçado"); return; }
+    if (!["laje", "telhado", "contrapiso"].includes(a.tipo)) return;
+    if (fa === "demolir") { pus(k, "demolir", `Demolir ${a.tipo} — ${f2(A)} m²`, 1, true); return; }
+    if (fa === "existente") { pus(k, null, `${a.tipo === "laje" ? "Laje" : a.tipo === "telhado" ? "Telhado" : "Contrapiso"} existente`, 0, false, FORA_EX); return; }
+    if (a.tipo === "laje") pus(k, "laje", `Laje ${Math.round((a.esp || 0.1) * 100)} cm — ${f2(A)} m²`, A, true);
+    else if (a.tipo === "telhado") { let g = null; try { g = tpTelhadoGeo(a); } catch (e) { g = null; } const P = g ? g.areaProjecao : A, vid = !!tpTelha(a.telha).vidro;
+      pus(k, vid ? "vidro" : "telhado", `${tpTelha(a.telha).rotulo} — ${f2(P)} m² em projeção${g ? ` (${f2(g.areaReal)} m² inclinado)` : ""}`, P, true); }
+    else { const tipo = tpTipoContrapiso(a.pts, peg, cob), A2 = tipo === "furado" ? Math.max(0, A - tpAreaDentro(a.pts, peg)) : A;
+      if (tipo === "interno") pus(k, "cpInt", `Contrapiso interno${a.acabamento ? ` (${a.acabamento})` : ""} — ${f2(A2)} m²`, A2, true);
+      else pus(k, "cpExt", `Piso externo / calçada${a.acabamento ? ` (${a.acabamento})` : ""} — ${f2(A2)} m²`, A2, true); }
+  });
+  const totais = {}; for (const v of cls.values()) if (v.conta && v.etapa) totais[v.etapa] = (totais[v.etapa] || 0) + v.val;
+  return { cls, totais };
+}
 // Paredes de periferia (um lado dentro da casa, o outro fora) — o pavimento
 // novo nasce com elas (sem portas/janelas), como base para desenhar o miolo
 function tpParedesExternas(ps) {
@@ -115454,6 +115539,10 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   const exportando = useRef(false);
   const [confirmarPav, setConfirmarPav] = useState(null);
   const [vis3d, setVis3d] = useState("todos");
+  // 3D: modo "Quantitativo da obra" (cor da etapa do orçamento; o que não entra fica fantasma)
+  const [modoQtd, setModoQtd] = useState(false);
+  const [qtdOcultas, setQtdOcultas] = useState([]);
+  const [qtdLegAberta, setQtdLegAberta] = useState(() => typeof window === "undefined" || window.innerWidth >= 768);
   const [cortes, setCortes] = useState(() => (Array.isArray(projeto.cortes) ? projeto.cortes : [])); // cortes AA, BB… (linha na planta)
   const [verCorte, setVerCorte] = useState(() => (Array.isArray(projeto.cortes) && projeto.cortes[0] ? projeto.cortes[0].id : null));
   const corteRef = useRef(null), corteBox = useRef(null), corteAlvos = useRef([]);
@@ -117836,6 +117925,22 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   };
 
   // ---------- 3D ----------
+  // pinta o pavimento já montado pela etapa do orçamento de cada peça
+  const pintarQtd = (THREE, G, cls, ocultas) => {
+    const cache = new Map(), fant = new THREE.MeshLambertMaterial({ color: 0xcbd2da, transparent: true, opacity: 0.16, depthWrite: false });
+    const matDe = (cor) => { if (!cache.has(cor)) cache.set(cor, new THREE.MeshLambertMaterial({ color: cor })); return cache.get(cor); };
+    const infoDe = (k, cam) => (!k ? null : k[0] === "e" ? { etapa: "estrutura", conta: true } : cls.get(cam ? `${k}|${cam}` : k) || null);
+    for (const o of G.children) {
+      const ud = o.userData || {};
+      if (o.isLineSegments && ud.de) { const inf = infoDe(ud.de, ud.deCamada); if (inf && inf.conta && ocultas.includes(inf.etapa)) o.visible = false; else if (inf && !inf.conta) o.material = new THREE.LineBasicMaterial({ color: 0xb6bec8, transparent: true, opacity: 0.45 }); continue; }
+      if (!o.isMesh || !ud.chave) continue;
+      const inf = infoDe(ud.chave, ud.camada); if (!inf) continue;
+      const sel0 = o.material && o.material.color && o.material.color.getHex() === 0x8dbbff;
+      if (!inf.conta) { if (!sel0) o.material = fant; continue; }
+      if (ocultas.includes(inf.etapa)) { o.visible = false; continue; }
+      const et = TP_QTD_ETAPAS.find((e) => e.id === inf.etapa); if (et && !sel0) o.material = matDe(et.cor);
+    }
+  };
   const desenhar3d = () => {
     // 3D escondido (só planta ou planta + corte): não refaz a cena; refaz ao aparecer
     // exportando: a cena inteira, sem seleção, para o portal do empreiteiro
@@ -117862,7 +117967,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       return achou ? r3(topo) : (a.cota != null ? a.cota : altM);
     };
     const geoTelhado = (a) => tpTelhadoGeo({ ...a, cota: apoioT(a) });
-    const contorno = (g, mesh, cor) => { const e = new THREE.LineSegments(new THREE.EdgesGeometry(g), new THREE.LineBasicMaterial({ color: cor })); e.position.copy(mesh.position); e.rotation.copy(mesh.rotation); e.scale.copy(mesh.scale); G.add(e); };
+    const contorno = (g, mesh, cor) => { const e = new THREE.LineSegments(new THREE.EdgesGeometry(g), new THREE.LineBasicMaterial({ color: cor })); e.position.copy(mesh.position); e.rotation.copy(mesh.rotation); e.scale.copy(mesh.scale); e.userData.de = mesh.userData.chave; e.userData.deCamada = mesh.userData.camada; G.add(e); };
     // escadas: cada degrau/patamar é um bloco maciço até a sua altura
     areas.forEach((a, i) => {
       if (a.tipo !== "escada") return;
@@ -118113,6 +118218,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       const estP = estrutura.ativa && estrutura.mostrar !== false ? estPorPav[p.id] : null;
       camada(d.paredes || [], d.areas || [], G, ativo || exp ? marcadas0 : new Set(selOutros[p.id] || []), ativo ? analise : tpAnaliseAreas(d.areas || [], d.paredes || []),
         estP && estrutura.so3d && !exp ? "soEst" : vis === "so" ? "semTel" : vis === "cob" ? "soTel" : null, estP);
+      if (modoQtd && !exp) pintarQtd(THREE, G, tpClassificarQtd(d.paredes || [], d.areas || [], { reforma: ehReforma }).cls, qtdOcultas);
     }
     if (exp) return;
     T.camera.aspect = c.width / c.height; T.camera.updateProjectionMatrix();
@@ -118638,7 +118744,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       return;
     }
     clearTimeout(tempo3d.current); tempo3d.current = null; desenhar3d();
-  }, [paredes, areas, sel, selOutros, pavAtivo, dadosPav, pavimentos, vis3d, modo, estPorPav, estrutura]);
+  }, [paredes, areas, sel, selOutros, pavAtivo, dadosPav, pavimentos, vis3d, modo, estPorPav, estrutura, modoQtd, qtdOcultas]);
 
   useEffect(() => {
     const k = (e) => {
@@ -119566,6 +119672,58 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   // esquerda, direita e a perspectiva. Gira suave até a vista e enquadra a casa.
   // Frente = olhando do lado de baixo da planta para cima.
   const animVista = useRef(0);
+  // legenda do modo Quantitativo: totais de cada etapa nos pavimentos do 3D, e o que a peça selecionada é
+  const qtdDados = useMemo(() => {
+    if (!modoQtd) return null;
+    const tot = {}, porPav = {};
+    for (const p of pavsOrd) {
+      if (vis3d === "so" && p.id !== pavAtivo) continue;
+      if (vis3d === "ate" && p.nivel > pavAt.nivel + 1e-6) continue;
+      const d = p.id === pavAtivo ? { paredes, areas } : visDe(dadosDe(p.id));
+      const r = tpClassificarQtd(d.paredes || [], d.areas || [], { reforma: ehReforma }); porPav[p.id] = r.cls;
+      for (const [k, v] of Object.entries(r.totais)) tot[k] = (tot[k] || 0) + v;
+    }
+    return { tot, porPav };
+  }, [modoQtd, paredes, areas, dadosPav, pavimentos, pavAtivo, vis3d, ehReforma]); // eslint-disable-line react-hooks/exhaustive-deps
+  const legendaQtd = (() => {
+    if (!modoQtd || !qtdDados) return null;
+    const hex = (c) => "#" + c.toString(16).padStart(6, "0");
+    const cls = qtdDados.porPav[pavAtivo] || new Map();
+    let info = null;
+    if (sel.length === 1) { const k = sel[0]; info = k[0] === "e" ? { etapa: "estrutura", txt: "Peça da estrutura (pilar, viga, fundação)", conta: true } : cls.get(`${k}|piso`) ? [cls.get(`${k}|piso`), cls.get(`${k}|contrapiso`)].filter(Boolean) : cls.get(k) || null; }
+    const lista = Array.isArray(info) ? info : info ? [info] : [];
+    const etapas = TP_QTD_ETAPAS.filter((e) => qtdDados.tot[e.id] > 0 || (e.id === "estrutura" && estrutura.ativa && estrutura.mostrar !== false));
+    const fmtV = (e) => (e.id === "estrutura" ? "" : e.un === "m²" ? `${tpFmt(qtdDados.tot[e.id] || 0)} m²` : `${Math.round(qtdDados.tot[e.id] || 0)} ${e.un}`);
+    return (
+      <div data-tp-qtd-legenda="1" style={{ position: "absolute", right: 8, top: isMobile ? 56 : 52, zIndex: 2, display: "flex", background: "rgba(255,255,255,0.94)", border: "1px solid #e5e7eb", borderRadius: 10, boxShadow: "0 1px 3px rgba(17,24,39,0.06)", flexDirection: "column", alignItems: "stretch", gap: 2, padding: "8px 10px", width: isMobile ? (qtdLegAberta ? 220 : 190) : 250, maxHeight: "calc(100% - 120px)", overflowY: "auto" }}>
+        <button data-tp-qtd-recolher="1" onClick={() => setQtdLegAberta((x) => !x)} aria-expanded={qtdLegAberta}
+          style={{ display: "flex", justifyContent: "space-between", alignItems: "center", border: "none", background: "none", padding: 0, cursor: "pointer", fontFamily: "inherit", fontSize: 12.5, fontWeight: 700, color: "#111827", minHeight: 24 }}>
+          <span>Quantitativo da obra</span><span style={{ fontSize: 11, color: "#6b7280", transform: qtdLegAberta ? "rotate(90deg)" : "none" }}>›</span>
+        </button>
+        {qtdLegAberta && <>
+        <div style={{ fontSize: 11, color: "#6b7280", lineHeight: 1.35, marginBottom: 4 }}>{ehReforma ? "Reforma: só o novo entra; o existente que fica aparece apagado." : "Cada peça na cor da etapa em que entra no orçamento; o que não entra fica apagado."} Clique numa etapa para apagar ou acender.</div>
+        {etapas.map((e) => { const off = qtdOcultas.includes(e.id); return (
+          <button key={e.id} data-tp-qtd-etapa={e.id} onClick={() => setQtdOcultas((xs) => (xs.includes(e.id) ? xs.filter((x) => x !== e.id) : [...xs, e.id]))} aria-pressed={!off}
+            style={{ display: "flex", alignItems: "center", gap: 8, border: "none", background: "none", padding: "4px 2px", cursor: "pointer", fontFamily: "inherit", textAlign: "left", opacity: off ? 0.4 : 1, minHeight: 28 }}>
+            <span style={{ width: 12, height: 12, borderRadius: 3, background: hex(e.cor), flex: "none", border: "1px solid rgba(0,0,0,0.15)" }} />
+            <span style={{ flex: 1, minWidth: 0, fontSize: 12, color: "#111827", textDecoration: off ? "line-through" : "none" }}>{e.nome}</span>
+            <span style={{ fontSize: 12, color: "#374151", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{fmtV(e)}</span>
+          </button>); })}
+        <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 2px", fontSize: 12, color: "#6b7280" }}>
+          <span style={{ width: 12, height: 12, borderRadius: 3, background: "rgba(203,210,218,0.35)", flex: "none", border: "1px dashed #9ca3af" }} />Fora do orçamento
+        </div>
+        </>}
+        {lista.length > 0 && (
+          <div data-tp-qtd-info="1" style={{ marginTop: 6, borderTop: "1px solid #e5e7eb", paddingTop: 6, fontSize: 12, lineHeight: 1.4, color: "#111827" }}>
+            {lista.map((x, j) => (
+              <div key={j}>{x.conta ? <><b>Entra em {(TP_QTD_ETAPAS.find((e) => e.id === x.etapa) || {}).nome || "orçamento"}:</b> {x.txt}</> : <><b style={{ color: "#b45309" }}>Fora do orçamento:</b> {x.txt} — {x.motivo}</>}</div>
+            ))}
+          </div>
+        )}
+        {sel.length === 0 && qtdLegAberta && <div style={{ marginTop: 4, fontSize: 11, color: "#9ca3af" }}>Clique numa peça para ver em que etapa ela entra.</div>}
+      </div>
+    );
+  })();
   const VISTAS_3D = [
     { id: "topo", rot: "Topo", theta: Math.PI / 2, phi: 0.05 },
     { id: "frente", rot: "Frente", theta: Math.PI / 2, phi: Math.PI / 2 - 0.02 },
@@ -121671,11 +121829,14 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
               onContextMenu={(e) => e.preventDefault()}
               onPointerDown={v3dDown} onPointerMove={v3dMove} onPointerUp={v3dUp} />
             <div style={{ position: "absolute", right: 8, bottom: sel.length && (isMobile || vistaPrinc === "3d" || docaEf === "baixo") ? 62 : 8, zIndex: 2, ...barraVidro, flexWrap: "wrap", justifyContent: "flex-end", maxWidth: "calc(100% - 16px)" }}>
+              <button data-tp-qtd-botao="1" onClick={() => setModoQtd((x) => !x)} aria-pressed={modoQtd} title="Quantitativo da obra: cada peça na cor da etapa do orçamento; o que não entra fica apagado"
+                style={{ height: 28, padding: "0 10px", border: "none", borderRadius: 7, background: modoQtd ? "#111827" : "transparent", color: modoQtd ? "#fff" : "#4b5563", fontSize: 12, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>Quantitativo</button>
               {VISTAS_3D.map((v) => (
                 <button key={v.id} onClick={() => irVista3d(v)} title={v.id === "persp" ? "Perspectiva" : `Vista ${v.rot.replace(".", "")}`.replace("Esq", "esquerda").replace("Dir", "direita")}
                   style={{ height: 28, padding: "0 8px", border: "none", borderRadius: 7, background: "transparent", color: "#4b5563", fontSize: 12, fontWeight: 500, cursor: "pointer", fontFamily: "inherit" }}>{v.rot}</button>
               ))}
             </div>
+            {modoQtd && legendaQtd}
             {erro3d && <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", color: "#6b7280", fontSize: 13, padding: 16, textAlign: "center" }}>{erro3d} Verifique a conexão e abra o projeto de novo.</div>}
           </div>
           <div ref={corteBox} style={{ ...estiloVista("corte"), display: mostraCorte ? "block" : "none" }}>

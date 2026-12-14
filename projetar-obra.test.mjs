@@ -10,7 +10,7 @@ const raiz = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(raiz, "src", "modules", "teste-projeto.jsx"), "utf8");
 const corte = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); if (i < 0 || j < 0) throw new Error("Marcador não encontrado: " + (i < 0 ? a : b)); return src.slice(i, j); };
 const puro = corte("const TP_AZUL", "let _tpThreePromise") + "\n" + corte("// Geometria de polígonos", "// Editor em tela cheia.");
-const T_ = new Function("useState", "useRef", "useEffect", puro + "\nreturn { tpDesenhoParaObra, tpDesenhoParaObraPavs, tpMesclarProjetoObra, tpSoNova, tpMatrizReforma, tpAssinaturaDesenho, tpMemorialReforma, tpAreaBruta, tpTabelasDesenho, tpAmbientesRepetidos, tpAmbientesValidos, tpContrapisosAmbientes, tpDetectarAmbiente, tpPegadaConstruida, tpParedesUnidas, tpAtualizarCotasLivres, tpAnguloCota, tpMedidaCota, tpTelhadoGeo, tpQuadroEsquadrias, tpSoPortao };")(() => [], () => ({}), () => {});
+const T_ = new Function("useState", "useRef", "useEffect", puro + "\nreturn { tpDesenhoParaObra, tpDesenhoParaObraPavs, tpMesclarProjetoObra, tpSoNova, tpMatrizReforma, tpAssinaturaDesenho, tpMemorialReforma, tpAreaBruta, tpTabelasDesenho, tpAmbientesRepetidos, tpAmbientesValidos, tpContrapisosAmbientes, tpDetectarAmbiente, tpPegadaConstruida, tpParedesUnidas, tpAtualizarCotasLivres, tpAnguloCota, tpMedidaCota, tpTelhadoGeo, tpQuadroEsquadrias, tpSoPortao, tpClassificarQtd };")(() => [], () => ({}), () => {});
 const T = T_;
 
 const testes = []; let falhas = 0; const teste = (n, f) => testes.push([n, f]);
@@ -264,6 +264,29 @@ teste("Vão do IFC que passa 0,5 mm da ponta da parede (arredondamento) continua
   const w = { a: { x: -5.963, y: -14.695 }, b: { x: 2.252, y: -14.695 }, t: 0.15, h: 2.9, ab: [{ id: "p", tipo: "portao_basculante", x: 6.371, larg: 3.689, alt: 2.5, peit: 0.4, mat: "aco" }] };
   assert.deepStrictEqual(T.tpQuadroEsquadrias([w]).grupos.map((g) => g.codigo), ["PT1"]);
   assert.strictEqual(T.tpDesenhoParaObra([w], []).projeto.portoes.length, 1);
+});
+
+teste("Quantitativo no 3D: cada peça na etapa do orçamento (iguais aos números do desenho→obra); fora do orçamento com motivo; reforma só o novo", () => {
+  const ps = [W(0, 0, 6, 0, { ab: [{ id: "j", tipo: "janela_correr", x: 2, larg: 1.2, alt: 1.2, peit: 1 }, { id: "pm", tipo: "porta_giro", x: 4.5, larg: 0.8, alt: 2.1, peit: 0, mat: "madeira" }] }),
+    W(6, 0, 6, 4), W(6, 4, 0, 4), W(0, 4, 0, 0),
+    W(0, 8, 10, 8, { h: 2 }),                                                         // muro fora da laje
+    W(10, 0, 13, 0, { t: 0.06, h: 2.2, ab: [{ id: "g", tipo: "portao_correr", x: 1.5, larg: 3, alt: 2.2, peit: 0 }] })];
+  const ars = [{ tipo: "laje", pts: ret(0, 0, 6, 4), cota: 2.8, esp: 0.1 }, { tipo: "ambiente", nome: "Sala", pts: ret(0.07, 0.07, 5.93, 3.93) },
+    { tipo: "contrapiso", pts: ret(0, 4, 6, 6), esp: 0.05 }];
+  const { cls, totais } = T.tpClassificarQtd(ps, ars);
+  assert.strictEqual(cls.get("p0").etapa, "alvenaria"); assert.strictEqual(cls.get("p4").etapa, "muro"); assert.strictEqual(cls.get("p5").conta, false);
+  assert.strictEqual(cls.get("oj").etapa, "esq"); assert.strictEqual(cls.get("opm").etapa, "portas"); assert.strictEqual(cls.get("og").etapa, "portao");
+  assert.strictEqual(cls.get("a0").etapa, "laje"); assert.strictEqual(cls.get("a1|piso").etapa, "piso"); assert.strictEqual(cls.get("a1|contrapiso").etapa, "cpInt"); assert.strictEqual(cls.get("a2").etapa, "cpExt");
+  // mesmos números que vão para a obra
+  const c = T.tpDesenhoParaObra(ps, ars).projeto;
+  const parede = (c.terreo.m2Parede15 || 0) + (c.terreo.m2Parede20 || 0) + (c.terreo.m2Parede25 || 0);
+  assert.ok(Math.abs(totais.alvenaria - parede) < 0.01, totais.alvenaria + " x " + parede);
+  assert.ok(Math.abs(totais.muro - c.externa.muroDivisa.comprimento * c.externa.muroDivisa.altura) < 0.01);
+  assert.ok(Math.abs(totais.cpInt - c.terreo.areaContrapiso) < 0.01, totais.cpInt + " x " + c.terreo.areaContrapiso);
+  // reforma: parede existente que fica é fantasma; a nova conta; a demolida vai para a demolição
+  const pr = ps.slice(0, 4).map((w, i) => ({ ...w, fase: i === 0 ? "nova" : "existente", ...(i === 1 ? { demolir: true } : {}) }));
+  const r = T.tpClassificarQtd(pr, [], { reforma: true }).cls;
+  assert.strictEqual(r.get("p0").etapa, "alvenaria"); assert.strictEqual(r.get("p1").etapa, "demolir"); assert.ok(!r.get("p2").conta && /reforma orça só o novo/.test(r.get("p2").motivo));
 });
 
 for (const [n, f] of testes) { try { f(); console.log("  ✓", n); } catch (e) { falhas++; console.log("  ✗", n, "\n    ", e.message); } }
