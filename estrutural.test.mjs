@@ -19,6 +19,24 @@ const W = (a, b, ab) => ({ a, b, t: 0.14, h: 2.8, ...(ab ? { ab } : {}) });
 const casa = [W(P(0, 0), P(8, 0)), W(P(8, 0), P(8, 6)), W(P(8, 6), P(0, 6)), W(P(0, 6), P(0, 0)), W(P(5, 0), P(5, 6))];
 const V6 = { vaoMax: 6 }; // vão adotado de 6 m: as paredes de 6 m não pedem pilar no meio
 
+t("último pavimento: viga no topo de cada parede, pilar até a viga mais alta (parede de 4,33 m não puxa a casa toda)", () => {
+  const ps = casa.map((w) => ({ ...w, h: 2.38 }));
+  ps[1] = { ...ps[1], h: 4.33 }; // fachada alta em x = 8
+  ps.push({ a: P(5, 6), b: P(5, 8), t: 0.14, h: 0.43 }); // mureta
+  const [e] = M.esLancarPavimentos([{ paredes: ps, areas: [], nivel: 0 }], V6);
+  const vigas = e.vigas.filter((v) => !v.baldrame);
+  assert.ok(vigas.filter((v) => v.parede === 0).every((v) => v.topo === 2.38), "viga da parede de 2,38 no topo dela");
+  assert.ok(vigas.filter((v) => v.parede === 1).every((v) => v.topo === 4.33));
+  assert.ok(vigas.filter((v) => v.parede === 5).every((v) => v.topo === 0.43), "mureta: cinta no topo dela");
+  const canto = e.pilares.find((p) => Math.abs(p.no.x - 8) < 0.1 && Math.abs(p.no.y) < 0.1), outro = e.pilares.find((p) => Math.abs(p.no.x) < 0.1 && Math.abs(p.no.y) < 0.1);
+  assert.strictEqual(canto.topo, 4.33); assert.strictEqual(outro.topo, 2.38);
+});
+t("com pavimento em cima, viga e pilar vão até o piso de cima", () => {
+  const ps = casa.map((w) => ({ ...w, h: 2.6 }));
+  const [a] = M.esLancarPavimentos([{ paredes: ps, areas: [], nivel: 0 }, { paredes: casa, areas: [], nivel: 2.9 }], V6);
+  assert.ok(a.vigas.filter((v) => !v.baldrame && !v.vigaPiso).every((v) => v.topo === 2.9));
+  assert.ok(a.pilares.every((p) => p.topo === 2.9));
+});
 t("NBR 6118 Tabela 7.2: cobrimentos nominais", () => {
   assert.deepStrictEqual(M.ES_NBR.cobrimento.laje, { 1: 20, 2: 25, 3: 35, 4: 45 });
   assert.deepStrictEqual(M.ES_NBR.cobrimento.vigaPilar, { 1: 25, 2: 30, 3: 40, 4: 50 });

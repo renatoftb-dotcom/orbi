@@ -2922,10 +2922,11 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   const dadosDe = (id) => (id === pavAtivo ? { paredes, areas } : (dadosPav[id] || { paredes: [], areas: [] }));
   // estrutura: na reforma só a construção nova entra (o existente já tem a dele),
   // seja qual for a fase que está na tela
+  // linha só do portão não é parede: não leva pilar nem viga
   const dadosEst = (id) => {
-    if (!ehReforma) return dadosDe(id);
-    const d = id === pavAtivo ? tpJuntarFase({ paredes, areas }, ocultos) : dadosDe(id);
-    return tpSoConstrucaoNova(d);
+    const d = !ehReforma ? dadosDe(id) : tpSoConstrucaoNova(id === pavAtivo ? tpJuntarFase({ paredes, areas }, ocultos) : dadosDe(id));
+    const ps = d.paredes || [];
+    return ps.some(tpSoPortao) ? { ...d, paredes: ps.filter((w) => !tpSoPortao(w)) } : d;
   };
   // a estrutura nova só aparece nas fases Construção e Final
   const estNaFase = !vistaEf || vistaEf === "construcao" || vistaEf === "final";

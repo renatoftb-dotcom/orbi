@@ -110040,8 +110040,25 @@ function esLancar(paredes, areas, params, opts = {}) {
   // altura do pilar neste pavimento: do piso (ou do fundo do baldrame, no
   // primeiro) até o topo da estrutura (piso de cima) — o pilar é contínuo
   const topoPil = opts.topo != null ? opts.topo : Math.max(0, ...ws.map((w) => w.h || 0)) || 2.8;
+  // topo da viga de cada parede: com pavimento em cima (ou parede que chega na
+  // laje), no nível da estrutura; no último pavimento, parede mais baixa (mureta,
+  // parede de 2,38 m numa casa com uma parede de 4,33 m) leva a cinta no topo dela
+  const topoDaParede = (w) => (opts.ultimo === false || !(w.h > 0) || w.h >= topoPil - ES_TOPO_TOL ? topoPil : w.h);
   const basePil = opts.baldrames && P.baldrames ? -P.baldrame.h : 0;
-  for (const p of pilares) { p.base = esR3(basePil); p.topo = esR3(topoPil); }
+  for (const p of pilares) {
+    // o pilar vai até a viga mais alta que ele recebe (último pavimento)
+    let tp = topoPil;
+    if (opts.ultimo !== false) {
+      const q = p.no || p; let m = 0;
+      for (const w of ws) {
+        const L = esLen(w); if (!L) continue; const ux = (w.b.x - w.a.x) / L, uy = (w.b.y - w.a.y) / L;
+        const s = (q.x - w.a.x) * ux + (q.y - w.a.y) * uy, d = Math.abs((q.x - w.a.x) * -uy + (q.y - w.a.y) * ux);
+        if (d <= Math.max(0.1, (w.t || 0) / 2 + 0.06) && s > -0.15 && s < L + 0.15) m = Math.max(m, topoDaParede(w));
+      }
+      if (m > 0) tp = m;
+    }
+    p.base = esR3(basePil); p.topo = esR3(tp);
+  }
   // 3) vigas: cada parede dividida nos pilares que estão sobre ela
   const vigas = [], baldrames = [];
   let nViga = 0;
@@ -110066,7 +110083,7 @@ function esLancar(paredes, areas, params, opts = {}) {
       // topo da viga = topo da laje de cima (piso do pavimento de cima): a
       // laje apoia em cima da viga, e o pilar vai até esse nível
       const num = numDe((s0 + s1) / 2);
-      vigas.push({ ...trecho, b_: vg.b, h: vg.h, topo: opts.topo != null ? opts.topo : (w.h || 2.8), _num: num });
+      vigas.push({ ...trecho, b_: vg.b, h: vg.h, topo: esR3(topoDaParede(w)), _num: num });
       if (opts.baldrames && P.baldrames) baldrames.push({ ...trecho, b_: P.baldrame.b, h: P.baldrame.h, topo: 0, baldrame: true, _num: num });
     }
   }
@@ -110087,6 +110104,8 @@ function esLancar(paredes, areas, params, opts = {}) {
 // topo da estrutura de cada pavimento (em relação ao piso dele): o nível do
 // pavimento de cima; no último, o topo da laje de cobertura/forro, se houver,
 // senão o topo das paredes.
+// parede até 0,60 m abaixo do topo da estrutura chega nela (a viga fica no topo da estrutura)
+const ES_TOPO_TOL = 0.6;
 function esTopoPavimento(pavs, k) {
   const p = pavs[k], cima = pavs[k + 1];
   if (cima && cima.nivel != null && p.nivel != null) return esR3(cima.nivel - p.nivel);
@@ -110167,7 +110186,7 @@ function esAplicarEdicoesVigas(est, eds, P, topo, fase, feitas) {
 function esLancarPavimentos(pavs, params) {
   const passada = (acimaDe) => {
     const r = [];
-    pavs.forEach((p, k) => r.push(esLancar(p.paredes || [], p.areas || [], params, { edicoes: p.edicoes || [], baldrames: k === 0, usoPadrao: p.usoPadrao, topo: esTopoPavimento(pavs, k),
+    pavs.forEach((p, k) => r.push(esLancar(p.paredes || [], p.areas || [], params, { edicoes: p.edicoes || [], baldrames: k === 0, usoPadrao: p.usoPadrao, topo: esTopoPavimento(pavs, k), ultimo: k === pavs.length - 1,
       pilaresAbaixo: k > 0 ? r[k - 1].pilares : null,
       pisoAbaixo: k > 0 ? { paredes: pavs[k - 1].paredes || [], pilares: r[k - 1].pilares } : null,
       pilaresAcima: acimaDe && acimaDe[k + 1] ? acimaDe[k + 1].pilares.filter((q) => q.origem !== "continuidade") : null })));
@@ -116081,10 +116100,11 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   const dadosDe = (id) => (id === pavAtivo ? { paredes, areas } : (dadosPav[id] || { paredes: [], areas: [] }));
   // estrutura: na reforma só a construção nova entra (o existente já tem a dele),
   // seja qual for a fase que está na tela
+  // linha só do portão não é parede: não leva pilar nem viga
   const dadosEst = (id) => {
-    if (!ehReforma) return dadosDe(id);
-    const d = id === pavAtivo ? tpJuntarFase({ paredes, areas }, ocultos) : dadosDe(id);
-    return tpSoConstrucaoNova(d);
+    const d = !ehReforma ? dadosDe(id) : tpSoConstrucaoNova(id === pavAtivo ? tpJuntarFase({ paredes, areas }, ocultos) : dadosDe(id));
+    const ps = d.paredes || [];
+    return ps.some(tpSoPortao) ? { ...d, paredes: ps.filter((w) => !tpSoPortao(w)) } : d;
   };
   // a estrutura nova só aparece nas fases Construção e Final
   const estNaFase = !vistaEf || vistaEf === "construcao" || vistaEf === "final";
