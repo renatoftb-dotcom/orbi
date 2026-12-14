@@ -58,6 +58,7 @@ const modulo = new Function(`
     interpretarListaColada, ETAPAS_PROJETO,
     instalacoesPorAmbiente, composicoesAtivas, COMPOSICOES_SEED, AMBIENTES_TIPOS, PONTOS_ELETRICOS,
     camposPreenchidos, projetoVazio, projetoParaFormulario, agruparPorSubEtapa,
+    REFORMA_BLOCOS, blocoDaLinhaReforma, blocosDaReforma,
     demolicoesRemocoes, entulhoDaReforma, execucaoNoExistente, SERVICOS_REFORMA, ITENS_EXISTENTE,
     migrarExistente, medidaExistente, taxaServicoReforma, DRYWALL_CONSUMO,
     padroesDoItem, facesDaPintura, PINTURA_PAREDE, cacambasDaReforma, volumeEntulhoReforma,
@@ -1176,6 +1177,32 @@ teste("a reforma inteira entra no orçamento, ordenada e somada", () => {
   for (const i of r.itens.filter(x => /Demolições|Entulho|Construção existente/.test(x.etapa))) {
     assert.ok(Array.isArray(i.memoria) && i.memoria.length, `${i.item} sem memória de cálculo`);
   }
+});
+
+teste("orçamento da reforma por elemento: demolição primeiro, paredes novas com todas as etapas e a metragem no título", () => {
+  const p = { ...projetoReferencia, tipoObra: "reforma", padrao: "Médio",
+    existente: { alvenaria: { remover: 40 }, piso: { remover: 30, executar: 30 } } };
+  const cp = modulo.normalizarProjeto(p);
+  const r = modulo.gerarOrcamentoObra(p, { materiais: [] });
+  const blocos = modulo.blocosDaReforma(r.itens, cp);
+  assert.strictEqual(blocos[0].id, "demolicao", "demolição vem primeiro: " + blocos.map((b) => b.id).join(","));
+  const ids = blocos.map((b) => b.id);
+  assert.ok(ids.indexOf("existente") > ids.indexOf("paredes") || !ids.includes("existente"));
+  const par = blocos.find((b) => b.id === "paredes");
+  assert.ok(par, "bloco paredes novas existe");
+  const etapasPar = new Set(par.itens.map((i) => i.etapa));
+  for (const e of ["Supra estrutura e paredes", "Pintura"]) assert.ok(etapasPar.has(e), e + " dentro de Paredes novas: " + [...etapasPar].join(" | "));
+  const O = modulo.ORD;
+  for (const k of ["marcacao", "fundacao", "esgotoPluvial", "paredesTerreo", "paredesPav1", "reboco", "pintura"])
+    assert.strictEqual(modulo.blocoDaLinhaReforma({ ordem: O[k], etapa: "x" }), "paredes", k + " vai para Paredes novas");
+  assert.ok(/m²/.test(par.medida || ""), "metragem no título: " + par.medida);
+  // nada some: a soma dos blocos bate com a soma das linhas
+  const soma = blocos.reduce((s, b) => s + b.total, 0);
+  const tot = r.itens.reduce((s, i) => s + (Number(i.total) || 0), 0);
+  assert.ok(Math.abs(soma - tot) < 0.01, soma + " vs " + tot);
+  assert.strictEqual(blocos.reduce((s, b) => s + b.itens.length, 0), r.itens.length);
+  assert.strictEqual(modulo.blocoDaLinhaReforma({ ordem: -1, etapa: "Entulho" }), "demolicao");
+  assert.strictEqual(modulo.blocoDaLinhaReforma({ ordem: 27, etapa: "Construção existente" }), "existente");
 });
 
 // ── Botão de limpar o formulário ────────────────────────────────

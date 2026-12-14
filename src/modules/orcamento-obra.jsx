@@ -5434,6 +5434,67 @@ function execucaoNoExistente(cp, out, data) {
   }
 }
 
+// ── Orçamento da reforma por elemento ─────────────────────────────
+// Na reforma o orçamento sai assim: primeiro a Demolição; depois cada
+// elemento novo com todas as etapas para construí-lo (Paredes novas: marcação,
+// fundação, supraestrutura, fechamento, chapisco, reboco, pintura…; Laje nova;
+// Cobertura nova…); depois a intervenção no existente e os gerais. A mão de
+// obra (prestadores) vai para o elemento que ela executa.
+const REFORMA_BLOCOS = [
+  { id: "demolicao", nome: "Demolição e retirada" },
+  { id: "paredes", nome: "Paredes novas", medida: (cp) => { const p1 = cp.pav1 || {}; const m = numOrZero(cp.m2Paredes20Terreo) + numOrZero(cp.m2Paredes15Terreo) + numOrZero(cp.m2Paredes25Terreo) + (cp.tipologia === "Sobrado" ? numOrZero(p1.m2Parede20) + numOrZero(p1.m2Parede15) + numOrZero(p1.m2Parede25) : 0); return m > 0 ? `${numMem(Math.round(m * 100) / 100)} m²` : ""; } },
+  { id: "laje", nome: "Laje nova", medida: (cp) => { const m = numOrZero((cp.terreo || {}).areaLoje) + numOrZero((cp.pav1 || {}).areaLoje); return m > 0 ? `${numMem(m)} m²` : ""; } },
+  { id: "escadas", nome: "Escadas novas" },
+  { id: "cobertura", nome: "Cobertura nova", medida: (cp) => { const m = (cp.coberturas || []).reduce((s, t) => s + numOrZero(t.comprimento) * numOrZero(t.largura), 0); return m > 0 ? `${numMem(Math.round(m * 100) / 100)} m² em projeção` : ""; } },
+  { id: "pisos", nome: "Contrapiso, pisos e revestimentos novos", medida: (cp) => (numOrZero(cp.areaContrapisoTerreo) > 0 ? `${numMem(cp.areaContrapisoTerreo)} m² de contrapiso` : "") },
+  { id: "forros", nome: "Forros novos" },
+  { id: "calcada", nome: "Calçada e piso externo", medida: (cp) => (numOrZero(cp.pavimentacaoExterna) > 0 ? `${numMem(cp.pavimentacaoExterna)} m²` : "") },
+  { id: "muro", nome: "Muro de divisa", medida: (cp) => (numOrZero(cp.comprimentoMuroDivisa) > 0 ? `${numMem(cp.comprimentoMuroDivisa)} m × ${numMem(cp.alturaMuroDivisa)} m` : "") },
+  { id: "arrimo", nome: "Muro de arrimo" },
+  { id: "piscina", nome: "Piscina" },
+  { id: "esquadrias", nome: "Esquadrias e portas novas", medida: (cp) => { const n = (cp.esquadrias || []).reduce((s, e) => s + numOrZero(e.qtd), 0); return n > 0 ? `${n} esquadria${n > 1 ? "s" : ""} de alumínio` : ""; } },
+  { id: "portoes", nome: "Portões e grades", medida: (cp) => { const n = (cp.portoes || []).reduce((s, e) => s + numOrZero(e.qtd), 0); return n > 0 ? `${n} un` : ""; } },
+  { id: "instalacoes", nome: "Instalações, louças e metais" },
+  { id: "existente", nome: "Intervenção no existente" },
+  { id: "gerais", nome: "Gerais (canteiro, locações, gestão e projetos)" },
+];
+// prestador → elemento que ele executa
+const REFORMA_PRESTADOR_BLOCO = {
+  "Empreiteiro - Casa": "paredes", "Pintor": "paredes", "Impermeabilizador": "paredes",
+  "Empreiteiro - Pavimentação externa": "calcada", "Empreiteiro - Muro de divisa": "muro", "Empreiteiro - Muro de arrimo": "arrimo",
+  "Empreiteiro - Piscina": "piscina", "Instalador Equip. Piscina": "piscina",
+  "Carpinteiro": "cobertura", "Marceneiro Portas Internas": "esquadrias", "Serralheiro": "portoes",
+  "Eletricista": "instalacoes", "Encanador": "instalacoes", "Instalador AR": "instalacoes", "Instalador Aquecedores": "instalacoes",
+  "Gestão Obra": "gerais", "Terraplanagem": "gerais",
+};
+function blocoDaLinhaReforma(i) {
+  const o = Number(i.ordem), sub = String(i.subEtapa || ""), et = String(i.etapa || "");
+  if (o === ORD.demolicao || o === ORD.entulho) return "demolicao";
+  if (et === "Construção existente") return "existente";
+  if (o === ORD.prestadores) return REFORMA_PRESTADOR_BLOCO[i.item] || "gerais";
+  if (sub === "Escada") return "escadas";
+  if (o === ORD.vigaLajeTerreo || o === ORD.vigaLajePav1) return /^Viga Respaldo/i.test(sub) ? "paredes" : "laje";
+  if (o === ORD.contrapisoInterno) return /^Laje|Viga Respaldo/i.test(sub) ? (/^Viga/i.test(sub) ? "paredes" : "laje") : "pisos";
+  if ([ORD.marcacao, ORD.fundacao, ORD.esgotoPluvial, ORD.paredesTerreo, ORD.paredesPav1, ORD.reboco, ORD.pintura].includes(o)) return "paredes";
+  if (o === ORD.supraCobertura || o === ORD.cobertura) return "cobertura";
+  if (o === ORD.pisos) return /deck/i.test(sub) ? "calcada" : "pisos";
+  if (o === ORD.forros) return "forros";
+  if (o === ORD.contrapisoExterno) return "calcada";
+  if (o === ORD.muroDivisa) return "muro";
+  if (o === ORD.muroArrimo) return "arrimo";
+  if (o === ORD.piscina) return "piscina";
+  if (o === ORD.esquadrias) return sub === "Portões" ? "portoes" : "esquadrias";
+  if (o === 24) return "esquadrias"; // portas internas (itens do projeto)
+  if (o >= 18 && o <= 23) return "instalacoes";
+  return "gerais"; // canteiro, instalações pré-obra e projetos, locações
+}
+// [{ id, nome, medida, itens, total }] na ordem da obra, só os que têm linha
+function blocosDaReforma(itens, cp) {
+  const por = new Map(REFORMA_BLOCOS.map((b) => [b.id, { ...b, medida: b.medida ? b.medida(cp || {}) : "", itens: [], total: 0 }]));
+  for (const i of itens || []) { const b = por.get(blocoDaLinhaReforma(i)) || por.get("gerais"); b.itens.push(i); b.total += Number(i.total) || 0; }
+  return [...por.values()].filter((b) => b.itens.length);
+}
+
 // Agrupa as linhas de uma etapa pelo serviço que as gerou (a sub-etapa),
 // preservando a ordem em que o motor emitiu. Sem isso a tabela mostra três
 // "Sacos de cimento 50kg" seguidos, um da parede, um do contrapiso e um da
@@ -6476,7 +6537,9 @@ function OrcamentoObraView({ obra, obras, data, save, onObraAtualizada, isMobile
     // Etapa e grupo do catálogo (os mesmos da base de dados da obra); a
     // etapa da fórmula ao lado, para ver onde o catálogo mudou a linha.
     const cat = (data && data.materiais) || [];
-    const linhas = [["Macro-etapa", "Etapa", "Etapa na fórmula", "Sub-etapa", "Código", "Item", "Grupo materiais", "Conta padrão", "Unidade", "Qtd", "Preço", "Total"]];
+    const reforma = (obra.projeto || {}).tipoObra === "reforma";
+    const nomeBloco = (i) => (REFORMA_BLOCOS.find((b) => b.id === blocoDaLinhaReforma(i)) || {}).nome || "";
+    const linhas = [[...(reforma ? ["Bloco da reforma"] : []), "Macro-etapa", "Etapa", "Etapa na fórmula", "Sub-etapa", "Código", "Item", "Grupo materiais", "Conta padrão", "Unidade", "Qtd", "Preço", "Total"]];
     const plano = typeof PLANO_CONTAS !== "undefined" ? PLANO_CONTAS : [];
     for (const i of obra.orcamento.itens) {
       const o = typeof origemDaEtapaDaLinha === "function" ? origemDaEtapaDaLinha(i, cat) : { nome: i.etapa };
@@ -6484,7 +6547,7 @@ function OrcamentoObraView({ obra, obras, data, save, onObraAtualizada, isMobile
       const ins = typeof insumoDaLinhaDoOrcamento === "function" ? insumoDaLinhaDoOrcamento(i, cat) : null;
       const conta = ins && ins.contaPadrao ? ((plano.find((c) => c.id === ins.contaPadrao) || {}).nome || ins.contaPadrao) : "";
       const macro = o.id && typeof macroDaEtapaObra === "function" ? macroDaEtapaObra(o.id) : "";
-      linhas.push([macro, o.nome || i.etapa, i.etapa, i.subEtapa || "", (ins && ins.codigo) || i.insumoCodigo || "", i.item, g, conta, i.unidade, i.qtd, i.preco, i.total]);
+      linhas.push([...(reforma ? [nomeBloco(i)] : []), macro, o.nome || i.etapa, i.etapa, i.subEtapa || "", (ins && ins.codigo) || i.insumoCodigo || "", i.item, g, conta, i.unidade, i.qtd, i.preco, i.total]);
     }
     const csv = linhas.map((l) => l.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(";")).join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
@@ -7358,21 +7421,28 @@ function OrcamentoObraView({ obra, obras, data, save, onObraAtualizada, isMobile
   // ver etapaDaLinhaDoOrcamento): é por ela que a estimativa casa com a
   // conta lançada. Sem etapa no catálogo, vale a da fórmula.
   const insumosCat = (data && data.materiais) || [];
-  const itensPorEtapa = [];
-  const porChave = {};
-  for (const item of orc.itens) {
-    const o = typeof origemDaEtapaDaLinha === "function" ? origemDaEtapaDaLinha(item, insumosCat)
-      : { id: "", nome: item.etapa, ordem: 900, peloCatalogo: false };
-    const chave = o.id || ("?" + item.etapa);
-    if (!porChave[chave]) {
-      porChave[chave] = { ordem: o.id ? o.ordem : 900 + (Number(item.ordem) || 0), etapa: o.nome || item.etapa,
-        macro: o.id && typeof macroDaEtapaObra === "function" ? macroDaEtapaObra(o.id) : "", itens: [] };
-      itensPorEtapa.push(porChave[chave]);
+  // linhas → etapas (a do catálogo), na ordem da obra; "pref" separa as mesmas etapas em blocos diferentes
+  const etapasDe = (lista, pref = "") => {
+    const grupos = [], porChave = {};
+    for (const item of lista) {
+      const o = typeof origemDaEtapaDaLinha === "function" ? origemDaEtapaDaLinha(item, insumosCat)
+        : { id: "", nome: item.etapa, ordem: 900, peloCatalogo: false };
+      const chave = o.id || ("?" + item.etapa);
+      if (!porChave[chave]) {
+        porChave[chave] = { chave: pref + (o.nome || item.etapa), ordem: o.id ? o.ordem : 900 + (Number(item.ordem) || 0), etapa: o.nome || item.etapa,
+          macro: o.id && typeof macroDaEtapaObra === "function" ? macroDaEtapaObra(o.id) : "", itens: [] };
+        grupos.push(porChave[chave]);
+      }
+      const grupo = typeof grupoDaLinhaDoOrcamento === "function" ? grupoDaLinhaDoOrcamento(item, insumosCat) : "";
+      porChave[chave].itens.push({ ...item, _grupo: grupo, _daFormula: o.peloCatalogo ? o.etapaDaFormula : "" });
     }
-    const grupo = typeof grupoDaLinhaDoOrcamento === "function" ? grupoDaLinhaDoOrcamento(item, insumosCat) : "";
-    porChave[chave].itens.push({ ...item, _grupo: grupo, _daFormula: o.peloCatalogo ? o.etapaDaFormula : "" });
-  }
-  itensPorEtapa.sort((a, b) => a.ordem - b.ordem);
+    return grupos.sort((a, b) => a.ordem - b.ordem);
+  };
+  const itensPorEtapa = etapasDe(orc.itens);
+  // reforma: Demolição, depois cada elemento novo com as suas etapas completas, o existente e os gerais
+  const blocosReforma = (obra.projeto || {}).tipoObra === "reforma"
+    ? blocosDaReforma(orc.itens, normalizarProjeto(obra.projeto)).map((b) => ({ ...b, etapas: etapasDe(b.itens, b.id + "|") })) : null;
+  const gruposEtapa = blocosReforma ? blocosReforma.flatMap((b) => b.etapas) : itensPorEtapa;
 
   return (
     <div style={wrap}>
@@ -7443,17 +7513,31 @@ function OrcamentoObraView({ obra, obras, data, save, onObraAtualizada, isMobile
         </div>
       )}
 
+      {blocosReforma && (
+        <div data-vk-reforma-resumo="1" style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: "10px 14px", marginBottom: 12, background: "#fff" }}>
+          <div style={{ fontSize: 12.5, fontWeight: 700, color: "#111827", marginBottom: 6 }}>Resumo da reforma</div>
+          {blocosReforma.map((b, bi) => (
+            <div key={b.id} style={{ display: "flex", justifyContent: "space-between", gap: 10, fontSize: 12.5, padding: "3px 0", borderTop: bi ? "1px solid #f3f4f6" : "none" }}>
+              <span style={{ color: "#111827", minWidth: 0 }}>{bi + 1}. {b.nome}{b.medida ? <span style={{ color: "#6b7280" }}> — {b.medida}</span> : null}</span>
+              <span style={{ color: "#111827", fontWeight: 600, whiteSpace: "nowrap" }}>{formatoBRL(b.total)}</span>
+            </div>
+          ))}
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, fontWeight: 800, color: "#111827", borderTop: "1px solid #111827", marginTop: 4, paddingTop: 6 }}>
+            <span>Total</span><span>{formatoBRL(blocosReforma.reduce((s, b) => s + b.total, 0))}</span>
+          </div>
+        </div>
+      )}
       {(() => {
-        const todasRecolhidas = itensPorEtapa.length > 0 && itensPorEtapa.every((g) => etapasColapsadas[g.etapa]);
+        const todasRecolhidas = gruposEtapa.length > 0 && gruposEtapa.every((g) => etapasColapsadas[g.chave]);
         const alternarTodas = () => {
           if (todasRecolhidas) { setEtapasColapsadas({}); return; }
           const tudo = {};
-          for (const g of itensPorEtapa) tudo[g.etapa] = true;
+          for (const g of gruposEtapa) tudo[g.chave] = true;
           setEtapasColapsadas(tudo);
         };
         return (
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, gap: 10, flexWrap: "wrap" }}>
-            <div style={{ fontSize: 12, color: "#4b5563" }}>{itensPorEtapa.length} etapas · {orc.itens.length} itens</div>
+            <div style={{ fontSize: 12, color: "#4b5563" }}>{blocosReforma ? `${blocosReforma.length} blocos · ` : ""}{itensPorEtapa.length} etapas · {orc.itens.length} itens</div>
             <button type="button" onClick={alternarTodas} style={{ ...C.btnSec, fontSize: 12, padding: "6px 12px" }}>
               {todasRecolhidas ? "Mostrar todos os itens ▼" : "Recolher todos os itens ▲"}
             </button>
@@ -7462,12 +7546,13 @@ function OrcamentoObraView({ obra, obras, data, save, onObraAtualizada, isMobile
       })()}
 
       <div style={{ overflowX: "auto", marginBottom: 16 }}>
-        {itensPorEtapa.map((grupo) => {
+        {(() => {
+          const renderEtapa = (grupo) => {
           const subtotal = grupo.itens.reduce((acc, i) => acc + i.total, 0);
-          const colapsado = etapasColapsadas[grupo.etapa];
+          const colapsado = etapasColapsadas[grupo.chave];
           return (
-            <div key={grupo.etapa} style={{ marginBottom: 8, border: "1px solid rgba(38,36,33,0.1)", borderRadius: 10, overflow: "hidden" }}>
-              <button type="button" onClick={() => toggleEtapa(grupo.etapa)}
+            <div key={grupo.chave} style={{ marginBottom: 8, border: "1px solid rgba(38,36,33,0.1)", borderRadius: 10, overflow: "hidden" }}>
+              <button type="button" onClick={() => toggleEtapa(grupo.chave)}
                 style={{ width: "100%", display: "flex", justifyContent: "space-between", padding: "10px 14px", background: "#f9fafb", border: "none", cursor: "pointer", fontFamily: "inherit" }}>
                 <span style={{ fontSize: 12.5, fontWeight: 700, color: "#111827", textAlign: "left" }}>
                   {grupo.macro && grupo.macro !== grupo.etapa && (
@@ -7529,7 +7614,18 @@ function OrcamentoObraView({ obra, obras, data, save, onObraAtualizada, isMobile
               )}
             </div>
           );
-        })}
+          };
+          if (!blocosReforma) return itensPorEtapa.map(renderEtapa);
+          return blocosReforma.map((b, bi) => (
+            <div key={b.id} data-vk-reforma-bloco={b.id} style={{ marginBottom: 14 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10, flexWrap: "wrap", padding: "8px 2px 6px", borderBottom: "2px solid #111827", marginBottom: 8 }}>
+                <span style={{ fontSize: 14, fontWeight: 800, color: "#111827" }}>{bi + 1}. {b.nome}{b.medida ? <span style={{ fontWeight: 600, color: "#4b5563" }}> — {b.medida}</span> : null}</span>
+                <span style={{ fontSize: 13, fontWeight: 700, color: "#111827" }}>{formatoBRL(b.total)}</span>
+              </div>
+              {b.etapas.map(renderEtapa)}
+            </div>
+          ));
+        })()}
       </div>
 
       <div style={{ fontSize: 11, color: "#6b7280", marginBottom: 16 }}>
