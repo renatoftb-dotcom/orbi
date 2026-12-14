@@ -2131,6 +2131,13 @@ function tpVisivelNaFase(x, vista) {
   if (vista === "construcao") return tpFaseEl(x) === "nova";
   return !(tpFaseEl(x) === "existente" && x.demolir);
 }
+// só a construção nova (paredes, portas/janelas, lajes, telhados e escadas novos):
+// é o que entra no lançamento da estrutura de uma reforma
+function tpSoConstrucaoNova(d) {
+  const ps = (d && d.paredes) || [], ars = (d && d.areas) || [];
+  return { paredes: ps.filter((w) => tpFaseEl(w) === "nova").map((w) => (w.ab && w.ab.some((o) => tpFaseEl(o) !== "nova") ? { ...w, ab: w.ab.filter((o) => tpFaseEl(o) === "nova") } : w)),
+    areas: ars.filter((a) => a.tipo !== "cota" && tpFaseEl(a) === "nova") };
+}
 // parede que não é da fase mas leva uma porta/janela da fase (porta nova aberta
 // numa parede que fica, janela que sai de uma parede que fica): aparece clara,
 // só para a esquadria ter onde estar
@@ -2900,16 +2907,34 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   };
   useEffect(() => { setHover(null); }, [ferramenta]);
   const trocarFerramenta = (f) => { setDividir(null); setFerramenta(f); setPreviaEsq(null); setInicio(null); setPoli([]); setDigitado(""); setAncora(null); if (f !== "selecionar" && f !== "mover") { setSel([]); ultimaFerramenta.current = f; } };
+  // Obra ligada a este projeto (criada pelo botão "Orçamento de obra")
+  // a obra só segue este desenho se apontar para ele (ou para nenhum): se outro
+  // desenho foi ligado a ela depois, este deixa de mexer nela
+  const obraLigada = (() => { const o = obraId && data && Array.isArray(data.obras) ? data.obras.find((x) => x.id === obraId) : null; return o && (!o.projetoDesenhoId || o.projetoDesenhoId === projeto.id) ? o : null; })();
+  // variáveis do orçamento: mudam no projeto e, com a obra ligada, já no orçamento dela
+  const varsAtuais = varsOrc || (obraLigada ? tpVarsDaObra(obraLigada) : { ...TP_ORC_PADRAO });
+  // ---- fases da reforma ----
+  const ehReforma = varsAtuais.tipoObra === "reforma";
+  const vistaEf = ehReforma ? faseVista : null;
   // ---- pavimentos ----
   const pavsOrd = [...pavimentos].sort((a, b) => a.nivel - b.nivel);
   const pavAt = pavimentos.find((p) => p.id === pavAtivo) || pavsOrd[0];
   const dadosDe = (id) => (id === pavAtivo ? { paredes, areas } : (dadosPav[id] || { paredes: [], areas: [] }));
+  // estrutura: na reforma só a construção nova entra (o existente já tem a dele),
+  // seja qual for a fase que está na tela
+  const dadosEst = (id) => {
+    if (!ehReforma) return dadosDe(id);
+    const d = id === pavAtivo ? tpJuntarFase({ paredes, areas }, ocultos) : dadosDe(id);
+    return tpSoConstrucaoNova(d);
+  };
+  // a estrutura nova só aparece nas fases Construção e Final
+  const estNaFase = !vistaEf || vistaEf === "construcao" || vistaEf === "final";
   // estrutura de cada pavimento, refeita sempre que a arquitetura muda (compatibilização)
   // todos os pavimentos juntos: pilares contínuos de baixo para cima (estrutural.jsx)
   const estLista = useMemo(() => {
     if (!estrutura.ativa) return null;
-    return pavsOrd.map((p, k) => { const d = dadosDe(p.id), acima = pavsOrd[k + 1]; return { paredes: d.paredes || [], areas: d.areas || [], nivel: p.nivel || 0, nome: p.nome, usoPadrao: acima && (dadosDe(acima.id).paredes || []).length ? "residencial" : "forro", escadas: tpEscadasEstrutura(d.areas || []), edicoes: (estrutura.edicoes || {})[p.id] || [] }; });
-  }, [estrutura.ativa, estrutura.edicoes, paredes, areas, dadosPav, pavimentos, pavAtivo]); // eslint-disable-line react-hooks/exhaustive-deps
+    return pavsOrd.map((p, k) => { const d = dadosEst(p.id), acima = pavsOrd[k + 1]; return { paredes: d.paredes || [], areas: d.areas || [], nivel: p.nivel || 0, nome: p.nome, usoPadrao: acima && (dadosEst(acima.id).paredes || []).length ? "residencial" : "forro", escadas: tpEscadasEstrutura(d.areas || []), edicoes: (estrutura.edicoes || {})[p.id] || [] }; });
+  }, [estrutura.ativa, estrutura.edicoes, paredes, areas, dadosPav, pavimentos, pavAtivo, ehReforma, ocultos]); // eslint-disable-line react-hooks/exhaustive-deps
   // lançamento na hora (planta); cargas e dimensionamento logo depois de parar de
   // mexer (são mais pesados) — enquanto isso a planta mostra o lançamento
   const estLancRapido = useMemo(() => (estLista ? esLancarPavimentos(estLista, estrutura.params) : null), [estLista, estrutura.params]);
@@ -2936,12 +2961,12 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     pavsOrd.forEach((p, k) => {
       const est = estPorPav[p.id]; if (!est) return;
       const abaixo = k > 0 && estPorPav[pavsOrd[k - 1].id] ? estPorPav[pavsOrd[k - 1].id].pilares : null;
-      for (const a of esVerificar(est, dadosDe(p.id).paredes || [], estrutura.params, { pilaresAbaixo: abaixo })) {
+      for (const a of esVerificar(est, dadosEst(p.id).paredes || [], estrutura.params, { pilaresAbaixo: abaixo })) {
         if (a.ref === "geral" && k > 0) continue;
         r.push({ ...a, pav: p.id, pavNome: p.nome });
       }
       // altura livre sobre a escada (viga em cima dos degraus)
-      for (const x of esAlturaLivreEscada(est, tpEscadasEstrutura(dadosDe(p.id).areas || []))) {
+      for (const x of esAlturaLivreEscada(est, tpEscadasEstrutura(dadosEst(p.id).areas || []))) {
         r.push({ tipo: "compat", ref: x.viga, texto: `${x.viga} passa a ${tpFmt(x.livre)} m do degrau da escada — a altura livre mínima usual é ${tpFmt(ES_ALTURA_LIVRE_ESCADA)} m. Mude a viga de lugar ou aumente o furo da laje.`, ponto: x.ponto, norma: "código de obras / NBR 9077 (a conferir)", pav: p.id, pavNome: p.nome });
       }
     });
@@ -2955,7 +2980,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     if (!estrutura.ativa) return [];
     const hV = ({ ...ES_PADRAO, ...(estrutura.params || {}) }).viga.h;
     return pavsOrd.map((p, k) => {
-      const d = dadosDe(p.id), acima = pavsOrd[k + 1], usoP = acima && (dadosDe(acima.id).paredes || []).length ? "residencial" : "forro";
+      const d = dadosEst(p.id), acima = pavsOrd[k + 1], usoP = acima && (dadosEst(acima.id).paredes || []).length ? "residencial" : "forro";
       let par = 0, lg = 0, lq = 0, tel = 0; const falta = [];
       for (const w of d.paredes || []) { const c = esCargaParede(w, hV); par += c.linha * c.L; }
       for (const a of d.areas || []) {
@@ -2969,12 +2994,12 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       }
       return { id: p.id, nome: p.nome, paredes: par, lajeG: lg, lajeQ: lq, telhado: tel, total: par + lg + lq + tel, falta };
     });
-  }, [estrutura, paredes, areas, dadosPav, pavimentos, pavAtivo]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [estrutura, paredes, areas, dadosPav, pavimentos, pavAtivo, ehReforma, ocultos]); // eslint-disable-line react-hooks/exhaustive-deps
   const estQtd = useMemo(() => {
     const t = { pilares: { n: 0, concreto: 0, forma: 0 }, vigas: { n: 0, comprimento: 0, concreto: 0, forma: 0 }, baldrames: { n: 0, comprimento: 0, concreto: 0, forma: 0 }, lajes: { n: 0, area: 0, concreto: 0, forma: 0 }, concreto: 0, forma: 0 };
     for (const p of pavsOrd) {
       const est = estPorPav[p.id]; if (!est) continue;
-      const ps = dadosDe(p.id).paredes || [], H = ps.length ? Math.max(...ps.map((w) => w.h || 0)) : altM;
+      const ps = dadosEst(p.id).paredes || [], H = ps.length ? Math.max(...ps.map((w) => w.h || 0)) : altM;
       const q = esQuantitativos(est, H || altM);
       for (const g of ["pilares", "vigas", "baldrames", "lajes"]) for (const k of Object.keys(q[g])) t[g][k] += q[g][k];
       t.concreto += q.concreto; t.forma += q.forma;
@@ -3111,15 +3136,6 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     return achou ? r3(topo) : (a.cota != null ? a.cota : altM);
   };
   const geoTelhado = (a) => tpTelhadoGeo({ ...a, cota: apoioTelhado(a) });
-  // Obra ligada a este projeto (criada pelo botão "Orçamento de obra")
-  // a obra só segue este desenho se apontar para ele (ou para nenhum): se outro
-  // desenho foi ligado a ela depois, este deixa de mexer nela
-  const obraLigada = (() => { const o = obraId && data && Array.isArray(data.obras) ? data.obras.find((x) => x.id === obraId) : null; return o && (!o.projetoDesenhoId || o.projetoDesenhoId === projeto.id) ? o : null; })();
-  // variáveis do orçamento: mudam no projeto e, com a obra ligada, já no orçamento dela
-  const varsAtuais = varsOrc || (obraLigada ? tpVarsDaObra(obraLigada) : { ...TP_ORC_PADRAO });
-  // ---- fases da reforma ----
-  const ehReforma = varsAtuais.tipoObra === "reforma";
-  const vistaEf = ehReforma ? faseVista : null;
   const visDe = (d) => (vistaEf && d ? tpSepararFase(d, vistaEf) : d); // outro pavimento, como a fase mostra
   // virou reforma: o que já estava desenhado é o existente; daí em diante quem
   // nasce ganha a fase da vista. Deixou de ser reforma: tudo volta a aparecer.
@@ -4542,7 +4558,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     });
     // estrutura (estrutural.jsx): vigas tracejadas nas duas faces (estão acima
     // do plano de corte), pilares cheios, nomes pequenos; foco do aviso clicado
-    const estAt = estrutura.ativa && estrutura.mostrar !== false ? estPorPav[pavAtivo] : null;
+    const estAt = estrutura.ativa && estrutura.mostrar !== false && estNaFase ? estPorPav[pavAtivo] : null;
     if (estAt) {
       ctx.save();
       const fonteEst = Math.max(9, Math.min(12, vista.current.s * 0.09)) * dpr;
@@ -5173,7 +5189,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       const G = new THREE.Group(); G.position.y = p.nivel || 0; G.userData.pav = p.id; T.group.add(G);
       const ativo = p.id === pavAtivo, d = ativo ? dadosDe(p.id) : visDe(dadosDe(p.id));
       if (ativo) T.grupoAtivo = G;
-      const estP = estrutura.ativa && estrutura.mostrar !== false ? estPorPav[p.id] : null;
+      const estP = estrutura.ativa && estrutura.mostrar !== false && estNaFase ? estPorPav[p.id] : null;
       camada(d.paredes || [], d.areas || [], G, ativo || exp ? marcadas0 : new Set(selOutros[p.id] || []), ativo ? analise : tpAnaliseAreas(d.areas || [], d.paredes || []),
         estP && estrutura.so3d && !exp ? "soEst" : vis === "so" ? "semTel" : vis === "cob" ? "soTel" : null, estP);
       if (modoQtd && !exp) pintarQtd(THREE, G, tpClassificarQtd(d.paredes || [], d.areas || [], { reforma: ehReforma }).cls, qtdOcultas);
@@ -5219,7 +5235,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     for (const t of cortesTel) zMax = Math.max(zMax, t.za + 0.3, t.zb + 0.3);
     // estrutura no corte (opção do painel Estrutura): pilares, vigas, baldrames,
     // blocos/sapatas e o começo das estacas (com quebra)
-    const estC = estrutura.ativa && estrutura.noCorte && estPorPav._calc ? estPorPav : null;
+    const estC = estrutura.ativa && estrutura.noCorte && estNaFase && estPorPav._calc ? estPorPav : null;
     const fundC = estC && estDescida ? estDescida.fundacao || [] : [];
     const zFund = fundC.length ? -Math.max(...fundC.map((f) => (f.bloco || f.sapata || { h: 0 }).h)) - 0.30 - (fundC.some((f) => f.estacas) ? 1.2 : 0.2) : 0;
     // zFund: até onde as estacas são desenhadas (com quebra); embaixo, espaço para o título
@@ -5867,7 +5883,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   const elementosNoPonto = (d) => {
     const v = vista.current; if (!v) return [];
     const p = paraMundoLivre(d), tol = 7 * (window.devicePixelRatio || 1) / v.s, out = [];
-    const ea = estrutura.ativa && estrutura.mostrar !== false ? estPorPav[pavAtivo] : null;
+    const ea = estrutura.ativa && estrutura.mostrar !== false && estNaFase ? estPorPav[pavAtivo] : null;
     if (ea) {
       // pilar da estrutura (desenhado por cima de tudo) vem primeiro
       for (const pl of ea.pilares) { const c = Math.cos(pl.ang || 0), sn = Math.sin(pl.ang || 0), dx = p.x - pl.x, dy = p.y - pl.y;
@@ -8052,6 +8068,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
             {!estrutura.ativa ? (
               <>
                 <div style={{ fontSize: 12.5, color: "#4b5563", lineHeight: 1.45 }}>Lança pilares, vigas, baldrames e lajes a partir das paredes de todos os pavimentos e confere com a NBR 6118. A estrutura acompanha o desenho: mudou a parede, ela se refaz.</div>
+                {ehReforma && <div data-tp-est-reforma="1" style={{ fontSize: 12, color: "#92400e", background: "#fffbeb", border: "1px solid #fde68a", borderRadius: 8, padding: "6px 8px", marginTop: 8, lineHeight: 1.4 }}>Reforma: só a construção nova entra (paredes, lajes, telhados e escadas da fase Nova). A estrutura aparece nas fases Construção e Final.</div>}
                 <button style={{ ...btn, width: "100%", minHeight: 32, fontSize: 12.5, marginTop: 10, background: "#111827", borderColor: "#111827", color: "#fff" }}
                   onClick={() => { registrar(); setEstrutura((e) => ({ ...e, ativa: true, mostrar: true })); }}>Lançar estrutura</button>
               </>

@@ -9,7 +9,7 @@ const raiz = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(raiz, "src", "modules", "teste-projeto.jsx"), "utf8");
 const i = src.indexOf("// ---------- fases (reforma e etapas do projeto)"), j = src.indexOf("// Editor em tela cheia.", i);
 if (i < 0 || j < 0) throw new Error("Marcadores das fases não encontrados em teste-projeto.jsx");
-const F = new Function(src.slice(i, j) + "\nreturn { tpSepararFase, tpSoSuporteNaFase, tpJuntarFase, tpMarcarFase, tpVisivelNaFase, tpFaseDaVista, tpQuantidadesDasFases, TP_FASES_REFORMA, TP_ETAPAS_PROJETO };")();
+const F = new Function(src.slice(i, j) + "\nreturn { tpSepararFase, tpSoSuporteNaFase, tpSoConstrucaoNova, tpJuntarFase, tpMarcarFase, tpVisivelNaFase, tpFaseDaVista, tpQuantidadesDasFases, TP_FASES_REFORMA, TP_ETAPAS_PROJETO };")();
 
 const testes = [];
 let falhas = 0;
@@ -69,6 +69,13 @@ teste("Final mostra o que fica de pé: sem o demolido, com o novo", () => {
   assert.ok(!s.paredes.some((w) => w.demolir));
   assert.strictEqual(s.paredes.find((w) => w.a.x === 0 && w.b.y === 4).ab.length, 2);
   assert.strictEqual(s.areas.length, 4);
+});
+
+teste("Estrutura da reforma: só a construção nova entra no lançamento", () => {
+  const d = casa(); d.areas.push({ tipo: "laje", fase: "existente", pts: [] }, { tipo: "laje", fase: "nova", pts: [] }, { tipo: "cota", pts: [] });
+  const n = F.tpSoConstrucaoNova(d);
+  assert.strictEqual(n.paredes.length, 1); assert.strictEqual(n.paredes[0].fase, "nova");
+  assert.deepStrictEqual(n.areas.map((a) => a.tipo + ":" + (a.fase || "")), ["ambiente:nova", "contrapiso:nova", "laje:nova"]);
 });
 
 teste("Separar e juntar de volta não perde nada (a janela volta para a mesma parede)", () => {
