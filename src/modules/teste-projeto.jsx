@@ -2432,6 +2432,10 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   const [inicio, setInicio] = useState(null);
   const [poli, setPoli] = useState([]);      // pontos do contrapiso/laje em desenho
   const [hover, setHover] = useState(null);
+  // pré-seleção (cursor parado em cima): o que o clique vai pegar; Tab troca entre os que estão ali
+  const [preSel, setPreSel] = useState(null); // { lista: [chaves], idx }
+  const preSelRef = useRef(null); preSelRef.current = preSel;
+  const dicaPreRef = useRef(null), preXY = useRef({ x: 0, y: 0 });
   const [esp, setEsp] = useState("14");
   const [alt, setAlt] = useState("2,80");
   const [modo, setModo] = useState("planta"); // planta | ambos | 3d | corte — abre só na planta (térreo)
@@ -4683,6 +4687,13 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       if (r) cotasDes.current.push({ ...r, ai: i });
     });
     for (const f of adiados) f();
+    // pré-seleção: contorno tracejado no que o clique vai pegar
+    if (preSel && ferramenta === "selecionar" && !gesto.current) {
+      const k = preSel.lista[preSel.idx], polis = poligonosDaChave(k);
+      ctx.save(); ctx.strokeStyle = "#f59e0b"; ctx.lineWidth = 2.2 * dpr; ctx.setLineDash([6 * dpr, 4 * dpr]); ctx.fillStyle = "rgba(245,158,11,0.14)";
+      for (const pl of polis) { caminho(pl); if (pl.length > 2) ctx.fill(); ctx.stroke(); }
+      ctx.restore();
+    }
     // linhas de corte (valem para todos os pavimentos): traço-ponto, setas
     // apontando para onde se olha e a letra em cada ponta
     const linhaCorte = (ct, marc, previa) => {
@@ -5549,7 +5560,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   }, []);
 
   // desenha antes da tela pintar (no mesmo quadro da mudança), não depois
-  tpUseLayoutEffect(() => { desenharPlanta(); }, [mostrarGrade, paredes, areas, inicio, poli, hover, espM, sel, caixa, ferramenta, ancora, modoTraco, previaEsq, editNome, escala, pavAtivo, dadosPav, cortes, estPorPav, estrutura, focoEst]);
+  tpUseLayoutEffect(() => { desenharPlanta(); }, [mostrarGrade, paredes, areas, inicio, poli, hover, espM, sel, caixa, ferramenta, ancora, modoTraco, previaEsq, editNome, escala, pavAtivo, dadosPav, cortes, estPorPav, estrutura, focoEst, preSel]);
   // o círculo do aviso some sozinho
   useEffect(() => { if (!focoEst) return; const t = setTimeout(() => setFocoEst(null), 4000); return () => clearTimeout(t); }, [focoEst]);
   useEffect(() => { const t = setTimeout(() => atual.current.desenharPlanta(), 230); return () => clearTimeout(t); }, [painelOculto]); // escala gráfica acompanha o painel
@@ -5688,6 +5699,11 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       const tag = (e.target && e.target.tagName) || "";
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
       const ctrl = e.ctrlKey || e.metaKey, tecla = e.key;
+      // Tab: passa a pré-seleção para o próximo elemento embaixo do cursor (Shift+Tab volta)
+      if (tecla === "Tab" && ferramenta === "selecionar" && preSelRef.current && preSelRef.current.lista.length > 1) {
+        e.preventDefault(); const n = preSelRef.current.lista.length;
+        setPreSel((ps) => (ps ? { ...ps, idx: (ps.idx + (e.shiftKey ? n - 1 : 1)) % n } : ps)); return;
+      }
       const desenhando = (modoTraco === "linha" && ((ferramenta === "parede" && inicio) || (tpEhPoli(ferramenta) && poli.length)))
         || (modoTraco === "retangulo" && ancora && ancora.ret && (ferramenta === "parede" || tpEhPoli(ferramenta)))
         || (ferramenta === "esquadria" && !!previaEsq);
@@ -5805,47 +5821,86 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     }
     return null;
   };
-  const elementoNoPonto = (d) => {
-    const v = vista.current, p = paraMundoLivre(d), tol = 7 * (window.devicePixelRatio || 1) / v.s;
-    // pilar da estrutura (desenhado por cima de tudo) vem primeiro
-    { const ea = estrutura.ativa && estrutura.mostrar !== false ? estPorPav[pavAtivo] : null;
-      if (ea) for (const pl of ea.pilares) { const c = Math.cos(pl.ang || 0), sn = Math.sin(pl.ang || 0), dx = p.x - pl.x, dy = p.y - pl.y;
-        if (Math.abs(dx * c + dy * sn) <= pl.h / 2 + tol && Math.abs(-dx * sn + dy * c) <= pl.b / 2 + tol) return "e" + pl.id; }
+  // contorno (mundo) do elemento de uma chave, para o destaque da pré-seleção
+  const poligonosDaChave = (k) => {
+    if (!k) return [];
+    const ret = (a, b, h) => { const L = Math.hypot(b.x - a.x, b.y - a.y) || 1, nx = -(b.y - a.y) / L * h, ny = (b.x - a.x) / L * h; return [{ x: a.x + nx, y: a.y + ny }, { x: b.x + nx, y: b.y + ny }, { x: b.x - nx, y: b.y - ny }, { x: a.x - nx, y: a.y - ny }]; };
+    if (k[0] === "p") { const w = paredes[+k.slice(1)]; return w ? [ret(w.a, w.b, Math.max(0.03, (w.t || 0) / 2))] : []; }
+    if (k[0] === "o") { const r = tpAcharAbertura(paredes, k.slice(1)); if (!r) return []; const w = r.w, L = tpLen(w) || 1, ux = (w.b.x - w.a.x) / L, uy = (w.b.y - w.a.y) / L, P = (s) => ({ x: w.a.x + ux * s, y: w.a.y + uy * s });
+      return [ret(P(r.o.x - r.o.larg / 2), P(r.o.x + r.o.larg / 2), Math.max(0.04, (w.t || 0) / 2 + 0.03))]; }
+    if (k[0] === "a") { const a = areas[+k.slice(1)]; if (!a) return [];
+      if (a.tipo === "escada") return [tpEscadaGeo(a).contorno];
+      if (a.pts && a.pts.length === 2) return [ret(a.pts[0], a.pts[1], 0.04)];
+      return a.pts && a.pts.length >= 3 ? [a.pts] : []; }
+    if (k[0] === "e") { const ea = estPorPav[pavAtivo], pl = ea && ea.pilares.find((x) => "e" + x.id === k); if (pl) { const c = Math.cos(pl.ang || 0), s = Math.sin(pl.ang || 0), hx = pl.h / 2, hy = pl.b / 2;
+        return [[[-hx, -hy], [hx, -hy], [hx, hy], [-hx, hy]].map(([u, v]) => ({ x: pl.x + u * c - v * s, y: pl.y + u * s + v * c }))]; }
+      const vg = ea && ea.vigas.find((x) => "e" + x.id === k); if (vg) return [ret(vg.a, vg.b, (vg.b_ || 0.15) / 2)]; }
+    return [];
+  };
+  // o que é o elemento, para a dica da pré-seleção
+  const descricaoDaChave = (k) => {
+    if (!k) return "";
+    const fz = (el) => (ehReforma ? ` · ${el.demolir ? "a demolir" : tpFaseEl(el) === "nova" ? "nova" : "existente"}` : "");
+    if (k[0] === "p") { const w = paredes[+k.slice(1)]; return w ? `Parede${tpSoPortao(w) ? " (linha do portão)" : ""} ${Math.round((w.t || 0) * 100)} cm · ${tpFmt(tpLen(w))} m${fz(w)}` : ""; }
+    if (k[0] === "o") { const r = tpAcharAbertura(paredes, k.slice(1)); if (!r) return ""; const te = tpEsq(r.o.tipo), cod = quadro.codigoDe.get(r.o.id); return `${te.rotulo}${cod ? " " + cod : ""} · ${tpFmt(r.o.larg)} × ${tpFmt(r.o.alt)} m${fz(r.o)}`; }
+    if (k[0] === "a") { const a = areas[+k.slice(1)]; if (!a) return "";
+      const nome = { ambiente: a.nome || "Ambiente", laje: "Laje", contrapiso: "Contrapiso", telhado: "Telhado", terreno: "Terreno", separador: "Linha de separação", cota: "Cota", escada: "Escada" }[a.tipo] || a.tipo;
+      const area = a.pts && a.pts.length >= 3 && a.tipo !== "escada" ? ` · ${tpFmt(tpAreaPoli(a.pts))} m²` : "";
+      return `${nome}${a.tipo === "ambiente" ? "" : ""}${area}${a.tipo === "cota" || a.tipo === "separador" ? "" : fz(a)}`; }
+    if (k[0] === "e") return `Estrutura ${k.replace(/^e(BL:|ES:)?/, "").split(":")[0]}`;
+    return "";
+  };
+  // Tudo o que está embaixo do cursor, na ordem de prioridade (estrutura, porta/
+  // janela, parede — a mais perto primeiro —, cota, separador, escada, área — a
+  // menor primeiro). O primeiro é o que o clique pega; Tab passa para o próximo
+  // (como no Revit), e o pré-selecionado aparece destacado.
+  const elementosNoPonto = (d) => {
+    const v = vista.current; if (!v) return [];
+    const p = paraMundoLivre(d), tol = 7 * (window.devicePixelRatio || 1) / v.s, out = [];
+    const ea = estrutura.ativa && estrutura.mostrar !== false ? estPorPav[pavAtivo] : null;
+    if (ea) {
+      // pilar da estrutura (desenhado por cima de tudo) vem primeiro
+      for (const pl of ea.pilares) { const c = Math.cos(pl.ang || 0), sn = Math.sin(pl.ang || 0), dx = p.x - pl.x, dy = p.y - pl.y;
+        if (Math.abs(dx * c + dy * sn) <= pl.h / 2 + tol && Math.abs(-dx * sn + dy * c) <= pl.b / 2 + tol) out.push("e" + pl.id); }
       // com o painel da estrutura aberto, a viga vem antes da parede
-      if (ea && estAberta) { let mv = null, dm = Infinity; for (const vg of ea.vigas) { if (vg.baldrame) continue; const dd = distSeg(p, vg.a, vg.b); if (dd <= vg.b_ / 2 + tol && dd < dm) { dm = dd; mv = vg; } } if (mv) return "e" + mv.id; }
-      if (ea && estDescida && (estPorPav._ids || [])[0] === pavAtivo) {
-        let bloco = null;
+      if (estAberta) { const vs = []; for (const vg of ea.vigas) { if (vg.baldrame) continue; const dd = distSeg(p, vg.a, vg.b); if (dd <= vg.b_ / 2 + tol) vs.push([dd, "e" + vg.id]); } vs.sort((a, b) => a[0] - b[0]).forEach(([, k]) => out.push(k)); }
+      if (estDescida && (estPorPav._ids || [])[0] === pavAtivo) {
+        const blocos = [];
         for (const f of estDescida.fundacao || []) {
           const pl = ea.pilares.find((x) => x.id === f.id), bl = f.bloco || f.sapata; if (!pl || !bl) continue;
           const fa = f.ang != null ? f.ang : (pl.ang || 0), fc = f.centro || pl, c = Math.cos(fa), sn = Math.sin(fa), dx = p.x - fc.x, dy = p.y - fc.y, u = dx * c + dy * sn, w = -dx * sn + dy * c;
-          for (let ie = 0; ie < (f.estacas || []).length; ie++) { const e = f.estacas[ie]; if (Math.hypot(u - e.x, w - e.y) <= f.D / 2 + tol) return "eES:" + f.id + ":" + ie; }
-          if (!bloco && Math.abs(u) <= bl.L / 2 + tol && Math.abs(w) <= bl.B / 2 + tol) bloco = "eBL:" + f.id;
+          for (let ie = 0; ie < (f.estacas || []).length; ie++) { const e = f.estacas[ie]; if (Math.hypot(u - e.x, w - e.y) <= f.D / 2 + tol) out.push("eES:" + f.id + ":" + ie); }
+          if (Math.abs(u) <= bl.L / 2 + tol && Math.abs(w) <= bl.B / 2 + tol) blocos.push("eBL:" + f.id);
         }
-        if (bloco) return bloco;
-      } }
-    let melhor = null, menor = Infinity;
-    // porta/janela primeiro (está dentro da parede); a porta de giro pega
-    // também o quarto de círculo da folha
+        out.push(...blocos);
+      }
+    }
+    // porta/janela (está dentro da parede); a porta de giro pega também o quarto de círculo da folha
     for (const w of paredes) {
       const L = tpLen(w); if (!L || !(w.ab || []).length) continue;
       const ux = (w.b.x - w.a.x) / L, uy = (w.b.y - w.a.y) / L, pr = (p.x - w.a.x) * ux + (p.y - w.a.y) * uy, pn = -(p.x - w.a.x) * uy + (p.y - w.a.y) * ux;
       for (const o of tpAbsVisiveis(w)) {
         if (Math.abs(pr - o.x) > o.larg / 2) continue;
         const prof = tpGiro(o.tipo) ? (o.tipo === "porta_giro2" ? o.larg / 2 : o.larg) : 0, s = pn * (o.lado || 1);
-        if (Math.abs(pn) <= Math.max(w.t / 2, tol) || (prof && s >= 0 && s <= w.t / 2 + prof)) return "o" + o.id;
+        if (Math.abs(pn) <= Math.max(w.t / 2, tol) || (prof && s >= 0 && s <= w.t / 2 + prof)) out.push("o" + o.id);
       }
     }
-    paredes.forEach((w, i) => { const dd = distSeg(p, w.a, w.b); if (dd <= Math.max(w.t / 2, tol) && dd < menor) { menor = dd; melhor = "p" + i; } });
-    if (melhor) return melhor;
-    const kc = cotaNoPonto(d); if (kc) return kc;
-    areas.forEach((a, i) => { if (a.tipo === "separador" && a.pts && a.pts.length === 2) { const dd = distSeg(p, a.pts[0], a.pts[1]); if (dd <= tol && dd < menor) { menor = dd; melhor = "a" + i; } } });
-    if (melhor) return melhor;
+    const ws = []; paredes.forEach((w, i) => { const dd = distSeg(p, w.a, w.b); if (dd <= Math.max(w.t / 2, tol)) ws.push([dd, "p" + i]); });
+    ws.sort((a, b) => a[0] - b[0]).forEach(([, k]) => out.push(k));
+    const kc = cotaNoPonto(d); if (kc) out.push(kc);
+    const sp = []; areas.forEach((a, i) => { if (a.tipo === "separador" && a.pts && a.pts.length === 2) { const dd = distSeg(p, a.pts[0], a.pts[1]); if (dd <= tol) sp.push([dd, "a" + i]); } });
+    sp.sort((a, b) => a[0] - b[0]).forEach(([, k]) => out.push(k));
     // escada (está por cima do piso e do ambiente)
-    { const ie = areas.findIndex((a) => a.tipo === "escada" && tpDentroPoli(p, tpEscadaGeo(a).contorno)); if (ie >= 0) return "a" + ie; }
-    // área: a menor que contém o ponto (laje e contrapiso iguais: a laje, que está por cima)
-    let menorArea = Infinity;
-    areas.forEach((a, i) => { if (a.pts && a.pts.length >= 3 && tpDentroPoli(p, a.pts)) { const ar = tpAreaPoli(a.pts) - (a.tipo === "laje" ? 1e-6 : 0); if (ar < menorArea) { menorArea = ar; melhor = "a" + i; } } });
-    return melhor;
+    areas.forEach((a, i) => { if (a.tipo === "escada" && tpDentroPoli(p, tpEscadaGeo(a).contorno)) out.push("a" + i); });
+    // áreas que contêm o ponto: a menor primeiro (laje e contrapiso iguais: a laje, que está por cima)
+    const ar = []; areas.forEach((a, i) => { if (a.tipo !== "escada" && a.pts && a.pts.length >= 3 && tpDentroPoli(p, a.pts)) ar.push([tpAreaPoli(a.pts) - (a.tipo === "laje" ? 1e-6 : 0), "a" + i]); });
+    ar.sort((a, b) => a[0] - b[0]).forEach(([, k]) => out.push(k));
+    return [...new Set(out)];
+  };
+  const elementoNoPonto = (d) => {
+    const l = elementosNoPonto(d); if (!l.length) return null;
+    const ps = preSelRef.current;
+    return ps && ps.lista.join("|") === l.join("|") ? l[ps.idx] || l[0] : l[0];
   };
   const segCruzaRet = (a, b, r) => {
     const dentro = (p) => p.x >= r.x0 && p.x <= r.x1 && p.y >= r.y0 && p.y <= r.y1;
@@ -8736,7 +8791,21 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
             <canvas ref={planRef} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", touchAction: "none", cursor: ferramenta === "mover" ? "grab" : ferramenta === "selecionar" ? "default" : "crosshair" }}
               onContextMenu={(e) => e.preventDefault()} onDoubleClick={(e) => { if (poli.length >= 3) finalizarPoli(); else if (ferramenta === "selecionar" && !inicio && !elementoNoPonto(devPx(e))) ajustar(); }}
               onPointerCancel={planUpT}
-              onPointerDown={planDownT} onPointerMove={(e) => { if (planMoveT(e)) return; planMove(e); if (!gesto.current && ferramenta === "selecionar") { const dd = devPx(e), eq = iconeEq.current; e.currentTarget.style.cursor = (eq && Math.abs(dd.x - eq.x) <= eq.r && Math.abs(dd.y - eq.y) <= eq.r) || cotasClic.current.some((q) => Math.abs(dd.x - q.x) <= q.r && Math.abs(dd.y - q.y) <= q.r * 0.6) ? "pointer" : (alcasEsq.current.some((q) => Math.abs(dd.x - q.x) <= 9 * (window.devicePixelRatio || 1) && Math.abs(dd.y - q.y) <= 9 * (window.devicePixelRatio || 1)) || alcaNoPonto(dd) || rotulosClic.current.some((q) => dd.x >= q.x0 && dd.x <= q.x1 && dd.y >= q.y0 && dd.y <= q.y1)) ? "move" : "default"; } }} onPointerUp={planUpT} onPointerLeave={() => { if (!inicio && !poli.length && !gesto.current) setHover(null); else if (!gesto.current && hover && hover.guias) setHover({ x: hover.x, y: hover.y }); if (!gesto.current) setPreviaEsq(null); }} />
+              onPointerDown={planDownT} onPointerMove={(e) => { if (planMoveT(e)) return; planMove(e);
+                // pré-seleção (mouse): o que o clique vai pegar; a dica acompanha o cursor
+                if (!gesto.current && ferramenta === "selecionar" && e.pointerType === "mouse") {
+                  const l = elementosNoPonto(devPx(e));
+                  setPreSel((ps) => (!l.length ? null : ps && ps.lista.join("|") === l.join("|") ? ps : { lista: l, idx: 0 }));
+                  { const r = e.currentTarget.getBoundingClientRect(); preXY.current = { x: e.clientX - r.left + 14, y: e.clientY - r.top + 18 }; }
+                  const el = dicaPreRef.current; if (el) { el.style.left = preXY.current.x + "px"; el.style.top = preXY.current.y + "px"; }
+                } else if (preSelRef.current && gesto.current) setPreSel(null);
+                if (!gesto.current && ferramenta === "selecionar") { const dd = devPx(e), eq = iconeEq.current; e.currentTarget.style.cursor = (eq && Math.abs(dd.x - eq.x) <= eq.r && Math.abs(dd.y - eq.y) <= eq.r) || cotasClic.current.some((q) => Math.abs(dd.x - q.x) <= q.r && Math.abs(dd.y - q.y) <= q.r * 0.6) ? "pointer" : (alcasEsq.current.some((q) => Math.abs(dd.x - q.x) <= 9 * (window.devicePixelRatio || 1) && Math.abs(dd.y - q.y) <= 9 * (window.devicePixelRatio || 1)) || alcaNoPonto(dd) || rotulosClic.current.some((q) => dd.x >= q.x0 && dd.x <= q.x1 && dd.y >= q.y0 && dd.y <= q.y1)) ? "move" : "default"; } }} onPointerUp={planUpT} onPointerLeave={() => { setPreSel(null); if (!inicio && !poli.length && !gesto.current) setHover(null); else if (!gesto.current && hover && hover.guias) setHover({ x: hover.x, y: hover.y }); if (!gesto.current) setPreviaEsq(null); }} />
+            {preSel && ferramenta === "selecionar" && !gesto.current && (
+              <div ref={dicaPreRef} data-tp-presel="1" style={{ position: "absolute", left: preXY.current.x, top: preXY.current.y, zIndex: 3, pointerEvents: "none", background: "rgba(17,24,39,0.92)", color: "#fff", fontSize: 12, lineHeight: 1.35, borderRadius: 6, padding: "4px 8px", whiteSpace: "nowrap", boxShadow: "0 2px 6px rgba(0,0,0,0.18)" }}>
+                {descricaoDaChave(preSel.lista[preSel.idx])}
+                {preSel.lista.length > 1 && <span style={{ opacity: 0.75 }}> · Tab: próximo ({preSel.idx + 1} de {preSel.lista.length})</span>}
+              </div>
+            )}
             {editNome && (
               <input ref={(el) => { if (el && document.activeElement !== el) { el.focus({ preventScroll: true }); el.select(); } }} aria-label="Nome do ambiente" value={editNome.txt}
                 onChange={(e) => setEditNome({ ...editNome, txt: e.target.value })}
