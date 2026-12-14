@@ -115270,8 +115270,8 @@ const TP_MODOS_TRACO = [
 // parte (tpSepararFase) e volta ao trocar de fase e ao gravar (tpJuntarFase).
 const TP_FASES_REFORMA = [
   { id: "existente", rotulo: "Existente", dica: "O que já está construído hoje" },
-  { id: "demolicao", rotulo: "Demolição", dica: "O que sai: selecione e marque \"A demolir\"" },
-  { id: "construcao", rotulo: "Construção", dica: "O que se faz novo (o existente que fica aparece claro)" },
+  { id: "demolicao", rotulo: "Demolição", dica: "Só o que sai (marque \"A demolir\" na fase Existente)" },
+  { id: "construcao", rotulo: "Construção", dica: "Só o que se faz novo" },
   { id: "final", rotulo: "Final", dica: "Como fica depois da obra" },
 ];
 const TP_ETAPAS_PROJETO = [
@@ -115281,11 +115281,19 @@ const TP_ETAPAS_PROJETO = [
 ];
 const TP_SEM_OCULTOS = { paredes: [], areas: [], aberturas: [] };
 function tpFaseEl(x) { return x && x.fase === "nova" ? "nova" : "existente"; }
+// cada fase mostra só os elementos dela: Existente = o que existe hoje;
+// Demolição = só o que sai; Construção = só o novo; Final = o que fica + o novo
 function tpVisivelNaFase(x, vista) {
   if (!vista) return true;
-  if (vista === "existente" || vista === "demolicao") return tpFaseEl(x) === "existente";
+  if (vista === "existente") return tpFaseEl(x) === "existente";
+  if (vista === "demolicao") return tpFaseEl(x) === "existente" && !!x.demolir;
+  if (vista === "construcao") return tpFaseEl(x) === "nova";
   return !(tpFaseEl(x) === "existente" && x.demolir);
 }
+// parede que não é da fase mas leva uma porta/janela da fase (porta nova aberta
+// numa parede que fica, janela que sai de uma parede que fica): aparece clara,
+// só para a esquadria ter onde estar
+function tpSoSuporteNaFase(w, vista) { return (vista === "demolicao" || vista === "construcao") && !!w && !tpVisivelNaFase(w, vista); }
 // fase de quem nasce desenhado nesta vista
 function tpFaseDaVista(vista) { return vista === "construcao" || vista === "final" ? "nova" : "existente"; }
 function tpTemOcultos(oc) { return !!oc && (oc.paredes.length + oc.areas.length + oc.aberturas.length) > 0; }
@@ -115294,8 +115302,10 @@ function tpSepararFase(d, vista) {
   if (!vista) return { paredes: ps, areas: ars, ocultos: TP_SEM_OCULTOS };
   const oc = { paredes: [], areas: [], aberturas: [] }, paredes = [];
   for (const w of ps) {
-    if (!tpVisivelNaFase(w, vista)) { oc.paredes.push(w); continue; }
-    const ab = w.ab || [], fica = ab.filter((o) => tpVisivelNaFase(o, vista));
+    const ab = w.ab || [];
+    // parede que sai leva junto as portas e janelas dela
+    const fica = ab.filter((o) => tpVisivelNaFase(o, vista) || (vista === "demolicao" && w.demolir && tpFaseEl(o) === "existente"));
+    if (!tpVisivelNaFase(w, vista) && !(tpSoSuporteNaFase(w, vista) && fica.length)) { oc.paredes.push(w); continue; }
     if (fica.length === ab.length) { paredes.push(w); continue; }
     const L = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y) || 1;
     // a porta/janela escondida guarda o ponto dela (volta para a parede que estiver ali)
@@ -117161,7 +117171,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     const penaDe = (w) => { const ts = (w.t || 0) * v.s; return Math.min(Math.max(1.1 * dpr, 0.2 * ts), Math.max(0.3 * ts, 0.9 * dpr)); };
     const pena = 2 * dpr;
     // fases da reforma: na Demolição o que sai fica vermelho; na Construção o existente fica claro
-    const nucleoFase = (i) => { const w = paredes[i]; if (!vistaEf || !w) return TP_NUCLEO; if (vistaEf === "demolicao" && w.demolir) return "#f87171"; if (vistaEf === "construcao" && tpFaseEl(w) === "existente") return "#d4d7dc"; return TP_NUCLEO; };
+    const nucleoFase = (i) => { const w = paredes[i]; if (!vistaEf || !w) return TP_NUCLEO; if (vistaEf === "demolicao" && w.demolir) return "#f87171"; if (tpSoSuporteNaFase(w, vistaEf)) return "#d4d7dc"; return TP_NUCLEO; };
     // geometria só do desenho: pontas encostadas pela face vão até o eixo da
     // outra parede (canto e T fecham certinho, com meia-esquadria e arredondado)
     const pD = tpParedesDesenho(paredes);
@@ -118179,7 +118189,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       const w0 = pD3[c.membros[0]], marc = c.membros.some((i) => marcadas.has("p" + i));
       const pts = c.banda(c.t / 2, 0).map((q) => new THREE.Vector2(q.x - cx, -(q.y - cz)));
       const g = new THREE.ExtrudeGeometry(new THREE.Shape(pts), { depth: w0.h || 2.8, bevelEnabled: false, curveSegments: 1 });
-      const mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: marc ? 0x8dbbff : cor3dFase(paredes[c.membros[0]]) }));
+      const mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: marc ? 0x8dbbff : cor3dFase(paredes[c.membros[0]]), ...(!marc && tpSoSuporteNaFase(paredes[c.membros[0]], vistaEf) ? { transparent: true, opacity: 0.35, depthWrite: false } : {}) }));
       mesh.rotation.x = -Math.PI / 2; mesh.userData.chave = "p" + c.membros[0]; G.add(mesh);
       const e = new THREE.LineSegments(new THREE.EdgesGeometry(g, 25), new THREE.LineBasicMaterial({ color: marc ? 0x0474f4 : 0x4b5563 }));
       e.rotation.copy(mesh.rotation); G.add(e);
@@ -118224,7 +118234,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         for (let k = 0; k < pos.count; k++) { const x = pos.getX(k), z = pos.getZ(k); for (const pn of pontas) if (Math.abs(x - pn.x0) < 1e-5) pos.setX(k, pn.sx(z)); }
         pos.needsUpdate = true; g.computeVertexNormals();
       }
-      const mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: marc ? 0x8dbbff : cor3dFase(paredes[i]) }));
+      const mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: marc ? 0x8dbbff : cor3dFase(paredes[i]), ...(!marc && tpSoSuporteNaFase(paredes[i], vistaEf) ? { transparent: true, opacity: 0.35, depthWrite: false } : {}) }));
       mesh.position.set(w.a.x - cx, 0, w.a.y - cz); mesh.rotation.y = rot;
       mesh.userData.chave = "p" + i; G.add(mesh);
       const suaves = pontas.filter((pn) => pn.suave);
@@ -118719,7 +118729,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   }, []);
 
   // desenha antes da tela pintar (no mesmo quadro da mudança), não depois
-  tpUseLayoutEffect(() => { desenharPlanta(); }, [mostrarGrade, paredes, areas, inicio, poli, hover, espM, sel, caixa, ferramenta, ancora, modoTraco, previaEsq, editNome, escala, pavAtivo, dadosPav, cortes, estPorPav, estrutura, focoEst, preSel]);
+  tpUseLayoutEffect(() => { desenharPlanta(); }, [mostrarGrade, paredes, areas, inicio, poli, hover, espM, sel, caixa, ferramenta, ancora, modoTraco, previaEsq, editNome, escala, pavAtivo, dadosPav, cortes, estPorPav, estrutura, focoEst, preSel, vistaEf]);
   // o círculo do aviso some sozinho
   useEffect(() => { if (!focoEst) return; const t = setTimeout(() => setFocoEst(null), 4000); return () => clearTimeout(t); }, [focoEst]);
   useEffect(() => { const t = setTimeout(() => atual.current.desenharPlanta(), 230); return () => clearTimeout(t); }, [painelOculto]); // escala gráfica acompanha o painel
@@ -118851,7 +118861,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       return;
     }
     clearTimeout(tempo3d.current); tempo3d.current = null; desenhar3d();
-  }, [paredes, areas, sel, selOutros, pavAtivo, dadosPav, pavimentos, vis3d, modo, estPorPav, estrutura, modoQtd, qtdOcultas]);
+  }, [paredes, areas, sel, selOutros, pavAtivo, dadosPav, pavimentos, vis3d, modo, estPorPav, estrutura, modoQtd, qtdOcultas, vistaEf]);
 
   useEffect(() => {
     const k = (e) => {
@@ -120948,7 +120958,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       })}
     </div>
   );
-  const notaFase = { demolicao: "Selecione o que sai e marque \"A demolir\" nas propriedades: fica vermelho.", construcao: "O existente que fica aparece claro; o que você desenhar aqui é novo.", existente: "Desenhe o que existe hoje. Paredes e portas desenhadas aqui são do existente.", final: "Como fica depois da obra: o que fica e o novo." };
+  const notaFase = { demolicao: "Só o que sai, em vermelho. Para marcar mais, vá na fase Existente, selecione e marque \"A demolir\".", construcao: "Só o que se faz novo; o que você desenhar aqui é novo. Parede que fica e recebe porta ou janela nova aparece clara.", existente: "Desenhe o que existe hoje. Paredes e portas desenhadas aqui são do existente.", final: "Como fica depois da obra: o que fica e o novo." };
   const listaFases = fasesAberto && (
     <div data-tp-fases="1" style={{ marginTop: 2 }}>
       <div style={{ ...secao, margin: "2px 0 4px" }}>Fases da reforma</div>

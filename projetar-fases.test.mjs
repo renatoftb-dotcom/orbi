@@ -9,7 +9,7 @@ const raiz = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(raiz, "src", "modules", "teste-projeto.jsx"), "utf8");
 const i = src.indexOf("// ---------- fases (reforma e etapas do projeto)"), j = src.indexOf("// Editor em tela cheia.", i);
 if (i < 0 || j < 0) throw new Error("Marcadores das fases não encontrados em teste-projeto.jsx");
-const F = new Function(src.slice(i, j) + "\nreturn { tpSepararFase, tpJuntarFase, tpMarcarFase, tpVisivelNaFase, tpFaseDaVista, tpQuantidadesDasFases, TP_FASES_REFORMA, TP_ETAPAS_PROJETO };")();
+const F = new Function(src.slice(i, j) + "\nreturn { tpSepararFase, tpSoSuporteNaFase, tpJuntarFase, tpMarcarFase, tpVisivelNaFase, tpFaseDaVista, tpQuantidadesDasFases, TP_FASES_REFORMA, TP_ETAPAS_PROJETO };")();
 
 const testes = [];
 let falhas = 0;
@@ -35,17 +35,35 @@ teste("Menu: 4 fases da reforma e 3 etapas do projeto, na ordem do desenho", () 
   assert.deepStrictEqual(F.TP_ETAPAS_PROJETO.map((f) => f.rotulo), ["Estudo preliminar", "Projeto legal", "Executivo"]);
 });
 
-teste("Existente e Demolição mostram só o existente (inclusive o que será demolido)", () => {
-  for (const v of ["existente", "demolicao"]) {
-    const s = F.tpSepararFase(casa(), v);
-    assert.strictEqual(s.paredes.length, 3, v);
-    assert.ok(s.paredes.some((w) => w.demolir));
-    assert.deepStrictEqual(s.paredes[2].ab.map((o) => o.id), ["p1"]); // a janela nova some
-    assert.deepStrictEqual(s.areas.map((a) => a.id || a.tipo), ["am1"]); // cota do ambiente novo vai junto com ele
-  }
+teste("Existente mostra só o existente (inclusive o que será demolido)", () => {
+  const s = F.tpSepararFase(casa(), "existente");
+  assert.strictEqual(s.paredes.length, 3);
+  assert.ok(s.paredes.some((w) => w.demolir));
+  assert.deepStrictEqual(s.paredes[2].ab.map((o) => o.id), ["p1"]); // a janela nova some
+  assert.deepStrictEqual(s.areas.map((a) => a.id || a.tipo), ["am1"]); // cota do ambiente novo vai junto com ele
 });
 
-teste("Construção e Final mostram o que fica de pé: sem o demolido, com o novo", () => {
+teste("Demolição mostra só o que sai; a parede que sai leva as portas dela", () => {
+  const d = casa(); d.paredes[2].ab[0].demolir = true; // porta existente que sai de uma parede que fica
+  const s = F.tpSepararFase(d, "demolicao");
+  assert.strictEqual(s.paredes.length, 2);
+  assert.ok(s.paredes[0].demolir);
+  const sup = s.paredes[1]; assert.ok(!sup.demolir && F.tpSoSuporteNaFase(sup, "demolicao")); // só suporte da porta
+  assert.deepStrictEqual(sup.ab.map((o) => o.id), ["p1"]);
+  assert.strictEqual(s.areas.length, 0);
+});
+
+teste("Construção mostra só o novo; parede que fica com janela nova aparece só como suporte", () => {
+  const s = F.tpSepararFase(casa(), "construcao");
+  assert.strictEqual(s.paredes.length, 2);
+  const sup = s.paredes.find((w) => w.fase === "existente");
+  assert.ok(F.tpSoSuporteNaFase(sup, "construcao"));
+  assert.deepStrictEqual(sup.ab.map((o) => o.id), ["j1"]);
+  assert.ok(!F.tpSoSuporteNaFase(s.paredes.find((w) => w.fase === "nova"), "construcao"));
+  assert.deepStrictEqual(s.areas.map((a) => a.id || a.tipo), ["am2", "cota", "contrapiso"]);
+});
+
+teste("Final mostra o que fica de pé: sem o demolido, com o novo", () => {
   const s = F.tpSepararFase(casa(), "final");
   assert.strictEqual(s.paredes.length, 3);
   assert.ok(!s.paredes.some((w) => w.demolir));
