@@ -1115,7 +1115,7 @@ function tpComEstrutura(conv, eo, mad) {
     ["Estrutura — baldrames", `${tpFmt(eo.baldrames.concreto)} m³ · ${tpFmt(m(eo.baldrames.ferro), 0)} m de barra`],
     ...(eo.fundacao.tipo ? [["Estrutura — fundação", `${eo.fundacao.tipo === "sapata" ? "sapatas" : `${eo.fundacao.qtdEstacas} estacas Ø${Math.round(eo.fundacao.diametro * 100)} × ${tpFmt(eo.fundacao.profEstacas, 1)} m e blocos`} · ${tpFmt(eo.fundacao.concreto.estacas + eo.fundacao.concreto.sapatas)} m³ · ${tpFmt(m(eo.fundacao.ferro.estacas) + m(eo.fundacao.ferro.sapatas) + m(eo.fundacao.ferro.arranques), 0)} m de barra${eo.fundacao.estimado ? " (estimativa sem sondagem)" : ""}`]] : []),
     ...(eo.foraCatalogo.length ? [["Barras fora da lista do orçamento", eo.foraCatalogo.map((d) => `Ø${String(d).replace(".", ",")}`).join(", ") + " (lance na obra)"]] : []),
-    ...(mad ? [["Estrutura do telhado", Object.entries(mad.itens).map(([k, v]) => /metálica/.test(k) ? `${k.replace("Telhado - Estrutura metálica - Perfil ", "Perfil ")} ${tpFmt(v, 0)} kg` : `${k.replace("Telhado - Estrutura - Eucalipto S/ Tratar - ", "")} ${tpFmt(v, 0)} m`).join(" · ")]] : []),
+    ...(mad ? [["Estrutura do telhado", Object.entries(mad.itens).map(([k, v]) => `${k.replace(/^Telhado - (Estrutura( metálica)? - (Eucalipto (S\/ Tratar|Tratado) - |Perfil )?|Ancoragem - )/, "")} ${tpFmt(v, 0)} ${((mad.unidades || {})[k] || "m").replace("m2", "m²")}`).join(" · ")]] : []),
   ];
   if (mad) projeto.madeiramentoDesenho = mad;
   return { ...conv, projeto, linhas };
@@ -1913,6 +1913,23 @@ function tpIntervalosLinha(pts, a, u, n) {
 }
 // Apoio do telhado num pavimento qualquer (mesma regra do 3D): topo da laje
 // ou das paredes que ficam embaixo dele, ou o nível digitado
+// telhados que se tocam (L com rincão, telhado de 4 águas que o IFC trouxe em
+// pedaços): mesma telha, mesma estrutura e mesmo apoio → uma geometria só
+function tpEncostam(A, B) {
+  for (let i = 0; i < A.length; i++) { const a = A[i], b = A[(i + 1) % A.length], L = Math.hypot(b.x - a.x, b.y - a.y); if (L < 0.3) continue;
+    for (let j = 0; j < B.length; j++) { const c = B[j], d = B[(j + 1) % B.length], ux = (b.x - a.x) / L, uy = (b.y - a.y) / L;
+      if (Math.abs((c.x - a.x) * -uy + (c.y - a.y) * ux) > 0.05 || Math.abs((d.x - a.x) * -uy + (d.y - a.y) * ux) > 0.05) continue;
+      const s0 = (c.x - a.x) * ux + (c.y - a.y) * uy, s1 = (d.x - a.x) * ux + (d.y - a.y) * uy;
+      if (Math.min(L, Math.max(s0, s1)) - Math.max(0, Math.min(s0, s1)) > 0.3) return true; } }
+  return false;
+}
+function tpJuntarGeosTelhado(gs) {
+  if (gs.length === 1) return gs[0];
+  const lados = [], facetas = [];
+  for (const g of gs) { const off = lados.length; lados.push(...g.lados); facetas.push(...g.facetas.map((f) => ({ ...f, k: f.k >= 0 ? f.k + off : f.k }))); }
+  const z = (p) => { const g = gs.find((x) => tpDentroPoli(p, x.contorno)) || gs.reduce((m, x) => { const c = tpCentro(x.contorno), d = Math.hypot(c.x - p.x, c.y - p.y); return !m || d < m.d ? { g: x, d } : m; }, null).g; return g.z(p); };
+  return { lados, facetas, partes: gs, contornos: gs.map((g) => g.contorno), z, convexo: true, cota: gs[0].cota, cumeeira: Math.max(...gs.map((g) => g.cumeeira)), areaProjecao: gs.reduce((s, g) => s + g.areaProjecao, 0) };
+}
 function tpApoioTelhado(a, paredes, areas, padrao) {
   if (a.cotaManual) return a.cota || 0;
   const pts = a.pts || []; let topo = 0, achou = false;
@@ -2722,6 +2739,12 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   const excluirSelecao = () => {
     if (!sel.length && Object.keys(selOutros).length) { const n = excluirOutros(); if (n) { registrar(); setDadosPav(n); } setSelOutros({}); return; }
     if (!sel.length) return;
+    if (sel.every((k) => k[0] === "e") && sel.some((k) => k.startsWith("eM:"))) {
+      const pcs = sel.map(pecaTelhadoDaChave).filter((x) => x && x.pc && (x.pc.tipo === "pontalete" || x.pc.tipo === "tesoura"));
+      if (!pcs.length) { avisar("Terças, cumeeira e espigões saem do telhado: apague um apoio (pontalete ou tesoura) ou mude o telhado."); return; }
+      editarTelhado((eds) => [...eds, ...pcs.map(({ pc }) => (pc.tipo === "pontalete" ? { tipo: "apagar", x: pc.a.x, y: pc.a.y } : { tipo: "apagar", x: (pc.a.x + pc.b.x) / 2, y: (pc.a.y + pc.b.y) / 2 }))]);
+      setSel([]); avisar(`${pcs.length > 1 ? `${pcs.length} apoios apagados` : `${ROT_PECA_TELHADO[pcs[0].pc.tipo]} apagado`} (alteração à mão; as terças são verificadas de novo — "Voltar ao automático" desfaz).`); return;
+    }
     if (sel.every((k) => k[0] === "e")) {
       const ids = sel.map((k) => k.slice(1)).filter((id) => !id.startsWith("BL:") && !id.startsWith("ES:"));
       if (!ids.length) { avisar("A fundação sai do pilar: apague ou mude o pilar."); return; }
@@ -2940,25 +2963,41 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   // por pavimento: "idPav:índice da área" → peças, verificação e apoios
   const estMadeira = useMemo(() => {
     if (!estrutura.ativa) return {};
-    const r = {}, classe = ((estrutura.params || {}).madeira || {}).classe || "C30";
+    const r = {}, Pm = (estrutura.params || {}).madeira || {}, classe = Pm.classe || "C30", Vp = { ...ES_PADRAO.vento, ...((estrutura.params || {}).vento || {}) };
     for (const p of pavsOrd) {
       const d = dadosEst(p.id), lajes = (d.areas || []).filter((a) => a.tipo === "laje" && a.pts && a.pts.length >= 3).map((a) => a.pts);
       const ws = (d.paredes || []).filter((w) => !esEhMureta(w)), dTodo = p.id === pavAtivo ? tpJuntarFase({ paredes, areas }, ocultos) : dadosDe(p.id); // o desenho inteiro (o apoio do telhado é o mesmo da arquitetura)
+      // cobertura de vidro tem estrutura própria do fornecedor (já no preço dela): não lança
+      const tels = [];
       (d.areas || []).forEach((a, i) => {
-        if (a.tipo !== "telhado" || !a.pts || a.pts.length < 3) return;
-        // no nível em que o telhado é desenhado (apoio automático: topo da laje ou das paredes embaixo dele)
+        if (a.tipo !== "telhado" || !a.pts || a.pts.length < 3 || tpTelha(a.telha).vidro) return;
         let geo; try { geo = tpTelhadoGeo({ ...a, cota: tpApoioTelhado(a, dTodo.paredes || [], dTodo.areas || [], altM) }); } catch (err) { return; }
-        if (!geo || !geo.convexo) return;
-        const ls = (a.lados || []).filter((l) => l && l.inclina !== false && l.pct != null), pct = ls.length ? ls.reduce((t, l) => t + (+l.pct || 0), 0) / ls.length : tpTelha(a.telha).pct;
-        const ct = esCargaTelhado(a, pct), TT = ES_CARGAS.telhas, gTelha = ct.telhaG != null ? ct.telhaG : (TT.estimadas[a.telha] != null ? TT.estimadas[a.telha] : TT.estimadas.outra);
-        try { const m = esMadeiramento(geo, { telha: a.telha, gTelha, q: ct.q, classe, material: a.estrutura === "aco" ? "aco" : "madeira", lajes, paredes: ws, vento: { ...ES_PADRAO.vento, ...((estrutura.params || {}).vento || {}) } }); if (m.pecas.length) r[p.id + ":" + i] = { pav: p.id, area: i, ...m }; } catch (err) { /* geometria que o lançamento não entende: fica a carga por área */ }
+        if (geo && geo.convexo) tels.push({ a, i, geo });
       });
+      // juntar os que se tocam
+      const grupo = tels.map((_, k) => k), raiz = (k) => (grupo[k] === k ? k : (grupo[k] = raiz(grupo[k])));
+      for (let x = 0; x < tels.length; x++) for (let y = x + 1; y < tels.length; y++) {
+        const A = tels[x], B = tels[y];
+        if (A.a.telha !== B.a.telha || (A.a.estrutura || "madeira") !== (B.a.estrutura || "madeira") || Math.abs(A.geo.cota - B.geo.cota) > 0.05 || !tpEncostam(A.a.pts, B.a.pts)) continue;
+        grupo[raiz(y)] = raiz(x);
+      }
+      const grupos = {}; tels.forEach((tl, k) => { (grupos[raiz(k)] = grupos[raiz(k)] || []).push(tl); });
+      for (const gs of Object.values(grupos)) {
+        const a = gs[0].a, geo = tpJuntarGeosTelhado(gs.map((x) => x.geo));
+        const ls = gs.flatMap((x) => (x.a.lados || []).filter((l) => l && l.inclina !== false && l.pct != null)), pct = ls.length ? ls.reduce((s, l) => s + (+l.pct || 0), 0) / ls.length : tpTelha(a.telha).pct;
+        const ct = esCargaTelhado(a, pct), TT = ES_CARGAS.telhas, gTelha = ct.telhaG != null ? ct.telhaG : (TT.estimadas[a.telha] != null ? TT.estimadas[a.telha] : TT.estimadas.outra);
+        try {
+          const m = esMadeiramento(geo, { telha: a.telha, gTelha, q: ct.q, classe, tratada: Pm.tratada !== false, material: a.estrutura === "aco" ? "aco" : "madeira", lajes, paredes: ws,
+            vento: { ...Vp, h: geo.cota, nivel: p.nivel || 0, cpi: Pm.cpi != null ? +Pm.cpi : 0 }, edicoes: ((estrutura.edicoesTelhado || {})[p.id] || []) });
+          if (m.pecas.length) r[p.id + ":" + gs[0].i] = { pav: p.id, area: gs[0].i, juntos: gs.map((x) => x.i), ...m };
+        } catch (err) { /* geometria que o lançamento não entende: fica a carga por área */ }
+      }
     }
     return r;
-  }, [estrutura.ativa, estrutura.params, paredes, areas, dadosPav, pavimentos, pavAtivo, ehReforma, ocultos, altM]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [estrutura.ativa, estrutura.params, estrutura.edicoesTelhado, paredes, areas, dadosPav, pavimentos, pavAtivo, ehReforma, ocultos, altM]); // eslint-disable-line react-hooks/exhaustive-deps
   const estLista = useMemo(() => {
     if (!estrutura.ativa) return null;
-    return pavsOrd.map((p, k) => { const d = dadosEst(p.id), acima = pavsOrd[k + 1]; return { paredes: d.paredes || [], areas: (d.areas || []).map((a, i) => (estMadeira[p.id + ":" + i] ? { ...a, _apoiosTelhado: estMadeira[p.id + ":" + i].apoios } : a)), nivel: p.nivel || 0, nome: p.nome, usoPadrao: acima && (dadosEst(acima.id).paredes || []).length ? "residencial" : "forro", escadas: tpEscadasEstrutura(d.areas || []), edicoes: (estrutura.edicoes || {})[p.id] || [] }; });
+    return pavsOrd.map((p, k) => { const d = dadosEst(p.id), acima = pavsOrd[k + 1]; return { paredes: d.paredes || [], areas: (d.areas || []).map((a, i) => { const m = estMadeira[p.id + ":" + i]; if (m) return { ...a, _apoiosTelhado: m.apoios }; const dono = Object.values(estMadeira).find((x) => x.pav === p.id && (x.juntos || []).includes(i)); return dono ? { ...a, _cobertoPor: dono.area } : a; }), nivel: p.nivel || 0, nome: p.nome, usoPadrao: acima && (dadosEst(acima.id).paredes || []).length ? "residencial" : "forro", escadas: tpEscadasEstrutura(d.areas || []), edicoes: (estrutura.edicoes || {})[p.id] || [] }; });
   }, [estrutura.ativa, estrutura.edicoes, paredes, areas, dadosPav, pavimentos, pavAtivo, ehReforma, ocultos, estMadeira]); // eslint-disable-line react-hooks/exhaustive-deps
   // lançamento na hora (planta); cargas e dimensionamento logo depois de parar de
   // mexer (são mais pesados) — enquanto isso a planta mostra o lançamento
@@ -3061,9 +3100,9 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   const estOrc = useMemo(() => { const c = estPorPav._calc; if (!c) return null; try { return esParaOrcamento(c.lista, c); } catch (err) { return null; } }, [estPorPav]);
   // madeiramento lançado → orçamento (metros de cada peça do cadastro; o orçamento soma a perda)
   const madOrc = useMemo(() => {
-    const it = {}; for (const m of Object.values(estMadeira)) for (const [k, v] of Object.entries(m.resumo)) it[k] = (it[k] || 0) + v;
+    const it = {}, un = {}; for (const m of Object.values(estMadeira)) for (const [k, v] of Object.entries(m.resumo)) { it[k] = (it[k] || 0) + v; un[k] = (m.unidades || {})[k] || "m"; }
     const itens = Object.fromEntries(Object.entries(it).filter(([, v]) => v > 0.05).map(([k, v]) => [k, Math.round(v * 100) / 100]));
-    return Object.keys(itens).length ? { itens, pontaletes: Object.values(estMadeira).reduce((s, m) => s + m.pecas.filter((p) => p.tipo === "pontalete").length, 0) } : null;
+    return Object.keys(itens).length ? { itens, unidades: Object.fromEntries(Object.keys(itens).map((k) => [k, un[k]])), pontaletes: Object.values(estMadeira).reduce((s, m) => s + m.pecas.filter((p) => p.tipo === "pontalete").length, 0) } : null;
   }, [estMadeira]);
   // resumo de aço (barras de 12 m por bitola) e concreto por elemento — Tabelas
   const estResumo = useMemo(() => { const c = estPorPav._calc; if (!c) return null; try { return esResumoMateriais(c.lista, c); } catch (err) { return null; } }, [estPorPav]);
@@ -4612,7 +4651,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       for (const m of Object.values(estMadeira)) {
         if (m.pav !== pavAtivo) continue;
         for (const pc of m.pecas) {
-          if (pc.tipo === "ripa" || pc.tipo === "maoFrancesa" || pc.tipo === "contraventamento" || (pc.tipo === "tesoura" && pc.parte !== "banzoInf")) continue;
+          if (pc.tipo === "ripa" || pc.tipo === "maoFrancesa" || pc.tipo === "contraventamento" || pc.tipo === "berco" || pc.tipo === "corrente" || (pc.tipo === "tesoura" && pc.parte !== "banzoInf")) continue;
           if (pc.tipo === "pontalete") { const [x, y] = T(pc.a), r = Math.max(2.5 * dpr, 0.05 * vista.current.s); ctx.fillStyle = pc.sec && pc.sec.aco ? "#475569" : "#92400e"; ctx.fillRect(x - r, y - r, 2 * r, 2 * r); continue; }
           const [x0, y0] = T(pc.a), [x1, y1] = T(pc.b);
           const corP = pc.sec && pc.sec.aco ? "#475569" : "#92400e";
@@ -5345,7 +5384,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       }
     }
     // estrutura: peças além da linha (vistas, em contorno) e peças cortadas (hachura de concreto)
-    const pecasEst = [];
+    const pecasEst = [], telVista = [];
     if (estC) {
       const id0 = (estC._ids || [])[0];
       for (const p of pavs) {
@@ -5355,6 +5394,22 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
           const L = Math.hypot(v.b.x - v.a.x, v.b.y - v.a.y); if (L < 0.05) continue;
           const nx = -(v.b.y - v.a.y) / L * v.b_ / 2, ny = (v.b.x - v.a.x) / L * v.b_ / 2, topo = v.baldrame ? 0 : (v.topo || 2.8);
           pecasEst.push({ pts: [{ x: v.a.x + nx, y: v.a.y + ny }, { x: v.b.x + nx, y: v.b.y + ny }, { x: v.b.x - nx, y: v.b.y - ny }, { x: v.a.x - nx, y: v.a.y - ny }], za: p.nivel + topo - v.h, zb: p.nivel + topo, al: { pav: p.id, key: "e" + v.id }, viga: true });
+        }
+        // estrutura do telhado: peça inclinada vai em pedaços de 30 cm (o corte pega só o trecho cortado)
+        for (const [mk, m] of Object.entries(estMadeira)) {
+          if (m.pav !== p.id) continue;
+          m.pecas.forEach((pc, i) => {
+            if (pc.tipo === "corrente") return;
+            const dx = pc.b.x - pc.a.x, dy = pc.b.y - pc.a.y, Lp = Math.hypot(dx, dy), al = { pav: p.id, key: "eM:" + mk + "|" + i };
+            if (Lp < 0.02) { const r = Math.max(pc.sec.b, pc.sec.h) / 2, q = pc.a; pecasEst.push({ pts: [{ x: q.x - r, y: q.y - r }, { x: q.x + r, y: q.y - r }, { x: q.x + r, y: q.y + r }, { x: q.x - r, y: q.y + r }], za: p.nivel + Math.min(pc.a.z, pc.b.z), zb: p.nivel + Math.max(pc.a.z, pc.b.z), al, tel: pc.sec.aco ? "aco" : "madeira" }); return; }
+            telVista.push({ a: { x: pc.a.x, y: pc.a.y, z: p.nivel + pc.a.z }, b: { x: pc.b.x, y: pc.b.y, z: p.nivel + pc.b.z }, h: pc.sec.h, al, n0: pecasEst.length });
+            const nx = -dy / Lp * pc.sec.b / 2, ny = dx / Lp * pc.sec.b / 2, inclinada = Math.abs(pc.b.z - pc.a.z) > 0.02, nP = inclinada ? Math.max(1, Math.ceil(Lp / 0.3)) : 1;
+            for (let k = 0; k < nP; k++) {
+              const f0 = k / nP, f1 = (k + 1) / nP, A = { x: pc.a.x + dx * f0, y: pc.a.y + dy * f0 }, B = { x: pc.a.x + dx * f1, y: pc.a.y + dy * f1 }, z0 = pc.a.z + (pc.b.z - pc.a.z) * f0, z1 = pc.a.z + (pc.b.z - pc.a.z) * f1;
+              pecasEst.push({ pts: [{ x: A.x + nx, y: A.y + ny }, { x: B.x + nx, y: B.y + ny }, { x: B.x - nx, y: B.y - ny }, { x: A.x - nx, y: A.y - ny }], za: p.nivel + Math.min(z0, z1) - pc.sec.h / 2, zb: p.nivel + Math.max(z0, z1) + pc.sec.h / 2, al, tel: pc.sec.aco ? "aco" : "madeira" });
+            }
+            telVista[telVista.length - 1].n1 = pecasEst.length;
+          });
         }
         if (p.id === id0) for (const f of fundC) {
           const pl = (e.pilares || []).find((x) => x.id === f.id), bl = f.bloco || f.sapata; if (!pl || !bl) continue;
@@ -5368,7 +5423,18 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         }
       }
       // vistas: atrás da linha, até a profundidade do corte, do mais longe ao mais perto
-      const vistasE = pecasEst.filter((pc) => !tpIntervalosLinha(pc.pts, a0, u, n).length).map((pc) => ({ pc, d: Math.min(...pc.pts.map(D)) })).filter((x) => x.d > 0 && x.d <= prof).sort((x, y) => y.d - x.d);
+      // estrutura do telhado vista (atrás do corte): a peça inteira, inclinada como é
+      for (const tv of telVista) {
+        const pedacos = pecasEst.slice(tv.n0, tv.n1); if (pedacos.some((pc) => tpIntervalosLinha(pc.pts, a0, u, n).length)) continue;
+        const d = Math.min(D(tv.a), D(tv.b)); if (!(d > 0 && d <= prof)) continue;
+        const sa = S(tv.a), sb = S(tv.b), h2 = tv.h / 2;
+        if (Math.max(sa, sb) < s0 || Math.min(sa, sb) > s1) continue;
+        ctx.strokeStyle = "#a16207"; ctx.lineWidth = 0.8 * dpr; ctx.beginPath();
+        if (Math.abs(sb - sa) < 0.03) { const s = (sa + sb) / 2, w = Math.max(0.03, h2); ctx.rect(X(s - w), Y(Math.max(tv.a.z, tv.b.z)), X(s + w) - X(s - w), Y(Math.min(tv.a.z, tv.b.z)) - Y(Math.max(tv.a.z, tv.b.z))); }
+        else { ctx.moveTo(X(sa), Y(tv.a.z + h2)); ctx.lineTo(X(sb), Y(tv.b.z + h2)); ctx.lineTo(X(sb), Y(tv.b.z - h2)); ctx.lineTo(X(sa), Y(tv.a.z - h2)); ctx.closePath(); }
+        ctx.stroke();
+      }
+      const vistasE = pecasEst.filter((pc) => !pc.tel && !tpIntervalosLinha(pc.pts, a0, u, n).length).map((pc) => ({ pc, d: Math.min(...pc.pts.map(D)) })).filter((x) => x.d > 0 && x.d <= prof).sort((x, y) => y.d - x.d);
       for (const { pc } of vistasE) {
         const ss = pc.pts.map(S), sa = Math.max(s0, Math.min(...ss)), sb = Math.min(s1, Math.max(...ss)); if (sb <= sa) continue;
         ctx.setLineDash(pc.za < 0 ? [4 * dpr, 3 * dpr] : []); ret(sa, sb, pc.za, pc.zb, null, "#64748b", 1, pc.al); ctx.setLineDash([]);
@@ -5424,6 +5490,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       const legendas = [];
       for (const pc of pecasEst) for (const [sa, sb] of tpIntervalosLinha(pc.pts, a0, u, n)) {
         if (sb < s0 || sa > s1) continue;
+        if (pc.tel) { ret(sa, sb, pc.za, pc.zb, pc.tel === "aco" ? "#9ca3af" : "#d9b382", pc.tel === "aco" ? "#374151" : "#7c4a1e", 1, pc.al); continue; } // madeira/aço do telhado: sem hachura de concreto
         ret(sa, sb, pc.za, pc.zb, "#d6dae0", "#374151", 1.2, pc.al); hach(sa, sb, pc.za, pc.zb);
         if (pc.quebra) { // zigue-zague de quebra no pé da estaca
           const xm = X((sa + sb) / 2), w2 = Math.max(6 * dpr, (sb - sa) * k * 0.7), y = Y(pc.za);
@@ -5647,7 +5714,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   // o círculo do aviso some sozinho
   useEffect(() => { if (!focoEst) return; const t = setTimeout(() => setFocoEst(null), 4000); return () => clearTimeout(t); }, [focoEst]);
   useEffect(() => { const t = setTimeout(() => atual.current.desenharPlanta(), 230); return () => clearTimeout(t); }, [painelOculto]); // escala gráfica acompanha o painel
-  useEffect(() => { if (modo !== "corte") return; const id = requestAnimationFrame(() => desenharCorte()); return () => cancelAnimationFrame(id); }, [modo, cortes, verCorte, paredes, areas, dadosPav, pavimentos, pavAtivo, sel, selOutros, estPorPav, estrutura.noCorte, cotaC, cotaCSel, vistaCorteN]);
+  useEffect(() => { if (modo !== "corte") return; const id = requestAnimationFrame(() => desenharCorte()); return () => cancelAnimationFrame(id); }, [modo, cortes, verCorte, paredes, areas, dadosPav, pavimentos, pavAtivo, sel, selOutros, estPorPav, estrutura.noCorte, cotaC, cotaCSel, vistaCorteN, estMadeira]);
   // clique no corte: seleciona a peça (Ctrl soma, Shift tira); em outro pavimento, vai para ele
   // ponto do clique no corte, encaixado nas bordas das peças e nos níveis (8 px)
   const pontoCorte = (e) => {
@@ -5930,6 +5997,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       const nome = { ambiente: a.nome || "Ambiente", laje: "Laje", contrapiso: "Contrapiso", telhado: "Telhado", terreno: "Terreno", separador: "Linha de separação", cota: "Cota", escada: "Escada" }[a.tipo] || a.tipo;
       const area = a.pts && a.pts.length >= 3 && a.tipo !== "escada" ? ` · ${tpFmt(tpAreaPoli(a.pts))} m²` : "";
       return `${nome}${a.tipo === "ambiente" ? "" : ""}${area}${a.tipo === "cota" || a.tipo === "separador" ? "" : fz(a)}`; }
+    if (k.startsWith("eM:")) { const r = pecaTelhadoDaChave(k); return r && r.pc ? `${ROT_PECA_TELHADO[r.pc.tipo] || "Peça do telhado"} ${r.pc.sec.aco ? r.pc.sec.nome : String(r.pc.sec.nome || "").replace(/^\S+\s/, "") + " cm"} · ${tpFmt(r.pc.comp)} m` : "Estrutura do telhado"; }
     if (k[0] === "e") return `Estrutura ${k.replace(/^e(BL:|ES:)?/, "").split(":")[0]}`;
     return "";
   };
@@ -5937,6 +6005,10 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   // janela, parede — a mais perto primeiro —, cota, separador, escada, área — a
   // menor primeiro). O primeiro é o que o clique pega; Tab passa para o próximo
   // (como no Revit), e o pré-selecionado aparece destacado.
+  // peças da estrutura do telhado: chave "eM:<telhado>|<índice>"
+  const pecaTelhadoDaChave = (k) => { const s = String(k).slice(3), i = s.lastIndexOf("|"), m = estMadeira[s.slice(0, i)]; return m ? { m, pc: m.pecas[+s.slice(i + 1)], mk: s.slice(0, i), i: +s.slice(i + 1) } : null; };
+  const ROT_PECA_TELHADO = { pontalete: "Pontalete", tesoura: "Tesoura", terca: "Terça", cumeeira: "Cumeeira", frechal: "Frechal", espigao: "Espigão", caibro: "Caibro", maoFrancesa: "Mão-francesa", contraventamento: "Contraventamento", berco: "Berço", corrente: "Corrente" };
+  const editarTelhado = (fn) => { registrar(); setEstrutura((e) => { const ed = { ...(e.edicoesTelhado || {}) }; ed[pavAtivo] = fn(ed[pavAtivo] || []); return { ...e, edicoesTelhado: ed }; }); };
   const elementosNoPonto = (d) => {
     const v = vista.current; if (!v) return [];
     const p = paraMundoLivre(d), tol = 7 * (window.devicePixelRatio || 1) / v.s, out = [];
@@ -5945,6 +6017,14 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       // pilar da estrutura (desenhado por cima de tudo) vem primeiro
       for (const pl of ea.pilares) { if (pl.broca) continue; const c = Math.cos(pl.ang || 0), sn = Math.sin(pl.ang || 0), dx = p.x - pl.x, dy = p.y - pl.y;
         if (Math.abs(dx * c + dy * sn) <= pl.h / 2 + tol && Math.abs(-dx * sn + dy * c) <= pl.b / 2 + tol) out.push("e" + pl.id); }
+      // com o painel da estrutura aberto: pontaletes, tesouras e terças do telhado
+      if (estAberta) for (const [mk, m] of Object.entries(estMadeira)) {
+        if (m.pav !== pavAtivo) continue;
+        m.pecas.forEach((pc, i) => {
+          if (pc.tipo === "pontalete") { if (Math.hypot(p.x - pc.a.x, p.y - pc.a.y) <= Math.max(0.08, tol)) out.push("eM:" + mk + "|" + i); return; }
+          if ((pc.tipo === "tesoura" && pc.parte === "banzoInf") || pc.tipo === "terca" || pc.tipo === "cumeeira" || pc.tipo === "espigao") { if (distSeg(p, pc.a, pc.b) <= (pc.sec.b || 0.05) / 2 + tol) out.push("eM:" + mk + "|" + i); }
+        });
+      }
       // com o painel da estrutura aberto, a viga vem antes da parede
       if (estAberta) { const vs = []; for (const vg of ea.vigas) { if (vg.baldrame) continue; const dd = distSeg(p, vg.a, vg.b); if (dd <= vg.b_ / 2 + tol) vs.push([dd, "e" + vg.id]); } vs.sort((a, b) => a[0] - b[0]).forEach(([, k]) => out.push(k)); }
       if (estDescida && (estPorPav._ids || [])[0] === pavAtivo) {
@@ -7127,7 +7207,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
             : selA.length && !selP.length ? (selA.length === 1 ? TP_AREA_TIPOS[areas[selA[0]].tipo].nome : `${selA.length} áreas`)
             : sel.every((k) => k[0] === "x") ? (sel.length === 1 && cortes[+sel[0].slice(1)] ? `Corte ${tpNomeCorte(cortes[+sel[0].slice(1)])}` : `${sel.length} cortes`)
             : sel.every((k) => k[0] === "l") ? (sel.length === 1 ? "Comprimento da parede" : `${sel.length} comprimentos`)
-            : sel.every((k) => k[0] === "e") ? (sel.length === 1 ? (() => { const id = sel[0].slice(1); if (id.startsWith("BL:")) { const f = ((estDescida || {}).fundacao || []).find((x) => x.id === id.slice(3)); return f && f.soBroca ? `Broca ${id.slice(3)} (mureta)` : `${f && f.sapata ? "Sapata" : "Bloco"} do ${id.slice(3)}`; }
+            : sel.every((k) => k[0] === "e") ? (sel.length === 1 ? (() => { const id = sel[0].slice(1); if (id.startsWith("M:")) { const x = pecaTelhadoDaChave(sel[0]); return x && x.pc ? (x.pc.tipo === "espigao" && x.pc.rincao ? "Rincão" : ROT_PECA_TELHADO[x.pc.tipo] || "Peça do telhado") : "Peça do telhado"; } if (id.startsWith("BL:")) { const f = ((estDescida || {}).fundacao || []).find((x) => x.id === id.slice(3)); return f && f.soBroca ? `Broca ${id.slice(3)} (mureta)` : `${f && f.sapata ? "Sapata" : "Bloco"} do ${id.slice(3)}`; }
               if (id.startsWith("ES:")) { const [, pid, ie] = id.split(":"); return `Estaca ${+ie + 1} do ${pid}`; }
               return id.startsWith("BR") ? `Broca ${id} (mureta)` : id.startsWith("P") ? `Pilar ${id}` : id.startsWith("VB") ? `Baldrame ${id}` : id.startsWith("VP") ? `Viga de piso ${id}` : id.startsWith("VE") ? `Viga da escada ${id}` : `Viga ${id}`; })() : `${sel.length} peças da estrutura`)
             : `${sel.length} elementos`}
@@ -7189,6 +7269,11 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                       ["Situação", dv.ok ? `atende (NBR 6118)${dv.hMin && dv.hMin < dv.h - 1e-9 ? ` — bastaria ${Math.round(dv.b * 100)} × ${Math.round(dv.hMin * 100)}` : ""}` : `não atende: ${dv.motivos.join("; ")}${dv.hMin ? ` — passa com ${Math.round(dv.b * 100)} × ${Math.round(dv.hMin * 100)}` : ""}`]]; })()];
               })()] };
             }
+            if (id.startsWith("M:")) {
+              const x = pecaTelhadoDaChave(k); if (!x || !x.pc) return { id, tipo: "Peça", dados: [["", "não encontrada (o telhado mudou)"]] };
+              const pc = x.pc, secTxt = pc.sec.aco ? pc.sec.nome : `${pc.sec.n === 2 ? "2 × " : ""}${pc.sec.nome}`;
+              return { id, tipo: ROT_PECA_TELHADO[pc.tipo] || "Peça", dados: [["Peça", `${pc.tipo === "espigao" && pc.rincao ? "Rincão" : ROT_PECA_TELHADO[pc.tipo]}${pc.parte ? ` (${{ banzoSup: "banzo superior", banzoInf: "banzo inferior", montante: "montante", diagonal: "diagonal" }[pc.parte]})` : ""}`], ["Seção", secTxt], ["Comprimento", `${tpFmt(pc.comp, 2)} m`], ...(pc.sobre ? [["Apoio", pc.sobre === "laje" ? "sobre a laje (com berço)" : "sobre a parede"]] : []), ...(pc.manual ? [["Alteração", "posto à mão"]] : []), ["Madeira", x.m.material === "aco" ? "aço (perfil formado a frio)" : `${x.m.classe}${x.m.tratada ? ", tratada em autoclave" : ""}`]] };
+            }
             // fundação: bloco/sapata ou uma estaca (chaves BL:P3 e ES:P3:0)
             if (id.startsWith("BL:") || id.startsWith("ES:")) {
               const pid = id.split(":")[1], f = ((estDescida || {}).fundacao || []).find((x) => x.id === pid);
@@ -7224,6 +7309,23 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                 </div>
               ))}
               {avs.map((a, k) => <div key={k} style={{ fontSize: 12, color: a.tipo === "nbr" ? "#b91c1c" : a.tipo === "compat" ? "#b45309" : "#4b5563", lineHeight: 1.4, marginTop: 4 }}>{a.texto}</div>)}
+              {sel.length === 1 && sel[0].startsWith("eM:") && (() => {
+                const x = pecaTelhadoDaChave(sel[0]); if (!x || !x.pc) return null;
+                const bt = { ...btn, minHeight: 30, fontSize: 12.5, padding: "4px 10px" }, pc = x.pc, eds = (estrutura.edicoesTelhado || {})[pavAtivo] || [];
+                const apoio = pc.tipo === "pontalete" || pc.tipo === "tesoura", linha = pc.tipo === "terca" || pc.tipo === "cumeeira" || pc.tipo === "espigao";
+                // pontalete novo: no meio do maior trecho sem apoio da peça
+                const meioMaiorVao = () => { const L = Math.hypot(pc.b.x - pc.a.x, pc.b.y - pc.a.y) || 1, ux = (pc.b.x - pc.a.x) / L, uy = (pc.b.y - pc.a.y) / L;
+                  const ts = x.m.pecas.filter((q) => q.tipo === "pontalete" || q.tipo === "tesoura").flatMap((q) => (q.tipo === "pontalete" ? [q.a] : [q.a, q.b])).filter((q) => distSeg(q, pc.a, pc.b) < 0.3).map((q) => (q.x - pc.a.x) * ux + (q.y - pc.a.y) * uy);
+                  const marcos = [0, ...ts.filter((s) => s > 0.05 && s < L - 0.05).sort((a, b) => a - b), L]; let m0 = 0, mL = 0; for (let k = 0; k < marcos.length - 1; k++) if (marcos[k + 1] - marcos[k] > mL) { mL = marcos[k + 1] - marcos[k]; m0 = marcos[k]; }
+                  const s = m0 + mL / 2; return { x: pc.a.x + ux * s, y: pc.a.y + uy * s }; };
+                return (
+                  <div data-tp-telhado-edicao="1" style={{ marginTop: 8, display: "grid", gap: 6 }}>
+                    {apoio && <button style={bt} onClick={() => { excluirSelecao(); }}>Apagar este apoio</button>}
+                    {linha && <button style={bt} onClick={() => { const q = meioMaiorVao(); editarTelhado((e) => [...e, { tipo: "apoio", x: q.x, y: q.y }]); avisar("Pontalete posto no meio do maior vão (alteração à mão)."); }}>Pôr pontalete no maior vão</button>}
+                    {eds.length > 0 && <button style={bt} onClick={() => { editarTelhado(() => []); setSel([]); avisar("Telhado de volta ao lançamento automático."); }}>Voltar ao automático ({eds.length} alteraç{eds.length > 1 ? "ões" : "ão"})</button>}
+                  </div>
+                );
+              })()}
               {sel.length === 1 && (() => {
                 const id = sel[0].slice(1), pl = est.pilares.find((x) => x.id === id), v = est.vigas.find((x) => x.id === id);
                 if (!pl && !v) return null;
@@ -8242,6 +8344,16 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                       <option value="C40">C40 (fc0,k 40 MPa)</option>
                       <option value="C60">C60 (fc0,k 60 MPa)</option>
                     </select>}
+                    {temMadeira && <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5, color: "#374151", marginTop: 8, cursor: "pointer" }}>
+                      <input type="checkbox" data-tp-madeira-tratada="1" checked={Pm.tratada !== false} onChange={(e) => mudarParam("madeira", { ...Pm, tratada: e.target.checked })} style={{ width: 15, height: 15, margin: 0 }} />
+                      Eucalipto tratado em autoclave (recomendado para telhado)
+                    </label>}
+                    <label htmlFor="tp-est-mcpi" style={{ display: "block", fontSize: 12, color: "#4b5563", margin: "8px 0 4px" }}>Vento — a edificação é (NBR 6123, pressão interna)</label>
+                    <select id="tp-est-mcpi" value={String(Pm.cpi != null ? +Pm.cpi : 0)} onChange={(e) => mudarParam("madeira", { ...Pm, cpi: +e.target.value })} style={selCss}>
+                      <option value="0">Fechada, aberturas distribuídas (cpi 0)</option>
+                      <option value="0.8">Com abertura grande a barlavento — garagem, varanda (cpi +0,8)</option>
+                    </select>
+                    <div style={{ fontSize: 11, color: "#6b7280", margin: "6px 0 2px", lineHeight: 1.4 }}>Clique num pontalete, tesoura ou terça na planta para apagar um apoio ou pôr um pontalete (alteração à mão).</div>
                     {ms.map((m, im) => (
                       <div key={m.pav + ":" + m.area} style={{ marginTop: 8 }}>
                         <div style={{ fontSize: 11.5, fontWeight: 600, color: "#4b5563" }}>{ms.length > 1 ? `Telhado ${im + 1}` : "Telhado"} · {m.material === "aco" ? "metálica (perfis Ue)" : "madeira"}{m.tesouras && m.tesouras.some((x) => !x.meia) ? ` · ${m.tesouras.filter((x) => !x.meia).length} tesoura${m.tesouras.filter((x) => !x.meia).length > 1 ? "s" : ""}` : ""}{m.tesouras && m.tesouras.some((x) => x.meia) ? ` · ${m.tesouras.filter((x) => x.meia).length} meia${m.tesouras.filter((x) => x.meia).length > 1 ? "s" : ""}-tesoura${m.tesouras.filter((x) => x.meia).length > 1 ? "s" : ""}` : ""}{pavimentos.length > 1 ? ` · ${(pavimentos.find((p) => p.id === m.pav) || {}).nome || ""}` : ""}</div>
@@ -8254,10 +8366,10 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                       </div>
                     ))}
                     <div style={{ marginTop: 8 }}>
-                      {Object.entries(resumo).map(([k, v]) => /metálica/.test(k) ? linhaTab(k.replace("Telhado - Estrutura metálica - Perfil ", "Perfil "), tpFmt(v, 0), "kg") : linhaTab(k.replace("Telhado - Estrutura - Eucalipto S/ Tratar - ", ""), tpFmt(v, 1), "m"))}
+                      {Object.entries(resumo).map(([k, v]) => { const un = ms.map((m) => (m.unidades || {})[k]).find(Boolean) || "m"; return linhaTab(k.replace(/^Telhado - (Estrutura( metálica)? - (Eucalipto (S\/ Tratar|Tratado) - |Perfil )?|Ancoragem - )/, ""), tpFmt(v, un === "m" ? 1 : un === "kg" && v < 10 ? 1 : 0), un.replace("m2", "m²")); })}
                       {nPont > 0 && linhaTab("Pontaletes", nPont, "un", true)}
                     </div>
-                    <div style={{ fontSize: 11, color: "#9ca3af", marginTop: 6, lineHeight: 1.4 }}>Terças paralelas ao beiral (a primeira é o frechal, a última a cumeeira), caibros a cada 50 cm, ripas no passo da telha; terças em pontaletes sobre a laje (a cada 2 m), nas paredes ou, sem laje, em tesouras a cada 2,5 m (treliça de parede a parede), com tesoura na ponta da cumeeira e meias-tesouras nas águas das pontas; espigões (viga do canto à cumeeira) recebem as pontas das terças e os caibros do canto. Travamento: mãos-francesas a 45° nos pontaletes e contraventamento das tesouras (X nos vãos das pontas, vertical na cumeeira e linha nos banzos inferiores). Madeira: flexão, cisalhamento e flecha (L/200), kmod 0,56, peças comprimidas com flambagem ({ES_MADEIRA.fonte}). Aço: pré-dimensionamento de perfis Ue ({ES_ACO.fonte}). Cargas: telha, estrutura, sobrecarga da cobertura (NBR 6120; terça também com 1 kN no meio do vão) e vento (NBR 6123, sucção estimada de 1,4·q: onde vence o peso, as peças são verificadas ao contrário e o apoio pede ancoragem). Metros e kg sem perda (o orçamento soma 10%).</div>
+                    <div style={{ fontSize: 11, color: "#9ca3af", marginTop: 6, lineHeight: 1.4 }}>Terças paralelas ao beiral (a primeira é o frechal, a última a cumeeira), caibros a cada 50 cm, ripas no passo da telha; terças em pontaletes sobre a laje (a cada 2 m), nas paredes ou, sem laje, em tesouras a cada 2,5 m (treliça de parede a parede), com tesoura na ponta da cumeeira e meias-tesouras nas águas das pontas; espigões (viga do canto à cumeeira) recebem as pontas das terças e os caibros do canto. Travamento: mãos-francesas a 45° nos pontaletes e contraventamento das tesouras (X nos vãos das pontas, vertical na cumeeira e linha nos banzos inferiores). Pontalete sobre a laje com berço: a laje recebe o telhado como carga distribuída e é verificada com ela. Telhados que se tocam (em L ou em pedaços vindos do IFC) são lançados juntos: cada pedaço com tesouras na sua direção, e espigões ou rincões nas arestas que eles dividem. Amarração com arame galvanizado (madeira) ou chumbadores (aço). Cobertura de vidro tem estrutura própria (no preço dela). Madeira: flexão, cisalhamento e flecha (L/200), kmod 0,56, peças comprimidas com flambagem ({ES_MADEIRA.fonte}). Aço: pré-dimensionamento de perfis Ue ({ES_ACO.fonte}) — verifica a flambagem por flexão; a flambagem lateral com torção e a distorcional do perfil ficam para o projeto da estrutura metálica. Cargas: telha, estrutura, sobrecarga da cobertura (NBR 6120; terça também com 1 kN no meio do vão) e vento (NBR 6123, Tabela 5 pela inclinação e h/b, cpe local nas bordas; onde a sucção vence o peso, as peças são verificadas ao contrário e o apoio pede ancoragem). Metros e kg sem perda (o orçamento soma 10%).</div>
                   </div>);
                 })()}
                 {estDescida && estDescida.fundacao.length > 0 && grupoQ("est-fu", "Fundação (NBR 6122)", (() => { const fs = estDescida.fundacao, ne = fs.reduce((t, f) => t + (f.n || 0), 0); return fs[0].sapata ? `${fs.length} sapatas` : `${ne} estaca${ne === 1 ? "" : "s"}`; })())}

@@ -95,7 +95,10 @@ t("sobrecarga do telhado (NBR 6120, 6.4): 0,25 kN/m² a partir de 10 %, 0,50 aba
     assert.strictEqual(n("frechal"), 2);
     assert.ok(Math.abs(r.qTotal - 0.25 * 11 * 9) < 0.5, "toda a sobrecarga chega aos apoios: " + r.qTotal);
     assert.ok(r.pesoTotal > 0.45 * Math.sqrt(1.09) * 11 * 9, "telha + madeira nos apoios");
-    assert.ok(Object.keys(r.resumo).every((k) => /^Telhado - Estrutura - Eucalipto S\/ Tratar - /.test(k)), "itens do cadastro de insumos");
+    assert.ok(Object.keys(r.resumo).every((k) => /^(Telhado - Estrutura - Eucalipto Tratado - (Ripas 2,5x5|Caibros 5x5|Vigas 5x11|Vigas 5x15)|Aço - Arame Galvanizado 12)$/.test(k)), "itens tratados do cadastro: " + Object.keys(r.resumo).join(", "));
+    const s = M.esMadeiramento(geo, { telha: "Telha Barro Portuguesa", gTelha: 0.45, q: 0.25, lajes: laje, paredes, tratada: false });
+    assert.ok(Object.keys(s.resumo).every((k) => /Eucalipto S\/ Tratar|Arame/.test(k)), "sem tratamento, se escolhido");
+    assert.ok(r.pecas.some((p) => p.tipo === "berco"), "berço sob o pontalete na laje");
   });
   t("madeiramento: sem laje entram tesouras (não onde já corre parede), a terça fica com vão ≤ 2,5 m e a treliça é verificada", () => {
     const r = M.esMadeiramento(geo, { telha: "Telha Barro Portuguesa", gTelha: 0.45, q: 0.25, lajes: [], paredes });
@@ -111,8 +114,8 @@ t("sobrecarga do telhado (NBR 6120, 6.4): 0,25 kN/m² a partir de 10 %, 0,50 aba
   });
   t("estrutura metálica (Ue): terças e tesouras em perfil, em kg; vento leve vira sucção que pede ancoragem", () => {
     const r = M.esMadeiramento({ ...geo, z: (p) => 2.8 + 0.3 * Math.min(p.y, 8 - p.y), cumeeira: 4 }, { telha: "Telha Metálica Simples", gTelha: 0.06, q: 0.25, material: "aco", lajes: [], paredes, vento: { V0: 45 } });
-    assert.ok(Object.keys(r.resumo).every((k) => /Estrutura metálica - Perfil Ue/.test(k)));
-    assert.ok(r.vento && r.vento.inverte && r.vento.forcaMax > 0 && r.verif.some((v) => v.tipo === "Sucção"));
+    assert.ok(Object.keys(r.resumo).every((k) => /Estrutura metálica - (Perfil Ue|Pintura|Corrente)|Ancoragem - Chumbador/.test(k)), Object.keys(r.resumo).join(", "));
+    assert.ok(r.vento && r.vento.inverte && r.vento.forcaMax > 0 && r.verif.some((v) => v.tipo === "Vento (NBR 6123)" && v.aviso) && r.pecas.some((p) => p.tipo === "corrente"));
   });
   t("madeiramento: fibrocimento vai direto nas terças (sem caibro e sem ripa)", () => {
     const r = M.esMadeiramento(geo, { telha: "Telha Fibrocimento 6mm", gTelha: 0.18, q: 0.25, lajes: laje, paredes });

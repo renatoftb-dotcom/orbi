@@ -2083,5 +2083,17 @@ teste("madeiramento lançado no Projetar substitui a estimativa por área (metro
   assert.deepStrictEqual(com.map((i) => [i.item.replace("Telhado - Estrutura - Eucalipto S/ Tratar - ", ""), i.qtd]), [["Caibros 5x5", 228], ["Vigas 5x11", 25]]);
 });
 
+teste("estrutura do telhado com unidades: perfis em kg, chumbadores em unidade (sem perda), pintura em m²", () => {
+  const base = { tipologia: "Térrea", arquitetura: { areaConstruida: 80 }, cobertura: [{ tipo: "Telha Metálica Simples", comprimento: 10, largura: 8, aguas: 2, inclinacao: 0.1 }] };
+  const itens = { "Telhado - Estrutura metálica - Perfil Ue 100x40x17x2,00": 312.4, "Telhado - Ancoragem - Chumbador da estrutura metálica": 23, "Telhado - Estrutura metálica - Pintura anticorrosiva": 40.2 };
+  const unidades = { "Telhado - Estrutura metálica - Perfil Ue 100x40x17x2,00": "kg", "Telhado - Ancoragem - Chumbador da estrutura metálica": "un", "Telhado - Estrutura metálica - Pintura anticorrosiva": "m2" };
+  const r = modulo.gerarOrcamentoObra({ ...base, madeiramentoDesenho: { itens, unidades } }, {}).itens.filter((i) => i.subEtapa === "Madeiramento");
+  const ach = (re) => r.find((i) => re.test(i.item));
+  assert.deepStrictEqual([ach(/Perfil Ue/).unidade, ach(/Perfil Ue/).qtd], ["KG", 344]);
+  assert.deepStrictEqual([ach(/Chumbador/).unidade, ach(/Chumbador/).qtd], ["Unidades", 23]);
+  assert.deepStrictEqual([ach(/Pintura/).unidade, ach(/Pintura/).qtd], ["m2", 45]);
+  assert.ok(!r.some((i) => /Eucalipto/.test(i.item)), "não soma a estimativa por área");
+});
+
 console.log(`\n${passou} passou, ${falhou} falhou`);
 if (falhou > 0) process.exit(1);

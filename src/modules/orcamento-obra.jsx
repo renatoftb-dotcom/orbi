@@ -1859,11 +1859,16 @@ function cobertura(cp, out) {
     // estrutura do telhado lançada e verificada no Projetar (NBR 7190): os
     // metros de cada peça vêm de lá, com a perda
     for (const [item, m] of Object.entries(madD.itens)) {
-      const qtd = teto(m * PERDA), kg = /metálica/.test(item), un = kg ? "kg" : "m";
-      emitir(out, { ...baseMad, item, unidade: kg ? "KG" : "Mts", qtd, memoria: [
-        MEM.nota(kg ? "Do lançamento da estrutura metálica do telhado no Projetar (terças, tesouras e pontaletes em perfil Ue, pré-dimensionados pela NBR 14762)." : "Do lançamento da estrutura do telhado no Projetar (terças, frechais, cumeeira, tesouras, caibros, ripas e pontaletes, verificados pela NBR 7190)."),
-        MEM.dado(kg ? "Peso do perfil no lançamento" : "Metros da peça no lançamento", m, un, "Projetar — Estrutura do telhado"),
-        MEM.conta("Com 10% de perda", `${kg ? "kg" : "metros"} × 1,10, para cima`, [[kg ? "kg" : "metros", m]], qtd, un),
+      const un = (madD.unidades || {})[item] || (/metálica/.test(item) ? "kg" : "m"), unOrc = { kg: "KG", m: "Mts", un: "Unidades", m2: "m2" }[un] || "Mts";
+      const qtd = un === "un" ? teto(m) : teto(m * PERDA), rot = { kg: "kg", m: "m", un: "un", m2: "m²" }[un] || un;
+      const nota = /Ancoragem|Arame/.test(item) ? "Amarração da estrutura do telhado (frechal a cada 1 m, pontas das tesouras, pontaletes na laje e pé dos espigões), do lançamento no Projetar."
+        : /Pintura/.test(item) ? "Pintura anticorrosiva dos perfis (as duas faces da chapa), do lançamento no Projetar."
+        : /metálica/.test(item) ? "Do lançamento da estrutura metálica do telhado no Projetar (terças, tesouras, espigões, pontaletes e correntes, pré-dimensionados pela NBR 14762)."
+        : "Do lançamento da estrutura do telhado no Projetar (terças, frechais, cumeeira, espigões, tesouras, caibros, ripas, pontaletes, berços, mãos-francesas e contraventamento, verificados pela NBR 7190).";
+      emitir(out, { ...baseMad, item, unidade: unOrc, qtd, memoria: [
+        MEM.nota(nota),
+        MEM.dado("Quantidade no lançamento", m, rot, "Projetar — Estrutura do telhado"),
+        ...(un === "un" ? [] : [MEM.conta("Com 10% de perda", `quantidade × 1,10, para cima`, [["quantidade", m]], qtd, rot)]),
       ] });
     }
   } else {
@@ -4761,7 +4766,7 @@ function normalizarProjeto(projeto) {
     esquadriasPreco: precoVendaEsquadriaParams(p.esquadriasPreco),
     // cp.portoes — portões de aço (bloco Portões / desenho do Projetar), usado por portoes()
     // madeiramento lançado na estrutura do Projetar: metros por peça do cadastro
-    madeiramentoDesenho: (() => { const m = p.madeiramentoDesenho; if (!m || typeof m !== "object" || !m.itens) return null; const itens = {}; for (const [k, v] of Object.entries(m.itens).slice(0, 20)) if (typeof k === "string" && numOrZero(v) > 0) itens[k] = numOrZero(v); return Object.keys(itens).length ? { itens, pontaletes: numOrZero(m.pontaletes) } : null; })(),
+    madeiramentoDesenho: (() => { const m = p.madeiramentoDesenho; if (!m || typeof m !== "object" || !m.itens) return null; const itens = {}, unidades = {}; for (const [k, v] of Object.entries(m.itens).slice(0, 30)) if (typeof k === "string" && numOrZero(v) > 0) { itens[k] = numOrZero(v); const u = (m.unidades || {})[k]; unidades[k] = ["m", "kg", "un", "m2"].includes(u) ? u : (/metálica - (Perfil|Corrente)/.test(k) ? "kg" : "m"); } return Object.keys(itens).length ? { itens, unidades, pontaletes: numOrZero(m.pontaletes) } : null; })(),
     portoes: (Array.isArray(p.portoes) ? p.portoes : []).slice(0, 40).map((x) => ({
       codigo: (x && x.codigo) || "",
       tipo: PORTOES_TIPOS.some((t) => t.id === (x && x.tipo)) ? x.tipo : "CORRER",

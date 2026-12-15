@@ -10,7 +10,7 @@ const raiz = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(raiz, "src", "modules", "teste-projeto.jsx"), "utf8"), es = readFileSync(join(raiz, "src", "modules", "estrutural.jsx"), "utf8");
 const corte = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); if (i < 0 || j < 0) throw new Error("Marcador não encontrado: " + (i < 0 ? a : b)); return src.slice(i, j); };
 const puro = corte("const TP_AZUL", "let _tpThreePromise") + "\n" + corte("// Geometria de polígonos", "// Editor em tela cheia.");
-const T = new Function("useState", "useRef", "useEffect", es + "\n" + puro + "\nreturn { tpTelhadoGeo, esMadeiramento };")(() => [], () => ({}), () => {});
+const T = new Function("useState", "useRef", "useEffect", es + "\n" + puro + "\nreturn { tpTelhadoGeo, esMadeiramento, tpJuntarGeosTelhado, tpEncostam, esVentoTelhado, esCalcularEstrutura };")(() => [], () => ({}), () => {});
 
 const testes = []; let falhas = 0; const teste = (n, f) => testes.push([n, f]);
 const ret = (x0, y0, x1, y1) => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
@@ -47,6 +47,46 @@ teste("2 águas sem laje: contraventamento das tesouras (X nas pontas, vertical 
   const { r } = lanca(duas, []);
   assert.ok(r.ok, JSON.stringify(r.verif.filter((v) => !v.ok)));
   assert.strictEqual(n(r, "contraventamento"), 6, "2 tesouras: 5 do vão + 1 linha");
+});
+
+teste("vento pela Tabela 5 da NBR 6123: valor da tabela e interpolação entre inclinações", () => {
+  const a = T.esVentoTelhado(15, 0.4), b = T.esVentoTelhado(12.5, 1);
+  assert.deepStrictEqual([a.ce, a.cpe], [-1.0, -1.4]);
+  assert.ok(Math.abs(b.ce + 1.05) < 1e-9 && Math.abs(b.cpe + 1.9) < 1e-9, JSON.stringify(b));
+});
+teste("telhado em pedaços que se encostam (IFC / em L): junta num só, cada pedaço com tesouras na sua direção e nada sem apoio", () => {
+  const I = { inclina: true, pct: 30 }, N = { inclina: false };
+  const A = { tipo: "telhado", pts: ret(0, 0, 10, 8), telha: "Telha Barro Portuguesa", beiral: 0, lados: [I, N, I, N], cota: 2.8 };
+  const B = { tipo: "telhado", pts: ret(3, 8, 7, 14), telha: "Telha Barro Portuguesa", beiral: 0, lados: [N, I, N, I], cota: 2.8 };
+  assert.ok(T.tpEncostam(A.pts, B.pts));
+  const pl = [W(0, 0, 10, 0), W(10, 0, 10, 8), W(10, 8, 7, 8), W(7, 8, 7, 14), W(7, 14, 3, 14), W(3, 14, 3, 8), W(3, 8, 0, 8), W(0, 8, 0, 0), W(3, 8, 7, 8)];
+  const g = T.tpJuntarGeosTelhado([T.tpTelhadoGeo(A), T.tpTelhadoGeo(B)]);
+  const r = T.esMadeiramento(g, { telha: A.telha, gTelha: 0.45, q: 0.25, lajes: [], paredes: pl, vento: { V0: 45 } });
+  assert.ok(r.ok, JSON.stringify(r.verif.filter((v) => !v.ok)));
+  assert.ok(r.tesouras.every((x) => Math.hypot(x.p1.x - x.p0.x, x.p1.y - x.p0.y) <= 8.01), "nenhuma tesoura atravessa os dois pedaços");
+  assert.ok(r.tesouras.some((x) => Math.abs(x.p0.y - x.p1.y) < 0.01 && x.p0.y > 8), "o pedaço de trás tem tesouras na direção dele");
+});
+teste("peças à mão: apagar um pontalete tira o apoio; sem alterações volta ao automático; apoio novo vira pontalete", () => {
+  const I = { inclina: true, pct: 30 }, N = { inclina: false };
+  const a = { tipo: "telhado", pts: ret(0, 0, 10, 8), telha: "Telha Barro Portuguesa", beiral: 0, lados: [I, N, I, N], cota: 2.8 }, g = T.tpTelhadoGeo(a);
+  const o = { telha: a.telha, gTelha: 0.45, q: 0.25, lajes: [ret(0, 0, 10, 8)], paredes, vento: { V0: 45 } };
+  const r = T.esMadeiramento(g, o), pont = r.pecas.filter((p) => p.tipo === "pontalete");
+  const p0 = pont.find((p) => p.a.x > 2 && p.a.x < 8);
+  const r2 = T.esMadeiramento(g, { ...o, edicoes: [{ tipo: "apagar", x: p0.a.x, y: p0.a.y }] });
+  assert.strictEqual(r2.pecas.filter((p) => p.tipo === "pontalete").length, pont.length - 1);
+  assert.strictEqual(T.esMadeiramento(g, { ...o, edicoes: [] }).pecas.filter((p) => p.tipo === "pontalete").length, pont.length);
+  const r3 = T.esMadeiramento(g, { ...o, edicoes: [{ tipo: "apagar", x: p0.a.x, y: p0.a.y }, { tipo: "apoio", x: p0.a.x + 0.4, y: p0.a.y }] });
+  assert.strictEqual(r3.pecas.filter((p) => p.tipo === "pontalete").length, pont.length);
+});
+teste("telhado sobre laje: os pontaletes descarregam na laje (carga distribuída dela), não direto nas vigas", () => {
+  const P = (x, y) => ({ x, y }), casa = [W(0, 0, 8, 0), W(8, 0, 8, 6), W(8, 6, 0, 6), W(0, 6, 0, 0)];
+  const laje = { tipo: "laje", pts: ret(0, 0, 8, 6), cota: 2.8, esp: 0.12 };
+  const ap = [P(2, 2), P(4, 2), P(6, 2), P(2, 4), P(4, 4), P(6, 4)].map((p) => ({ ...p, g: 1, q: 0.5, sobre: "laje" }));
+  const tel = { tipo: "telhado", pts: ret(-0.5, -0.5, 8.5, 6.5), telha: "Telha Barro Portuguesa", lados: [], _apoiosTelhado: ap };
+  const r = T.esCalcularEstrutura([{ paredes: casa, areas: [laje, tel], nivel: 0 }], {});
+  const pn = r.desc.pavimentos[0].paineis.filter((x) => x.laje === 0);
+  const s = T.esCalcularEstrutura([{ paredes: casa, areas: [laje, { ...tel, _apoiosTelhado: [] }], nivel: 0 }], {}).desc.pavimentos[0].paineis.filter((x) => x.laje === 0);
+  assert.ok(pn.length && Math.abs((pn[0].g - s[0].g) - 6 / 48) < 1e-6 && Math.abs((pn[0].q - s[0].q) - 3 / 48) < 1e-6, `${pn[0] && pn[0].g} × ${s[0] && s[0].g}`);
 });
 
 for (const [nome, f] of testes) { try { f(); console.log("  ✓ " + nome); } catch (e) { falhas++; console.log("  ✗ " + nome + "\n    " + e.message); } }
