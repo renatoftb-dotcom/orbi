@@ -27441,10 +27441,12 @@ function areaImpermeabilizacao(cp) {
   return { terreo: r1(terreo), pav1: r1(pav1), piscina: r1(piscina), banheiros: r1(banheiros),
            total: r1(terreo + pav1 + piscina + banheiros) };
 }
-// NBR 9575:2010 (conferida), 6.2.1 e 6.4 c): área molhada (banheiro com
-// chuveiro) impermeabilizada no piso inteiro e subindo no mínimo 20 cm nas
-// paredes. Medidas do banheiro pelo tamanho dos cômodos da obra.
-const IMPER_BANHEIROS = ["wc", "wcSuite", "wcSuiteMaster"];
+// NBR 9575:2010 (conferida), 6.2.1 e 6.4 c): área molhada impermeabilizada no
+// piso inteiro e subindo no mínimo 20 cm nas paredes. Áreas molhadas pela
+// NBR 15575-3:2021, 3.6 e 10.4: banheiro com chuveiro e área de serviço (lâmina
+// d'água no uso normal; estanque a 10 mm por 72 h). Lavabo e cozinha são
+// molháveis (3.7) e não precisam ser estanques. Medidas pelo tamanho dos cômodos.
+const IMPER_BANHEIROS = ["wc", "wcSuite", "wcSuiteMaster", "lavanderia"];
 const IMPER_SUBIDA = 0.20, IMPER_KG_M2 = 3;
 function areaImperBanheiros(cp) {
   const p = cp || {}, amb = p.ambientes || {}, proj = { tamanhoComodos: p.tamanhoComodos, comodosCfg: p._comodosCfg || {} };
@@ -31462,9 +31464,9 @@ function instalacoesPorAmbiente(cp, out, data) {
     const ib = areaImperBanheiros(cp);
     if (ib.m2 > 0) {
       const bruto = ib.m2 * IMPER_KG_M2 * PERDA / 18, baldes = teto(bruto);
-      emitir(out, { ordem: ORD.contrapisoInterno, tipo: "Bruto", etapa: "Impermeabilização de áreas molhadas", subEtapa: "Banheiros", item: "Impermeabilizantes - Vedatop 18KG", unidade: "Baldes 18L", qtd: baldes, memoria: [
-        MEM.nota(`Banheiros com chuveiro (área molhada): piso inteiro e ${numMem(IMPER_SUBIDA * 100)} cm de subida nas paredes (NBR 9575, 6.4 c), argamassa polimérica com ${IMPER_KG_M2} kg/m² e 10% de perda, balde de 18 kg. Medidas pelo tamanho dos cômodos da obra.`),
-        ...ib.det.map((d) => MEM.dado(`${d.n}× banheiro de ${numMem(d.L)} × ${numMem(d.W)} m`, Math.round(d.n * d.um * 100) / 100, "m²", "piso + subida")),
+      emitir(out, { ordem: ORD.contrapisoInterno, tipo: "Bruto", etapa: "Impermeabilização de áreas molhadas", subEtapa: "Banheiros e área de serviço", item: "Impermeabilizantes - Vedatop 18KG", unidade: "Baldes 18L", qtd: baldes, memoria: [
+        MEM.nota(`Áreas molhadas — banheiros com chuveiro e área de serviço (NBR 15575-3, 3.6): piso inteiro e ${numMem(IMPER_SUBIDA * 100)} cm de subida nas paredes (NBR 9575, 6.4 c), argamassa polimérica com ${IMPER_KG_M2} kg/m² e 10% de perda, balde de 18 kg. Medidas pelo tamanho dos cômodos da obra.`),
+        ...ib.det.map((d) => MEM.dado(`${d.n}× ${d.id === "lavanderia" ? "área de serviço" : "banheiro"} de ${numMem(d.L)} × ${numMem(d.W)} m`, Math.round(d.n * d.um * 100) / 100, "m²", "piso + subida")),
         MEM.conta("Baldes", `${numMem(Math.round(ib.m2 * 100) / 100)} m² × ${IMPER_KG_M2} kg × 1,10 ÷ 18`, [], bruto, "baldes"),
         MEM.teto(bruto, baldes, "baldes", "Arredonda para cima (balde inteiro)"),
       ] });

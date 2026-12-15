@@ -509,6 +509,11 @@ teste("NBR 9575: banheiros com chuveiro impermeabilizados no piso e 20 cm de sub
   // lavabo (sem chuveiro) não entra; a área vai também para o impermeabilizador
   assert.ok(modulo.areaImpermeabilizacao({ ambientes: { wc: 2, lavabo: 1 } }).banheiros > 10);
 });
+teste("NBR 15575-3: área de serviço é área molhada e entra na impermeabilização; cozinha (molhável) não", () => {
+  const so = (amb) => modulo.areaImpermeabilizacao({ ambientes: amb }).banheiros;
+  assert.ok(so({ lavanderia: 1 }) > 0);
+  assert.strictEqual(so({ cozinha: 1, lavabo: 1 }), 0);
+});
 
 teste("NBR 15569: aquecimento solar dimensionado pelos moradores, o conjunto vale como mínimo", () => {
   const solar = (dorm) => gerarOrcamentoObra({ tipologia: "Térrea", ambientes: { dormitorio: dorm, wc: 1, cozinha: 1 }, instalacoes: { padrao: "Médio", aquecimento: "solar" } }, { materiais: [] })
@@ -1685,7 +1690,8 @@ teste("o impermeabilizador mede a área de impermeabilização, não a casa inte
   assert.strictEqual(a.terreo, 45, "60 m de perímetro × 0,75");
   assert.strictEqual(a.pav1, 0, "casa térrea não tem parcela de pav 1");
   assert.strictEqual(a.piscina, 0, "sem piscina não há parcela de piscina");
-  assert.strictEqual(a.total, 45);
+  assert.ok(a.banheiros > 0, "a área de serviço (área molhada, NBR 15575-3) também entra");
+  assert.strictEqual(a.total, Math.round((45 + a.banheiros) * 10) / 10);
 
   const l = linha(cp, "impermeabilizador");
   assert.strictEqual(l.base, "areaImpermeabilizacao");
