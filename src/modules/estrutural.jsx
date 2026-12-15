@@ -2307,7 +2307,8 @@ function esDimensionar(pavs, lanc, descida, params) {
 // segurança). Banzo inferior: 4,2 mm CA-60, o mínimo da Tabela 6 e da
 // NBR 14859-3:2024 (treliça TR 8634, a mais leve). Capa: NBR 6118, 13.2.4.2
 // (≥ 4 cm e ≥ 1/15 da distância entre nervuras). Vão acima de 6 m ou carga
-// acidental acima de 5 kN/m²: ensaio das vigotas (NBR 14859-1, 6.3).
+// acidental acima de 5 kN/m²: ensaio das vigotas (NBR 14859-1, 6.3; método e
+// aceitação pela NBR 14859-5:2022, que substituiu a NBR 15522).
 const ES_LAJE = { banzoTrelica: 2 * Math.PI * 0.0042 ** 2 / 4, fyCA60: 600, contraflecha: 350, alfaT: 1.2, nu: 0.2,
   bwNervura: 0.10, bvVigota: 0.13, hbVigota: 0.03, capaMin: 0.04, ensaioVao: 6, ensaioQ: 5 };
 function esLinhaNeutraII(bf, hf, bw, As, d, ae) {

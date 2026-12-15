@@ -111988,7 +111988,8 @@ function esDimensionar(pavs, lanc, descida, params) {
 // segurança). Banzo inferior: 4,2 mm CA-60, o mínimo da Tabela 6 e da
 // NBR 14859-3:2024 (treliça TR 8634, a mais leve). Capa: NBR 6118, 13.2.4.2
 // (≥ 4 cm e ≥ 1/15 da distância entre nervuras). Vão acima de 6 m ou carga
-// acidental acima de 5 kN/m²: ensaio das vigotas (NBR 14859-1, 6.3).
+// acidental acima de 5 kN/m²: ensaio das vigotas (NBR 14859-1, 6.3; método e
+// aceitação pela NBR 14859-5:2022, que substituiu a NBR 15522).
 const ES_LAJE = { banzoTrelica: 2 * Math.PI * 0.0042 ** 2 / 4, fyCA60: 600, contraflecha: 350, alfaT: 1.2, nu: 0.2,
   bwNervura: 0.10, bvVigota: 0.13, hbVigota: 0.03, capaMin: 0.04, ensaioVao: 6, ensaioQ: 5 };
 function esLinhaNeutraII(bf, hf, bw, As, d, ae) {
@@ -122606,7 +122607,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                         r.tipo === "trelicada" && r.ok ? `${r.adicional ? `${r.adicional.n} Ø${esFmtBit(r.adicional.d)} adicional por nervura` : "só a treliça"} · flecha ${tpFmt(r.flecha.total * 100, 1)} cm${r.flecha.contraflecha ? ` com contraflecha de ${tpFmt(r.flecha.contraflecha * 100, 1)} cm` : ""}` : null,
                         r.tipo === "macica" && r.ok ? r.dir.map((dd, i) => dd.arm ? `${i ? "y" : "x"}: Ø${esFmtBit(dd.arm.d)} c/${Math.round(dd.arm.s * 100)}` : "").join(" · ") + ` · flecha ${tpFmt(r.flecha.total * 100, 1)} cm` : null,
                         !r.ok ? "não atende (veja acima)" : null,
-                        r.ensaio ? "vão acima de 6 m ou carga acima de 5 kN/m²: pedir o ensaio das vigotas (NBR 14859-1)" : null].filter(Boolean).join(" · ")}</span>
+                        r.ensaio ? "vão acima de 6 m ou carga acima de 5 kN/m²: pedir o ensaio das vigotas (NBR 14859-1 e 14859-5)" : null].filter(Boolean).join(" · ")}</span>
                     </button>
                   ))}
                   {estDescida.negativas.length > 0 && <div style={{ fontSize: 12, color: "#374151", padding: "6px 0", borderBottom: "1px solid #f0f2f5", lineHeight: 1.45 }}>

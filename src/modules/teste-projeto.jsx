@@ -8465,7 +8465,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                         r.tipo === "trelicada" && r.ok ? `${r.adicional ? `${r.adicional.n} Ø${esFmtBit(r.adicional.d)} adicional por nervura` : "só a treliça"} · flecha ${tpFmt(r.flecha.total * 100, 1)} cm${r.flecha.contraflecha ? ` com contraflecha de ${tpFmt(r.flecha.contraflecha * 100, 1)} cm` : ""}` : null,
                         r.tipo === "macica" && r.ok ? r.dir.map((dd, i) => dd.arm ? `${i ? "y" : "x"}: Ø${esFmtBit(dd.arm.d)} c/${Math.round(dd.arm.s * 100)}` : "").join(" · ") + ` · flecha ${tpFmt(r.flecha.total * 100, 1)} cm` : null,
                         !r.ok ? "não atende (veja acima)" : null,
-                        r.ensaio ? "vão acima de 6 m ou carga acima de 5 kN/m²: pedir o ensaio das vigotas (NBR 14859-1)" : null].filter(Boolean).join(" · ")}</span>
+                        r.ensaio ? "vão acima de 6 m ou carga acima de 5 kN/m²: pedir o ensaio das vigotas (NBR 14859-1 e 14859-5)" : null].filter(Boolean).join(" · ")}</span>
                     </button>
                   ))}
                   {estDescida.negativas.length > 0 && <div style={{ fontSize: 12, color: "#374151", padding: "6px 0", borderBottom: "1px solid #f0f2f5", lineHeight: 1.45 }}>
