@@ -10,7 +10,7 @@ const raiz = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(raiz, "src", "modules", "teste-projeto.jsx"), "utf8");
 const corte = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); if (i < 0 || j < 0) throw new Error("Marcador não encontrado: " + (i < 0 ? a : b)); return src.slice(i, j); };
 const puro = corte("const TP_AZUL", "let _tpThreePromise") + "\n" + corte("// Geometria de polígonos", "// Editor em tela cheia.");
-const T_ = new Function("useState", "useRef", "useEffect", puro + "\nreturn { tpDesenhoParaObra, tpDesenhoParaObraPavs, tpMesclarProjetoObra, tpSoNova, tpMatrizReforma, tpAssinaturaDesenho, tpMemorialReforma, tpAreaBruta, tpTabelasDesenho, tpAmbientesRepetidos, tpAmbientesValidos, tpContrapisosAmbientes, tpDetectarAmbiente, tpPegadaConstruida, tpParedesUnidas, tpAtualizarCotasLivres, tpAnguloCota, tpMedidaCota, tpTelhadoGeo, tpQuadroEsquadrias, tpSoPortao, tpClassificarQtd };")(() => [], () => ({}), () => {});
+const T_ = new Function("useState", "useRef", "useEffect", puro + "\nreturn { tpCargaAr, tpRumo, tpAmbienteComAr, TP_AR, tpDesenhoParaObra, tpDesenhoParaObraPavs, tpMesclarProjetoObra, tpSoNova, tpMatrizReforma, tpAssinaturaDesenho, tpMemorialReforma, tpAreaBruta, tpTabelasDesenho, tpAmbientesRepetidos, tpAmbientesValidos, tpContrapisosAmbientes, tpDetectarAmbiente, tpPegadaConstruida, tpParedesUnidas, tpAtualizarCotasLivres, tpAnguloCota, tpMedidaCota, tpTelhadoGeo, tpQuadroEsquadrias, tpSoPortao, tpClassificarQtd };")(() => [], () => ({}), () => {});
 const T = T_;
 
 const testes = []; let falhas = 0; const teste = (n, f) => testes.push([n, f]);
@@ -19,6 +19,38 @@ const ret = (x0, y0, x1, y1) => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y:
 // casa 6×4 dentro de um lote 10×20 fechado por muros
 const casa = [W(0, 0, 6, 0), W(6, 0, 6, 4), W(6, 4, 0, 4), W(0, 4, 0, 0)];
 const muros = [W(-2, -8, 8, -8, { h: 2.2 }), W(8, -8, 8, 12, { h: 2.2 }), W(8, 12, -2, 12, { h: 2.2 }), W(-2, 12, -2, -8, { h: 2.2 })];
+
+teste("NBR 16655-3: rumo das fachadas pelo norte e carga térmica do ambiente", () => {
+  // norte para o topo da planta (y cresce para baixo): normal (−1, 0) é oeste; norte a 90° (para a direita): a mesma normal é sul
+  assert.strictEqual(T.tpRumo(-1, 0, 0), "O"); assert.strictEqual(T.tpRumo(0, -1, 0), "N"); assert.strictEqual(T.tpRumo(1, 1, 0), "SE");
+  assert.strictEqual(T.tpRumo(-1, 0, 90), "S");
+  const jan = (x) => ({ id: "j1", tipo: "janela_correr", x, larg: 1.2, alt: 1.2, peit: 1 });
+  const casa1 = (comJanela) => [W(0, 0, 4, 0), W(4, 0, 4, 4), W(4, 4, 0, 4), W(0, 4, 0, 0, comJanela ? { ab: [jan(2)] } : {})];
+  const dorm = { tipo: "ambiente", nome: "Dormitório 1", pts: ret(0.07, 0.07, 3.93, 3.93) };
+  const r = T.tpCargaAr(dorm, [dorm], casa1(true), { norte: 0 });
+  // 4 paredes externas (N, L, S, O) + vidro a oeste + teto + infiltração + 2 pessoas
+  assert.ok(r.itens.some((x) => x.tipo === "vidro" && x.rumo === "O" && Math.abs(x.area - 1.44) < 1e-6), JSON.stringify(r.itens));
+  assert.strictEqual(r.itens.filter((x) => x.tipo === "parede").length, 4);
+  assert.strictEqual(r.pessoas, 2);
+  assert.ok(r.btu > 9000 && r.btu < 22000 && T.TP_AR.aparelhos.includes(r.aparelho), `${r.btu} → ${r.aparelho}`);
+  // a mesma janela virada para o norte esquenta menos que para o oeste (Tabelas 8 e 9)
+  const rN = T.tpCargaAr(dorm, [dorm], casa1(true), { norte: 270 }); // a parede x = 0 passa a olhar para o norte
+  assert.strictEqual(rN.itens.find((x) => x.tipo === "vidro").rumo, "N");
+  assert.ok(rN.btu < r.btu);
+  // com pavimento de cima com ar, o teto não entra
+  assert.ok(T.tpCargaAr(dorm, [dorm], casa1(true), { norte: 0, acima: "ar" }).btu < r.btu);
+});
+teste("NBR 16655-3: parede com outro ambiente com ar não conta; com ambiente sem ar, conta como interna", () => {
+  const ps = [W(0, 0, 8, 0), W(8, 0, 8, 4), W(8, 4, 0, 4), W(0, 4, 0, 0), W(4, 0, 4, 4)];
+  const d1 = { tipo: "ambiente", nome: "Dormitório 1", pts: ret(0.07, 0.07, 3.93, 3.93) };
+  const d2 = { tipo: "ambiente", nome: "Dormitório 2", pts: ret(4.07, 0.07, 7.93, 3.93) };
+  const wc = { tipo: "ambiente", nome: "WC", pts: ret(4.07, 0.07, 7.93, 3.93) };
+  assert.ok(!T.tpCargaAr(d1, [d1, d2], ps, { norte: 0 }).itens.some((x) => x.tipo === "interna"));
+  const r = T.tpCargaAr(d1, [d1, wc], ps, { norte: 0 });
+  const it = r.itens.find((x) => x.tipo === "interna");
+  assert.ok(it && Math.abs(it.area - 3.86 * 2.8) < 0.2, JSON.stringify(it));
+  assert.ok(!T.tpAmbienteComAr(wc) && T.tpAmbienteComAr(d1) && !T.tpAmbienteComAr({ ...d1, ar: false }));
+});
 
 teste("Área construída é a área coberta: o lote fechado por muros não vira área construída", () => {
   const c = T.tpDesenhoParaObra([...casa, ...muros], [{ tipo: "laje", pts: ret(0, 0, 6, 4), esp: 0.1, cota: 2.8 }]);

@@ -1774,6 +1774,101 @@ function tpParedesExternas(ps) {
     return fora > den;
   });
 }
+// ---- Ar-condicionado: carga térmica de cada ambiente (NBR 16655-3:2019) ----
+// Método simplificado da norma (CLTD/SHGF/CLF às 16 h): paredes externas pelo
+// rumo de cada fachada, vidros (condução + sol), paredes para ambientes sem ar
+// (ar externo + 3 °C), teto (cobertura ou laje para ambiente sem ar),
+// infiltração de 1 L/s por m² e pessoas e aparelhos. Clima: valores de
+// referência da norma (35 °C / 25 °C) e interno a 24 °C; sol da latitude de
+// São Paulo (~23° S). Portas não entram (nota da Tabela A.1); luzes apagadas
+// às 16 h, como no exemplo do Anexo A. Aparelho: o comercial mais próximo da
+// carga, sem folga (Seção 5).
+const TP_AR = {
+  cltd: { N: 10, NE: 15, L: 19, SE: 20, S: 18, SO: 18, O: 15, NO: 11, H: 24, vidro: 8 }, // Tabela 7, referência
+  shgf: { N: 142, NE: 555, L: 672, SE: 407, S: 145, SO: 407, O: 672, NO: 555 },         // Tabela 8, São Paulo (jan)
+  clf: { N: 0.75, NE: 0.20, L: 0.17, SE: 0.22, S: 0.35, SO: 0.81, O: 0.82, NO: 0.73 },  // Tabela 9, 16 h
+  sc: 0.87,                                                                               // Tabela 10, vidro simples sem cortina
+  R: { parede: 0.426, interna: 0.394, laje: 0.321, cobertura: 0.590, vidro: 0.173 },      // Tabelas 5 e 6
+  dtInterno: 14,                                                                          // 4.4: 35 + 3 − 24
+  infil: { sens: 12.99, lat: 18.32 }, // W/m²: 1 L/s·m² (4.5), ar de referência 1 (Tabela 1) → interno 24 °C (Tabela 3, condição 1)
+  pessoa: { sens: 75, lat: 75 },      // Tabela 11, sentada em trabalho leve
+  peDireitoMax: 3.0,
+  aparelhos: [7000, 9000, 12000, 18000, 22000, 24000, 30000, 36000, 48000, 60000],
+  comAr: ["salaTV", "living", "areaLazer", "dormitorio", "suite", "suiteMaster", "escritorio"],
+};
+const TP_RUMOS = ["N", "NE", "L", "SE", "S", "SO", "O", "NO"];
+const TP_RUMO_NOME = { N: "norte", NE: "nordeste", L: "leste", SE: "sudeste", S: "sul", SO: "sudoeste", O: "oeste", NO: "noroeste" };
+function tpAmbienteComAr(a) {
+  if (!a || a.tipo !== "ambiente") return false;
+  if (a.ar === true || a.ar === false) return a.ar;
+  return TP_AR.comAr.includes(tpComodoDoNome(a.nome));
+}
+// rumo (N, NE...) de uma normal no plano; norte em graus, horário, a partir do topo da planta (y cresce para baixo)
+function tpRumo(nx, ny, norteGraus) {
+  const a = (+norteGraus || 0) * Math.PI / 180, N = { x: Math.sin(a), y: -Math.cos(a) }, E = { x: Math.cos(a), y: Math.sin(a) };
+  let t = Math.atan2(nx * E.x + ny * E.y, nx * N.x + ny * N.y) * 180 / Math.PI; if (t < 0) t += 360;
+  return TP_RUMOS[Math.round(t / 45) % 8];
+}
+function tpPessoasAr(id, A) {
+  if (["dormitorio", "suite", "suiteMaster", "escritorio"].includes(id)) return 2;
+  if (id === "salaTV") return 3;
+  if (id === "living" || id === "areaLazer") return Math.max(4, Math.ceil(A / 5 - 1e-9));
+  return Math.max(2, Math.ceil(A / 6 - 1e-9));
+}
+const tpEquipAr = (id) => (["salaTV", "living", "areaLazer"].includes(id) ? 200 : id === "escritorio" ? 108 : 0); // Tabela 13: TV 250 × 0,8; computador 135 × 0,8
+const tpVidroEsq = (o) => { const e = tpEsq(o.tipo); return e.cat === "J" || (e.cat === "P" && e.familia === "PORTA_CORRER" && (o.mat || e.mat) !== "madeira"); };
+// op: { norte, acima: "cobertura" | "interno" | "ar", pegada }
+function tpCargaAr(amb, areas, paredes, op) {
+  const o = op || {}, pts = amb.pts, A = tpAreaPoli(pts), id = tpComodoDoNome(amb.nome), R = TP_AR.R;
+  let peg = o.pegada; if (!peg) { try { peg = tpPegadaConstruida(tpParedesDesenho(paredes)) || []; } catch (e) { peg = []; } }
+  const naCasa = (q) => peg.some((P) => P && P.length >= 3 && tpDentroPoli(q, P));
+  const outros = (areas || []).filter((b) => b !== amb && b.tipo === "ambiente" && b.pts && b.pts.length >= 3 && !b.aberto && tpAmbienteComAr(b));
+  const comAr = (q) => outros.some((b) => tpDentroPoli(q, b.pts));
+  const itens = [];
+  const add = (tipo, rumo, area, W, lat) => { if (area > 0.005 && (W > 0 || lat > 0)) itens.push({ tipo, rumo, area, W, lat: lat || 0 }); };
+  for (const w of paredes || []) {
+    const L = tpLen(w); if (!(L > 0.05)) continue;
+    const ux = (w.b.x - w.a.x) / L, uy = (w.b.y - w.a.y) / L, nx = -uy, ny = ux, d = (w.t || 0.14) / 2 + 0.12;
+    const h = Math.min(w.h || 2.8, TP_AR.peDireitoMax), n = Math.max(4, Math.round(L / 0.1));
+    const marca = [];
+    for (let k = 0; k < n; k++) {
+      const s = (k + 0.5) * L / n, m = { x: w.a.x + ux * s, y: w.a.y + uy * s };
+      const p1 = { x: m.x + nx * d, y: m.y + ny * d }, p2 = { x: m.x - nx * d, y: m.y - ny * d };
+      let fora = null, sg = 0;
+      if (tpDentroPoli(p1, pts)) { fora = p2; sg = -1; } else if (tpDentroPoli(p2, pts)) { fora = p1; sg = 1; }
+      marca.push(!fora ? null : !naCasa(fora) ? { c: "ext", sg } : comAr(fora) ? null : { c: "int", sg });
+    }
+    const conta = (c) => marca.filter((x) => x && x.c === c).length * L / n;
+    const Lext = conta("ext"), Lint = conta("int");
+    if (!(Lext > 0) && !(Lint > 0)) continue;
+    const sgExt = marca.filter((x) => x && x.c === "ext").reduce((t, x) => t + x.sg, 0) >= 0 ? 1 : -1;
+    const rumo = tpRumo(nx * sgExt, ny * sgExt, o.norte);
+    let vaoExt = 0, vaoInt = 0, vidro = 0;
+    for (const ab of w.ab || []) {
+      const k = Math.min(n - 1, Math.max(0, Math.floor((ab.x / L) * n))), mk = marca[k]; if (!mk) continue;
+      const Aab = (ab.larg || 0) * Math.min(ab.alt || 0, h);
+      if (mk.c === "ext") { vaoExt += Aab; if (tpVidroEsq(ab)) vidro += Aab; } else vaoInt += Aab;
+    }
+    if (Lext > 0) {
+      const opaca = Math.max(0, Lext * h - vaoExt);
+      add("parede", rumo, opaca, opaca * TP_AR.cltd[rumo] / R.parede);
+      if (vidro > 0) add("vidro", rumo, vidro, vidro * TP_AR.cltd.vidro / R.vidro + vidro * TP_AR.sc * TP_AR.shgf[rumo] * TP_AR.clf[rumo]);
+    }
+    if (Lint > 0) { const ai = Math.max(0, Lint * h - vaoInt); add("interna", null, ai, ai * TP_AR.dtInterno / R.interna); }
+  }
+  const acima = o.acima || "cobertura";
+  if (acima === "cobertura") add("teto", null, A, A * TP_AR.cltd.H / R.cobertura);
+  else if (acima === "interno") add("teto", null, A, A * TP_AR.dtInterno / R.laje);
+  add("infiltracao", null, A, A * TP_AR.infil.sens, A * TP_AR.infil.lat);
+  const pessoas = tpPessoasAr(id, A), equip = tpEquipAr(id);
+  add("pessoas", null, pessoas, pessoas * TP_AR.pessoa.sens, pessoas * TP_AR.pessoa.lat);
+  if (equip) add("equipamentos", null, 1, equip);
+  const sens = itens.reduce((t, x) => t + x.W, 0), lat = itens.reduce((t, x) => t + x.lat, 0), W = sens + lat, btu = W * 3.412;
+  const lista = TP_AR.aparelhos, maior = lista[lista.length - 1];
+  const aparelho = btu > maior * 1.1 ? null : lista.reduce((m, c) => (Math.abs(c - btu) < Math.abs(m - btu) - 1e-9 || (Math.abs(Math.abs(c - btu) - Math.abs(m - btu)) < 1e-9 && c > m) ? c : m), lista[0]);
+  return { id, A, itens, sens, lat, W, btu, aparelho, pessoas, equip, acima };
+}
+
 // ---- Escada ----
 // Paramétrica: pé do 1º degrau no ponto (x, y), subindo na direção ang;
 // largura, desnível (altura) e forma (reta, L, U, caracol). Degraus pela
@@ -2497,6 +2592,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   // fases: a vista da reforma (menu Fases), a etapa do projeto e o que a vista
   // esconde do pavimento em uso (volta ao trocar de fase e ao gravar)
   const [faseVista, setFaseVista] = useState(() => (TP_FASES_REFORMA.some((x) => x.id === projeto.faseVista) ? projeto.faseVista : "final"));
+  // norte da planta (graus, sentido horário a partir do topo) — rumo das fachadas no cálculo do ar-condicionado
+  const [norte, setNorte] = useState(() => (projeto.norte != null && projeto.norte !== "" && Number.isFinite(+projeto.norte) ? ((+projeto.norte % 360) + 360) % 360 : null));
   const [etapa, setEtapa] = useState(() => (TP_ETAPAS_PROJETO.some((x) => x.id === projeto.etapa) ? projeto.etapa : null));
   const [ocultos, setOcultos] = useState(TP_SEM_OCULTOS);
   const [fasesAberto, setFasesAberto] = useState(false); // trilho: menu Fases aberto
@@ -2577,10 +2674,11 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     if (lista.length > 1) dados.pavimentos = lista; else delete dados.pavimentos;
     if (cortes.length) dados.cortes = cortes; else delete dados.cortes;
     if (estrutura.ativa) dados.estrutura = estrutura; else delete dados.estrutura;
+    if (norte != null) dados.norte = norte; else delete dados.norte;
     gravarPendente.current = () => { gravarPendente.current = null; onAlterar(dados); };
     const t = setTimeout(() => gravarPendente.current && gravarPendente.current(), 400);
     return () => clearTimeout(t);
-  }, [paredes, areas, obraId, servicoId, sincronizar, escala, pavimentos, dadosPav, pavAtivo, cortes, estrutura, varsOrc, ocultos, faseVista, etapa]);
+  }, [paredes, areas, obraId, servicoId, sincronizar, escala, pavimentos, dadosPav, pavAtivo, cortes, estrutura, varsOrc, ocultos, faseVista, etapa, norte]);
   useEffect(() => {
     const sair = () => gravarPendente.current && gravarPendente.current();
     window.addEventListener("beforeunload", sair);
@@ -2598,7 +2696,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   // Histórico guarda a foto do projeto inteiro (pavimento ativo, todos os
   // pavimentos e os cortes): o Ctrl+Z atravessa a troca de pavimento e desfaz
   // também criar/excluir pavimento, levar parede para cima e os cortes.
-  const fotoAtual = () => ({ estrutura, pavAtivo, paredes, areas, pavimentos, dadosPav, cortes, ocultos, faseVista });
+  const fotoAtual = () => ({ estrutura, pavAtivo, paredes, areas, pavimentos, dadosPav, cortes, ocultos, faseVista, norte });
   const registrar = (extra) => {
     historico.current.push({ ...fotoAtual(), ...(extra || {}) });
     if (historico.current.length > 200) historico.current.shift();
@@ -2612,6 +2710,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     if (f.estrutura) setEstrutura(f.estrutura);
     if (f.cortes) { setCortes(f.cortes); if (!f.cortes.some((c) => c.id === verCorte)) setVerCorte(f.cortes[0] ? f.cortes[0].id : null); }
     if (f.faseVista) setFaseVista(f.faseVista);
+    if ("norte" in f) setNorte(f.norte);
     if (f.ocultos) { setParedes(f.paredes); setAreas(f.areas); setOcultos(f.ocultos); }
     else { const s = tpSepararFase({ paredes: f.paredes, areas: f.areas }, f.faseVista && vistaEf ? f.faseVista : vistaEf); setParedes(s.paredes); setAreas(s.areas); setOcultos(s.ocultos); }
     setSel([]);
@@ -8727,6 +8826,53 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
           </div>
         ));
       })()}
+      {areas.some((a) => a.tipo === "ambiente") && (() => {
+        // ar-condicionado: carga térmica de cada ambiente com ar (NBR 16655-3) e o aparelho comercial
+        const repet = tpAmbientesRepetidos(areas);
+        const ambs = areas.map((a, i) => ({ a, i })).filter(({ a, i }) => a.tipo === "ambiente" && !a.aberto && a.pts && a.pts.length >= 3 && !repet.has(i));
+        const iAt = pavsOrd.findIndex((p) => p.id === pavAtivo), pCima = iAt >= 0 ? pavsOrd[iAt + 1] : null;
+        const ambCima = pCima ? (dadosDe(pCima.id).areas || []).filter((b) => b.tipo === "ambiente" && b.pts && b.pts.length >= 3 && !b.aberto) : [];
+        let peg = []; try { peg = tpPegadaConstruida(tpParedesDesenho(paredes)) || []; } catch (err) { peg = []; }
+        const centro = (pts) => ({ x: pts.reduce((t, q) => t + q.x, 0) / pts.length, y: pts.reduce((t, q) => t + q.y, 0) / pts.length });
+        const acimaDe = (a) => { const c = a.ponto || centro(a.pts), b = ambCima.find((x) => tpDentroPoli(c, x.pts)); return !b ? "cobertura" : tpAmbienteComAr(b) ? "ar" : "interno"; };
+        const calc = norte == null ? [] : ambs.filter(({ a }) => tpAmbienteComAr(a)).map(({ a, i }) => { let r = null; try { r = tpCargaAr(a, areas, paredes, { norte, acima: acimaDe(a), pegada: peg }); } catch (err) { r = null; } return { a, i, r }; });
+        const nAp = calc.filter((c) => c.r && c.r.aparelho).length;
+        const btuTxt = (b) => (b >= 1000 ? `${Math.round(b / 1000)} mil BTU/h` : `${Math.round(b)} BTU/h`);
+        const alternar = (i) => mudar(null, areas.map((b, j) => (j === i ? { ...b, ar: !tpAmbienteComAr(b) } : b)), true);
+        return dobra("ar", "Ar-condicionado", norte == null ? "falta o norte" : `${nAp} aparelho${nAp === 1 ? "" : "s"}`, (
+          <div data-tp-ar="1">
+            <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 0 6px", flexWrap: "wrap" }}>
+              <label htmlFor="tp-norte" style={{ fontSize: 12, color: "#4b5563" }}>Norte da planta (graus)</label>
+              <input id="tp-norte" type="number" min="0" max="359" step="1" value={norte == null ? "" : norte} placeholder="Digite o ângulo"
+                onChange={(e) => { const v = e.target.value; registrar(); setNorte(v === "" ? null : ((Math.round(+v) % 360) + 360) % 360); }}
+                style={{ width: 96, padding: "5px 7px", border: "1px solid #d1d5db", borderRadius: 6, fontSize: 13, fontFamily: "inherit" }} />
+              <span style={{ display: "block", width: "100%", fontSize: 11, color: "#6b7280", lineHeight: 1.4 }}>0 = norte para o topo da planta; 90 = para a direita (sentido horário). A seta N aparece no canto da planta.</span>
+            </div>
+            {norte == null ? (
+              <div style={{ fontSize: 12, color: "#b45309", lineHeight: 1.45, padding: "2px 0 6px" }}>Informe o norte para o cálculo considerar o sol em cada fachada.</div>
+            ) : (<>
+              {ambs.map(({ a, i }) => {
+                const c = calc.find((x) => x.i === i), com = tpAmbienteComAr(a);
+                return (
+                  <div key={i} data-tp-ar-amb={a.nome || "Ambiente"} style={{ ...linhaQ, borderBottom: "1px solid #f0f2f5", alignItems: "flex-start", gap: 8 }}>
+                    <label style={{ display: "flex", gap: 7, alignItems: "flex-start", minWidth: 0, cursor: "pointer" }}>
+                      <input type="checkbox" checked={com} onChange={() => alternar(i)} style={{ marginTop: 3 }} aria-label={`Ar-condicionado em ${a.nome || "Ambiente"}`} />
+                      <span style={{ minWidth: 0 }}>{a.nome || "Ambiente"}
+                        {c && c.r && <span style={{ display: "block", fontSize: 11.5, color: "#6b7280", lineHeight: 1.35 }}>
+                          {tpFmt(c.r.W / 1000, 2)} kW ≈ {Math.round(c.r.btu).toLocaleString("pt-BR")} BTU/h · {c.r.pessoas} pessoa{c.r.pessoas > 1 ? "s" : ""}{c.r.acima === "cobertura" ? " · sob a cobertura" : c.r.acima === "interno" ? " · cômodo sem ar em cima" : ""}
+                          {(() => { const v = c.r.itens.filter((x) => x.tipo === "vidro"); return v.length ? ` · vidro ${v.map((x) => `${TP_RUMO_NOME[x.rumo]} ${tpFmt(x.area)} m²`).join(", ")}` : ""; })()}
+                        </span>}
+                      </span>
+                    </label>
+                    <span style={{ ...numQ, whiteSpace: "nowrap", color: !com ? "#9ca3af" : "#111827", fontWeight: com ? 600 : 400 }}>{!com ? "sem ar" : !c || !c.r ? "—" : c.r.aparelho ? btuTxt(c.r.aparelho) : "dividir em 2"}</span>
+                  </div>
+                );
+              })}
+              <div style={{ fontSize: 11, color: "#6b7280", lineHeight: 1.45, padding: "6px 0 2px" }}>NBR 16655-3: paredes e vidros pelo rumo de cada fachada (sol das 16 h), teto, paredes para cômodos sem ar, infiltração e pessoas. Vidro simples sem cortina; com película e cortina a carga cai. Aparelho: o tamanho comercial mais próximo, sem folga, como a norma pede.{pavimentos.length > 1 ? " Os outros pavimentos aparecem ao trocar de pavimento." : ""}</div>
+            </>)}
+          </div>
+        ));
+      })()}
       {(() => {
         // tabelas de todos os elementos, e ao pé de cada uma o que vai para o orçamento da obra
         const cobFinal = vistaEf ? (tpSepararFase(tpJuntarFase({ paredes, areas }, ocultos), "final").areas || []).filter((a) => (a.tipo === "laje" || a.tipo === "telhado") && a.pts && a.pts.length >= 3).map((a) => a.pts) : null;
@@ -9024,6 +9170,14 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
             {!isMobile && painelOculto && (
               <button onClick={() => setPainelOculto(false)} aria-label="Mostrar o painel" title="Mostrar o painel"
                 style={{ position: "absolute", top: 10, left: 10, zIndex: 2, ...ctrl, fontSize: 18 }}>☰</button>
+            )}
+            {norte != null && (
+              <div data-tp-norte="1" title={`Norte a ${norte}° (sentido horário a partir do topo)`} style={{ position: "absolute", right: 12, bottom: 12, zIndex: 2, width: 46, height: 46, borderRadius: "50%", background: "rgba(255,255,255,0.92)", border: "1px solid #d1d5db", pointerEvents: "none", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                <svg width="38" height="38" viewBox="-15 -15 30 30" style={{ transform: `rotate(${norte}deg)` }} aria-hidden="true">
+                  <text x="0" y="-5.5" textAnchor="middle" fontSize="9" fontWeight="800" fill="#111827">N</text>
+                  <path d="M0 -4 L5 12 L0 9 L-5 12 Z" fill="#111827" />
+                </svg>
+              </div>
             )}
             <canvas ref={planRef} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", touchAction: "none", cursor: ferramenta === "mover" ? "grab" : ferramenta === "selecionar" ? "default" : "crosshair" }}
               onContextMenu={(e) => e.preventDefault()} onDoubleClick={(e) => { if (poli.length >= 3) finalizarPoli(); else if (ferramenta === "selecionar" && !inicio && !elementoNoPonto(devPx(e))) ajustar(); }}
