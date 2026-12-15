@@ -1921,7 +1921,9 @@ function tpEncostam(A, B) {
       if (Math.abs((c.x - a.x) * -uy + (c.y - a.y) * ux) > 0.05 || Math.abs((d.x - a.x) * -uy + (d.y - a.y) * ux) > 0.05) continue;
       const s0 = (c.x - a.x) * ux + (c.y - a.y) * uy, s1 = (d.x - a.x) * ux + (d.y - a.y) * uy;
       if (Math.min(L, Math.max(s0, s1)) - Math.max(0, Math.min(s0, s1)) > 0.3) return true; } }
-  return false;
+  // pedaços que se sobrepõem em planta (águas do IFC que entram uma na outra) também contam
+  const dentro = (P, Q) => P.some((p, i) => { const q = P[(i + 1) % P.length], m = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }; return tpDentroPoli(m, Q) && !Q.some((r, k) => { const s = Q[(k + 1) % Q.length], ex = s.x - r.x, ey = s.y - r.y, l = Math.hypot(ex, ey) || 1; return Math.abs((m.x - r.x) * -ey / l + (m.y - r.y) * ex / l) < 0.05; }); });
+  return dentro(A, B) || dentro(B, A);
 }
 function tpJuntarGeosTelhado(gs) {
   if (gs.length === 1) return gs[0];
@@ -2963,7 +2965,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   // por pavimento: "idPav:índice da área" → peças, verificação e apoios
   const estMadeira = useMemo(() => {
     if (!estrutura.ativa) return {};
-    const r = {}, Pm = (estrutura.params || {}).madeira || {}, classe = Pm.classe || "C30", Vp = { ...ES_PADRAO.vento, ...((estrutura.params || {}).vento || {}) };
+    const r = {}, Pm = (estrutura.params || {}).madeira || {}, classe = esClasseMadeira(Pm.classe || "D30"), Vp = { ...ES_PADRAO.vento, ...((estrutura.params || {}).vento || {}) };
     for (const p of pavsOrd) {
       const d = dadosEst(p.id), lajes = (d.areas || []).filter((a) => a.tipo === "laje" && a.pts && a.pts.length >= 3).map((a) => a.pts);
       const ws = (d.paredes || []).filter((w) => !esEhMureta(w)), dTodo = p.id === pavAtivo ? tpJuntarFase({ paredes, areas }, ocultos) : dadosDe(p.id); // o desenho inteiro (o apoio do telhado é o mesmo da arquitetura)
@@ -8338,11 +8340,12 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                   const nPont = ms.reduce((s, m) => s + m.pecas.filter((p) => p.tipo === "pontalete").length, 0);
                   return (<div data-tp-est-madeira="1">
                     {temMadeira && <label htmlFor="tp-est-mclasse" style={{ display: "block", fontSize: 12, color: "#4b5563", margin: "6px 0 4px" }}>Madeira (classe de resistência, dicotiledônea — confira com o fornecedor)</label>}
-                    {temMadeira && <select id="tp-est-mclasse" value={Pm.classe || "C30"} onChange={(e) => mudarParam("madeira", { ...Pm, classe: e.target.value })} style={selCss}>
-                      <option value="C20">C20 (fc0,k 20 MPa)</option>
-                      <option value="C30">C30 (fc0,k 30 MPa) — padrão</option>
-                      <option value="C40">C40 (fc0,k 40 MPa)</option>
-                      <option value="C60">C60 (fc0,k 60 MPa)</option>
+                    {temMadeira && <select id="tp-est-mclasse" value={esClasseMadeira(Pm.classe || "D30")} onChange={(e) => mudarParam("madeira", { ...Pm, classe: e.target.value })} style={selCss}>
+                      <option value="D20">D20 (fc0,k 20 MPa)</option>
+                      <option value="D30">D30 (fc0,k 30 MPa) — padrão</option>
+                      <option value="D40">D40 (fc0,k 40 MPa)</option>
+                      <option value="D50">D50 (fc0,k 50 MPa)</option>
+                      <option value="D60">D60 (fc0,k 60 MPa)</option>
                     </select>}
                     {temMadeira && <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5, color: "#374151", marginTop: 8, cursor: "pointer" }}>
                       <input type="checkbox" data-tp-madeira-tratada="1" checked={Pm.tratada !== false} onChange={(e) => mudarParam("madeira", { ...Pm, tratada: e.target.checked })} style={{ width: 15, height: 15, margin: 0 }} />
@@ -8369,7 +8372,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                       {Object.entries(resumo).map(([k, v]) => { const un = ms.map((m) => (m.unidades || {})[k]).find(Boolean) || "m"; return linhaTab(k.replace(/^Telhado - (Estrutura( metálica)? - (Eucalipto (S\/ Tratar|Tratado) - |Perfil )?|Ancoragem - )/, ""), tpFmt(v, un === "m" ? 1 : un === "kg" && v < 10 ? 1 : 0), un.replace("m2", "m²")); })}
                       {nPont > 0 && linhaTab("Pontaletes", nPont, "un", true)}
                     </div>
-                    <div style={{ fontSize: 11, color: "#9ca3af", marginTop: 6, lineHeight: 1.4 }}>Terças paralelas ao beiral (a primeira é o frechal, a última a cumeeira), caibros a cada 50 cm, ripas no passo da telha; terças em pontaletes sobre a laje (a cada 2 m), nas paredes ou, sem laje, em tesouras a cada 2,5 m (treliça de parede a parede), com tesoura na ponta da cumeeira e meias-tesouras nas águas das pontas; espigões (viga do canto à cumeeira) recebem as pontas das terças e os caibros do canto. Travamento: mãos-francesas a 45° nos pontaletes e contraventamento das tesouras (X nos vãos das pontas, vertical na cumeeira e linha nos banzos inferiores). Pontalete sobre a laje com berço: a laje recebe o telhado como carga distribuída e é verificada com ela. Telhados que se tocam (em L ou em pedaços vindos do IFC) são lançados juntos: cada pedaço com tesouras na sua direção, e espigões ou rincões nas arestas que eles dividem. Amarração com arame galvanizado (madeira) ou chumbadores (aço). Cobertura de vidro tem estrutura própria (no preço dela). Madeira: flexão, cisalhamento e flecha (L/200), kmod 0,56, peças comprimidas com flambagem ({ES_MADEIRA.fonte}). Aço: pré-dimensionamento de perfis Ue ({ES_ACO.fonte}) — verifica a flambagem por flexão; a flambagem lateral com torção e a distorcional do perfil ficam para o projeto da estrutura metálica. Cargas: telha, estrutura, sobrecarga da cobertura (NBR 6120; terça também com 1 kN no meio do vão) e vento (NBR 6123, Tabela 5 pela inclinação e h/b, cpe local nas bordas; onde a sucção vence o peso, as peças são verificadas ao contrário e o apoio pede ancoragem). Metros e kg sem perda (o orçamento soma 10%).</div>
+                    <div style={{ fontSize: 11, color: "#9ca3af", marginTop: 6, lineHeight: 1.4 }}>Terças paralelas ao beiral (a primeira é o frechal, a última a cumeeira), caibros a cada 50 cm, ripas no passo da telha; terças em pontaletes sobre a laje (a cada 2 m), nas paredes ou, sem laje, em tesouras a cada 2,5 m (treliça de parede a parede), com tesoura na ponta da cumeeira e meias-tesouras nas águas das pontas; espigões (viga do canto à cumeeira) recebem as pontas das terças e os caibros do canto. Travamento: mãos-francesas a 45° nos pontaletes e contraventamento das tesouras (X nos vãos das pontas, vertical na cumeeira e linha nos banzos inferiores). Pontalete sobre a laje com berço: a laje recebe o telhado como carga distribuída e é verificada com ela. Telhados que se tocam (em L ou em pedaços vindos do IFC) são lançados juntos: cada pedaço com tesouras na sua direção, e espigões ou rincões nas arestas que eles dividem. Amarração com arame galvanizado (madeira) ou chumbadores (aço). Cobertura de vidro tem estrutura própria (no preço dela). Madeira ({ES_MADEIRA.fonte}): classes D20 a D60 da Tabela 2; kmod 0,70 × 0,80 (carga de longa duração, umidade classe 3; a força de 1 kN da montagem como curta duração); flexão, cisalhamento (0,10·fc0,d) e flecha (instantânea L/300 e final com fluência L/250); compressão com flambagem pelo kc, λ até 140 e comprimento até 40 vezes a espessura; peça dupla ligada a cada 45 cm; tesoura com flecha dobrada pela fluência e pelas ligações (contraflecha L/300 recomendada); contraventamento com força Nd/150 por nó. Aço: pré-dimensionamento de perfis Ue ({ES_ACO.fonte}) — verifica a flambagem por flexão; a flambagem lateral com torção e a distorcional do perfil ficam para o projeto da estrutura metálica. Cargas: telha, estrutura, sobrecarga da cobertura (NBR 6120; terça também com 1 kN no meio do vão) e vento (NBR 6123, Tabela 5 pela inclinação e h/b, cpe local nas bordas; onde a sucção vence o peso, as peças são verificadas ao contrário e o apoio pede ancoragem). Metros e kg sem perda (o orçamento soma 10%).</div>
                   </div>);
                 })()}
                 {estDescida && estDescida.fundacao.length > 0 && grupoQ("est-fu", "Fundação (NBR 6122)", (() => { const fs = estDescida.fundacao, ne = fs.reduce((t, f) => t + (f.n || 0), 0); return fs[0].sapata ? `${fs.length} sapatas` : `${ne} estaca${ne === 1 ? "" : "s"}`; })())}

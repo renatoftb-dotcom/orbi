@@ -2646,25 +2646,34 @@ function esCompatibilizar(pavs, lanc, desc, params) {
 // peso contra 1,4 do vento, onde a sucção vence o peso a terça é verificada
 // ao contrário e o apoio pede ancoragem (força de arrancamento por apoio).
 const ES_MADEIRA = {
-  fonte: "NBR 7190:1997 (Tabela 9, kmod, γw) — a conferir com a NBR 7190:2022",
+  fonte: "NBR 7190-1:2022",
+  // Tabela 2 (espécies nativas, classes D): fc0,k e fv0,k (MPa), Ec0,med (MPa), densidade a 12 % (kg/m³)
   classes: {
-    C20: { fc0k: 20, fvk: 4, Ec0m: 9500, rho: 950 }, C30: { fc0k: 30, fvk: 5, Ec0m: 14500, rho: 1000 },
-    C40: { fc0k: 40, fvk: 6, Ec0m: 19500, rho: 1100 }, C60: { fc0k: 60, fvk: 8, Ec0m: 24500, rho: 1200 },
+    D20: { fc0k: 20, fvk: 4, Ec0m: 10000, rho: 500 }, D30: { fc0k: 30, fvk: 5, Ec0m: 12000, rho: 625 },
+    D40: { fc0k: 40, fvk: 6, Ec0m: 14500, rho: 750 }, D50: { fc0k: 50, fvk: 7, Ec0m: 16500, rho: 850 },
+    D60: { fc0k: 60, fvk: 8, Ec0m: 19500, rho: 1000 },
   },
-  kmod: 0.56, gc: 1.4, gt: 1.8, gv: 1.8, gf: 1.4, flecha: 200, phi: 0.8, psi12: 0.5, liquida: 0.7,
+  antigas: { C20: "D20", C30: "D30", C40: "D40", C60: "D60" }, // classes da NBR 7190:1997 (projetos salvos antes)
+  // kmod = kmod1 · kmod2 (5.8.4): carga de longa duração 0,70 (curta, como a pessoa na montagem, 0,90);
+  // classe de umidade 3 (75 % a 85 %, telhado ventilado com o ar de fora) 0,80
+  kmod1: 0.70, kmod1Curta: 0.90, kmod2: 0.80, kmod: 0.56,
+  gc: 1.4, gv: 1.8, gf: 1.4, // γw (5.8.5) e γ das ações (permanente de madeira 1,3 — adotado 1,4, a favor da segurança)
+  flechaInst: 300, flechaFin: 250, phi: 0.8, betaC: 0.2, fvFolhosa: 0.10, liquida: 0.7,
+  ligDupla: 9, // peça dupla: pregada (ou parafusada) a cada 9 vezes a espessura (6.8.2: 9b1 ≤ L1 ≤ 18b1)
   // bitolas de eucalipto do cadastro de insumos (b = largura, h = altura, m)
   pecas: {
-    ripa: [{ b: 0.05, h: 0.025, nome: "Ripas 2,5x5" }],
-    caibro: [{ b: 0.05, h: 0.05, nome: "Caibros 5x5" }, { b: 0.05, h: 0.10, nome: "Vigas 5x10" }, { b: 0.05, h: 0.15, nome: "Vigas 5x15" }],
+    // ripa: peça secundária com no mínimo 18 cm² e 2,5 cm de espessura (NBR 7190-1, 9.2.1) — a ripa 2,5x5 (12,5 cm²) não atende
+    ripa: [{ b: 0.10, h: 0.025, nome: "Sarrafos 2,5x10" }],
+    caibro: [{ b: 0.05, h: 0.05, nome: "Caibros 5x5" }, { b: 0.05, h: 0.10, nome: "Vigas 5x10" }, { b: 0.05, h: 0.11, nome: "Vigas 5x11" }, { b: 0.05, h: 0.15, nome: "Vigas 5x15" }],
     terca: [{ b: 0.05, h: 0.10, nome: "Vigas 5x10" }, { b: 0.05, h: 0.11, nome: "Vigas 5x11" }, { b: 0.05, h: 0.15, nome: "Vigas 5x15" }, { b: 0.05, h: 0.20, nome: "Vigas 5x20" }],
     pontalete: [{ b: 0.05, h: 0.10, nome: "Vigas 5x10" }, { b: 0.05, h: 0.15, nome: "Vigas 5x15" }],
-    // peça dupla (duas pregadas, n = 2) para barra longa comprimida: eficiência 85 % (a detalhar)
+    // peça dupla (duas lado a lado, pregadas a cada 9 espessuras, n = 2) para barra longa comprimida (6.8.2)
     tesoura: [{ b: 0.05, h: 0.10, nome: "Vigas 5x10" }, { b: 0.05, h: 0.15, nome: "Vigas 5x15" }, { b: 0.05, h: 0.20, nome: "Vigas 5x20" },
       { b: 0.10, h: 0.10, nome: "Vigas 5x10", n: 2 }, { b: 0.10, h: 0.15, nome: "Vigas 5x15", n: 2 }, { b: 0.10, h: 0.20, nome: "Vigas 5x20", n: 2 }],
   },
   insumo: (nome, tratada) => "Telhado - Estrutura - Eucalipto " + (tratada ? "Tratado" : "S/ Tratar") + " - " + nome,
   // bitolas que o cadastro tem em eucalipto tratado (autoclave) — madeira de telhado deve ser tratada (durabilidade, NBR 7190)
-  tratadas: new Set(["Ripas 2,5x5", "Caibros 5x5", "Vigas 5x11", "Vigas 5x15"]),
+  tratadas: new Set(["Sarrafos 2,5x10", "Caibros 5x5", "Vigas 5x11", "Vigas 5x15"]),
   berco: 0.6, // m de berço (peça deitada) sob cada pontalete sobre a laje, para espalhar a carga
   arameAmarra: 1.5 * 0.047, // kg de arame galvanizado nº 12 (≈ 0,047 kg/m) por amarração
   espCaibro: 0.5,   // m entre caibros
@@ -2726,18 +2735,25 @@ function esCortarLinha(pts, P, d) {
 // telhado juntado de várias partes (telhados que se tocam): a reta corta cada
 // contorno e os trechos encostados viram um só
 function esBasesTelhado(geo) { return (geo.partes || [geo]).map((g) => (g.lados || []).map((L) => L.a)).filter((p) => p.length >= 3); }
-function esCortarMulti(polys, P, d) {
+function esCortarMulti(polys, P, d, folga = 0.05) {
   const iv = polys.map((pts) => esCortarLinha(pts, P, d)).filter(Boolean).sort((a, b) => a[0] - b[0]);
   if (!iv.length) return null;
-  const un = [iv[0].slice()]; for (const x of iv.slice(1)) { const u = un[un.length - 1]; if (x[0] <= u[1] + 0.05) u[1] = Math.max(u[1], x[1]); else un.push(x.slice()); }
+  const un = [iv[0].slice()]; for (const x of iv.slice(1)) { const u = un[un.length - 1]; if (x[0] <= u[1] + folga) u[1] = Math.max(u[1], x[1]); else un.push(x.slice()); }
   return un.find((u) => u[0] <= 1e-6 && u[1] >= -1e-6) || un.reduce((a, b) => (b[1] - b[0] > a[1] - a[0] ? b : a));
 }
-function esMadeiraRes(cls) {
-  const C = ES_MADEIRA.classes[cls] || ES_MADEIRA.classes.C30, k = ES_MADEIRA.kmod;
-  return { fcd: k * C.fc0k / ES_MADEIRA.gc * 1000, ftd: k * C.fc0k / 0.77 / ES_MADEIRA.gt * 1000, fvd: k * C.fvk / ES_MADEIRA.gv * 1000, E: k * C.Ec0m * 1000, peso: C.rho * 9.81 / 1000 };
+function esClasseMadeira(c) { const M = ES_MADEIRA; return M.classes[c] ? c : M.antigas[c] || "D30"; }
+// resistências de cálculo (kN/m²) — NBR 7190-1:2022: fd = kmod·fk/γw (6.2.6); com a Tabela 2,
+// ft0,d = fc0,d (6.2.2) e fm,d = fc0,d (6.3.4); cisalhamento sem ensaio fv0,d = 0,10·fc0,d
+// (folhosas, 6.4.2); E0,05 = 0,7·Ec0,med para estabilidade (5.8.7) e E0,med para flechas.
+function esMadeiraRes(cls, curta = false) {
+  const M = ES_MADEIRA, C = M.classes[esClasseMadeira(cls)], k = (curta ? M.kmod1Curta : M.kmod1) * M.kmod2, fcd = k * C.fc0k / M.gc * 1000;
+  return { fcd, ftd: fcd, fvd: M.fvFolhosa * fcd, fc0k: C.fc0k * 1000, Em: C.Ec0m * 1000, E005: 0.7 * C.Ec0m * 1000, G: C.Ec0m * 1000 / 16, peso: C.rho * 9.81 / 1000, k };
 }
-// flexão simples: w (kN/m) distribuída, P (kN) no meio (ou na ponta, no balanço)
-function esFlexaoMadeira(sec, cls, L, w, P = 0, balanco = false) {
+// flexão simples: w (kN/m) distribuída, P (kN) no meio (ou na ponta, no balanço);
+// wg = parte permanente de w (sem informar, tudo permanente); curta = carga de curta duração
+// (a força de 1 kN da montagem). Flechas (8.1/8.2): instantânea com E0,med e cisalhamento ≤ L/300
+// (balanço L/150); final com fluência φ na permanente (sobrecarga de cobertura e vento: ψ2 = 0) ≤ L/250 (L/125)
+function esFlexaoMadeira(sec, cls, L, w, P = 0, balanco = false, wg = null, curta = false) {
   if (!(L > 0)) return { ok: true, r: 0 };
   const M = balanco ? w * L * L / 2 + P * L : w * L * L / 8 + P * L / 4, V = balanco ? w * L + P : w * L / 2 + P / 2;
   if (sec.aco) {
@@ -2745,10 +2761,12 @@ function esFlexaoMadeira(sec, cls, L, w, P = 0, balanco = false) {
     const rs = ES_MADEIRA.gf * M / (S.ef * sec.W * S.fy / S.gFlex), rt = ES_MADEIRA.gf * V / (0.6 * S.fy * sec.aw / S.gFlex), ru = u / (L / (balanco ? S.flecha / 2 : S.flecha));
     return { ok: rs <= 1 && rt <= 1 && ru <= 1, r: Math.max(rs, rt, ru), rs, rt, ru, u, L };
   }
-  const R = esMadeiraRes(cls), I = sec.b * sec.h ** 3 / 12, W = sec.b * sec.h ** 2 / 6, A = sec.b * sec.h;
-  const u = balanco ? w * L ** 4 / (8 * R.E * I) + P * L ** 3 / (3 * R.E * I) : 5 * w * L ** 4 / (384 * R.E * I) + P * L ** 3 / (48 * R.E * I);
-  const rs = ES_MADEIRA.gf * M / W / R.fcd, rt = 1.5 * ES_MADEIRA.gf * V / A / R.fvd, ru = u / (L / (balanco ? ES_MADEIRA.flecha / 2 : ES_MADEIRA.flecha));
-  return { ok: rs <= 1 && rt <= 1 && ru <= 1, r: Math.max(rs, rt, ru), rs, rt, ru, u, L };
+  const R = esMadeiraRes(cls, curta), I = sec.b * sec.h ** 3 / 12, W = sec.b * sec.h ** 2 / 6, A = sec.b * sec.h, MM = ES_MADEIRA;
+  const flecha = (ww, pp) => (balanco ? ww * L ** 4 / 8 + pp * L ** 3 / 3 : 5 * ww * L ** 4 / 384 + pp * L ** 3 / 48) / (R.Em * I) + 1.2 * (balanco ? ww * L * L / 2 + pp * L : ww * L * L / 8 + pp * L / 4) / (R.G * A);
+  const u = flecha(w, P), uG = flecha(Math.max(0, Math.min(w, wg == null ? w : wg)), 0), uFin = uG * (1 + MM.phi) + (u - uG);
+  const rs = MM.gf * M / W / R.fcd, rt = 1.5 * MM.gf * V / A / R.fvd;
+  const ru = Math.max(u / (L / (balanco ? MM.flechaInst / 2 : MM.flechaInst)), uFin / (L / (balanco ? MM.flechaFin / 2 : MM.flechaFin)));
+  return { ok: rs <= 1 && rt <= 1 && ru <= 1, r: Math.max(rs, rt, ru), rs, rt, ru, u, uFin, L };
 }
 // peça comprimida (pontalete, banzo, montante, diagonal): compressão centrada com flambagem
 function esPontaleteMadeira(sec, cls, L0, Ng, Nq) {
@@ -2759,17 +2777,18 @@ function esPontaleteMadeira(sec, cls, L0, Ng, Nq) {
     const chi = l0 <= 1.5 ? Math.pow(0.658, l0 * l0) : 0.877 / (l0 * l0), r = Nd / (chi * S.ef * sec.A * S.fy / S.gComp);
     return { ok: r <= 1, r, lam };
   }
-  const R = esMadeiraRes(cls), b = Math.min(sec.b, sec.h), hh = Math.max(sec.b, sec.h), A = b * hh, I = hh * b ** 3 / 12;
-  const lam = L0 * Math.sqrt(12) / b, sN = Nd / A;
-  if (lam > 140) return { ok: false, r: Infinity, lam, motivo: `λ = ${Math.round(lam)} > 140` };
-  const ef = sec.n === 2 ? 0.85 : 1; // peça dupla pregada
-  if (lam <= 40) return { ok: sN <= R.fcd * ef, r: sN / R.fcd / ef, lam };
-  const FE = ef * Math.PI ** 2 * R.E * I / (L0 * L0), ea = L0 / 300;
-  let e1 = b / 30 + ea;
-  if (lam > 80) { const Ns = Ng + ES_MADEIRA.psi12 * Nq; if (Ns >= FE) return { ok: false, r: Infinity, lam }; e1 += ea * (Math.exp(ES_MADEIRA.phi * Ns / (FE - Ns)) - 1); }
-  if (Nd >= FE) return { ok: false, r: Infinity, lam };
-  const Md = Nd * e1 * FE / (FE - Nd), r = (sN / R.fcd + Md / (hh * b * b / 6) / R.fcd) / ef;
-  return { ok: r <= 1, r, lam };
+  // NBR 7190-1:2022, 6.5: λ = L0/i ≤ 140 e L0 ≤ 40 vezes a espessura (9.3); λrel = λ/π·√(fc0,k/E0,05);
+  // acima de 0,3, σ ≤ kc·fc0,d com k = 0,5·(1 + βc·(λrel − 0,3) + λrel²) e kc = 1/(k + √(k² − λrel²)).
+  // Peça dupla (duas lado a lado, ligadas a cada L1 = 9·b1): no eixo das duas juntas,
+  // λef = √(λ² + η·n/2·λ1²), λ1 = L1·√12/b1, η = 4 (pregada, longa duração) (6.8.2)
+  const R = esMadeiraRes(cls), dupla = sec.n === 2, b1 = dupla ? sec.b / 2 : Math.min(sec.b, sec.h), hh = dupla ? sec.h : Math.max(sec.b, sec.h), A = sec.b * sec.h, sN = Nd / A;
+  const esp = dupla ? 2 * b1 : b1, lamB = L0 * Math.sqrt(12) / esp, lam1 = ES_MADEIRA.ligDupla * b1 * Math.sqrt(12) / b1;
+  const lam = Math.max(L0 * Math.sqrt(12) / hh, dupla ? Math.sqrt(lamB * lamB + 4 * lam1 * lam1) : lamB);
+  if (lam > 140 || L0 > 40 * esp + 1e-9) return { ok: false, r: Infinity, lam, motivo: `λ = ${Math.round(lam)} (máximo 140 e comprimento até 40 vezes a espessura)` };
+  const lr = lam / Math.PI * Math.sqrt(R.fc0k / R.E005);
+  let kc = 1; if (lr > 0.3) { const k = 0.5 * (1 + ES_MADEIRA.betaC * (lr - 0.3) + lr * lr); kc = 1 / (k + Math.sqrt(k * k - lr * lr)); }
+  const r = sN / (kc * R.fcd);
+  return { ok: r <= 1, r, lam, kc };
 }
 function esTracaoMadeira(sec, cls, N) {
   const Nd = ES_MADEIRA.gf * N;
@@ -2810,10 +2829,22 @@ function esTrelica(nos, barras, cargas) {
 function esLinhasTesoura(geo, o) {
   // telhado montado de vários pedaços (IFC, telhado em L): cada pedaço tem a sua
   // cumeeira, então as tesouras saem de cada um, na direção dele, sem atravessar o outro
-  if (geo.partes && geo.partes.length > 1) return geo.partes.flatMap((pg) => esLinhasTesoura(pg, { ...o, pontasCumeeira: (o.pontasCumeeira || []).filter((p) => esDentroPoli(p, pg.contorno || esBasesTelhado(pg).flat())) }));
+  // (pedaço com águas opostas, isto é, com cumeeira própria). Pedaços de uma água só (as
+  // águas de um telhado vindas separadas do IFC) são tratados juntos, como um telhado só.
+  if (geo.partes && geo.partes.length > 1 && !geo._junto) {
+    const completo = (pg) => { const ag = (pg.lados || []).filter((L) => L.inclina !== false && L.s > 0); return ag.some((a) => ag.some((b) => a.nx * b.nx + a.ny * b.ny < -0.5)); };
+    const comp = geo.partes.filter(completo), inc = geo.partes.filter((pg) => !completo(pg));
+    const dePedaco = (pg) => esLinhasTesoura(pg, { ...o, pontasCumeeira: (o.pontasCumeeira || []).filter((p) => esDentroPoli(p, pg.contorno || esBasesTelhado(pg).flat())) });
+    if (!comp.length) return esLinhasTesoura({ ...geo, partes: inc.length > 1 ? inc : null, lados: inc.flatMap((pg) => pg.lados), _junto: true }, o);
+    return [...comp.flatMap(dePedaco), ...(inc.length > 1 ? esLinhasTesoura({ ...geo, partes: inc, lados: inc.flatMap((pg) => pg.lados), _junto: true }, o) : inc.flatMap(dePedaco))];
+  }
   const bases = esBasesTelhado(geo), base = bases.flat(), ag = geo.lados.filter((L) => L.inclina !== false && L.s > 0);
   if (!ag.length || base.length < 3) return [];
-  const Lm = ag.reduce((a, b) => ((b.l || 0) > (a.l || 0) ? b : a)), ll = Lm.l || Math.hypot(Lm.b.x - Lm.a.x, Lm.b.y - Lm.a.y);
+  // direção das tesouras: perpendicular ao par de águas opostas mais comprido (o da cumeeira
+  // principal); sem águas opostas, perpendicular ao maior beiral
+  const lenL = (L) => L.l || Math.hypot(L.b.x - L.a.x, L.b.y - L.a.y);
+  const par = (L) => { const opp = ag.filter((b) => L.nx * b.nx + L.ny * b.ny < -0.5); return opp.length ? Math.min(lenL(L), Math.max(...opp.map(lenL))) : 0; };
+  const Lm = ag.reduce((a, b) => (par(b) > par(a) + 1e-6 || (Math.abs(par(b) - par(a)) <= 1e-6 && lenL(b) > lenL(a)) ? b : a)), ll = lenL(Lm);
   const u = { x: (Lm.b.x - Lm.a.x) / ll, y: (Lm.b.y - Lm.a.y) / ll }, n = { x: Lm.nx, y: Lm.ny };
   const ts = base.map((p) => (p.x - Lm.a.x) * u.x + (p.y - Lm.a.y) * u.y), t0 = Math.min(...ts), t1 = Math.max(...ts);
   const nT = Math.ceil((t1 - t0) / ES_MADEIRA.espTesoura - 1e-9), out = [];
@@ -2824,7 +2855,7 @@ function esLinhasTesoura(geo, o) {
   for (let k = 0; k <= nT; k++) { const t = k === 0 ? t0 + 0.15 : k === nT ? t1 - 0.15 : t0 + (t1 - t0) * k / nT; if (!extras.some((e) => Math.abs(e - t) < 0.8)) posT.push(t); }
   posT.push(...extras); posT.sort((a, b) => a - b);
   for (const t of posT) {
-    const P = { x: Lm.a.x + u.x * t, y: Lm.a.y + u.y * t }, c = esCortarMulti(bases, P, n);
+    const P = { x: Lm.a.x + u.x * t, y: Lm.a.y + u.y * t }, c = esCortarMulti(bases, P, n, geo._junto ? 1.0 : 0.05); // águas do IFC com uma fresta entre elas: a tesoura passa por cima
     if (!c || c[1] - c[0] < 1.5) continue;
     const A = { x: P.x + n.x * c[0], y: P.y + n.y * c[0] }, B = { x: P.x + n.x * c[1], y: P.y + n.y * c[1] };
     let sobreLaje = 0; for (let i = 1; i < 10; i++) { const q = { x: A.x + (B.x - A.x) * i / 10, y: A.y + (B.y - A.y) * i / 10 }; if ((o.lajes || []).some((pts) => esDentroPoli(q, pts))) sobreLaje++; }
@@ -2844,7 +2875,7 @@ function esLinhasTesoura(geo, o) {
 // o: { telha, gTelha (kN/m² inclinado), q (kN/m² em projeção), classe, material ("madeira" | "aco"),
 //      lajes: [pts], paredes: [{ a, b }], vento: { V0, S1, S3, categoria } }
 function esMadeiramento(geo, o) {
-  const M = ES_MADEIRA, aco = o.material === "aco", cls = M.classes[o.classe] ? o.classe : "C30", R = esMadeiraRes(cls);
+  const M = ES_MADEIRA, aco = o.material === "aco", cls = esClasseMadeira(o.classe), R = esMadeiraRes(cls);
   const T = M.telhas[o.telha] || { galga: 0.34 }, semCaibro = T.vao != null;
   const gT = +o.gTelha || 0, q = +o.q || 0, cota = geo.cota || 0;
   const tratada = o.tratada !== false && !aco;
@@ -2918,6 +2949,14 @@ function esMadeiramento(geo, o) {
         const A = { x: P.x + n2.x * Math.max(0, c[0]), y: P.y + n2.y * Math.max(0, c[0]) }, B = { x: P.x + n2.x * tPara, y: P.y + n2.y * tPara };
         if (eds.some((e) => e.tipo === "apagar" && esPontoNoSeg(e, A, B).d < 0.3)) continue;
         linhasT.push({ A, B, L: tPara - Math.max(0, c[0]), dir: n2, meia: true, apoioB });
+        // a água continua depois dessa tesoura (ponta do telhado comprida): outra meia-tesoura,
+        // apoiada nela, até o próximo apoio (espigão ou tesoura) — as terças de cima também precisam de apoio
+        if (apoioB && apoioB.tipo === "tesoura" && !linhasT[apoioB.i].meia && c[1] - tPara > 1.5) {
+          let t2 = c[1], ap2 = null;
+          linhasT.forEach((ln, i) => { if (i === apoioB.i || ln.meia) return; const s = cruza(ln.A, ln.B); if (s != null && s > tPara + 0.5 && s < t2) { t2 = s; ap2 = { tipo: "tesoura", i }; } });
+          espigoes.forEach((e, i) => { const s = cruza(e.baixo, e.alto); if (s != null && s > tPara + 0.5 && s < t2) { t2 = s; ap2 = { tipo: "espigao", i }; } });
+          if (ap2 && t2 - tPara >= 1.0) { const B2 = { x: P.x + n2.x * t2, y: P.y + n2.y * t2 }; if (!eds.some((e) => e.tipo === "apagar" && esPontoNoSeg(e, B, B2).d < 0.3)) linhasT.push({ A: B, B: B2, L: t2 - tPara, dir: n2, meia: true, apoioA: { tipo: "tesoura", i: apoioB.i }, apoioB: ap2 }); }
+        }
       }
     }
   }
@@ -2929,7 +2968,7 @@ function esMadeiramento(geo, o) {
   const maosFrancesas = (p, u2, Hp, Ng, Nq, tLivreAntes, tLivreDepois, iF) => {
     if (Hp < 0.5) return;
     const a = Math.min(0.6, 0.6 * Hp), Lm = a * Math.SQRT2;
-    const esc = esEscolherPeca(aco ? ES_PERFIS_UE : M.pecas.caibro.concat(M.pecas.pontalete), (s) => esPontaleteMadeira(s, cls, Lm, 0.02 * Ng, 0.02 * Nq));
+    const esc = esEscolherPeca(aco ? ES_PERFIS_UE : M.pecas.caibro.concat(M.pecas.pontalete), (s) => esPontaleteMadeira(s, cls, Lm, Ng / 150, Nq / 150)); // F1d = Nd/150 (NBR 7190-1, 6.6.2)
     if (!maoF || esc.v.r > maoF.v.r || esc.falha) maoF = esc;
     for (const [sg, livre] of [[-1, tLivreAntes], [1, tLivreDepois]]) {
       if (livre < a) continue;
@@ -2950,13 +2989,17 @@ function esMadeiramento(geo, o) {
     const wSup = (larg) => (gT * cos + q * cos * cos) * larg; // carga normal ao plano, por metro de peça
     if (!semCaibro) {
       const g = T.galga;
-      ripa = esEscolherPeca(M.pecas.ripa, (s) => esFlexaoMadeira(s, cls, M.espCaibro, wSup(g) + peso(s) * cos));
+      const wQ = (larg) => q * cos * cos * larg; // parte variável (sobrecarga) de wSup
+      ripa = esEscolherPeca(M.pecas.ripa, (s) => esFlexaoMadeira(s, cls, M.espCaibro, wSup(g) + peso(s) * cos, 0, false, wSup(g) - wQ(g) + peso(s) * cos));
       verif.push({ agua: nome, tipo: "Ripas", sec: ripa.sec, ok: !ripa.falha, r: ripa.v.r, texto: `vão ${fsTxt(M.espCaibro)} m (entre caibros), passo ${fsTxt(g)} m` });
       const pesoRipasM2 = peso(ripa.sec) / g;
       const vaoC = (dMax / Math.max(1, Math.ceil(dMax / (M.espTerca * cos) - 1e-9))) / cos, balC = Math.max(0, -dMin) / cos;
       const wC = (s) => wSup(M.espCaibro) + pesoRipasM2 * cos * M.espCaibro + peso(s) * cos;
-      caibro = esEscolherPeca(M.pecas.caibro, (s) => { const up = subida(M.espCaibro, wC(s)), a = esFlexaoMadeira(s, cls, vaoC, Math.max(wC(s), up)), b = esFlexaoMadeira(s, cls, balC, Math.max(wC(s), up), 0, true); return { ok: a.ok && b.ok, r: Math.max(a.r, b.r) }; });
-      verif.push({ agua: nome, tipo: "Caibros", sec: caibro.sec, ok: !caibro.falha, r: caibro.v.r, texto: `vão ${fsTxt(vaoC)} m entre terças${balC > 0.05 ? `, beiral de ${fsTxt(balC)} m em balanço` : ""}, a cada ${fsTxt(M.espCaibro)} m` });
+      caibro = esEscolherPeca(lista("caibro"), (s) => { const up = subida(M.espCaibro, wC(s)), wgC = up > wC(s) ? 0 : wC(s) - wQ(M.espCaibro), a = esFlexaoMadeira(s, cls, vaoC, Math.max(wC(s), up), 0, false, wgC), b = esFlexaoMadeira(s, cls, balC, Math.max(wC(s), up), 0, true, wgC);
+        // pessoa na montagem: 1 kN na pior posição de peça com vão acima de 70 cm (NBR 7190-1, 10.2.1), curta duração
+        const wgP = wC(s) - wQ(M.espCaibro), a1 = vaoC > 0.7 ? esFlexaoMadeira(s, cls, vaoC, wgP, 1, false, wgP, true) : { ok: true, r: 0 }, b1 = balC > 0.7 ? esFlexaoMadeira(s, cls, balC, wgP, 1, true, wgP, true) : { ok: true, r: 0 };
+        return { ok: a.ok && b.ok && a1.ok && b1.ok, r: Math.max(a.r, b.r, a1.r, b1.r) }; });
+      verif.push({ agua: nome, tipo: "Caibros", sec: caibro.sec, ok: !caibro.falha, r: caibro.v.r, texto: `vão ${fsTxt(vaoC)} m entre terças${balC > 0.05 ? `, beiral de ${fsTxt(balC)} m em balanço` : ""}, a cada ${fsTxt(M.espCaibro)} m${vaoC > 0.7 ? ", com 1 kN da montagem no meio do vão" : ""}` });
       const hR = ripa.sec.h, hC = caibro.sec.h;
       for (let t = tMin + M.espCaibro / 2; t < tMax - 0.05; t += M.espCaibro) {
         const c = esCortarLinha(f.pts, P2(t, 0), n); if (!c || c[1] - c[0] < 0.2) continue;
@@ -3027,8 +3070,8 @@ function esMadeiramento(geo, o) {
       const bal = Math.max(ap[0].t - c[0], c[1] - ap[ap.length - 1].t), vaoMax = Math.max(0, ...vaos);
       const esc = esEscolherPeca(lista("terca"), (s) => {
         const wg = wg0 + peso(s);
-        const v1 = esFlexaoMadeira(s, cls, vaoMax, wg + wq), v2 = esFlexaoMadeira(s, cls, vaoMax, wg, 1), b1 = esFlexaoMadeira(s, cls, bal, wg + wq, 0, true), b2 = esFlexaoMadeira(s, cls, bal, wg, 1, true);
-        const up = subida(trib, wg), v3 = esFlexaoMadeira(s, cls, vaoMax, up), b3 = esFlexaoMadeira(s, cls, bal, up, 0, true); // vento ao contrário
+        const v1 = esFlexaoMadeira(s, cls, vaoMax, wg + wq, 0, false, wg), v2 = esFlexaoMadeira(s, cls, vaoMax, wg, 1, false, wg, true), b1 = esFlexaoMadeira(s, cls, bal, wg + wq, 0, true, wg), b2 = esFlexaoMadeira(s, cls, bal, wg, 1, true, wg, true);
+        const up = subida(trib, wg), v3 = esFlexaoMadeira(s, cls, vaoMax, up, 0, false, 0), b3 = esFlexaoMadeira(s, cls, bal, up, 0, true, 0); // vento ao contrário
         return { ok: v1.ok && v2.ok && b1.ok && b2.ok && v3.ok && b3.ok, r: Math.max(v1.r, v2.r, b1.r, b2.r, v3.r, b3.r) };
       });
       const z = zPl(d) - acima - hSec(esc.sec) / 2;
@@ -3105,7 +3148,8 @@ function esMadeiramento(geo, o) {
     const Nup = suc > 0 ? esTrelica(nos, barras, idx.map((e) => ({ no: e.iT, fz: -subida(e.tp.area, e.tp.g) }))) : null;
     const P3 = (nd) => ({ x: ln.A.x + ux * nd.x, y: ln.A.y + uy * nd.x, z: cota + nd.z });
     const totG = tops.reduce((s, c) => s + c.g, 0), totQ = tops.reduce((s, c) => s + c.q, 0), mG = tops.reduce((s, c) => s + c.g * c.x, 0), mQ = tops.reduce((s, c) => s + c.q * c.x, 0);
-    if (!tops.length) { const pA = naPonta(false), pB = naPonta(true); apoios.push({ x: ln.A.x, y: ln.A.y, g: pA.g, q: pA.q, sobre: "parede" });
+    const noA = (r) => { if (ln.apoioA && ln.apoioA.tipo === "tesoura") cargasT[ln.apoioA.i].push({ ...r, z: (typeof geo.z === "function" ? geo.z(ln.A) : cota) - acimaG - 0.1 }); else if (ln.apoioA && ln.apoioA.tipo === "espigao") cargasE[ln.apoioA.i].push(r); else apoios.push({ ...r, sobre: "parede" }); };
+    if (!tops.length) { const pA = naPonta(false), pB = naPonta(true); noA({ x: ln.A.x, y: ln.A.y, g: pA.g, q: pA.q });
       if (ln.apoioB && ln.apoioB.tipo === "tesoura") cargasT[ln.apoioB.i].push({ x: ln.B.x, y: ln.B.y, z: cota, g: pB.g, q: pB.q }); else if (ln.apoioB && ln.apoioB.tipo === "espigao") cargasE[ln.apoioB.i].push({ x: ln.B.x, y: ln.B.y, g: pB.g, q: pB.q }); else apoios.push({ x: ln.B.x, y: ln.B.y, g: pB.g, q: pB.q, sobre: "parede" }); return; }
     if (!Ng || !Nq) { avisos.push(`Tesoura ${it + 1}: a geometria não fechou a treliça (confira as terças sobre ela).`); }
     // dimensiona por grupo (tração e compressão com o comprimento de cada barra)
@@ -3127,23 +3171,38 @@ function esMadeiramento(geo, o) {
       verifT.push({ tipo: "Tesoura — " + rotG[tp], sec: esc.sec, ok: !esc.falha, r: esc.v.r, L: ln.L });
       if (!pior || esc.v.r > pior) pior = esc.v.r;
     }
+    // NBR 7190-1, 10.4.1: nós articulados (este cálculo) só valem com altura > 0,15 do vão e > 10 vezes a altura do banzo
+    const iTop = nos.reduce((m, nd, k) => (nd.z > nos[m].z ? k : m), 0), hT = nos[iTop].z - z0, hBanzo = secDe.banzoSup ? (secDe.banzoSup.aco ? secDe.banzoSup.h : secDe.banzoSup.h) : 0;
+    if (!ln.meia && (hT <= 0.15 * ln.L || hT <= 10 * hBanzo)) verifT.push({ tipo: "Tesoura — altura", sec: secDe.banzoSup || lista("tesoura")[0], ok: true, aviso: true, r: NaN, L: ln.L,
+      texto: `altura ${fsTxt(hT)} m no vão de ${fsTxt(ln.L)} m: a norma só aceita o cálculo com nós articulados (o usado aqui) com altura acima de 15 % do vão e de 10 vezes a altura do banzo — telhado baixo pede cálculo da tesoura com a rigidez das ligações (projeto)` });
+    // flecha (10.4.2): trabalho virtual com força unitária no nó mais alto; fluência e deformação das
+    // ligações = parcela elástica (a flecha dobra); limite L/250 sem contraflecha (Tabela 21)
+    const nU = esTrelica(nos, barras, [{ no: iTop, fz: 1 }]);
+    if (nU && Ng && Nq) {
+      let dG = 0, dQ = 0;
+      barras.forEach((bb, k) => { const s = secDe[tipos[k]], Lb = Math.hypot(nos[bb[1]].x - nos[bb[0]].x, nos[bb[1]].z - nos[bb[0]].z), EA = s.aco ? ES_ACO.E * s.A : R.Em * s.b * s.h; dG += Ng[k] * nU[k] * Lb / EA; dQ += Nq[k] * nU[k] * Lb / EA; });
+      const d = 2 * (dG + dQ), lim = ln.L / ES_MADEIRA.flechaFin;
+      verifT.push({ tipo: "Tesoura — flecha", sec: secDe.banzoSup, ok: d <= lim, r: d / lim, L: ln.L,
+        texto: `maior flecha ${fsTxt(d * 100)} cm no vão de ${fsTxt(ln.L)} m (elástica × 2, pela fluência e pelas ligações), limite L/250 = ${fsTxt(lim * 100)} cm; contraflecha recomendada na montagem L/300 = ${fsTxt(ln.L / 3)} cm` });
+    }
+    const ncBanzo = Math.max(0, ...(grupos.banzoSup || []).map((b) => -(b.g + b.q)));
     let pesoTes = 0;
     barras.forEach((bb, k) => { const s = secDe[tipos[k]], a = P3(nos[bb[0]]), b = P3(nos[bb[1]]); peca("tesoura", s, a, b, { parte: tipos[k], tesoura: it }); pesoTes += peso(s) * Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z); });
     const RgB = (mG + pesoTes * ln.L / 2) / ln.L, RqB = mQ / ln.L, RgA = totG + pesoTes - RgB, RqA = totQ - RqB;
     const area = cs.reduce((s, c) => s + (c.area || 0), 0);
     const pA = naPonta(false), pB = naPonta(true);
-    apoios.push({ x: ln.A.x, y: ln.A.y, g: RgA + pA.g, q: RqA + pA.q, sobre: "parede", area: area / 2 });
+    noA({ x: ln.A.x, y: ln.A.y, g: RgA + pA.g, q: RqA + pA.q, area: area / 2 });
     const rB = { x: ln.B.x, y: ln.B.y, g: RgB + pB.g, q: RqB + pB.q, area: area / 2 };
     if (ln.apoioB && ln.apoioB.tipo === "tesoura") cargasT[ln.apoioB.i].push({ ...rB, z: (typeof geo.z === "function" ? geo.z(ln.B) : cota) - acimaG - 0.1 }); // no banzo superior dela
     else if (ln.apoioB && ln.apoioB.tipo === "espigao") cargasE[ln.apoioB.i].push(rB);
     else apoios.push({ ...rB, sobre: "parede" });
     const iTopo = nos.reduce((m, nd, k) => (nd.z > nos[m].z ? k : m), 0);
-    tesouras.push({ i: it, meia: !!ln.meia, A: ln.A, B: ln.B, L: ln.L, ok: pior != null && pior <= 1, p0: P3(nos[0]), p1: P3(nos[fim]), topo: P3(nos[iTopo]), baseTopo: P3({ x: nos[iTopo].x, z: z0 }), meio: P3({ x: ln.L / 2, z: z0 }) });
+    tesouras.push({ i: it, meia: !!ln.meia, A: ln.A, B: ln.B, L: ln.L, ok: pior != null && pior <= 1, p0: P3(nos[0]), p1: P3(nos[fim]), topo: P3(nos[iTopo]), baseTopo: P3({ x: nos[iTopo].x, z: z0 }), meio: P3({ x: ln.L / 2, z: z0 }), ncBanzo, nNos: (grupos.banzoSup || []).length + 1 });
   };
   const tesouras = [], verifT = [];
   linhasT.forEach((ln, it) => { if (ln.meia) montarTesoura(ln, it); });
   // ---- espigões: viga do canto até a cumeeira, com as pontas das terças e os caibros do canto
-  let piorE = null;
+  let piorE = null, espCanto = 0;
   espigoes.forEach((e, ie) => {
     const dir = { x: (e.alto.x - e.baixo.x) / e.L, y: (e.alto.y - e.baixo.y) / e.L }, P2 = (t) => ({ x: e.baixo.x + dir.x * t, y: e.baixo.y + dir.y * t });
     const zR = (t) => (typeof geo.z === "function" ? geo.z(P2(t)) : cota + e.s * t), comp3 = (L) => L * Math.sqrt(1 + e.s * e.s);
@@ -3183,11 +3242,25 @@ function esMadeiramento(geo, o) {
         // momento máximo com as concentradas (viga biapoiada) → carga uniforme equivalente
         let M0 = 0; if (!bal) { for (let i = 0; i <= 20; i++) { const x = Lp * i / 20; let m = (wg + wqD) * x * (Lp - x) / 2; for (const c of Pg) { const a = c.t - t0; m += (c.g + c.q) * (x <= a ? x * (Lp - a) / Lp : a * (Lp - x) / Lp); } M0 = Math.max(M0, m); } }
         else M0 = (wg + wqD) * Lp * Lp / 2 + Pg.reduce((acc, c) => acc + (c.g + c.q) * Math.abs(c.t - (k === 0 ? t1 : t0)), 0);
-        const wEq = bal ? 2 * M0 / (L3 * L3) : 8 * M0 / (L3 * L3), v = esFlexaoMadeira(s, cls, L3, wEq, 0, bal), up = subida(larg + Pg.reduce((acc, c) => acc + c.area, 0) / Math.max(0.1, Lp), wg), v2 = esFlexaoMadeira(s, cls, L3, up, 0, bal);
+        const Gt = wg * Lp + Pg.reduce((acc, c) => acc + c.g, 0), Qt = wqD * Lp + Pg.reduce((acc, c) => acc + c.q, 0), fG = Gt + Qt > 0 ? Gt / (Gt + Qt) : 1;
+        const wEq = bal ? 2 * M0 / (L3 * L3) : 8 * M0 / (L3 * L3), v = esFlexaoMadeira(s, cls, L3, wEq, 0, bal, wEq * fG), up = subida(larg + Pg.reduce((acc, c) => acc + c.area, 0) / Math.max(0.1, Lp), wg), v2 = esFlexaoMadeira(s, cls, L3, up, 0, bal, 0);
         ok = ok && v.ok && v2.ok; r = Math.max(r, v.r, v2.r);
       }
       return { ok, r };
     });
+    // espigão que não passa como viga e não tem apoio no meio: vira o banzo superior de uma
+    // meia-tesoura de canto (da quina da parede até o topo), que recebe as pontas das terças
+    // e descarrega na tesoura de espigão — o apoio que falta, verificado como treliça
+    if (esc.falha && !e.rincao && ap.length >= 2 && ap[0].sobre === "parede") {
+      const t0 = ap[0].t, topo = ap[ap.length - 1], Lc = topo.t - t0;
+      if (Lc > 1.5) {
+        const iN = linhasT.length;
+        linhasT.push({ A: P2(t0), B: P2(topo.t), L: Lc, dir: { x: -dir.y, y: dir.x }, meia: true, canto: true, apoioB: topo.sobre === "tesoura" ? { tipo: "tesoura", i: topo.ts } : null });
+        cargasT[iN] = pts.filter((c) => c.t > t0 + 0.05).map((c) => { const p = P2(c.t); return { x: p.x, y: p.y, z: zR(c.t) - acimaG - 0.1, g: c.g, q: c.q, area: c.area }; });
+        const nT = tesouras.length; montarTesoura(linhasT[iN], iN);
+        if (tesouras.length > nT) { espCanto++; return; }
+      }
+    }
     if (!piorE || esc.falha || esc.v.r > piorE.v.r) piorE = { ...esc, L: e.L };
     const z1 = zR(0) - acimaG - esc.sec.h / 2, z2 = zR(e.L) - acimaG - esc.sec.h / 2;
     peca("espigao", esc.sec, { ...e.baixo, z: z1 }, { ...e.alto, z: z2 }, { rincao: !!e.rincao });
@@ -3212,30 +3285,38 @@ function esMadeiramento(geo, o) {
     });
   });
   if (piorE) verif.push({ agua: "Espigões", tipo: espigoes.some((e) => e.rincao) ? "Espigões e rincões" : "Espigões", sec: piorE.sec, ok: !piorE.falha, r: piorE.v.r, texto: `${espigoes.filter((e) => !e.rincao).length} espigão(ões) e ${espigoes.filter((e) => e.rincao).length} rincão(ões), o maior com ${fsTxt(Math.max(...espigoes.map((e) => e.L)))} m em planta, com as pontas das terças e os caibros do canto${piorE.falha ? " — não passa: precisa de apoio no meio (pontalete sobre laje ou meia-tesoura)" : ""}` });
-  if (maoF) verif.push({ agua: "Travamento", tipo: "Mãos-francesas", sec: maoF.sec, ok: !maoF.falha, r: maoF.v.r, texto: `a 45° do pontalete à terça, nos dois sentidos (travamento longitudinal), dimensionadas para 2 % da carga do pontalete` });
+  if (espCanto) verif.push({ agua: "Espigões", tipo: "Espigões em tesoura de canto", sec: lista("tesoura")[0], ok: true, r: NaN, texto: `${espCanto} espigão(ões) longo(s) demais para viga sem apoio no meio: cada um vira o banzo superior de uma meia-tesoura de canto (da quina da parede à tesoura de espigão), verificada com as tesouras` });
+  if (maoF) verif.push({ agua: "Travamento", tipo: "Mãos-francesas", sec: maoF.sec, ok: !maoF.falha, r: maoF.v.r, texto: `a 45° do pontalete à terça, nos dois sentidos (travamento longitudinal), dimensionadas para Nd/150 do pontalete (força de travamento da NBR 7190-1, 6.6.2)` });
   linhasT.forEach((ln, it) => { if (!ln.meia) montarTesoura(ln, it); });
-  // contraventamento das tesouras (estabilidade fora do plano, NBR 7190): X no
-  // plano do telhado nos vãos das pontas, travamento vertical na cumeeira desses
-  // vãos e uma linha de travamento ligando os banzos inferiores no meio do vão.
-  // Seção construtiva (os esforços de travamento ficam para o projeto).
+  // contraventamento das tesouras (NBR 7190-1, 6.6.4): X no plano do telhado nos vãos
+  // das pontas e a cada no máximo 20 m; treliça vertical (duas diagonais) na cumeeira em
+  // pelo menos um de cada três vãos; linha ligando os banzos inferiores de ponta a ponta
+  // (os superiores ficam ligados pelas terças). Força em cada nó do banzo comprimido
+  // F1d = Nd/150 (6.6.2); o X da ponta resiste a 2/3 da soma das forças do trecho.
   const principais = tesouras.filter((x) => !x.meia);
   if (principais.length >= 2) {
     const d0 = linhasT[principais[0].i].dir, uT = { x: -d0.y, y: d0.x }, ord = [...principais].sort((a, b) => (a.A.x * uT.x + a.A.y * uT.y) - (b.A.x * uT.x + b.A.y * uT.y));
-    const secC = aco ? ES_PERFIS_UE[0] : M.pecas.terca[0], vaos = [[0, 1]];
-    if (ord.length > 2) vaos.push([ord.length - 2, ord.length - 1]);
-    let n = 0;
-    for (const [i, j] of vaos) {
-      const a = ord[i], b = ord[j];
-      for (const [x, y] of [[a.p0, b.topo], [b.p0, a.topo], [a.p1, b.topo], [b.p1, a.topo], [a.topo, b.baseTopo]]) { peca("contraventamento", secC, x, y); n++; }
+    const secC = aco ? ES_PERFIS_UE[0] : M.pecas.terca[0], nV = ord.length - 1, dist = (a, b) => Math.hypot(b.topo.x - a.topo.x, b.topo.y - a.topo.y);
+    const planoX = new Set([0, nV - 1]); { let acc = 0; for (let k = 0; k < nV; k++) { acc += dist(ord[k], ord[k + 1]); if (acc > 20 && !planoX.has(k)) { planoX.add(k); acc = 0; } if (planoX.has(k)) acc = 0; } }
+    const vertX = new Set([0, nV - 1]); for (let k = 0; k < nV; k += 3) vertX.add(k);
+    let n = 0, rC = 0;
+    for (let k = 0; k < nV; k++) {
+      const a = ord[k], b = ord[k + 1];
+      if (planoX.has(k)) for (const [x, y] of [[a.p0, b.topo], [b.p0, a.topo], [a.p1, b.topo], [b.p1, a.topo]]) { peca("contraventamento", secC, x, y); n++; }
+      if (vertX.has(k)) for (const [x, y] of [[a.topo, b.baseTopo], [b.topo, a.baseTopo]]) { peca("contraventamento", secC, x, y); n++; }
+      peca("contraventamento", secC, a.meio, b.meio); n++;
     }
-    for (let k = 0; k < ord.length - 1; k++) { peca("contraventamento", secC, ord[k].meio, ord[k + 1].meio); n++; }
-    verif.push({ agua: "Tesouras", tipo: "Contraventamento", sec: secC, ok: true, r: NaN, texto: `${n} barras: X no plano do telhado nos vãos das pontas, travamento vertical na cumeeira e linha ligando os banzos inferiores (seção construtiva)` });
+    // X da ponta (só tração numa diagonal): 2/3 da soma das forças F1d dos nós do trecho até o próximo X
+    const F1 = ord.reduce((s, x) => s + (x.ncBanzo || 0) / 150 * Math.max(1, (x.nNos || 2) - 1), 0); // característica (γ entra na verificação)
+    { const a = ord[0], b = ord[1], Ld = Math.hypot(b.topo.x - a.p0.x, b.topo.y - a.p0.y, b.topo.z - a.p0.z), Lv = dist(a, b) || 1, Nk = (2 / 3) * F1 * Ld / Lv; rC = esTracaoMadeira(secC, cls, Nk).r; }
+    verif.push({ agua: "Tesouras", tipo: "Contraventamento", sec: secC, ok: rC <= 1, r: rC, texto: `${n} barras: X no plano do telhado ${planoX.size > 2 ? "nas pontas e a cada até 20 m" : "nos vãos das pontas"}, treliça vertical na cumeeira em ${vertX.size} de ${nV} vãos (mínimo 1 a cada 3) e linha ligando os banzos inferiores; força de travamento Nd/150 por nó do banzo comprimido (NBR 7190-1, 6.6)` });
   }
   // uma linha por barra das tesouras (a maior bitola e o pior aproveitamento)
   const tam = (s) => (s.aco ? s.kgm : s.b * s.h);
   for (const tp of [...new Set(verifT.map((v) => v.tipo))]) {
     const vs = verifT.filter((v) => v.tipo === tp), maior = vs.reduce((a, b) => (tam(b.sec) > tam(a.sec) || (tam(b.sec) === tam(a.sec) && b.r > a.r) ? b : a));
-    verif.push({ agua: "Tesouras", tipo: tp, sec: maior.sec, ok: vs.every((v) => v.ok), r: Math.max(...vs.map((v) => v.r)), texto: `${tesouras.length} tesoura${tesouras.length > 1 ? "s" : ""} a cada até ${fsTxt(ES_MADEIRA.espTesoura)} m, maior vão ${fsTxt(Math.max(...vs.map((v) => v.L)))} m` });
+    const pior = vs.reduce((a, b) => ((b.r || 0) > (a.r || 0) ? b : a));
+    verif.push({ agua: "Tesouras", tipo: tp, sec: maior.sec, ok: vs.every((v) => v.ok), aviso: vs.some((v) => v.aviso), r: Math.max(...vs.map((v) => v.r)), texto: pior.texto || vs[0].texto || `${tesouras.length} tesoura${tesouras.length > 1 ? "s" : ""} a cada até ${fsTxt(ES_MADEIRA.espTesoura)} m, maior vão ${fsTxt(Math.max(...vs.map((v) => v.L)))} m` });
   }
   // ---- vento: sucção contra o peso (0,9 G − 1,4 W) em cada apoio; nas bordas (faixa de min(h; 0,15b)) vale o cpe local
   let vento = null;

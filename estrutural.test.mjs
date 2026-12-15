@@ -8,7 +8,7 @@ import assert from "assert";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(__dirname, "src", "modules", "estrutural.jsx"), "utf-8");
-const M = new Function(`${src}\nreturn { esLancarPavimentos, esDescidaCargas, esTopoPavimento, esCargaParede, esCargaLaje, esCargaTelhado, ES_NBR, ES_PADRAO, esNos, esNoPedePilar, esLancar, esVerificar, esQuantitativos, esCantosPilar, esMenorVao, esFckOk, esPilarNoVao, esLinhaContinua, esPaineisLaje, esDimViga, esDimPilar, esDimensionar, esMRd, esConcreto, esPlacaApoiada, esDimLaje, esCalcularEstrutura, esParaOrcamento, esDimFundacao, esFundacaoObra, esPadmEstaca, esCargaEscada, esResumoMateriais, esAlturaLivreEscada, esCompatibilizar, esSepararBlocos, esApoiosIndiretos, esVento, esS2, esGrelha, esTramoDaGrelha, esCargaTelhado, esMadeiramento, esTrelica };`)();
+const M = new Function(`${src}\nreturn { esLancarPavimentos, esDescidaCargas, esTopoPavimento, esCargaParede, esCargaLaje, esCargaTelhado, ES_NBR, ES_PADRAO, esNos, esNoPedePilar, esLancar, esVerificar, esQuantitativos, esCantosPilar, esMenorVao, esFckOk, esPilarNoVao, esLinhaContinua, esPaineisLaje, esDimViga, esDimPilar, esDimensionar, esMRd, esConcreto, esPlacaApoiada, esDimLaje, esCalcularEstrutura, esParaOrcamento, esDimFundacao, esFundacaoObra, esPadmEstaca, esCargaEscada, esResumoMateriais, esAlturaLivreEscada, esCompatibilizar, esSepararBlocos, esApoiosIndiretos, esVento, esS2, esGrelha, esTramoDaGrelha, esCargaTelhado, esMadeiramento, esTrelica, esMadeiraRes, esPontaleteMadeira, esClasseMadeira, esFlexaoMadeira, ES_MADEIRA };`)();
 
 let ok = 0, falhou = 0;
 const t = (nome, fn) => { try { fn(); ok++; } catch (e) { falhou++; console.log("FALHOU:", nome, "\n ", e.message); } };
@@ -95,7 +95,7 @@ t("sobrecarga do telhado (NBR 6120, 6.4): 0,25 kN/m² a partir de 10 %, 0,50 aba
     assert.strictEqual(n("frechal"), 2);
     assert.ok(Math.abs(r.qTotal - 0.25 * 11 * 9) < 0.5, "toda a sobrecarga chega aos apoios: " + r.qTotal);
     assert.ok(r.pesoTotal > 0.45 * Math.sqrt(1.09) * 11 * 9, "telha + madeira nos apoios");
-    assert.ok(Object.keys(r.resumo).every((k) => /^(Telhado - Estrutura - Eucalipto Tratado - (Ripas 2,5x5|Caibros 5x5|Vigas 5x11|Vigas 5x15)|Aço - Arame Galvanizado 12)$/.test(k)), "itens tratados do cadastro: " + Object.keys(r.resumo).join(", "));
+    assert.ok(Object.keys(r.resumo).every((k) => /^(Telhado - Estrutura - Eucalipto Tratado - (Sarrafos 2,5x10|Caibros 5x5|Vigas 5x11|Vigas 5x15)|Aço - Arame Galvanizado 12)$/.test(k)), "itens tratados (ripa de 2,5x10 pela seção mínima da NBR 7190-1): " + Object.keys(r.resumo).join(", "));
     const s = M.esMadeiramento(geo, { telha: "Telha Barro Portuguesa", gTelha: 0.45, q: 0.25, lajes: laje, paredes, tratada: false });
     assert.ok(Object.keys(s.resumo).every((k) => /Eucalipto S\/ Tratar|Arame/.test(k)), "sem tratamento, se escolhido");
     assert.ok(r.pecas.some((p) => p.tipo === "berco"), "berço sob o pontalete na laje");
@@ -695,6 +695,24 @@ t("fundação: blocos que se encostam são girados ou viram bloco conjunto", () 
   const giro = rs.some((r) => r.girado), conj = rs.some((r) => r.conjunto);
   assert.ok(giro || conj);
   if (conj) { const a = rs.find((r) => r.conjunto && !r.semBloco); assert.ok(a.n >= 4 && Math.abs(a.Nk - 200) < 1e-9); }
+});
+t("madeira pela NBR 7190-1:2022: D30 com kmod 0,70×0,80, fc0,d = 12 MPa, fv0,d = 0,10·fc0,d, E0,05 = 0,7·Ec0,med; C30 antiga vira D30", () => {
+  const R = M.esMadeiraRes("D30");
+  assert.ok(Math.abs(R.fcd - 12000) < 1e-6 && Math.abs(R.fvd - 1200) < 1e-6 && Math.abs(R.E005 - 8400000) < 1e-3 && Math.abs(R.Em - 12000000) < 1e-3, JSON.stringify(R));
+  assert.strictEqual(M.esClasseMadeira("C30"), "D30");
+  assert.ok(Math.abs(M.esMadeiraRes("D30", true).fcd - 0.9 * 0.8 * 30 / 1.4 * 1000) < 1e-6, "curta duração: kmod1 0,90");
+});
+t("compressão com flambagem pelo kc (6.5.5): 5×10 com 1,2 m — λ = 83, λrel = 1,58, kc = 0,346", () => {
+  const v = M.esPontaleteMadeira({ b: 0.05, h: 0.10 }, "D30", 1.2, 1, 0);
+  assert.ok(Math.abs(v.lam - 83.14) < 0.05 && Math.abs(v.kc - 0.3458) < 0.001 && Math.abs(v.r - 1400 / 0.005 / (v.kc * 12000) / 1000 * 1000 / 1000) < 1e-3, JSON.stringify(v));
+  assert.ok(!M.esPontaleteMadeira({ b: 0.05, h: 0.10 }, "D30", 2.1, 1, 0).ok, "L0 > 40 vezes a espessura (9.3)");
+  const d = M.esPontaleteMadeira({ b: 0.10, h: 0.15, n: 2 }, "D30", 2.4, 1, 0); // λef = √(λ² + 4·λ1²), λ1 = 9·√12
+  assert.ok(Math.abs(d.lam - Math.sqrt((2.4 * Math.sqrt(12) / 0.10) ** 2 + 4 * (9 * Math.sqrt(12)) ** 2)) < 1e-6, JSON.stringify(d));
+});
+t("flecha (8.2): instantânea ≤ L/300 e final com fluência 0,8 na parte permanente ≤ L/250", () => {
+  const s = { b: 0.05, h: 0.15 }, v = M.esFlexaoMadeira(s, "D30", 2, 1, 0, false, 1), q = M.esFlexaoMadeira(s, "D30", 2, 1, 0, false, 0);
+  assert.ok(Math.abs(v.uFin - 1.8 * v.u) < 1e-9 && Math.abs(q.uFin - q.u) < 1e-9);
+  assert.ok(Math.abs(v.ru - v.uFin / (2 / 250)) < 1e-9, "governa a final");
 });
 console.log(`${ok} passou, ${falhou} falhou`);
 if (falhou) process.exit(1);

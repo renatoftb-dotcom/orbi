@@ -30,10 +30,12 @@ teste("4 águas sobre laje: 4 espigões verificados, apoiados em pontaletes, e a
   assert.ok(r.verif.some((v) => v.tipo === "Espigões" && v.ok));
   assert.ok(Math.abs(r.qTotal - 0.25 * g.areaProjecao) / (0.25 * g.areaProjecao) < 0.03, `${r.qTotal} × ${0.25 * g.areaProjecao}`);
 });
-teste("4 águas sem laje: tesouras de espigão nas pontas da cumeeira, meias-tesouras nas águas das pontas e tudo passa", () => {
+teste("4 águas sem laje: tesouras de espigão nas pontas da cumeeira, meias-tesouras nas águas das pontas e, na madeira, espigão longo apoiado numa meia-tesoura de canto", () => {
   for (const mat of ["madeira", "aco"]) {
     const { r } = lanca(quatro, [], mat);
-    assert.ok(r.ok, mat + ": " + JSON.stringify(r.verif.filter((v) => !v.ok)));
+    const falhas = r.verif.filter((v) => !v.ok);
+    assert.ok(r.ok, mat + ": " + JSON.stringify(falhas));
+    if (mat === "madeira") assert.ok(r.verif.some((v) => v.tipo === "Espigões em tesoura de canto"), "espigão de 6,4 m sem apoio no meio vira banzo de meia-tesoura de canto");
     assert.ok(r.tesouras.some((x) => x.meia), mat + ": meias-tesouras");
     assert.ok(n(r, "contraventamento") > 0, mat + ": contraventamento");
   }
@@ -46,7 +48,7 @@ teste("2 águas sobre laje: mãos-francesas nos pontaletes (travamento longitudi
 teste("2 águas sem laje: contraventamento das tesouras (X nas pontas, vertical na cumeeira, linha nos banzos inferiores)", () => {
   const { r } = lanca(duas, []);
   assert.ok(r.ok, JSON.stringify(r.verif.filter((v) => !v.ok)));
-  assert.strictEqual(n(r, "contraventamento"), 6, "2 tesouras: 5 do vão + 1 linha");
+  assert.strictEqual(n(r, "contraventamento"), 7, "2 tesouras: X no plano (4) + X vertical na cumeeira (2) + 1 linha");
 });
 
 teste("vento pela Tabela 5 da NBR 6123: valor da tabela e interpolação entre inclinações", () => {
@@ -77,6 +79,20 @@ teste("peças à mão: apagar um pontalete tira o apoio; sem alterações volta 
   assert.strictEqual(T.esMadeiramento(g, { ...o, edicoes: [] }).pecas.filter((p) => p.tipo === "pontalete").length, pont.length);
   const r3 = T.esMadeiramento(g, { ...o, edicoes: [{ tipo: "apagar", x: p0.a.x, y: p0.a.y }, { tipo: "apoio", x: p0.a.x + 0.4, y: p0.a.y }] });
   assert.strictEqual(r3.pecas.filter((p) => p.tipo === "pontalete").length, pont.length);
+});
+teste("telhado do IFC em águas separadas (uma água por pedaço): as tesouras atravessam o telhado inteiro, de parede a parede", () => {
+  const I = { inclina: true, pct: 30 }, N = { inclina: false };
+  const A = { tipo: "telhado", pts: ret(0, 0, 10, 4), telha: "Telha Barro Portuguesa", beiral: 0, lados: [I, N, N, N], cota: 2.8 };
+  const B = { tipo: "telhado", pts: ret(0, 4, 10, 8), telha: "Telha Barro Portuguesa", beiral: 0, lados: [N, N, I, N], cota: 2.8 };
+  const g = T.tpJuntarGeosTelhado([T.tpTelhadoGeo(A), T.tpTelhadoGeo(B)]);
+  const r = T.esMadeiramento(g, { telha: A.telha, gTelha: 0.45, q: 0.25, lajes: [], paredes: paredes.slice(0, 4), vento: { V0: 45 } });
+  assert.ok(r.ok, JSON.stringify(r.verif.filter((v) => !v.ok)));
+  assert.ok(r.tesouras.length >= 3 && r.tesouras.every((x) => Math.abs(Math.hypot(x.p1.x - x.p0.x, x.p1.y - x.p0.y) - 8) < 0.05), JSON.stringify(r.tesouras.map((x) => [x.p0, x.p1])));
+});
+teste("caibro com vão acima de 70 cm leva 1 kN da montagem (NBR 7190-1, 10.2.1) e ripa respeita a seção mínima de 18 cm² (9.2.1)", () => {
+  const { r } = lanca(duas, [ret(0, 0, 10, 8)]);
+  const c = r.verif.find((v) => v.tipo === "Caibros"), rp = r.verif.find((v) => v.tipo === "Ripas");
+  assert.ok(/1 kN/.test(c.texto) && c.sec.b * c.sec.h >= 0.0018 && rp.sec.b * rp.sec.h >= 0.0018 - 1e-9 && Math.min(rp.sec.b, rp.sec.h) >= 0.025, JSON.stringify([c, rp]));
 });
 teste("telhado sobre laje: os pontaletes descarregam na laje (carga distribuída dela), não direto nas vigas", () => {
   const P = (x, y) => ({ x, y }), casa = [W(0, 0, 8, 0), W(8, 0, 8, 6), W(8, 6, 0, 6), W(0, 6, 0, 0)];
