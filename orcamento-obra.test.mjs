@@ -49,7 +49,7 @@ const modulo = new Function(`
   ${src}
   return {
     PERDA, BARRA_FERRO_MTS, PESOS_FERRO, ORD, TAXAS_PRESTADORES,
-    taxaGestaoObra, emitir, precoDoInsumo,
+    taxaGestaoObra, emitir, precoDoInsumo, cobertura,
     paredesTerreo, pintura, prestadores,
     normalizarProjeto, gerarOrcamentoObra, precificarETotalizar,
     locacaoCanteiro, mesesDeObra, prazoParametricoMeses, gerarCronogramaObra, mesesDaEtapaNoCronograma, normalizarProjeto,
@@ -529,6 +529,18 @@ teste("kit editado pelo escritório (data.escritorio.composicoes) vence a sement
   assert.strictEqual(est.find((i) => i.item === "Item do escritório").qtd, 4);
   // 3 tomadas gerais por lavabo × 2 = 6 → 6 tomadas 10A
   assert.strictEqual(est.find((i) => /Tomada hexagonal.*10A/.test(i.item)).qtd, 6);
+});
+
+teste("águas pluviais pela NBR 10844: condutores DN 100 e calha mínima na memória", () => {
+  const cp = normalizarProjeto({ tipologia: "Térrea", cobertura: [{ tipo: "Telha Barro Portuguesa", comprimento: 10, largura: 8, aguas: 2, inclinacao: 0.30 }] });
+  const out = [];
+  modulo.cobertura(cp, out);
+  // 10 × 8 × (1 + 0,30/2) = 92 m²; 150 × 92 / 60 = 230 L/min → 2 condutores (um por água), 115 L/min por saída → calha de 100 mm
+  const tubo = out.find((i) => i.subEtapa === "Calha" && i.item === "PVC -  Esgoto – Tubo 100mm");
+  assert.ok(tubo && Math.abs(tubo.qtd - 6.6) < 1e-9, JSON.stringify(tubo && tubo.qtd));
+  assert.strictEqual(out.find((i) => i.subEtapa === "Calha" && /Curva 45° Longa 100mm/.test(i.item)).qtd, 2);
+  const calha = out.find((i) => i.item === "Telhado - Calha");
+  assert.ok(JSON.stringify(calha.memoria).includes("no mínimo 100 mm"), JSON.stringify(calha.memoria).slice(0, 300));
 });
 
 teste("inclinação do telhado: 0,35 e 35 (digitado como %) dão o mesmo resultado", () => {

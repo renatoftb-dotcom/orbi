@@ -28841,11 +28841,36 @@ function cobertura(cp, out) {
   }
 
   const baseCalha = { ordem: ORD.cobertura, tipo: "Bruto", etapa: "Cobertura", subEtapa: "Calha" };
-  emitir(out, { ...baseCalha, item: "Telhado - Calha", unidade: "Mts", qtd: perimetroTotal2, memoria: memSoma("Calha: os metros de beiral de cada telhado que recebem calha (nos telhados de barro, a planilha zera o perímetro de rufo e conta só a calha).", (r) => r.perimetro2, perimetroTotal2, "m") });
+  // Águas pluviais (NBR 10844:1989): vazão Q = I·A/60 com I = 150 mm/h (5.1.4;
+  // a Tabela 5 dá 122 mm/h para Jacarezinho/PR com retorno de 5 anos — 150 fica
+  // a favor da segurança) e área de contribuição com o acréscimo da inclinação
+  // (5.2: (a + h/2)·b, ou seja, projeção × (1 + i/2)). Condutor vertical DN 100
+  // (mínimo 70 mm, 5.6.3), até 287 L/min cada (Tabela 4, DN 100 a 1%), no
+  // mínimo um por água; calha semicircular pela Tabela 3 a 0,5%.
+  const pluv = det.map(({ t }) => {
+    const A = numOrZero(t.comprimento) * numOrZero(t.largura) * (1 + numOrZero(t.inclinacao) / 2), Q = ES_CHUVA.I * A / 60;
+    const n = A > 0 ? Math.max(Math.min(4, Math.max(1, numOrZero(t.aguas))), Math.ceil(Q / ES_CHUVA.qCondutor - 1e-9)) : 0;
+    return { A, Q, n, q: n ? Q / n : 0 };
+  });
+  const nCond = pluv.reduce((s, x) => s + x.n, 0), qSaida = Math.max(0, ...pluv.map((x) => x.q));
+  const calhaD = (ES_CHUVA.calhas.find((c) => c[1] >= qSaida - 1e-9) || ES_CHUVA.calhas[ES_CHUVA.calhas.length - 1])[0];
+  const notaCalha = nCond ? [MEM.nota(`Pela NBR 10844: chuva de ${ES_CHUVA.I} mm/h, ${numMem(Math.round(Math.max(0, ...pluv.map((x) => x.Q))))} L/min no maior telhado, até ${numMem(Math.round(qSaida))} L/min por saída — calha semicircular de no mínimo ${calhaD} mm de diâmetro com caimento de 0,5% (Tabela 3).`)] : [];
+  emitir(out, { ...baseCalha, item: "Telhado - Calha", unidade: "Mts", qtd: perimetroTotal2, memoria: [...notaCalha, ...memSoma("Calha: os metros de beiral de cada telhado que recebem calha (nos telhados de barro, a planilha zera o perímetro de rufo e conta só a calha).", (r) => r.perimetro2, perimetroTotal2, "m")] });
   emitir(out, { ...baseCalha, item: "Telhado - Pingadeira", unidade: "Mts", qtd: pingadeiraTotal,
     memoria: memSoma("Pingadeira: em cada telhado, o que sobra do perímetro depois de descontar o que já é calha (perímetro − calha, nunca menos que zero; telhado de barro ou concreto não leva).", (r) => r.pingadeira, pingadeiraTotal, "m") });
   emitir(out, { ...baseCalha, item: "Telhado - Rufo", unidade: "Mts", qtd: perimetroTotal1, memoria: memSoma("Rufo: acompanha todo o perímetro do telhado.", (r) => r.perimetro1, perimetroTotal1, "m") });
+  if (nCond > 0) {
+    const alt = cp.tipologia === "Sobrado" ? 6 : 3, mts = Math.ceil(nCond * alt * PERDA * 10 - 1e-9) / 10;
+    const mem = [
+      MEM.nota(`Condutores verticais de águas pluviais (NBR 10844): DN 100, no mínimo um por água e um a cada ${ES_CHUVA.qCondutor} L/min (chuva de ${ES_CHUVA.I} mm/h sobre a área do telhado com o acréscimo da inclinação). Com projeto hidrossanitário, ajuste no item.`),
+      ...pluv.map((x, i) => MEM.dado(`Telhado ${i + 1}: ${numMem(Math.round(x.A * 10) / 10)} m² de contribuição, ${numMem(Math.round(x.Q))} L/min`, x.n, "condutores", "")),
+    ];
+    emitir(out, { ...baseCalha, item: "PVC -  Esgoto – Tubo 100mm", unidade: "Mts", qtd: mts, memoria: [...mem, MEM.conta("Metros de condutor, com 10% de perda", `condutores × ${alt} m × 1,10`, [["condutores", nCond]], mts, "m")] });
+    emitir(out, { ...baseCalha, item: "PVC - Esgoto - Curva 45° Longa 100mm", unidade: "Unidades", qtd: nCond, memoria: [MEM.nota("Uma curva de raio longo na base de cada condutor, na passagem para o horizontal (NBR 10844, 5.7.5)."), MEM.dado("Condutores", nCond, "un", "")] });
+  }
 }
+// NBR 10844:1989 (conferida): chuva de projeto e capacidades
+const ES_CHUVA = { I: 150, qCondutor: 287, calhas: [[100, 130], [125, 236], [150, 384], [200, 829]] };
 
 // ═══════════════════════════════════════════════════════════════
 // L_CHAPISCO_REBOCO.bas
