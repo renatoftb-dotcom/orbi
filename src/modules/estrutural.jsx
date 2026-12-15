@@ -2661,7 +2661,10 @@ const ES_MADEIRA = {
   // kmod = kmod1 · kmod2 (5.8.4): carga de longa duração 0,70 (curta, como a pessoa na montagem, 0,90);
   // classe de umidade 3 (75 % a 85 %, telhado ventilado com o ar de fora) 0,80
   kmod1: 0.70, kmod1Curta: 0.90, kmod2: 0.80, kmod: 0.56,
-  gc: 1.4, gv: 1.8, gf: 1.4, // γw (5.8.5) e γ das ações (permanente de madeira 1,3 — adotado 1,4, a favor da segurança)
+  gc: 1.4, gv: 1.8, // γw (NBR 7190-1, 5.8.5)
+  // γ das ações (NBR 8681:2025, Tabelas 1 e 4, combinação normal): permanente de madeira 1,3 (aço 1,25 — adotado
+  // 1,3 nos dois); variáveis (sobrecarga e a força de 1 kN) 1,5; vento 1,4 (com 0,9 do peso, a favor da segurança)
+  gg: 1.3, gq: 1.5, gw: 1.4,
   flechaInst: 300, flechaFin: 250, phi: 0.8, betaC: 0.2, fvFolhosa: 0.10, liquida: 0.7,
   ligDupla: 9, // peça dupla: pregada (ou parafusada) a cada 9 vezes a espessura (6.8.2: 9b1 ≤ L1 ≤ 18b1)
   // bitolas de eucalipto do cadastro de insumos (b = largura, h = altura, m)
@@ -2762,21 +2765,23 @@ function esMadeiraRes(cls, curta = false) {
 function esFlexaoMadeira(sec, cls, L, w, P = 0, balanco = false, wg = null, curta = false) {
   if (!(L > 0)) return { ok: true, r: 0 };
   const M = balanco ? w * L * L / 2 + P * L : w * L * L / 8 + P * L / 4, V = balanco ? w * L + P : w * L / 2 + P / 2;
+  const wG = Math.max(0, Math.min(w, wg == null ? w : wg)), fG = balanco ? L * L / 2 : L * L / 8, vG = balanco ? L : L / 2;
+  const Md = ES_MADEIRA.gg * wG * fG + ES_MADEIRA.gq * (M - wG * fG), Vd = ES_MADEIRA.gg * wG * vG + ES_MADEIRA.gq * (V - wG * vG);
   if (sec.aco) {
     const S = ES_ACO, u = (balanco ? w * L ** 4 / 8 + P * L ** 3 / 3 : 5 * w * L ** 4 / 384 + P * L ** 3 / 48) / (S.E * sec.Ix);
-    const rs = ES_MADEIRA.gf * M / (S.ef * sec.W * S.fy / S.gFlex), rt = ES_MADEIRA.gf * V / (0.6 * S.fy * sec.aw / S.gFlex), ru = u / (L / (balanco ? S.flecha / 2 : S.flecha));
+    const rs = Md / (S.ef * sec.W * S.fy / S.gFlex), rt = Vd / (0.6 * S.fy * sec.aw / S.gFlex), ru = u / (L / (balanco ? S.flecha / 2 : S.flecha));
     return { ok: rs <= 1 && rt <= 1 && ru <= 1, r: Math.max(rs, rt, ru), rs, rt, ru, u, L };
   }
   const R = esMadeiraRes(cls, curta), I = sec.b * sec.h ** 3 / 12, W = sec.b * sec.h ** 2 / 6, A = sec.b * sec.h, MM = ES_MADEIRA;
   const flecha = (ww, pp) => (balanco ? ww * L ** 4 / 8 + pp * L ** 3 / 3 : 5 * ww * L ** 4 / 384 + pp * L ** 3 / 48) / (R.Em * I) + 1.2 * (balanco ? ww * L * L / 2 + pp * L : ww * L * L / 8 + pp * L / 4) / (R.G * A);
   const u = flecha(w, P), uG = flecha(Math.max(0, Math.min(w, wg == null ? w : wg)), 0), uFin = uG * (1 + MM.phi) + (u - uG);
-  const rs = MM.gf * M / W / R.fcd, rt = 1.5 * MM.gf * V / A / R.fvd;
+  const rs = Md / W / R.fcd, rt = 1.5 * Vd / A / R.fvd;
   const ru = Math.max(u / (L / (balanco ? MM.flechaInst / 2 : MM.flechaInst)), uFin / (L / (balanco ? MM.flechaFin / 2 : MM.flechaFin)));
   return { ok: rs <= 1 && rt <= 1 && ru <= 1, r: Math.max(rs, rt, ru), rs, rt, ru, u, uFin, L };
 }
 // peça comprimida (pontalete, banzo, montante, diagonal): compressão centrada com flambagem
 function esPontaleteMadeira(sec, cls, L0, Ng, Nq) {
-  const Nd = ES_MADEIRA.gf * (Ng + Nq);
+  const Nd = ES_MADEIRA.gg * Ng + ES_MADEIRA.gq * Nq;
   if (sec.aco) {
     const S = ES_ACO, I = Math.min(sec.Ix, sec.Iy), Ne = Math.PI ** 2 * S.E * I / (L0 * L0), l0 = Math.sqrt(sec.A * S.fy / Ne), lam = L0 / Math.sqrt(I / sec.A);
     if (lam > 200) return { ok: false, r: Infinity, lam };
@@ -2800,13 +2805,13 @@ function esPontaleteMadeira(sec, cls, L0, Ng, Nq) {
 // (NBR 6120:2019, 6.4; curta duração): σN/(kc·fc0,d) + σM/fm,d ≤ 1 (NBR 7190-1, 6.5.5); aço: N/Nrd + M/Mrd ≤ 1
 function esFlexoCompMadeira(sec, cls, L, Ng, P) {
   const v = esPontaleteMadeira(sec, cls, L, Ng, 0); if (!isFinite(v.r)) return { ok: false, r: Infinity };
-  const Md = ES_MADEIRA.gf * P * L / 4;
+  const Md = ES_MADEIRA.gq * P * L / 4;
   if (sec.aco) { const r = v.r + Md / (ES_ACO.ef * sec.W * ES_ACO.fy / ES_ACO.gFlex); return { ok: r <= 1, r }; }
   const Rc = esMadeiraRes(cls, true), r = v.r * ES_MADEIRA.kmod1 / ES_MADEIRA.kmod1Curta + Md / (sec.b * sec.h * sec.h / 6) / Rc.fcd;
   return { ok: r <= 1, r };
 }
-function esTracaoMadeira(sec, cls, N) {
-  const Nd = ES_MADEIRA.gf * N;
+function esTracaoMadeira(sec, cls, Ng, Nq = 0) {
+  const Nd = ES_MADEIRA.gg * Ng + ES_MADEIRA.gq * Nq;
   if (sec.aco) { const r = Nd / (sec.A * ES_ACO.fy / ES_ACO.gTra); return { ok: r <= 1, r }; }
   const r = Nd / (ES_MADEIRA.liquida * sec.b * sec.h) / esMadeiraRes(cls).ftd; return { ok: r <= 1, r };
 }
@@ -2914,8 +2919,8 @@ function esMadeiramento(geo, o) {
   const sucDe = (s, borda) => { if (!Vn) return 0; const c = coefs(s); return Math.max(0, -((borda ? c.cpe : c.ce) - cpi)) * qVento; };
   const sMax = Math.max(0, ...(geo.facetas || []).map((f) => f.s || 0));
   let suc = sucDe(sMax, false); // a região do telhado (terças, caibros, tesouras); nas bordas, o cpe local (ancoragem)
-  // carga para cima que sobra (0,9 G − 1,4 W), já dividida por γf para entrar nas mesmas contas
-  const subida = (larg, wg, sc) => Math.max(0, (1.4 * (sc != null ? sc : suc) * larg - 0.9 * wg) / ES_MADEIRA.gf);
+  // carga para cima que sobra (0,9 G − 1,4 W), já dividida pelo γ das variáveis (entra nas contas como variável)
+  const subida = (larg, wg, sc) => Math.max(0, (ES_MADEIRA.gw * (sc != null ? sc : suc) * larg - 0.9 * wg) / ES_MADEIRA.gq);
   // alterações à mão: apagar um apoio (pontalete, tesoura) ou pôr um pontalete numa terça (pelo ponto, como nos pilares)
   const eds = o.edicoes || [], apagado = (p, tol = 0.35) => eds.some((e) => e.tipo === "apagar" && Math.hypot(e.x - p.x, e.y - p.y) < tol);
   // tesouras: entram como "paredes" para apoiar as terças
@@ -3177,8 +3182,8 @@ function esMadeiramento(geo, o) {
       const esc = esEscolherPeca(lista("tesoura"), (s) => {
         let r = 0, ok = true;
         for (const b of bs) {
-          const Nt = b.g + b.q, v = Nt >= 0 ? esTracaoMadeira(s, cls, Math.max(0, b.g + Math.max(0, b.q))) : esPontaleteMadeira(s, cls, b.Lb, Math.max(0, -b.g), Math.max(0, -b.q));
-          const w = !b.up ? { ok: true, r: 0 } : b.up >= 0 ? esTracaoMadeira(s, cls, b.up) : esPontaleteMadeira(s, cls, b.Lb, -b.up, 0); // vento ao contrário
+          const Nt = b.g + b.q, v = Nt >= 0 ? esTracaoMadeira(s, cls, Math.max(0, b.g), Math.max(0, b.q)) : esPontaleteMadeira(s, cls, b.Lb, Math.max(0, -b.g), Math.max(0, -b.q));
+          const w = !b.up ? { ok: true, r: 0 } : b.up >= 0 ? esTracaoMadeira(s, cls, 0, b.up) : esPontaleteMadeira(s, cls, b.Lb, 0, -b.up); // vento ao contrário
           const p1 = tp === "banzoSup" ? esFlexoCompMadeira(s, cls, b.Lb, Math.max(0, -b.g), 1) : { ok: true, r: 0 }; // 1 kN no painel (NBR 6120, 6.4)
           ok = ok && v.ok && w.ok && p1.ok; r = Math.max(r, v.r, w.r, p1.r);
         }
@@ -3325,7 +3330,7 @@ function esMadeiramento(geo, o) {
     }
     // X da ponta (só tração numa diagonal): 2/3 da soma das forças F1d dos nós do trecho até o próximo X
     const F1 = ord.reduce((s, x) => s + (x.ncBanzo || 0) / 150 * Math.max(1, (x.nNos || 2) - 1), 0); // característica (γ entra na verificação)
-    { const a = ord[0], b = ord[1], Ld = Math.hypot(b.topo.x - a.p0.x, b.topo.y - a.p0.y, b.topo.z - a.p0.z), Lv = dist(a, b) || 1, Nk = (2 / 3) * F1 * Ld / Lv; rC = esTracaoMadeira(secC, cls, Nk).r; }
+    { const a = ord[0], b = ord[1], Ld = Math.hypot(b.topo.x - a.p0.x, b.topo.y - a.p0.y, b.topo.z - a.p0.z), Lv = dist(a, b) || 1, Nk = (2 / 3) * F1 * Ld / Lv; rC = esTracaoMadeira(secC, cls, 0, Nk).r; }
     verif.push({ agua: "Tesouras", tipo: "Contraventamento", sec: secC, ok: rC <= 1, r: rC, texto: `${n} barras: X no plano do telhado ${planoX.size > 2 ? "nas pontas e a cada até 20 m" : "nos vãos das pontas"}, treliça vertical na cumeeira em ${vertX.size} de ${nV} vãos (mínimo 1 a cada 3) e linha ligando os banzos inferiores; força de travamento Nd/150 por nó do banzo comprimido (NBR 7190-1, 6.6)` });
   }
   // uma linha por barra das tesouras (a maior bitola e o pior aproveitamento)

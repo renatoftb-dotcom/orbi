@@ -706,7 +706,7 @@ t("madeira pela NBR 7190-1:2022: D30 com kmod 0,70×0,80, fc0,d = 12 MPa, fv0,d 
 });
 t("compressão com flambagem pelo kc (6.5.5): 5×10 com 1,2 m — λ = 83, λrel = 1,58, kc = 0,346", () => {
   const v = M.esPontaleteMadeira({ b: 0.05, h: 0.10 }, "D30", 1.2, 1, 0);
-  assert.ok(Math.abs(v.lam - 83.14) < 0.05 && Math.abs(v.kc - 0.3458) < 0.001 && Math.abs(v.r - 1400 / 0.005 / (v.kc * 12000) / 1000 * 1000 / 1000) < 1e-3, JSON.stringify(v));
+  assert.ok(Math.abs(v.lam - 83.14) < 0.05 && Math.abs(v.kc - 0.3458) < 0.001 && Math.abs(v.r - 1.3 / 0.005 / (v.kc * 12000)) < 1e-9, JSON.stringify(v));
   assert.ok(!M.esPontaleteMadeira({ b: 0.05, h: 0.10 }, "D30", 2.1, 1, 0).ok, "L0 > 40 vezes a espessura (9.3)");
   const d = M.esPontaleteMadeira({ b: 0.10, h: 0.15, n: 2 }, "D30", 2.4, 1, 0); // λef = √(λ² + 4·λ1²), λ1 = 9·√12
   assert.ok(Math.abs(d.lam - Math.sqrt((2.4 * Math.sqrt(12) / 0.10) ** 2 + 4 * (9 * Math.sqrt(12)) ** 2)) < 1e-6, JSON.stringify(d));
@@ -724,6 +724,10 @@ t("NBR 6120:2019 conferida: alvenaria de bloco cerâmico estrutural 19 cm 2,3/2,
 t("S2 da NBR 6123:2023 (Tabela 3): abaixo de 5 m vale o de 5 m (categoria IV, classe A: 0,79); categoria V constante até 10 m (0,74)", () => {
   assert.ok(Math.abs(M.esS2(3, 4, "A") - 0.79) < 0.005 && Math.abs(M.esS2(3, 4, "A") - M.esS2(5, 4, "A")) < 1e-12);
   assert.ok(Math.abs(M.esS2(8, 5, "A") - 0.74) < 1e-9 && Math.abs(M.esS2(15, 3, "A") - 0.98) < 0.005);
+});
+t("NBR 8681:2025 nas peças do telhado: permanente × 1,3 e variável × 1,5 (Tabelas 1 e 4)", () => {
+  const s = { b: 0.05, h: 0.15 }, a = M.esFlexaoMadeira(s, "D30", 2, 1, 0, false, 1), b = M.esFlexaoMadeira(s, "D30", 2, 1, 0, false, 0);
+  assert.ok(Math.abs(a.rs / b.rs - 1.3 / 1.5) < 1e-9 && Math.abs(M.esPontaleteMadeira(s, "D30", 0.5, 0, 1).r / M.esPontaleteMadeira(s, "D30", 0.5, 1, 0).r - 1.5 / 1.3) < 1e-9);
 });
 console.log(`${ok} passou, ${falhou} falhou`);
 if (falhou) process.exit(1);
