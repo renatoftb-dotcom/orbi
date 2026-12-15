@@ -1968,6 +1968,26 @@ const ES_FUND = { fsLateral: 30, qPonta: 0, FS: 2, sigmaPadrao: 150, espacamento
   estaca: { n: 4, d: 10, comp: 2.5, estribo: 5, s: 0.20 }, cobrimento: 0.05, armMin: 0.004, sigmaSemArmar: 5000, lastro: 0.05,
   fckEstaca: (caa) => (caa >= 3 ? 40 : 25) };
 // armadura de ligação da estaca: 0,4 % da seção (Tabela 4), em φ10, no mínimo 4 barras
+// NBR 8036:1983 (conferida): sondagens SPT — 1 furo por 200 m² de projeção
+// até 1.200 m², mais 1 por 400 m² até 2.400 m² (acima, plano próprio); no
+// mínimo 2 furos até 200 m² e 3 até 400 m². Mais de 3 furos: não alinhados.
+// Profundidade: até o acréscimo de pressão da obra ficar abaixo de 10% da
+// pressão do solo (4.1.2.2), contada da ponta das estacas (4.1.2.9).
+function esSondagens(A) {
+  if (!(A > 0)) return 0;
+  if (A <= 1200) return Math.max(A <= 200 ? 2 : 3, Math.ceil(A / 200 - 1e-9));
+  if (A <= 2400) return 6 + Math.ceil((A - 1200) / 400 - 1e-9);
+  return null; // acima de 2.400 m²: plano particular da construção
+}
+// área do contorno convexo dos pontos (projeção da obra pelos pilares, a favor da segurança)
+function esAreaCasco(pts) {
+  const P = [...pts].filter((p) => p && isFinite(p.x) && isFinite(p.y)).sort((a, b) => a.x - b.x || a.y - b.y);
+  if (P.length < 3) return 0;
+  const cr = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x), lo = [], hi = [];
+  for (const p of P) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); }
+  for (const p of P.slice().reverse()) { while (hi.length >= 2 && cr(hi[hi.length - 2], hi[hi.length - 1], p) <= 0) hi.pop(); hi.push(p); }
+  return esAreaPoli(lo.slice(0, -1).concat(hi.slice(0, -1)));
+}
 function esArmEstaca(D) { const A = ES_FUND.estaca, n = Math.max(A.n, Math.ceil(ES_FUND.armMin * Math.PI * D * D / 4 / esAreaBarra(A.d) - 1e-9)); return { ...A, n }; }
 function esPadmEstaca(D, L) { return (Math.PI * D * L * ES_FUND.fsLateral + Math.PI * D * D / 4 * ES_FUND.qPonta) / ES_FUND.FS; }
 function esBarrasTirante(As) {
