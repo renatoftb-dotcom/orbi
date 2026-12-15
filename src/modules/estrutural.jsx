@@ -1443,7 +1443,10 @@ function esDescidaCargas(pavs, lanc, params) {
         const ls = (a.lados || []).filter((l) => l && l.inclina !== false && l.pct != null), pct = ls.length ? ls.reduce((t, l) => t + (+l.pct || 0), 0) / ls.length : 30;
         const c = esCargaTelhado(a, pct), inf = esAreasDeInfluencia(a.pts, vigas);
         if (c.falta) res[k].avisos.push(`Telhado sem ${[c.estimado.telha ? "peso da telha" : null, c.estimado.estrutura ? "peso da estrutura" : null].filter(Boolean).join(" e ")} informado: entrou estimado (${esFmt(c.g)} kN/m² em planta). Confirme com o fabricante.`);
-        inf.forEach((A, i) => { if (A) add(vigas[i].id, c.g * A, c.q * A); });
+        if (a._apoiosTelhado && a._apoiosTelhado.length && vigas.length) {
+          // madeiramento lançado: cada apoio (pontalete, frechal) na viga mais perto
+          for (const ap of a._apoiosTelhado) { let m = 0, dm = Infinity; vigas.forEach((v, i) => { const d = esPontoNoSeg(ap, v.a, v.b).d; if (d < dm) { dm = d; m = i; } }); add(vigas[m].id, ap.g, ap.q); }
+        } else inf.forEach((A, i) => { if (A) add(vigas[i].id, c.g * A, c.q * A); });
       }
     });
     // escada (critério 11): metade da carga na viga onde ela chega (em cima),
@@ -2596,6 +2599,228 @@ function esCompatibilizar(pavs, lanc, desc, params) {
   });
   return acoes;
 }
+// ═══════════════════════════════════════════════════════════════
+// ESTRUTURA DO TELHADO EM MADEIRA (NBR 7190)
+// ═══════════════════════════════════════════════════════════════
+// Lançamento por água (faceta do telhado), da beirada para a cumeeira:
+// - terças paralelas ao beiral: a primeira é o frechal (em cima da parede ou
+//   da laje, apoio contínuo), a última a cumeeira; espaçadas no vão do caibro
+//   (ou no vão da telha, quando ela vai direto na terça);
+// - caibros no sentido da queda, a cada 50 cm, com o beiral em balanço;
+// - ripas no passo da telha (barro e concreto);
+// - pontaletes sob as terças: sobre a laje (a cada ES_MADEIRA.vaoTerca no
+//   máximo, e nas pontas) e onde a terça cruza uma parede.
+// Telha sem caibro (fibrocimento, metálica, termoacústica, vidro): direto nas
+// terças, espaçadas no vão da telha (do fabricante — a conferir).
+// Verificação (NBR 7190:1997 — a conferir com a revisão de 2022): classes de
+// resistência das dicotiledôneas (Tabela 9), kmod = 0,70 × 1,0 × 0,80 = 0,56
+// (carregamento de longa duração, classe de umidade 1–2, madeira de 2ª
+// categoria), γwc = 1,4, γwv = 1,8, γf = 1,4 e Ec0,ef = kmod·Ec0,m:
+// - ripa, caibro e terça à flexão simples: σ ≤ fc0,d, τ = 1,5V/A ≤ fv0,d e
+//   flecha ≤ L/200 (L/100 no balanço); terça também com 1 kN no meio do vão
+//   no lugar da sobrecarga (NBR 6120), o pior dos dois;
+// - pontalete à compressão: curta (λ ≤ 40), medianamente esbelta (λ ≤ 80,
+//   e1 = h/30 + L0/300) e esbelta (λ ≤ 140, mais a fluência ec com φ = 0,8).
+// Cargas: telha e madeira (permanentes) e a sobrecarga da cobertura em
+// projeção (NBR 6120, 6.4). O vento (NBR 6123) não entra: em telhado leve a
+// sucção pode levantar o madeiramento — ancorar nas paredes e na laje.
+const ES_MADEIRA = {
+  fonte: "NBR 7190:1997 (Tabela 9, kmod, γw) — a conferir com a NBR 7190:2022",
+  classes: {
+    C20: { fc0k: 20, fvk: 4, Ec0m: 9500, rho: 950 }, C30: { fc0k: 30, fvk: 5, Ec0m: 14500, rho: 1000 },
+    C40: { fc0k: 40, fvk: 6, Ec0m: 19500, rho: 1100 }, C60: { fc0k: 60, fvk: 8, Ec0m: 24500, rho: 1200 },
+  },
+  kmod: 0.56, gc: 1.4, gv: 1.8, gf: 1.4, flecha: 200, phi: 0.8, psi12: 0.5,
+  // bitolas de eucalipto do cadastro de insumos (b = largura, h = altura, m)
+  pecas: {
+    ripa: [{ b: 0.05, h: 0.025, nome: "Ripas 2,5x5" }],
+    caibro: [{ b: 0.05, h: 0.05, nome: "Caibros 5x5" }, { b: 0.05, h: 0.10, nome: "Vigas 5x10" }, { b: 0.05, h: 0.15, nome: "Vigas 5x15" }],
+    terca: [{ b: 0.05, h: 0.10, nome: "Vigas 5x10" }, { b: 0.05, h: 0.11, nome: "Vigas 5x11" }, { b: 0.05, h: 0.15, nome: "Vigas 5x15" }, { b: 0.05, h: 0.20, nome: "Vigas 5x20" }],
+    pontalete: [{ b: 0.05, h: 0.10, nome: "Vigas 5x10" }, { b: 0.05, h: 0.15, nome: "Vigas 5x15" }],
+  },
+  insumo: (nome) => "Telhado - Estrutura - Eucalipto S/ Tratar - " + nome,
+  espCaibro: 0.5,  // m entre caibros
+  espTerca: 1.5,   // m (na inclinação) entre terças, com caibro
+  vaoTerca: 2.0,   // m entre pontaletes sobre a laje
+  // passo das ripas (galga) ou vão da telha sem caibro (m) — do fabricante, a conferir
+  telhas: {
+    "Telha Barro Portuguesa": { galga: 0.34 }, "Telha Barro Americana": { galga: 0.30 },
+    "Telha Americana Concreto": { galga: 0.34 }, "Telha Plana Concreto": { galga: 0.34 },
+    "Telha Fibrocimento 6mm": { vao: 1.38 }, "Telha Fibrocimento 8mm": { vao: 1.69 },
+    "Telha Metálica Simples": { vao: 1.8 }, "Telha Metálica Termoacústica": { vao: 2.0 }, "Cobertura de Vidro": { vao: 1.0 },
+  },
+};
+// trecho da reta P + t·d dentro do polígono: [tEntra, tSai] (ou null)
+function esCortarLinha(pts, P, d) {
+  const ts = [];
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], b = pts[(i + 1) % pts.length], ex = b.x - a.x, ey = b.y - a.y, den = d.x * ey - d.y * ex;
+    if (Math.abs(den) < 1e-12) continue;
+    const t = ((a.x - P.x) * ey - (a.y - P.y) * ex) / den, u = ((a.x - P.x) * d.y - (a.y - P.y) * d.x) / den;
+    if (u >= -1e-9 && u <= 1 + 1e-9) ts.push(t);
+  }
+  if (ts.length < 2) return null;
+  ts.sort((x, y) => x - y);
+  return [ts[0], ts[ts.length - 1]];
+}
+function esMadeiraRes(cls) {
+  const C = ES_MADEIRA.classes[cls] || ES_MADEIRA.classes.C30, k = ES_MADEIRA.kmod;
+  return { fcd: k * C.fc0k / ES_MADEIRA.gc * 1000, fvd: k * C.fvk / ES_MADEIRA.gv * 1000, E: k * C.Ec0m * 1000, peso: C.rho * 9.81 / 1000 };
+}
+// flexão simples: w (kN/m) distribuída, P (kN) no meio (ou na ponta, no balanço)
+function esFlexaoMadeira(sec, cls, L, w, P = 0, balanco = false) {
+  const R = esMadeiraRes(cls), I = sec.b * sec.h ** 3 / 12, W = sec.b * sec.h ** 2 / 6, A = sec.b * sec.h;
+  if (!(L > 0)) return { ok: true, r: 0 };
+  const M = balanco ? w * L * L / 2 + P * L : w * L * L / 8 + P * L / 4, V = balanco ? w * L + P : w * L / 2 + P / 2;
+  const u = balanco ? w * L ** 4 / (8 * R.E * I) + P * L ** 3 / (3 * R.E * I) : 5 * w * L ** 4 / (384 * R.E * I) + P * L ** 3 / (48 * R.E * I);
+  const rs = ES_MADEIRA.gf * M / W / R.fcd, rt = 1.5 * ES_MADEIRA.gf * V / A / R.fvd, ru = u / (L / (balanco ? ES_MADEIRA.flecha / 2 : ES_MADEIRA.flecha));
+  return { ok: rs <= 1 && rt <= 1 && ru <= 1, r: Math.max(rs, rt, ru), rs, rt, ru, u, L };
+}
+// pontalete: compressão centrada com flambagem (NBR 7190, 7.5)
+function esPontaleteMadeira(sec, cls, L0, Ng, Nq) {
+  const R = esMadeiraRes(cls), b = Math.min(sec.b, sec.h), hh = Math.max(sec.b, sec.h), A = b * hh, I = hh * b ** 3 / 12;
+  const lam = L0 * Math.sqrt(12) / b, Nd = ES_MADEIRA.gf * (Ng + Nq), sN = Nd / A;
+  if (lam > 140) return { ok: false, r: Infinity, lam, motivo: `λ = ${Math.round(lam)} > 140` };
+  if (lam <= 40) return { ok: sN <= R.fcd, r: sN / R.fcd, lam };
+  const FE = Math.PI ** 2 * R.E * I / (L0 * L0), ea = L0 / 300;
+  let e1 = b / 30 + ea;
+  if (lam > 80) { const Ns = Ng + ES_MADEIRA.psi12 * Nq; if (Ns >= FE) return { ok: false, r: Infinity, lam }; e1 += ea * (Math.exp(ES_MADEIRA.phi * Ns / (FE - Ns)) - 1); }
+  if (Nd >= FE) return { ok: false, r: Infinity, lam };
+  const Md = Nd * e1 * FE / (FE - Nd), r = sN / R.fcd + Md / (hh * b * b / 6) / R.fcd;
+  return { ok: r <= 1, r, lam };
+}
+// a menor bitola que passa (ou a maior, marcada como não passa)
+function esEscolherPeca(lista, teste) {
+  for (const s of lista) { const v = teste(s); if (v.ok) return { sec: s, v }; }
+  const s = lista[lista.length - 1]; return { sec: s, v: teste(s), falha: true };
+}
+// geo: { facetas: [{ pts, s, k }], lados: [{ a, b, l, nx, ny }], cota } (tpTelhadoGeo)
+// o: { telha, gTelha (kN/m² inclinado), q (kN/m² em projeção), classe, lajes: [pts], paredes: [{ a, b }] }
+function esMadeiramento(geo, o) {
+  const M = ES_MADEIRA, cls = M.classes[o.classe] ? o.classe : "C30", R = esMadeiraRes(cls);
+  const T = M.telhas[o.telha] || { galga: 0.34 }, semCaibro = T.vao != null;
+  const gT = +o.gTelha || 0, q = +o.q || 0, cota = geo.cota || 0;
+  const pecas = [], verif = [], apoios = [], avisos = [], resumo = {};
+  const conta = (sec, comp) => { const k = M.insumo(sec.nome); resumo[k] = (resumo[k] || 0) + comp; };
+  const peca = (tipo, sec, a, b, extra) => { const comp = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z); pecas.push({ tipo, sec, a, b, comp, ...(extra || {}) }); conta(sec, comp); };
+  const lajeEm = (p) => (o.lajes || []).some((pts) => esDentroPoli(p, pts));
+  const fsTxt = (x) => String(Math.round(x * 100) / 100).replace(".", ",");
+  (geo.facetas || []).forEach((f, iF) => {
+    if (!(f.s > 0) || f.k == null || f.k < 0 || !geo.lados[f.k]) return;
+    const L = geo.lados[f.k], ll = L.l || Math.hypot(L.b.x - L.a.x, L.b.y - L.a.y), u = { x: (L.b.x - L.a.x) / ll, y: (L.b.y - L.a.y) / ll }, n = { x: L.nx, y: L.ny };
+    const cos = 1 / Math.sqrt(1 + f.s * f.s), dOf = (p) => (p.x - L.a.x) * n.x + (p.y - L.a.y) * n.y, tOf = (p) => (p.x - L.a.x) * u.x + (p.y - L.a.y) * u.y;
+    const ds = f.pts.map(dOf), tsF = f.pts.map(tOf), dMin = Math.min(...ds), dMax = Math.max(...ds), tMin = Math.min(...tsF), tMax = Math.max(...tsF);
+    if (dMax < 0.3) return;
+    const P2 = (t, d) => ({ x: L.a.x + u.x * t + n.x * d, y: L.a.y + u.y * t + n.y * d });
+    const zPl = (d) => cota + f.s * d; // plano do telhado (em cima da madeira)
+    const nome = `Água ${iF + 1}`;
+    // espessuras acima de cada peça (para o desenho)
+    const ripa0 = M.pecas.ripa[0];
+    // ---- ripas e caibros
+    let caibro = null, ripa = null;
+    const wSup = (larg) => (gT * cos + q * cos * cos) * larg; // carga normal ao plano, por metro de peça
+    if (!semCaibro) {
+      const g = T.galga, wR = wSup(g) + ripa0.b * ripa0.h * R.peso * cos;
+      ripa = esEscolherPeca(M.pecas.ripa, (s) => esFlexaoMadeira(s, cls, M.espCaibro, wSup(g) + s.b * s.h * R.peso * cos));
+      verif.push({ agua: nome, tipo: "Ripas", sec: ripa.sec, ok: !ripa.falha, r: ripa.v.r, texto: `vão ${fsTxt(M.espCaibro)} m (entre caibros), passo ${fsTxt(g)} m` });
+      const pesoRipasM2 = ripa.sec.b * ripa.sec.h * R.peso / g; // kN/m² na inclinação
+      const vaoC = (dMax / Math.max(1, Math.ceil(dMax / (M.espTerca * cos) - 1e-9))) / cos, balC = Math.max(0, -dMin) / cos;
+      const wC = (s) => wSup(M.espCaibro) + pesoRipasM2 * cos * M.espCaibro + s.b * s.h * R.peso * cos;
+      caibro = esEscolherPeca(M.pecas.caibro, (s) => { const a = esFlexaoMadeira(s, cls, vaoC, wC(s)), b = esFlexaoMadeira(s, cls, balC, wC(s), 0, true); return { ok: a.ok && b.ok, r: Math.max(a.r, b.r) }; });
+      verif.push({ agua: nome, tipo: "Caibros", sec: caibro.sec, ok: !caibro.falha, r: caibro.v.r, texto: `vão ${fsTxt(vaoC)} m entre terças${balC > 0.05 ? `, beiral de ${fsTxt(balC)} m em balanço` : ""}, a cada ${fsTxt(M.espCaibro)} m` });
+      const hR = ripa.sec.h, hC = caibro.sec.h;
+      for (let t = tMin + M.espCaibro / 2; t < tMax - 0.05; t += M.espCaibro) {
+        const c = esCortarLinha(f.pts, P2(t, 0), n); if (!c || c[1] - c[0] < 0.2) continue;
+        const za = zPl(c[0]) - hR - hC / 2 / cos, zb = zPl(c[1]) - hR - hC / 2 / cos;
+        peca("caibro", caibro.sec, { ...P2(t, c[0]), z: za }, { ...P2(t, c[1]), z: zb }, { agua: iF });
+      }
+      for (let d = dMin + 0.05; d < dMax - 0.05; d += g * cos) {
+        const c = esCortarLinha(f.pts, P2(0, d), u); if (!c || c[1] - c[0] < 0.2) continue;
+        const z = zPl(d) - hR / 2; peca("ripa", ripa.sec, { ...P2(c[0], d), z }, { ...P2(c[1], d), z }, { agua: iF });
+      }
+    }
+    // ---- terças
+    const espPl = (semCaibro ? T.vao : M.espTerca) * cos, nT = Math.max(1, Math.ceil(dMax / espPl - 1e-9)), passo = dMax / nT;
+    const acima = (caibro ? caibro.sec.h / cos : 0) + (ripa ? ripa.sec.h : 0);
+    const pesoAcimaM2 = (caibro ? caibro.sec.b * caibro.sec.h * R.peso / M.espCaibro : 0) + (ripa ? ripa.sec.b * ripa.sec.h * R.peso / T.galga : 0); // kN/m² inclinado
+    let piorT = null, piorP = null;
+    for (let j = 0; j <= nT; j++) {
+      const d = j === nT ? dMax - 0.03 : j * passo, c = esCortarLinha(f.pts, P2(0, d), u);
+      if (!c || c[1] - c[0] < 0.15) continue;
+      const trib = j === 0 ? passo / 2 + Math.max(0, -dMin) : j === nT ? passo / 2 : passo; // largura em planta
+      const wg0 = (gT / cos + pesoAcimaM2 / cos) * trib, wq = q * trib;
+      if (j === 0) {
+        // frechal: contínuo em cima da parede/laje — descarrega ao longo dele
+        const sec = M.pecas.terca[0], wg = wg0 + sec.b * sec.h * R.peso, z = zPl(0) - acima - sec.h / 2;
+        peca("frechal", sec, { ...P2(c[0], 0), z }, { ...P2(c[1], 0), z }, { agua: iF });
+        const nP = Math.max(2, Math.ceil((c[1] - c[0]) / 0.5)), dl = (c[1] - c[0]) / nP;
+        for (let k = 0; k < nP; k++) { const p = P2(c[0] + dl * (k + 0.5), 0); apoios.push({ x: p.x, y: p.y, g: wg * dl, q: wq * dl, sobre: "parede" }); }
+        continue;
+      }
+      // apoios: paredes que a terça cruza e pontaletes sobre a laje
+      const A0 = P2(c[0], d), A1 = P2(c[1], d), sup = [];
+      for (const w of o.paredes || []) {
+        const ex = w.b.x - w.a.x, ey = w.b.y - w.a.y, dx = A1.x - A0.x, dy = A1.y - A0.y, den = dx * ey - dy * ex; if (Math.abs(den) < 1e-9) continue;
+        const s = ((w.a.x - A0.x) * ey - (w.a.y - A0.y) * ex) / den, r = ((w.a.x - A0.x) * dy - (w.a.y - A0.y) * dx) / den;
+        if (s >= 0 && s <= 1 && r >= -0.01 && r <= 1.01) sup.push({ t: c[0] + s * (c[1] - c[0]), sobre: "parede" });
+      }
+      // trechos sobre a laje: pontaletes nas pontas e a cada vaoTerca
+      const passoA = 0.1, nA = Math.ceil((c[1] - c[0]) / passoA); let ini = null;
+      for (let k = 0; k <= nA; k++) {
+        const t = Math.min(c[1], c[0] + k * passoA), den = lajeEm(P2(t, d));
+        if (den && ini == null) ini = t;
+        if ((!den || k === nA) && ini != null) {
+          const fim = den ? t : t - passoA, a = Math.min(fim, ini + 0.15), b = Math.max(a, fim - 0.15), nV = Math.max(1, Math.ceil((b - a) / M.vaoTerca - 1e-9));
+          for (let m = 0; m <= nV; m++) sup.push({ t: a + (b - a) * m / nV, sobre: "laje" });
+          ini = null;
+        }
+      }
+      sup.sort((x, y) => x.t - y.t);
+      const ap = []; for (const s of sup) { if (ap.length && s.t - ap[ap.length - 1].t < 0.3) { if (s.sobre === "parede") ap[ap.length - 1] = s; continue; } ap.push(s); }
+      const tipoT = j === nT ? "cumeeira" : "terca";
+      if (!ap.length) {
+        avisos.push(`${nome}: ${tipoT === "cumeeira" ? "a cumeeira" : "uma terça"} (${fsTxt(c[1] - c[0])} m) não tem laje nem parede embaixo para apoiar — precisa de tesoura ou de outro apoio.`);
+        const sec = M.pecas.terca[M.pecas.terca.length - 1], z = zPl(d) - acima - sec.h / 2;
+        peca(tipoT, sec, { ...A0, z }, { ...A1, z }, { agua: iF, semApoio: true });
+        verif.push({ agua: nome, tipo: tipoT === "cumeeira" ? "Cumeeira" : "Terças", sec, ok: false, r: Infinity, texto: "sem apoio" });
+        continue;
+      }
+      const vaos = []; for (let k = 0; k < ap.length - 1; k++) vaos.push(ap[k + 1].t - ap[k].t);
+      const bal = Math.max(ap[0].t - c[0], c[1] - ap[ap.length - 1].t), vaoMax = Math.max(0, ...vaos);
+      const esc = esEscolherPeca(M.pecas.terca, (s) => {
+        const wg = wg0 + s.b * s.h * R.peso;
+        const v1 = esFlexaoMadeira(s, cls, vaoMax, wg + wq), v2 = esFlexaoMadeira(s, cls, vaoMax, wg, 1), b1 = esFlexaoMadeira(s, cls, bal, wg + wq, 0, true), b2 = esFlexaoMadeira(s, cls, bal, wg, 1, true);
+        return { ok: v1.ok && v2.ok && b1.ok && b2.ok, r: Math.max(v1.r, v2.r, b1.r, b2.r) };
+      });
+      const z = zPl(d) - acima - esc.sec.h / 2;
+      // cumeeira das duas águas é uma peça só (fica a maior bitola)
+      const perto = (p, q2) => Math.hypot(p.x - q2.x, p.y - q2.y) < 0.2;
+      const dup = tipoT === "cumeeira" ? pecas.find((p) => p.tipo === "cumeeira" && ((perto(p.a, A0) && perto(p.b, A1)) || (perto(p.a, A1) && perto(p.b, A0)))) : null;
+      if (dup) { if (esc.sec.h > dup.sec.h) { const k0 = M.insumo(dup.sec.nome); resumo[k0] -= dup.comp; dup.sec = esc.sec; conta(esc.sec, dup.comp); } }
+      else peca(tipoT, esc.sec, { ...A0, z }, { ...A1, z }, { agua: iF });
+      if (!piorT || esc.v.r > piorT.v.r) piorT = { ...esc, vaoMax, bal, tipoT };
+      // reações e pontaletes
+      const wg = wg0 + esc.sec.b * esc.sec.h * R.peso;
+      ap.forEach((s, k) => {
+        const esq = k === 0 ? s.t - c[0] : (s.t - ap[k - 1].t) / 2, dir = k === ap.length - 1 ? c[1] - s.t : (ap[k + 1].t - s.t) / 2, Lr = esq + dir;
+        const p = P2(s.t, d), Hp = zPl(d) - acima - esc.sec.h - cota;
+        let Ng = wg * Lr, Nq = wq * Lr;
+        if (Hp > 0.05) {
+          const pt = esEscolherPeca(M.pecas.pontalete, (sp) => esPontaleteMadeira(sp, cls, Hp, Ng + sp.b * sp.h * Hp * R.peso, Nq));
+          if (!piorP || pt.v.r > piorP.v.r) piorP = { ...pt, Hp };
+          if (!dup) peca("pontalete", pt.sec, { ...p, z: cota }, { ...p, z: cota + Hp }, { agua: iF, sobre: s.sobre });
+          Ng += pt.sec.b * pt.sec.h * Hp * R.peso;
+        }
+        apoios.push({ x: p.x, y: p.y, g: Ng, q: Nq, sobre: s.sobre });
+      });
+    }
+    if (piorT) verif.push({ agua: nome, tipo: "Terças", sec: piorT.sec, ok: !piorT.falha, r: piorT.v.r, texto: `maior vão ${fsTxt(piorT.vaoMax)} m entre apoios${piorT.bal > 0.05 ? `, balanço de ${fsTxt(piorT.bal)} m` : ""}, a cada ${fsTxt(passo / cos)} m na inclinação${piorT.falha ? " — não passa nem com a maior bitola: precisa de apoio no meio (pontalete sobre laje ou viga, ou tesoura)" : ""}` });
+    if (piorP) verif.push({ agua: nome, tipo: "Pontaletes", sec: piorP.sec, ok: !piorP.falha, r: piorP.v.r, texto: `mais alto com ${fsTxt(piorP.Hp)} m (λ = ${Math.round(piorP.v.lam)})` });
+  });
+  const pesoTotal = apoios.reduce((s, a) => s + a.g, 0), qTotal = apoios.reduce((s, a) => s + a.q, 0);
+  return { classe: cls, semCaibro, pecas, resumo, verif, apoios, avisos, ok: verif.every((v) => v.ok) && !avisos.length, pesoTotal, qTotal };
+}
+
 function esCalcularEstrutura(pavs, params) {
   const P = { ...ES_PADRAO, ...(params || {}) }, lanc = esLancarPavimentos(pavs, params), ajustes = [], igualadas = [];
   let desc = null, dim = null;

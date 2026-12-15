@@ -1854,18 +1854,32 @@ function cobertura(cp, out) {
   emitir(out, { ...base, item: "Manta dupla face", unidade: "m2", qtd: mantaTotal, memoria: memSoma("Manta dupla face sob as telhas: a área inclinada de cada telhado, com perda.", (r) => r.manta, mantaTotal, "m²") });
 
   const baseMad = { ordem: ORD.cobertura, tipo: "Bruto", etapa: "Cobertura", subEtapa: "Madeiramento" };
-  emitir(out, { ...baseMad, item: "Telhado - Estrutura - Eucalipto S/ Tratar - Vigas 5x15", unidade: "Mts", qtd: vigasTotal, memoria: [
-    MEM.nota("Vigas 5×15: as terças (uma a cada 1,50 m ao longo da largura), mais os espigões dos telhados de 4 águas e as mãos-francesas."),
-    ...det.map((d, i) => MEM.dado(rotuloTelhado(d, i), d.r.vigas + d.r.espigao + d.r.maoFrancesa, "m", "terças + espigão + mão-francesa")),
-    MEM.conta("Total da obra", det.map((_, i) => `telhado ${i + 1}`).join(" + "), det.map((d, i) => [`telhado ${i + 1}`, d.r.vigas + d.r.espigao + d.r.maoFrancesa]), vigasTotal, "m"),
-  ] });
-  emitir(out, { ...baseMad, item: "Telhado - Estrutura - Eucalipto S/ Tratar - Caibros 5x5", unidade: "Mts", qtd: caibrosTotal, memoria: memSoma("Caibros 5×5: correm no sentido da inclinação, espaçados conforme o tipo de telha (0,50 m em barro e concreto, 1 m em fibrocimento, 1,50 m em metálica).", (r) => r.caibros, caibrosTotal, "m") });
-  emitir(out, { ...baseMad, item: "Telhado - Estrutura - Eucalipto S/ Tratar - Ripas 2,5x5", unidade: "Mts", qtd: ripasTotal, memoria: memSoma("Ripas 2,5×5: só em telha de barro e concreto, espaçadas pelo passo da telha (0,34 m na portuguesa e nas de concreto, 0,30 m na americana). Fibrocimento e metálica não levam ripa.", (r) => r.ripas, ripasTotal, "m") });
-  emitir(out, { ...baseMad, item: "Telhado - Estrutura - Eucalipto S/ Tratar - Vigas 5x20", unidade: "Mts", qtd: bercoTotal, memoria: [
-    MEM.nota("Vigas 5×20: o berço (viga de apoio no respaldo) mais os apoios extras que fibrocimento e metálica exigem."),
-    ...det.map((d, i) => MEM.dado(rotuloTelhado(d, i), d.r.berco + d.r.apoios, "m", "berço + apoios")),
-    MEM.conta("Total da obra", det.map((_, i) => `telhado ${i + 1}`).join(" + "), det.map((d, i) => [`telhado ${i + 1}`, d.r.berco + d.r.apoios]), bercoTotal, "m"),
-  ] });
+  const madD = cp.madeiramentoDesenho;
+  if (madD && det.length) {
+    // estrutura do telhado lançada e verificada no Projetar (NBR 7190): os
+    // metros de cada peça vêm de lá, com a perda
+    for (const [item, m] of Object.entries(madD.itens)) {
+      const qtd = teto(m * PERDA);
+      emitir(out, { ...baseMad, item, unidade: "Mts", qtd, memoria: [
+        MEM.nota("Do lançamento da estrutura do telhado no Projetar (terças, frechais, cumeeira, caibros, ripas e pontaletes, verificados pela NBR 7190)."),
+        MEM.dado("Metros da peça no lançamento", m, "m", "Projetar — Estrutura, Telhado em madeira"),
+        MEM.conta("Com 10% de perda", "metros × 1,10, para cima", [["metros", m]], qtd, "m"),
+      ] });
+    }
+  } else {
+    emitir(out, { ...baseMad, item: "Telhado - Estrutura - Eucalipto S/ Tratar - Vigas 5x15", unidade: "Mts", qtd: vigasTotal, memoria: [
+      MEM.nota("Vigas 5×15: as terças (uma a cada 1,50 m ao longo da largura), mais os espigões dos telhados de 4 águas e as mãos-francesas."),
+      ...det.map((d, i) => MEM.dado(rotuloTelhado(d, i), d.r.vigas + d.r.espigao + d.r.maoFrancesa, "m", "terças + espigão + mão-francesa")),
+      MEM.conta("Total da obra", det.map((_, i) => `telhado ${i + 1}`).join(" + "), det.map((d, i) => [`telhado ${i + 1}`, d.r.vigas + d.r.espigao + d.r.maoFrancesa]), vigasTotal, "m"),
+    ] });
+    emitir(out, { ...baseMad, item: "Telhado - Estrutura - Eucalipto S/ Tratar - Caibros 5x5", unidade: "Mts", qtd: caibrosTotal, memoria: memSoma("Caibros 5×5: correm no sentido da inclinação, espaçados conforme o tipo de telha (0,50 m em barro e concreto, 1 m em fibrocimento, 1,50 m em metálica).", (r) => r.caibros, caibrosTotal, "m") });
+    emitir(out, { ...baseMad, item: "Telhado - Estrutura - Eucalipto S/ Tratar - Ripas 2,5x5", unidade: "Mts", qtd: ripasTotal, memoria: memSoma("Ripas 2,5×5: só em telha de barro e concreto, espaçadas pelo passo da telha (0,34 m na portuguesa e nas de concreto, 0,30 m na americana). Fibrocimento e metálica não levam ripa.", (r) => r.ripas, ripasTotal, "m") });
+    emitir(out, { ...baseMad, item: "Telhado - Estrutura - Eucalipto S/ Tratar - Vigas 5x20", unidade: "Mts", qtd: bercoTotal, memoria: [
+      MEM.nota("Vigas 5×20: o berço (viga de apoio no respaldo) mais os apoios extras que fibrocimento e metálica exigem."),
+      ...det.map((d, i) => MEM.dado(rotuloTelhado(d, i), d.r.berco + d.r.apoios, "m", "berço + apoios")),
+      MEM.conta("Total da obra", det.map((_, i) => `telhado ${i + 1}`).join(" + "), det.map((d, i) => [`telhado ${i + 1}`, d.r.berco + d.r.apoios]), bercoTotal, "m"),
+    ] });
+  }
   emitir(out, { ...baseMad, item: "Aço - Pregos 18x27", unidade: "KG", qtd: prego1Total, memoria: memSoma("Pregos 18x27 do madeiramento, proporcionais aos metros de madeira de cada telhado.", (r) => r.prego1, prego1Total, "kg") });
   emitir(out, { ...baseMad, item: "Aço - Pregos 20x42", unidade: "KG", qtd: prego2Total, memoria: memSoma("Pregos 20x42 do madeiramento (peças mais grossas), proporcionais aos metros de madeira de cada telhado.", (r) => r.prego2, prego2Total, "kg") });
 
@@ -4746,6 +4760,8 @@ function normalizarProjeto(projeto) {
     // preço de venda da serralheria (perda, fabricação, instalação, impostos, despesas, lucro)
     esquadriasPreco: precoVendaEsquadriaParams(p.esquadriasPreco),
     // cp.portoes — portões de aço (bloco Portões / desenho do Projetar), usado por portoes()
+    // madeiramento lançado na estrutura do Projetar: metros por peça do cadastro
+    madeiramentoDesenho: (() => { const m = p.madeiramentoDesenho; if (!m || typeof m !== "object" || !m.itens) return null; const itens = {}; for (const [k, v] of Object.entries(m.itens).slice(0, 20)) if (typeof k === "string" && numOrZero(v) > 0) itens[k] = numOrZero(v); return Object.keys(itens).length ? { itens, pontaletes: numOrZero(m.pontaletes) } : null; })(),
     portoes: (Array.isArray(p.portoes) ? p.portoes : []).slice(0, 40).map((x) => ({
       codigo: (x && x.codigo) || "",
       tipo: PORTOES_TIPOS.some((t) => t.id === (x && x.tipo)) ? x.tipo : "CORRER",

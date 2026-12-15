@@ -2075,5 +2075,13 @@ teste("portões por material, 2 folhas de correr = 2 motores, grade fixa sem mot
   assert.ok((r.avisos || []).some((a) => a.tipo === "portao_sem_preco"), "aviso de madeira sem preço");
 });
 
+teste("madeiramento lançado no Projetar substitui a estimativa por área (metros + 10%)", () => {
+  const base = { tipologia: "Térrea", arquitetura: { areaConstruida: 80 }, cobertura: [{ tipo: "Telha Barro Portuguesa", comprimento: 10, largura: 8, aguas: 2, inclinacao: 0.3 }] };
+  const sem = modulo.gerarOrcamentoObra(base, {}).itens.filter((i) => i.subEtapa === "Madeiramento" && /Eucalipto/.test(i.item));
+  assert.ok(sem.some((i) => /Vigas 5x20/.test(i.item)), "sem lançamento: estimativa por área");
+  const com = modulo.gerarOrcamentoObra({ ...base, madeiramentoDesenho: { itens: { "Telhado - Estrutura - Eucalipto S/ Tratar - Caibros 5x5": 206.7, "Telhado - Estrutura - Eucalipto S/ Tratar - Vigas 5x11": 22 } } }, {}).itens.filter((i) => i.subEtapa === "Madeiramento" && /Eucalipto/.test(i.item));
+  assert.deepStrictEqual(com.map((i) => [i.item.replace("Telhado - Estrutura - Eucalipto S/ Tratar - ", ""), i.qtd]), [["Caibros 5x5", 228], ["Vigas 5x11", 25]]);
+});
+
 console.log(`\n${passou} passou, ${falhou} falhou`);
 if (falhou > 0) process.exit(1);

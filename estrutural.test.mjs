@@ -8,7 +8,7 @@ import assert from "assert";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(__dirname, "src", "modules", "estrutural.jsx"), "utf-8");
-const M = new Function(`${src}\nreturn { esLancarPavimentos, esDescidaCargas, esTopoPavimento, esCargaParede, esCargaLaje, esCargaTelhado, ES_NBR, ES_PADRAO, esNos, esNoPedePilar, esLancar, esVerificar, esQuantitativos, esCantosPilar, esMenorVao, esFckOk, esPilarNoVao, esLinhaContinua, esPaineisLaje, esDimViga, esDimPilar, esDimensionar, esMRd, esConcreto, esPlacaApoiada, esDimLaje, esCalcularEstrutura, esParaOrcamento, esDimFundacao, esFundacaoObra, esPadmEstaca, esCargaEscada, esResumoMateriais, esAlturaLivreEscada, esCompatibilizar, esSepararBlocos, esApoiosIndiretos, esVento, esS2, esGrelha, esTramoDaGrelha, esCargaTelhado };`)();
+const M = new Function(`${src}\nreturn { esLancarPavimentos, esDescidaCargas, esTopoPavimento, esCargaParede, esCargaLaje, esCargaTelhado, ES_NBR, ES_PADRAO, esNos, esNoPedePilar, esLancar, esVerificar, esQuantitativos, esCantosPilar, esMenorVao, esFckOk, esPilarNoVao, esLinhaContinua, esPaineisLaje, esDimViga, esDimPilar, esDimensionar, esMRd, esConcreto, esPlacaApoiada, esDimLaje, esCalcularEstrutura, esParaOrcamento, esDimFundacao, esFundacaoObra, esPadmEstaca, esCargaEscada, esResumoMateriais, esAlturaLivreEscada, esCompatibilizar, esSepararBlocos, esApoiosIndiretos, esVento, esS2, esGrelha, esTramoDaGrelha, esCargaTelhado, esMadeiramento };`)();
 
 let ok = 0, falhou = 0;
 const t = (nome, fn) => { try { fn(); ok++; } catch (e) { falhou++; console.log("FALHOU:", nome, "\n ", e.message); } };
@@ -80,6 +80,33 @@ t("sobrecarga do telhado (NBR 6120, 6.4): 0,25 kN/m² a partir de 10 %, 0,50 aba
   const so = Nq([]), com = Nq([tel]);
   assert.ok(com - so > 0.25 * 9 * 7 * 0.9, `variável do telhado na fundação: ${(com - so).toFixed(1)} kN`);
 });
+{
+  // telhado de 2 águas sobre uma casa 10 × 8 (beiral 0,5, 30 %)
+  const lados = [{ a: P(0, 0), b: P(10, 0), l: 10, nx: 0, ny: 1 }, { a: P(10, 0), b: P(10, 8), l: 8, nx: -1, ny: 0 }, { a: P(10, 8), b: P(0, 8), l: 10, nx: 0, ny: -1 }, { a: P(0, 8), b: P(0, 0), l: 8, nx: 1, ny: 0 }];
+  const geo = { cota: 2.8, lados, facetas: [{ pts: [P(-0.5, -0.5), P(10.5, -0.5), P(10.5, 4), P(-0.5, 4)], s: 0.3, k: 0 }, { pts: [P(10.5, 8.5), P(-0.5, 8.5), P(-0.5, 4), P(10.5, 4)], s: 0.3, k: 2 }] };
+  const paredes = [{ a: P(0, 0), b: P(10, 0) }, { a: P(10, 0), b: P(10, 8) }, { a: P(10, 8), b: P(0, 8) }, { a: P(0, 8), b: P(0, 0) }, { a: P(5, 0), b: P(5, 8) }];
+  const laje = [[P(0, 0), P(10, 0), P(10, 8), P(0, 8)]];
+  t("madeiramento (NBR 7190): cerâmica sobre laje — ripas, caibros, terças, uma cumeeira e pontaletes, tudo verificado", () => {
+    const r = M.esMadeiramento(geo, { telha: "Telha Barro Portuguesa", gTelha: 0.45, q: 0.25, lajes: laje, paredes });
+    const n = (tp) => r.pecas.filter((p) => p.tipo === tp).length;
+    assert.ok(r.ok, JSON.stringify(r.verif.filter((v) => !v.ok)));
+    assert.ok(n("ripa") > 0 && n("caibro") > 0 && n("terca") > 0 && n("pontalete") > 0);
+    assert.strictEqual(n("cumeeira"), 1, "a cumeeira das duas águas é uma só");
+    assert.strictEqual(n("frechal"), 2);
+    assert.ok(Math.abs(r.qTotal - 0.25 * 11 * 9) < 0.5, "toda a sobrecarga chega aos apoios: " + r.qTotal);
+    assert.ok(r.pesoTotal > 0.45 * Math.sqrt(1.09) * 11 * 9, "telha + madeira nos apoios");
+    assert.ok(Object.keys(r.resumo).every((k) => /^Telhado - Estrutura - Eucalipto S\/ Tratar - /.test(k)), "itens do cadastro de insumos");
+  });
+  t("madeiramento: sem laje, terça de 5 m entre paredes não passa e pede apoio no meio", () => {
+    const r = M.esMadeiramento(geo, { telha: "Telha Barro Portuguesa", gTelha: 0.45, q: 0.25, lajes: [], paredes });
+    const v = r.verif.find((x) => x.tipo === "Terças");
+    assert.ok(!r.ok && !v.ok && /apoio no meio/.test(v.texto));
+  });
+  t("madeiramento: fibrocimento vai direto nas terças (sem caibro e sem ripa)", () => {
+    const r = M.esMadeiramento(geo, { telha: "Telha Fibrocimento 6mm", gTelha: 0.18, q: 0.25, lajes: laje, paredes });
+    assert.ok(r.semCaibro && !r.pecas.some((p) => p.tipo === "caibro" || p.tipo === "ripa") && r.pecas.some((p) => p.tipo === "terca"));
+  });
+}
 t("NBR 6118 Tabela 7.2: cobrimentos nominais", () => {
   assert.deepStrictEqual(M.ES_NBR.cobrimento.laje, { 1: 20, 2: 25, 3: 35, 4: 45 });
   assert.deepStrictEqual(M.ES_NBR.cobrimento.vigaPilar, { 1: 25, 2: 30, 3: 40, 4: 50 });
