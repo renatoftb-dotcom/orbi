@@ -7608,6 +7608,8 @@ if (typeof window !== "undefined") {
 // de LOC-005/LOC-004. O gerador precisa da mesma correção.
 // Inclusão à mão (nov/2026): ACO-035 (CA50 25 mm), pedido pelo cálculo
 // estrutural do Projetar (o 20 mm já existe: ACO-016). O gerador precisa incluí-lo.
+// Inclusão à mão (dez/2026): ELE-185 (DR tetrapolar 63 A 30 mA), exigido pela
+// NBR 5410 (5.1.3.2.2) no quadro da casa. O gerador precisa incluí-lo.
 // ═══════════════════════════════════════════════════════════════
 
 var INSUMOS_SEED_CADASTRO = [
@@ -8395,6 +8397,7 @@ var INSUMOS_SEED_CADASTRO = [
   { codigo:"TIN-033", nome:"tintas - Cetol Deck", grupo:"Tintas", unidade:"Unidades", tipo:"material", precoReferencia:429.93, precoFonte:"compra_corrigida", precoData:"2024-11-20", precoNCompras:10, precoFatorInccAplicado:1.1317, aliases:["tintas - Cetol Deck"], observacao:"última compra fora da faixa; usada a mediana das 5 últimas" },
   { codigo:"TIN-034", nome:"tintas - Palha de aço", grupo:"Tintas", unidade:"Unidades", tipo:"material", precoReferencia:2.23, precoFonte:"compra_corrigida", precoData:"2025-09-10", precoNCompras:2, precoFatorInccAplicado:1.0769, aliases:["tintas - Palha de aço"] },
   { codigo:"TIN-035", nome:"tintas - Suporte para Rolo 23cm", grupo:"Tintas", unidade:"Unidades", tipo:"material", precoReferencia:14.65, precoFonte:"compra_corrigida", precoData:"2024-07-23", precoNCompras:6, precoFatorInccAplicado:1.1551, aliases:["tintas - Suporte para Rolo 23cm"] },
+  { codigo:"ELE-185", nome:"Elétrica - Interruptor DR Tetrapolar 63A 30mA", grupo:"Elétrica e iluminação", unidade:"Unidades", tipo:"material", precoReferencia:198.65, precoFonte:"mercado", precoData:"2026-12-15", precoNCompras:0, precoFatorInccAplicado:1, aliases:["Elétrica - Interruptor DR Tetrapolar 63A 30mA", "Elétrica - DR Tetrapolar 63A 30mA"], observacao:"Nunca comprado: varejo, 15/12/2026, WEG RDWS-AC-30-63-4 — R$ 198,65 no PIX (Eletro FM); outras ofertas de R$ 182,20 (Elétrica AREA, WEG) a R$ 242,00 (Leroy Merlin, Soprano). Exigido pela NBR 5410, 5.1.3.2.2." },
   { codigo:"ACO-035", nome:"Aço - Barras de CA50 25mm 12mts", grupo:"Aço", unidade:"Unidades", tipo:"material", precoReferencia:244.92, precoFonte:"mercado", precoData:"2026-07-30", precoNCompras:0, precoFatorInccAplicado:1, aliases:["Aço - Barras de CA50 25mm 12mts", "Aço - Barras de CA50 25.0mm 12mts"], observacao:"Nunca comprado: R$ 5.30/kg da última compra de CA50 10 mm (jul/2026, ACO-001) × 46.24 kg da barra (NBR 7480). Entrou para o cálculo estrutural do Projetar (nov/2026); confirme com o fornecedor." },
 ];
 
@@ -8716,10 +8719,16 @@ var COMPOSICOES_DISCIPLINAS = [
 // Suítes e WC (social); Suíte e Suíte Master são o quarto. Jardim
 // não tem medidas no projeto — só puxa a torneira externa. Piscina fica no
 // bloco próprio do orçamento.
+// Pontos conferidos com a NBR 5410:2004, 9.5.2: pelo menos 1 ponto de luz no
+// teto por cômodo; tomadas: 1 a cada 5 m de perímetro em salas, dormitórios e
+// cômodos acima de 6 m², 1 a cada 3,5 m em cozinha e área de serviço (2 sobre
+// a pia), pelo menos 1 em banheiro, varanda e cômodos pequenos. As contagens
+// abaixo atendem o cômodo de tamanho usual de padrão médio; cômodo maior pede
+// mais (o projeto elétrico manda).
 var AMBIENTES_TIPOS = [
   { id: "garagem", nome: "Garagem", grupo: "Áreas Sociais", molhado: false,
     kits: {},
-    pontos: { tomadaGeral: 2, tomadaEspecifica: 0, chuveiro: 0, iluminacao: 2, arCondicionado: 0, iluminacaoParalela: 0 } },
+    pontos: { tomadaGeral: 4, tomadaEspecifica: 0, chuveiro: 0, iluminacao: 2, arCondicionado: 0, iluminacaoParalela: 0 } },
   { id: "hallEntrada", nome: "Hall de entrada", grupo: "Áreas Sociais", molhado: false,
     kits: {},
     pontos: { tomadaGeral: 1, tomadaEspecifica: 0, chuveiro: 0, iluminacao: 1, arCondicionado: 0, iluminacaoParalela: 1 } },
@@ -8731,7 +8740,7 @@ var AMBIENTES_TIPOS = [
     pontos: { tomadaGeral: 5, tomadaEspecifica: 1, chuveiro: 0, iluminacao: 3, arCondicionado: 1, iluminacaoParalela: 1 } },
   { id: "salaJantar", nome: "Sala de jantar", grupo: "Áreas Sociais", molhado: false,
     kits: {},
-    pontos: { tomadaGeral: 3, tomadaEspecifica: 0, chuveiro: 0, iluminacao: 1, arCondicionado: 0, iluminacaoParalela: 0 } },
+    pontos: { tomadaGeral: 4, tomadaEspecifica: 0, chuveiro: 0, iluminacao: 1, arCondicionado: 0, iluminacaoParalela: 0 } },
   { id: "escritorio", nome: "Escritório", grupo: "Áreas Sociais", molhado: false,
     kits: { PORTAS: ["PORTA_INTERNA"] },
     pontos: { tomadaGeral: 4, tomadaEspecifica: 1, chuveiro: 0, iluminacao: 1, arCondicionado: 0, iluminacaoParalela: 0 } },
@@ -8794,7 +8803,7 @@ var AMBIENTES_TIPOS = [
     pontos: { tomadaGeral: 6, tomadaEspecifica: 1, chuveiro: 0, iluminacao: 0, arCondicionado: 1, iluminacaoParalela: 1 } },
   { id: "escada", nome: "Escada", grupo: "Outros", molhado: false,
     kits: {},
-    pontos: { tomadaGeral: 0, tomadaEspecifica: 0, chuveiro: 0, iluminacao: 1, arCondicionado: 0, iluminacaoParalela: 1 } },
+    pontos: { tomadaGeral: 1, tomadaEspecifica: 0, chuveiro: 0, iluminacao: 1, arCondicionado: 0, iluminacaoParalela: 1 } },
 ];
 
 // Kits por ponto elétrico (um ponto = eletroduto + cabo + caixa + dispositivo)
@@ -9089,13 +9098,15 @@ var COMPOSICOES_SEED = {
     { nome: "Quadro 100A Embutir 32 Disjuntores sem Barramento", qtd: 1, unidade: "Unidades" },
     { nome: "Elétrica - Disjuntor Tripolar 63A - 10kA", qtd: 1, unidade: "Unidades" },
     { nome: "Elétrica - Disjuntor Dispositivo de proteção 175V - 8kA", qtd: 3, unidade: "Unidades" },
+    { nome: "Elétrica - Interruptor DR Tetrapolar 63A 30mA", qtd: 1, unidade: "Unidades" }, // NBR 5410, 5.1.3.2.2: DR de 30 mA nos circuitos de banheiro, cozinha, lavanderia, garagem e área externa
     { nome: "Elétrica - Cabo Flex Cobre 16mm", qtd: 60, unidade: "Mts" },
     { nome: "PVC – Elétrica - Corrugado Kanaflex 1.1/2''", qtd: 15, unidade: "Mts" },
     { nome: "Quadro de Dados 20x20 Embutir", qtd: 1, unidade: "Unidades" },
   ] },
   // Circuitos calculados pelo motor (não são kit fixo):
   //   disjuntor 10A unipolar = ceil(pontos de luz / 8)
-  //   disjuntor 20A unipolar = ceil(tomadas gerais / 6)
+  //   disjuntor 20A unipolar = circuitos só das tomadas de cozinha, lavanderia e
+  //   área de lazer (NBR 5410, 9.5.3.2) + demais tomadas, até 6 e 2.000 VA por circuito
 
   // ═══ Aquecimento e pressurização ═══
   AQUECIMENTO_SOLAR: { nome: "Aquecimento solar com boiler (por obra)", disciplina: "AQUECIMENTO", base: "obra", fonte: "prática do escritório", itens: [
@@ -31249,6 +31260,11 @@ function itensProjeto(cp, out, data) {
 // (composicoes-seed.jsx, editáveis em Insumos → Composições).
 // Quando a lista do projeto chega (bloco "Itens do projeto"), a disciplina
 // é marcada "do projeto" e a estimativa por kits daquela disciplina sai.
+// NBR 5410:2004 (conferida): cômodos cujas tomadas pedem circuito exclusivo
+// (9.5.3.2) e carga máxima adotada por circuito de tomadas — 2.000 VA dá
+// 15,7 A em 127 V, dentro dos 16 A de 9.5.3.3, com cabo 2,5 mm² e disjuntor 20 A
+const ES_TUG_EXCLUSIVO = ["cozinha", "lavanderia", "areaLazer"];
+const ES_TUG_VA_CIRCUITO = 2000;
 const DISCIPLINAS_INSTALACOES = ["HIDRAULICA", "ESGOTO", "ELETRICA", "LOUCAS", "AQUECIMENTO", "PORTAS"];
 
 // Kits em vigor: semente + o que o escritório editou (data.escritorio.composicoes.kits)
@@ -31315,6 +31331,7 @@ function instalacoesPorAmbiente(cp, out, data) {
   const temAquecimento = !!inst.aquecimento && inst.aquecimento !== "nenhum" && inst.aquecimento !== "eletrico";
   const totalPontos = {};
   for (const p of pontosDef) totalPontos[p.id] = 0;
+  const circTug = { exclusivos: 0, n: 0, va: 0 };
   let algumAmbiente = false;
 
   for (const t of tipos) {
@@ -31334,7 +31351,18 @@ function instalacoesPorAmbiente(cp, out, data) {
         aplicarKit(escolherKit(kits, kitId, inst.padrao), n, disc, `${t.nome} (${numMem(n)}×) · ${(escolherKit(kits, kitId, inst.padrao) || {}).nome || kitId}`);
       }
     }
-    if (!doProjeto.ELETRICA) for (const p of pontosDef) totalPontos[p.id] += numOrZero(t.pontos && t.pontos[p.id]) * n;
+    if (!doProjeto.ELETRICA) {
+      for (const p of pontosDef) totalPontos[p.id] += numOrZero(t.pontos && t.pontos[p.id]) * n;
+      // NBR 5410, 9.5.2.2.2 e 9.5.3.2: tomadas de cozinha, lavanderia e área de
+      // lazer (com pia) em circuitos só delas; 600 VA por tomada até 3 em áreas
+      // molhadas (banheiros e lavabos também), 100 VA nas demais
+      const tug = numOrZero(t.pontos && t.pontos.tomadaGeral);
+      if (tug > 0) {
+        const va600 = 600 * Math.min(3, tug) + 100 * Math.max(0, tug - 3);
+        if (ES_TUG_EXCLUSIVO.includes(t.id)) circTug.exclusivos += n * Math.ceil(va600 / ES_TUG_VA_CIRCUITO - 1e-9);
+        else { circTug.n += n * tug; circTug.va += n * (/^(wc|lavabo)/i.test(t.id) ? va600 : 100 * tug); }
+      }
+    }
   }
   // Portas internas desenhadas no Projetar: kit de porta por porta desenhada
   // (porta de banheiro = a que dá para WC/lavabo)
@@ -31350,7 +31378,13 @@ function instalacoesPorAmbiente(cp, out, data) {
     aplicarKit(escolherKit(kits, "ELETRICA_POR_OBRA", inst.padrao), 1, "ELETRICA", "Uma vez por obra (quadro, entrada e aterramento)");
     const luz = numOrZero(totalPontos.iluminacao) + numOrZero(totalPontos.iluminacaoParalela);
     if (luz > 0) add("ELETRICA", "Elétrica - Disjuntor Unipolar 10A - 10kA", teto(luz / 8), "Unidades", `Um circuito de iluminação a cada 8 pontos de luz (${numMem(luz)} pontos)`);
-    if (totalPontos.tomadaGeral > 0) add("ELETRICA", "Elétrica - Disjuntor Unipolar 20A - 10kA", teto(totalPontos.tomadaGeral / 6), "Unidades", `Um circuito de tomadas a cada 6 tomadas de uso geral (${numMem(totalPontos.tomadaGeral)} tomadas)`);
+    if (circTug.exclusivos > 0) add("ELETRICA", "Elétrica - Disjuntor Unipolar 20A - 10kA", circTug.exclusivos, "Unidades", `Circuitos só das tomadas de cozinha, lavanderia e área de lazer (NBR 5410, 9.5.3.2), até ${numMem(ES_TUG_VA_CIRCUITO)} VA cada, com 600 VA por tomada até 3`);
+    if (circTug.n > 0) add("ELETRICA", "Elétrica - Disjuntor Unipolar 20A - 10kA", Math.max(teto(circTug.n / 6), teto(circTug.va / ES_TUG_VA_CIRCUITO)), "Unidades", `Demais tomadas de uso geral: até 6 tomadas e ${numMem(ES_TUG_VA_CIRCUITO)} VA por circuito (${numMem(circTug.n)} tomadas, ${numMem(circTug.va)} VA; 600 VA por tomada de banheiro até 3, NBR 5410)`);
+    // NBR 5410, Tabela 59: espaço de reserva no quadro (até 6 circuitos: 2; 7–12: 3; 13–30: 4; acima: 15%)
+    const nCirc = teto(luz / 8) + circTug.exclusivos + (circTug.n > 0 ? Math.max(teto(circTug.n / 6), teto(circTug.va / ES_TUG_VA_CIRCUITO)) : 0)
+      + numOrZero(totalPontos.tomadaEspecifica) + numOrZero(totalPontos.chuveiro) + numOrZero(totalPontos.arCondicionado);
+    const reserva = nCirc <= 6 ? 2 : nCirc <= 12 ? 3 : nCirc <= 30 ? 4 : Math.ceil(0.15 * nCirc);
+    if (nCirc + reserva > 32) avisos.push({ tipo: "quadro_pequeno", mensagem: `Elétrica: ${nCirc} circuitos estimados + ${reserva} de reserva (NBR 5410, Tabela 59) não cabem no quadro de 32 disjuntores do conjunto por obra — troque por um quadro maior em Insumos → Composições.` });
   }
   if (algumAmbiente && !doProjeto.ESGOTO) aplicarKit(escolherKit(kits, "ESGOTO_POR_OBRA", inst.padrao), 1, "ESGOTO", "Uma vez por obra (caixas, ramal de saída e ventilação)");
   if (algumAmbiente && !doProjeto.AQUECIMENTO) {

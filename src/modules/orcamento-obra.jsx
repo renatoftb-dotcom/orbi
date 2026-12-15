@@ -4334,6 +4334,11 @@ function itensProjeto(cp, out, data) {
 // (composicoes-seed.jsx, editáveis em Insumos → Composições).
 // Quando a lista do projeto chega (bloco "Itens do projeto"), a disciplina
 // é marcada "do projeto" e a estimativa por kits daquela disciplina sai.
+// NBR 5410:2004 (conferida): cômodos cujas tomadas pedem circuito exclusivo
+// (9.5.3.2) e carga máxima adotada por circuito de tomadas — 2.000 VA dá
+// 15,7 A em 127 V, dentro dos 16 A de 9.5.3.3, com cabo 2,5 mm² e disjuntor 20 A
+const ES_TUG_EXCLUSIVO = ["cozinha", "lavanderia", "areaLazer"];
+const ES_TUG_VA_CIRCUITO = 2000;
 const DISCIPLINAS_INSTALACOES = ["HIDRAULICA", "ESGOTO", "ELETRICA", "LOUCAS", "AQUECIMENTO", "PORTAS"];
 
 // Kits em vigor: semente + o que o escritório editou (data.escritorio.composicoes.kits)
@@ -4400,6 +4405,7 @@ function instalacoesPorAmbiente(cp, out, data) {
   const temAquecimento = !!inst.aquecimento && inst.aquecimento !== "nenhum" && inst.aquecimento !== "eletrico";
   const totalPontos = {};
   for (const p of pontosDef) totalPontos[p.id] = 0;
+  const circTug = { exclusivos: 0, n: 0, va: 0 };
   let algumAmbiente = false;
 
   for (const t of tipos) {
@@ -4419,7 +4425,18 @@ function instalacoesPorAmbiente(cp, out, data) {
         aplicarKit(escolherKit(kits, kitId, inst.padrao), n, disc, `${t.nome} (${numMem(n)}×) · ${(escolherKit(kits, kitId, inst.padrao) || {}).nome || kitId}`);
       }
     }
-    if (!doProjeto.ELETRICA) for (const p of pontosDef) totalPontos[p.id] += numOrZero(t.pontos && t.pontos[p.id]) * n;
+    if (!doProjeto.ELETRICA) {
+      for (const p of pontosDef) totalPontos[p.id] += numOrZero(t.pontos && t.pontos[p.id]) * n;
+      // NBR 5410, 9.5.2.2.2 e 9.5.3.2: tomadas de cozinha, lavanderia e área de
+      // lazer (com pia) em circuitos só delas; 600 VA por tomada até 3 em áreas
+      // molhadas (banheiros e lavabos também), 100 VA nas demais
+      const tug = numOrZero(t.pontos && t.pontos.tomadaGeral);
+      if (tug > 0) {
+        const va600 = 600 * Math.min(3, tug) + 100 * Math.max(0, tug - 3);
+        if (ES_TUG_EXCLUSIVO.includes(t.id)) circTug.exclusivos += n * Math.ceil(va600 / ES_TUG_VA_CIRCUITO - 1e-9);
+        else { circTug.n += n * tug; circTug.va += n * (/^(wc|lavabo)/i.test(t.id) ? va600 : 100 * tug); }
+      }
+    }
   }
   // Portas internas desenhadas no Projetar: kit de porta por porta desenhada
   // (porta de banheiro = a que dá para WC/lavabo)
@@ -4435,7 +4452,13 @@ function instalacoesPorAmbiente(cp, out, data) {
     aplicarKit(escolherKit(kits, "ELETRICA_POR_OBRA", inst.padrao), 1, "ELETRICA", "Uma vez por obra (quadro, entrada e aterramento)");
     const luz = numOrZero(totalPontos.iluminacao) + numOrZero(totalPontos.iluminacaoParalela);
     if (luz > 0) add("ELETRICA", "Elétrica - Disjuntor Unipolar 10A - 10kA", teto(luz / 8), "Unidades", `Um circuito de iluminação a cada 8 pontos de luz (${numMem(luz)} pontos)`);
-    if (totalPontos.tomadaGeral > 0) add("ELETRICA", "Elétrica - Disjuntor Unipolar 20A - 10kA", teto(totalPontos.tomadaGeral / 6), "Unidades", `Um circuito de tomadas a cada 6 tomadas de uso geral (${numMem(totalPontos.tomadaGeral)} tomadas)`);
+    if (circTug.exclusivos > 0) add("ELETRICA", "Elétrica - Disjuntor Unipolar 20A - 10kA", circTug.exclusivos, "Unidades", `Circuitos só das tomadas de cozinha, lavanderia e área de lazer (NBR 5410, 9.5.3.2), até ${numMem(ES_TUG_VA_CIRCUITO)} VA cada, com 600 VA por tomada até 3`);
+    if (circTug.n > 0) add("ELETRICA", "Elétrica - Disjuntor Unipolar 20A - 10kA", Math.max(teto(circTug.n / 6), teto(circTug.va / ES_TUG_VA_CIRCUITO)), "Unidades", `Demais tomadas de uso geral: até 6 tomadas e ${numMem(ES_TUG_VA_CIRCUITO)} VA por circuito (${numMem(circTug.n)} tomadas, ${numMem(circTug.va)} VA; 600 VA por tomada de banheiro até 3, NBR 5410)`);
+    // NBR 5410, Tabela 59: espaço de reserva no quadro (até 6 circuitos: 2; 7–12: 3; 13–30: 4; acima: 15%)
+    const nCirc = teto(luz / 8) + circTug.exclusivos + (circTug.n > 0 ? Math.max(teto(circTug.n / 6), teto(circTug.va / ES_TUG_VA_CIRCUITO)) : 0)
+      + numOrZero(totalPontos.tomadaEspecifica) + numOrZero(totalPontos.chuveiro) + numOrZero(totalPontos.arCondicionado);
+    const reserva = nCirc <= 6 ? 2 : nCirc <= 12 ? 3 : nCirc <= 30 ? 4 : Math.ceil(0.15 * nCirc);
+    if (nCirc + reserva > 32) avisos.push({ tipo: "quadro_pequeno", mensagem: `Elétrica: ${nCirc} circuitos estimados + ${reserva} de reserva (NBR 5410, Tabela 59) não cabem no quadro de 32 disjuntores do conjunto por obra — troque por um quadro maior em Insumos → Composições.` });
   }
   if (algumAmbiente && !doProjeto.ESGOTO) aplicarKit(escolherKit(kits, "ESGOTO_POR_OBRA", inst.padrao), 1, "ESGOTO", "Uma vez por obra (caixas, ramal de saída e ventilação)");
   if (algumAmbiente && !doProjeto.AQUECIMENTO) {

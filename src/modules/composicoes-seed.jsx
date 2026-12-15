@@ -46,10 +46,16 @@ var COMPOSICOES_DISCIPLINAS = [
 // Suítes e WC (social); Suíte e Suíte Master são o quarto. Jardim
 // não tem medidas no projeto — só puxa a torneira externa. Piscina fica no
 // bloco próprio do orçamento.
+// Pontos conferidos com a NBR 5410:2004, 9.5.2: pelo menos 1 ponto de luz no
+// teto por cômodo; tomadas: 1 a cada 5 m de perímetro em salas, dormitórios e
+// cômodos acima de 6 m², 1 a cada 3,5 m em cozinha e área de serviço (2 sobre
+// a pia), pelo menos 1 em banheiro, varanda e cômodos pequenos. As contagens
+// abaixo atendem o cômodo de tamanho usual de padrão médio; cômodo maior pede
+// mais (o projeto elétrico manda).
 var AMBIENTES_TIPOS = [
   { id: "garagem", nome: "Garagem", grupo: "Áreas Sociais", molhado: false,
     kits: {},
-    pontos: { tomadaGeral: 2, tomadaEspecifica: 0, chuveiro: 0, iluminacao: 2, arCondicionado: 0, iluminacaoParalela: 0 } },
+    pontos: { tomadaGeral: 4, tomadaEspecifica: 0, chuveiro: 0, iluminacao: 2, arCondicionado: 0, iluminacaoParalela: 0 } },
   { id: "hallEntrada", nome: "Hall de entrada", grupo: "Áreas Sociais", molhado: false,
     kits: {},
     pontos: { tomadaGeral: 1, tomadaEspecifica: 0, chuveiro: 0, iluminacao: 1, arCondicionado: 0, iluminacaoParalela: 1 } },
@@ -61,7 +67,7 @@ var AMBIENTES_TIPOS = [
     pontos: { tomadaGeral: 5, tomadaEspecifica: 1, chuveiro: 0, iluminacao: 3, arCondicionado: 1, iluminacaoParalela: 1 } },
   { id: "salaJantar", nome: "Sala de jantar", grupo: "Áreas Sociais", molhado: false,
     kits: {},
-    pontos: { tomadaGeral: 3, tomadaEspecifica: 0, chuveiro: 0, iluminacao: 1, arCondicionado: 0, iluminacaoParalela: 0 } },
+    pontos: { tomadaGeral: 4, tomadaEspecifica: 0, chuveiro: 0, iluminacao: 1, arCondicionado: 0, iluminacaoParalela: 0 } },
   { id: "escritorio", nome: "Escritório", grupo: "Áreas Sociais", molhado: false,
     kits: { PORTAS: ["PORTA_INTERNA"] },
     pontos: { tomadaGeral: 4, tomadaEspecifica: 1, chuveiro: 0, iluminacao: 1, arCondicionado: 0, iluminacaoParalela: 0 } },
@@ -124,7 +130,7 @@ var AMBIENTES_TIPOS = [
     pontos: { tomadaGeral: 6, tomadaEspecifica: 1, chuveiro: 0, iluminacao: 0, arCondicionado: 1, iluminacaoParalela: 1 } },
   { id: "escada", nome: "Escada", grupo: "Outros", molhado: false,
     kits: {},
-    pontos: { tomadaGeral: 0, tomadaEspecifica: 0, chuveiro: 0, iluminacao: 1, arCondicionado: 0, iluminacaoParalela: 1 } },
+    pontos: { tomadaGeral: 1, tomadaEspecifica: 0, chuveiro: 0, iluminacao: 1, arCondicionado: 0, iluminacaoParalela: 1 } },
 ];
 
 // Kits por ponto elétrico (um ponto = eletroduto + cabo + caixa + dispositivo)
@@ -419,13 +425,15 @@ var COMPOSICOES_SEED = {
     { nome: "Quadro 100A Embutir 32 Disjuntores sem Barramento", qtd: 1, unidade: "Unidades" },
     { nome: "Elétrica - Disjuntor Tripolar 63A - 10kA", qtd: 1, unidade: "Unidades" },
     { nome: "Elétrica - Disjuntor Dispositivo de proteção 175V - 8kA", qtd: 3, unidade: "Unidades" },
+    { nome: "Elétrica - Interruptor DR Tetrapolar 63A 30mA", qtd: 1, unidade: "Unidades" }, // NBR 5410, 5.1.3.2.2: DR de 30 mA nos circuitos de banheiro, cozinha, lavanderia, garagem e área externa
     { nome: "Elétrica - Cabo Flex Cobre 16mm", qtd: 60, unidade: "Mts" },
     { nome: "PVC – Elétrica - Corrugado Kanaflex 1.1/2''", qtd: 15, unidade: "Mts" },
     { nome: "Quadro de Dados 20x20 Embutir", qtd: 1, unidade: "Unidades" },
   ] },
   // Circuitos calculados pelo motor (não são kit fixo):
   //   disjuntor 10A unipolar = ceil(pontos de luz / 8)
-  //   disjuntor 20A unipolar = ceil(tomadas gerais / 6)
+  //   disjuntor 20A unipolar = circuitos só das tomadas de cozinha, lavanderia e
+  //   área de lazer (NBR 5410, 9.5.3.2) + demais tomadas, até 6 e 2.000 VA por circuito
 
   // ═══ Aquecimento e pressurização ═══
   AQUECIMENTO_SOLAR: { nome: "Aquecimento solar com boiler (por obra)", disciplina: "AQUECIMENTO", base: "obra", fonte: "prática do escritório", itens: [

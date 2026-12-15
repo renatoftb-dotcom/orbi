@@ -478,6 +478,10 @@ teste("casa com 2 suítes, 1 lavabo, cozinha, lavanderia e 3 dormitórios gera k
   // pontos: tomadas gerais = 2×2 + 1 + 4 + 2 + 3×4 + 5 = 24 → 4 disjuntores 20A + 2 das tomadas específicas… (aqui só o de circuito geral)
   const dj20 = est.find((i) => i.item === "Elétrica - Disjuntor Unipolar 20A - 10kA");
   assert.ok(dj20.qtd >= 4, `disjuntores 20A: ${dj20.qtd}`);
+  // NBR 5410: cozinha e lavanderia em circuitos só delas (2); demais 21 tomadas / 4.600 VA → 4;
+  // + 9 tomadas específicas (circuito próprio cada) = 15. DR de 30 mA no quadro.
+  assert.strictEqual(dj20.qtd, 15, `disjuntores 20A: ${dj20.qtd}`);
+  assert.strictEqual(est.find((i) => i.item === "Elétrica - Interruptor DR Tetrapolar 63A 30mA").qtd, 1);
   assert.strictEqual(est.find((i) => i.item === "Elétrica - Disjuntor Bipolar 32A - 10kA").qtd, 2); // 2 chuveiros
   assert.ok(est.every((i) => i.ordem >= 18 && i.ordem <= 24));
   assert.ok(est.some((i) => i.etapa === "Portas internas" && i.tipo === "Acabamento"));
