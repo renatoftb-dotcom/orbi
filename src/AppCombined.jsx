@@ -110748,7 +110748,13 @@ const esForro = (id) => ES_CARGAS.forros.tipos.find((f) => f.id === id) || ES_CA
 // forro = treliçada com EPS (8 + 4), piso = protendida com EPS (12 + 4).
 const ES_LAJES_PRE = {
   enchimentos: {
-    fonte: "pesos aparentes do enchimento: manual de lajes treliçadas (Belgo) — confirmar com o fornecedor", conferido: false,
+    // NBR 14859-2:2016 (conferida): lajotas de 6 a 29 cm de altura, apoio de 15 mm
+    // na vigota (intereixo = largura da lajota + 10 cm; 42 cm = lajota de 32 cm);
+    // o enchimento não colabora na resistência nem na rigidez. EPS: a norma
+    // recomenda densidade mínima de 9 kg/m³ — o VICKE usa 30 kg/m³ (NBR 6120,
+    // alta densidade), a favor da segurança. A norma não dá peso para a lajota
+    // cerâmica: fica o do manual, a confirmar com o fornecedor.
+    fonte: "EPS pela NBR 6120:2019; lajota cerâmica pelo manual de lajes treliçadas (Belgo) — confirmar com o fornecedor", conferido: false,
     eps: { rotulo: "EPS (isopor)", gama: 0.3 },        // NBR 6120:2019, Tabela 7 (EPS de alta densidade)
     ceramica: { rotulo: "Lajota cerâmica", gama: 6.0 }, // 600 kgf/m³
   },
@@ -110769,7 +110775,7 @@ function esLajePre(tipo, c, esp) {
   const d = ES_LAJES_PRE.padrao[tipo] || ES_LAJES_PRE.padrao.trelicada;
   const ench = ES_LAJES_PRE.enchimentos[c.ench] ? c.ench : d.ench;
   const capa = c.capa != null ? +c.capa : d.capa;
-  const he = c.he != null ? +c.he : (esp ? Math.max(0.05, Math.round((esp - capa) * 1000) / 1000) : d.he);
+  const he = c.he != null ? +c.he : (esp ? Math.max(0.06, Math.round((esp - capa) * 1000) / 1000) : d.he); // lajota mínima de 6 cm (NBR 14859-2)
   const i = c.intereixo != null ? +c.intereixo : d.intereixo, bw = Math.min(i, c.bw != null ? +c.bw : d.bw);
   const concreto = capa + bw * he / i, vazio = (i - bw) * he / i;
   const pp = ES_CARGAS.pesos.concretoArmado * concreto + ES_LAJES_PRE.enchimentos[ench].gama * vazio;
@@ -112209,7 +112215,8 @@ function esDimLaje(pn, params) {
     if (pn.balanco) return esDimLajeBalanco(pn, params);
     const r = esDimLajePre(pn, params);
     if (pn.tipo === "trelicada") {
-      if (!r.ok) for (const he of [0.08, 0.12, 0.16, 0.20, 0.25]) { if (he <= pn.pre.he + 1e-9) continue; const t = esDimLajePre(pn, params, he); if (t.ok) { r.heSugerido = he; break; } }
+      // alturas de lajota da NBR 14859-2
+      if (!r.ok) for (const he of [0.08, 0.10, 0.12, 0.16, 0.20, 0.24, 0.29]) { if (he <= pn.pre.he + 1e-9) continue; const t = esDimLajePre(pn, params, he); if (t.ok) { r.heSugerido = he; break; } }
       if (r.adicional) { const nNerv = pn.area / (r.i * r.l); r.aco = { [r.adicional.d]: nNerv * r.adicional.n * (r.l + 0.2) * esKgBarra(r.adicional.d) }; }
     }
     return r;
