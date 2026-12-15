@@ -123264,7 +123264,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                 <option value="">Escolha a zona</option>
                 {TP_ZONAS_BIO.map((z) => <option key={z.id} value={z.id}>{z.rotulo} (ventilação ≥ {z.pv}%)</option>)}
               </select>
-              <span style={{ display: "block", width: "100%", fontSize: 11, color: "#6b7280", lineHeight: 1.4 }}>Pela NBR 15220-3. O código de obras da cidade, se exigir outra área de ventilação, vale antes.</span>
+              <span style={{ display: "block", width: "100%", fontSize: 11, color: "#6b7280", lineHeight: 1.4 }}>Pela NBR 15220-3:2024 (a zona de cada cidade está no ABNT TR 15220-3-1). Zonas 1 a 4 são as cidades com média anual abaixo de 25 °C. O código de obras da cidade, se exigir outra área de ventilação, vale antes.</span>
             </div>
             {lista.map(({ a, i, r }) => {
               const ok = r.vidroOk && r.ventOk !== false;
