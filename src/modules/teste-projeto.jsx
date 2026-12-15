@@ -8414,7 +8414,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                   const gzTxt = (d) => d.gz == null ? "—" : !isFinite(d.gz) ? "instável" : tpFmt(d.gz, 2);
                   const pior = Math.max(dx.gz || 0, dy.gz || 0);
                   return (<>
-                    {grupoQ("est-v", "Vento e estabilidade global", `γz ${gzTxt(dx)} / ${gzTxt(dy)}`)}
+                    {grupoQ("est-v", "Vento e estabilidade global", dx.porAlfa ? `α ${dx.alfa != null ? tpFmt(dx.alfa, 2) : "—"} / ${dy.alfa != null ? tpFmt(dy.alfa, 2) : "—"}` : `γz ${gzTxt(dx)} / ${gzTxt(dy)}`)}
                     {!qFechado("est-v") && (<>
                       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginTop: 6 }}>
                         <TpCampo id="tp-est-v0" rotulo="V0 (m/s)" casas={0} valor={Wp.V0} onConfirmar={(x) => x >= 25 && x <= 60 && mudarV("V0", x)} />
@@ -8428,11 +8428,12 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                         <div key={rot} style={{ marginTop: 8, fontSize: 12.5, color: "#374151", lineHeight: 1.5 }}>
                           <div style={{ fontWeight: 600 }}>Vento em {rot}</div>
                           {d.F && <div>Forças: {d.F.map((f) => tpFmt(f, 1)).join(" · ")} kN (de baixo para cima)</div>}
-                          <div>γz = <b style={{ color: d.gz > 1.3 ? "#b91c1c" : d.gz > 1.1 ? "#b45309" : "#047857" }}>{gzTxt(d)}</b> {d.gz != null && isFinite(d.gz) ? (d.gz <= 1.1 ? "(nós fixos)" : d.gz <= 1.3 ? `(nós móveis: vento ×${tpFmt(d.amp, 2)})` : "(não atende)") : ""}</div>
+                          {d.porAlfa ? <div>α = <b style={{ color: d.fixos ? "#047857" : "#b45309" }}>{tpFmt(d.alfa, 2)}</b> (limite α1 = {tpFmt(d.alfa1, 2)}) {d.fixos ? "(nós fixos)" : `(nós móveis: análise de 2ª ordem no projeto; vento ×${tpFmt(d.amp, 2)})`}</div>
+                            : <div>γz = <b style={{ color: d.gz > 1.3 ? "#b91c1c" : d.gz > 1.1 ? "#b45309" : "#047857" }}>{gzTxt(d)}</b> {d.gz != null && isFinite(d.gz) ? (d.gz <= 1.1 ? "(nós fixos)" : d.gz <= 1.3 ? `(nós móveis: vento ×${tpFmt(d.amp, 2)})` : "(não atende)") : ""}</div>}
                           {d.uS && <div>Topo desloca {tpFmt(d.uS[d.uS.length - 1] * 1000, 2)} mm (limite H/1700 = {tpFmt(d.limTopo * 1000, 1)} mm){d.okTopo && d.okAndar ? " ✓" : " ✗"}</div>}
                         </div>
                       ))}
-                      <div style={{ fontSize: 11, color: "#9ca3af", marginTop: 6, lineHeight: 1.4 }}>NBR 6123:2023: V0 do mapa de isopletas (Figura 1) no município — o padrão de 45 m/s cobre o oeste paulista e o norte do Paraná, entre as isopletas de 40 e 45 (a favor da segurança); terreno plano (S1 = 1), residência (S3 = 1), S2 da Tabela 3 (abaixo de 5 m, o de 5 m); Ca 1,2 a favor da segurança (Figura 4). Classe {vt.classe}. Rigidez dos pilares e vigas pelo método de Muto com 0,8 e 0,4 EI (NBR 6118, 15.7.3); a alvenaria não entra. O momento do vento soma nos pilares{pior > 1.1 ? ", ampliado por 0,95·γz" : ""}.</div>
+                      <div style={{ fontSize: 11, color: "#9ca3af", marginTop: 6, lineHeight: 1.4 }}>NBR 6123:2023: V0 do mapa de isopletas (Figura 1) no município — o padrão de 45 m/s cobre o oeste paulista e o norte do Paraná, entre as isopletas de 40 e 45 (a favor da segurança); terreno plano (S1 = 1), residência (S3 = 1), S2 da Tabela 3 (abaixo de 5 m, o de 5 m); Ca 1,2 a favor da segurança (Figura 4). Estabilidade global (NBR 6118:2026): até três andares pelo parâmetro α (15.5.2, α1 = 0,2 + 0,1n); a partir de quatro, pelo γz (15.5.3). Classe {vt.classe}. Rigidez dos pilares e vigas pelo método de Muto com 0,8 e 0,4 EI (NBR 6118, 15.7.3); a alvenaria não entra. O momento do vento soma nos pilares{pior > 1.1 ? ", ampliado por 0,95·γz" : ""}.</div>
                     </>)}
                   </>);
                 })()}
@@ -8488,7 +8489,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                     <select id="tp-est-caa" value={P.caa} onChange={(e) => mudarParam("caa", +e.target.value)} style={selCss}>
                       {[1, 2, 3, 4].map((c) => <option key={c} value={c}>{ES_NBR.caa[c].rotulo} ({ES_NBR.caa[c].ambiente})</option>)}
                     </select>
-                    <div style={{ fontSize: 11.5, color: "#6b7280", marginTop: 4, lineHeight: 1.4 }}>Cobrimento: laje {ES_NBR.cobrimento.laje[P.caa]} mm, viga e pilar {ES_NBR.cobrimento.vigaPilar[P.caa]} mm, em contato com o solo {ES_NBR.cobrimento.contatoSolo[P.caa]} mm. Concreto mínimo C{ES_NBR.classeMinima[P.caa]}, a/c até {tpFmt(ES_NBR.acMaxima[P.caa])}.</div>
+                    <div style={{ fontSize: 11.5, color: "#6b7280", marginTop: 4, lineHeight: 1.4 }}>Cobrimento: laje {ES_NBR.cobrimento.laje[P.caa]} mm, viga e pilar {ES_NBR.cobrimento.vigaPilar[P.caa]} mm, em contato com o solo {ES_NBR.cobrimento.contatoSolo[P.caa]} mm (pilar no trecho enterrado junto à fundação {ES_NBR.cobrimento.pilarSolo} mm). Concreto mínimo C{ES_NBR.classeMinima[P.caa]}, a/c até {tpFmt(ES_NBR.acMaxima[P.caa])}.</div>
                     <label htmlFor="tp-est-fck" style={{ display: "block", fontSize: 12, color: "#4b5563", margin: "8px 0 4px" }}>Concreto</label>
                     <select id="tp-est-fck" value={P.fck} onChange={(e) => mudarParam("fck", +e.target.value)} style={selCss}>
                       {[20, 25, 30, 35, 40, 45, 50].map((f) => <option key={f} value={f}>C{f} (fck {f} MPa)</option>)}

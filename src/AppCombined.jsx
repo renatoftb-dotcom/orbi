@@ -109700,35 +109700,36 @@ function WhatsappPiloto({ data, usuario }) {
 
 // ---------- valores das normas ----------
 const ES_NBR = {
-  // NBR 6118:2023, item 6.4.2, Tabela 6.1 — classes de agressividade ambiental
+  // NBR 6118:2026, item 6.4.2, Tabela 6.1 — classes de agressividade ambiental
   caa: {
     1: { rotulo: "I — fraca", ambiente: "Rural ou submersa" },
     2: { rotulo: "II — moderada", ambiente: "Urbana" },
     3: { rotulo: "III — forte", ambiente: "Marinha ou industrial" },
     4: { rotulo: "IV — muito forte", ambiente: "Industrial química ou respingos de maré" },
   },
-  // NBR 6118:2023, item 7.4.2, Tabela 7.1 — concreto armado: classe mínima e
+  // NBR 6118:2026, item 7.4.2, Tabela 7.1 — concreto armado: classe mínima e
   // relação água/cimento máxima por classe de agressividade
   classeMinima: { 1: 20, 2: 25, 3: 30, 4: 40 },
   acMaxima: { 1: 0.65, 2: 0.60, 3: 0.55, 4: 0.45 },
-  // NBR 6118:2023, item 7.4.7.2, Tabela 7.2 — cobrimento nominal (mm),
+  // NBR 6118:2026, item 7.4.7.2, Tabela 7.2 — cobrimento nominal (mm),
   // concreto armado, com Δc = 10 mm
   cobrimento: {
     laje: { 1: 20, 2: 25, 3: 35, 4: 45 },
     vigaPilar: { 1: 25, 2: 30, 3: 40, 4: 50 },
     contatoSolo: { 1: 30, 2: 30, 3: 40, 4: 50 },
+    pilarSolo: 45, // trecho do pilar em contato com o solo junto à fundação: ≥ 45 mm (Tabela 7.2, nota d)
   },
-  // NBR 6118:2023, item 13.2.2 — vigas: largura mínima 12 cm (10 cm só em
+  // NBR 6118:2026, item 13.2.2 — vigas: largura mínima 12 cm (10 cm só em
   // casos excepcionais, com as condições do item)
   vigaLarguraMin: 12,
   vigaLarguraExcepcional: 10,
-  // NBR 6118:2023, item 13.2.3 — pilares: menor dimensão 19 cm; entre 14 e
+  // NBR 6118:2026, item 13.2.3 — pilares: menor dimensão 19 cm; entre 14 e
   // 19 cm com o coeficiente adicional γn da Tabela 13.1; área mínima 360 cm²
   pilarDimMin: 19,
   pilarDimAbsoluta: 14,
   pilarAreaMin: 360,
   gamaN: (b) => Math.round((1.95 - 0.05 * b) * 100) / 100, // Tabela 13.1, b em cm (14 ≤ b < 19)
-  // NBR 6118:2023, item 13.2.4.1 — lajes maciças: espessura mínima (cm)
+  // NBR 6118:2026, item 13.2.4.1 — lajes maciças: espessura mínima (cm)
   lajeEspMin: {
     cobertura: 7,       // cobertura não em balanço
     piso: 8,            // piso não em balanço
@@ -111382,7 +111383,7 @@ function esPaineisLajeCalc(pts, vigas, sentido, duasDir, passo, furos) {
 }
 
 // ═══════════════════════════════════════════════════════════════
-// DIMENSIONAMENTO (etapa 4) — NBR 6118:2023, CA-50, a conferir no texto oficial
+// DIMENSIONAMENTO (etapa 4) — NBR 6118:2026, CA-50, a conferir no texto oficial
 // ═══════════════════════════════════════════════════════════════
 // Combinação última normal: γf = 1,4 em permanente e variável (11.7, Tabela
 // 11.1). Serviço (flecha): quase permanente, ψ2 = 0,3 (residencial, Tabela
@@ -111855,13 +111856,21 @@ function esVento(pavs, lanc, descida, params) {
     if (rig.some((r) => r.SD <= 1e-9)) { avisos.push({ tipo: "nbr", texto: `Vento em ${dn.toUpperCase()}: um andar não tem rigidez lateral (pilares sem vigas que os travem nessa direção) — o vento não tem por onde descer.` }); dirs[dn] = { F, V, gz: null, ok: false }; continue; }
     const drift = rig.map((r, i) => 1.4 * V[i] / r.SD), u = drift.map((_, i) => drift.slice(0, i + 1).reduce((t, x) => t + x, 0));
     const M1 = andares.reduce((t, a, i) => t + 1.4 * F[i] * a.topo, 0), dM = andares.reduce((t, a, i) => t + 1.4 * (vert[i].G + 0.5 * vert[i].Q) * u[i], 0);
-    const gz = dM < M1 ? 1 / (1 - dM / M1) : Infinity, amp = gz > 1.1 ? 0.95 * gz : 1;
+    const gz = dM < M1 ? 1 / (1 - dM / M1) : Infinity;
+    // NBR 6118:2026, 15.5.2/15.5.3: γz só vale com quatro andares ou mais; abaixo disso, parâmetro de
+    // instabilidade α = Htot·√(Nk/(EcsIc)) ≤ α1 = 0,2 + 0,1n (nós fixos). EcsIc do pilar equivalente
+    // engastado que tem o mesmo deslocamento do topo com o vento característico (rigidez bruta)
+    const nAnd = andares.length, uK = rig.reduce((t, r, i) => t + V[i] / r.SDS, 0);
+    const EIeq = uK > 0 ? andares.reduce((t, a, i) => t + F[i] * a.topo * a.topo * (3 * H - a.topo) / 6, 0) / uK : Infinity;
+    const Nk = vert.reduce((t, v) => t + v.G + v.Q, 0), alfa = isFinite(EIeq) && EIeq > 0 ? H * Math.sqrt(Nk / EIeq) : 0, alfa1 = 0.2 + 0.1 * Math.min(nAnd, 3);
+    const porAlfa = nAnd <= 3, fixos = porAlfa ? alfa <= alfa1 : gz <= 1.1, amp = fixos ? 1 : Math.max(1, 0.95 * gz);
     // serviço: vento frequente (ψ1 = 0,3), rigidez bruta
     const driftS = rig.map((r, i) => 0.3 * V[i] / r.SDS), uS = driftS.map((_, i) => driftS.slice(0, i + 1).reduce((t, x) => t + x, 0));
     const limTopo = H / 1700, okTopo = uS[uS.length - 1] <= limTopo + 1e-9, okAndar = driftS.every((d, i) => d <= rig[i].h / 850 + 1e-9);
     const rot = dn.toUpperCase(), f3 = (x) => String(Math.round(x * 100) / 100).replace(".", ",");
-    if (gz > 1.3) avisos.push({ tipo: "nbr", texto: `Estabilidade global em ${rot}: γz = ${isFinite(gz) ? f3(gz) : "∞"} > 1,3 (NBR 6118, 15.5.3) — a estrutura é deslocável demais; aumente pilares ou vigas nessa direção.` });
-    else if (gz > 1.1) avisos.push({ tipo: "atencao", texto: `Estabilidade global em ${rot}: γz = ${f3(gz)} (nós móveis) — esforços do vento ampliados ×${f3(amp)} (15.7.2).` });
+    if (porAlfa && !fixos) avisos.push({ tipo: gz > 1.3 ? "nbr" : "atencao", texto: `Estabilidade global em ${rot}: α = ${f3(alfa)} > α1 = ${f3(alfa1)} (NBR 6118, 15.5.2, ${nAnd} andar${nAnd > 1 ? "es" : ""}) — nós móveis: precisa da análise de 2ª ordem global no projeto; esforços do vento ampliados ×${f3(amp)} como estimativa.` });
+    else if (!porAlfa && gz > 1.3) avisos.push({ tipo: "nbr", texto: `Estabilidade global em ${rot}: γz = ${isFinite(gz) ? f3(gz) : "∞"} > 1,3 (NBR 6118, 15.5.3) — a estrutura é deslocável demais; aumente pilares ou vigas nessa direção.` });
+    else if (!porAlfa && gz > 1.1) avisos.push({ tipo: "atencao", texto: `Estabilidade global em ${rot}: γz = ${f3(gz)} (nós móveis) — esforços do vento ampliados ×${f3(amp)} (15.7.2).` });
     if (!okTopo) avisos.push({ tipo: "nbr", texto: `Deslocamento do topo com vento em ${rot}: ${f3(uS[uS.length - 1] * 1000)} mm > H/1700 = ${f3(limTopo * 1000)} mm (Tabela 13.3).` });
     if (!okAndar) avisos.push({ tipo: "nbr", texto: `Deslocamento entre andares com vento em ${rot} acima de hi/850 (Tabela 13.3).` });
     // momento do vento em cada pilar (característico, já ampliado por γz)
@@ -111874,7 +111883,7 @@ function esVento(pavs, lanc, descida, params) {
       o.Mu = Math.max(o.Mu, Math.max(Mt, Mb) * cu); o.Mv = Math.max(o.Mv, Math.max(Mt, Mb) * Math.sqrt(Math.max(0, 1 - cu * cu))); o.V = Math.max(o.V, Vi);
       o.Mbase = i === 0 ? Math.max(o.Mbase || 0, Mb) : o.Mbase;
     }));
-    dirs[dn] = { F, V, gz, amp, u, uS, limTopo, okTopo, okAndar, q: andares.map((a) => q(a.topo)), H };
+    dirs[dn] = { F, V, gz, alfa, alfa1, porAlfa, fixos, amp, u, uS, limTopo, okTopo, okAndar, q: andares.map((a) => q(a.topo)), H };
   }
   // por pavimento (índice k do lançamento)
   const porPav = pavs.map(() => ({})); andares.forEach((a, i) => { porPav[a.k] = pilaresV[i]; });
@@ -122469,7 +122478,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                   const gzTxt = (d) => d.gz == null ? "—" : !isFinite(d.gz) ? "instável" : tpFmt(d.gz, 2);
                   const pior = Math.max(dx.gz || 0, dy.gz || 0);
                   return (<>
-                    {grupoQ("est-v", "Vento e estabilidade global", `γz ${gzTxt(dx)} / ${gzTxt(dy)}`)}
+                    {grupoQ("est-v", "Vento e estabilidade global", dx.porAlfa ? `α ${dx.alfa != null ? tpFmt(dx.alfa, 2) : "—"} / ${dy.alfa != null ? tpFmt(dy.alfa, 2) : "—"}` : `γz ${gzTxt(dx)} / ${gzTxt(dy)}`)}
                     {!qFechado("est-v") && (<>
                       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginTop: 6 }}>
                         <TpCampo id="tp-est-v0" rotulo="V0 (m/s)" casas={0} valor={Wp.V0} onConfirmar={(x) => x >= 25 && x <= 60 && mudarV("V0", x)} />
@@ -122483,11 +122492,12 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                         <div key={rot} style={{ marginTop: 8, fontSize: 12.5, color: "#374151", lineHeight: 1.5 }}>
                           <div style={{ fontWeight: 600 }}>Vento em {rot}</div>
                           {d.F && <div>Forças: {d.F.map((f) => tpFmt(f, 1)).join(" · ")} kN (de baixo para cima)</div>}
-                          <div>γz = <b style={{ color: d.gz > 1.3 ? "#b91c1c" : d.gz > 1.1 ? "#b45309" : "#047857" }}>{gzTxt(d)}</b> {d.gz != null && isFinite(d.gz) ? (d.gz <= 1.1 ? "(nós fixos)" : d.gz <= 1.3 ? `(nós móveis: vento ×${tpFmt(d.amp, 2)})` : "(não atende)") : ""}</div>
+                          {d.porAlfa ? <div>α = <b style={{ color: d.fixos ? "#047857" : "#b45309" }}>{tpFmt(d.alfa, 2)}</b> (limite α1 = {tpFmt(d.alfa1, 2)}) {d.fixos ? "(nós fixos)" : `(nós móveis: análise de 2ª ordem no projeto; vento ×${tpFmt(d.amp, 2)})`}</div>
+                            : <div>γz = <b style={{ color: d.gz > 1.3 ? "#b91c1c" : d.gz > 1.1 ? "#b45309" : "#047857" }}>{gzTxt(d)}</b> {d.gz != null && isFinite(d.gz) ? (d.gz <= 1.1 ? "(nós fixos)" : d.gz <= 1.3 ? `(nós móveis: vento ×${tpFmt(d.amp, 2)})` : "(não atende)") : ""}</div>}
                           {d.uS && <div>Topo desloca {tpFmt(d.uS[d.uS.length - 1] * 1000, 2)} mm (limite H/1700 = {tpFmt(d.limTopo * 1000, 1)} mm){d.okTopo && d.okAndar ? " ✓" : " ✗"}</div>}
                         </div>
                       ))}
-                      <div style={{ fontSize: 11, color: "#9ca3af", marginTop: 6, lineHeight: 1.4 }}>NBR 6123:2023: V0 do mapa de isopletas (Figura 1) no município — o padrão de 45 m/s cobre o oeste paulista e o norte do Paraná, entre as isopletas de 40 e 45 (a favor da segurança); terreno plano (S1 = 1), residência (S3 = 1), S2 da Tabela 3 (abaixo de 5 m, o de 5 m); Ca 1,2 a favor da segurança (Figura 4). Classe {vt.classe}. Rigidez dos pilares e vigas pelo método de Muto com 0,8 e 0,4 EI (NBR 6118, 15.7.3); a alvenaria não entra. O momento do vento soma nos pilares{pior > 1.1 ? ", ampliado por 0,95·γz" : ""}.</div>
+                      <div style={{ fontSize: 11, color: "#9ca3af", marginTop: 6, lineHeight: 1.4 }}>NBR 6123:2023: V0 do mapa de isopletas (Figura 1) no município — o padrão de 45 m/s cobre o oeste paulista e o norte do Paraná, entre as isopletas de 40 e 45 (a favor da segurança); terreno plano (S1 = 1), residência (S3 = 1), S2 da Tabela 3 (abaixo de 5 m, o de 5 m); Ca 1,2 a favor da segurança (Figura 4). Estabilidade global (NBR 6118:2026): até três andares pelo parâmetro α (15.5.2, α1 = 0,2 + 0,1n); a partir de quatro, pelo γz (15.5.3). Classe {vt.classe}. Rigidez dos pilares e vigas pelo método de Muto com 0,8 e 0,4 EI (NBR 6118, 15.7.3); a alvenaria não entra. O momento do vento soma nos pilares{pior > 1.1 ? ", ampliado por 0,95·γz" : ""}.</div>
                     </>)}
                   </>);
                 })()}
@@ -122543,7 +122553,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                     <select id="tp-est-caa" value={P.caa} onChange={(e) => mudarParam("caa", +e.target.value)} style={selCss}>
                       {[1, 2, 3, 4].map((c) => <option key={c} value={c}>{ES_NBR.caa[c].rotulo} ({ES_NBR.caa[c].ambiente})</option>)}
                     </select>
-                    <div style={{ fontSize: 11.5, color: "#6b7280", marginTop: 4, lineHeight: 1.4 }}>Cobrimento: laje {ES_NBR.cobrimento.laje[P.caa]} mm, viga e pilar {ES_NBR.cobrimento.vigaPilar[P.caa]} mm, em contato com o solo {ES_NBR.cobrimento.contatoSolo[P.caa]} mm. Concreto mínimo C{ES_NBR.classeMinima[P.caa]}, a/c até {tpFmt(ES_NBR.acMaxima[P.caa])}.</div>
+                    <div style={{ fontSize: 11.5, color: "#6b7280", marginTop: 4, lineHeight: 1.4 }}>Cobrimento: laje {ES_NBR.cobrimento.laje[P.caa]} mm, viga e pilar {ES_NBR.cobrimento.vigaPilar[P.caa]} mm, em contato com o solo {ES_NBR.cobrimento.contatoSolo[P.caa]} mm (pilar no trecho enterrado junto à fundação {ES_NBR.cobrimento.pilarSolo} mm). Concreto mínimo C{ES_NBR.classeMinima[P.caa]}, a/c até {tpFmt(ES_NBR.acMaxima[P.caa])}.</div>
                     <label htmlFor="tp-est-fck" style={{ display: "block", fontSize: 12, color: "#4b5563", margin: "8px 0 4px" }}>Concreto</label>
                     <select id="tp-est-fck" value={P.fck} onChange={(e) => mudarParam("fck", +e.target.value)} style={selCss}>
                       {[20, 25, 30, 35, 40, 45, 50].map((f) => <option key={f} value={f}>C{f} (fck {f} MPa)</option>)}

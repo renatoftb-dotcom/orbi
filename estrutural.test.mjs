@@ -729,5 +729,11 @@ t("NBR 8681:2025 nas peças do telhado: permanente × 1,3 e variável × 1,5 (Ta
   const s = { b: 0.05, h: 0.15 }, a = M.esFlexaoMadeira(s, "D30", 2, 1, 0, false, 1), b = M.esFlexaoMadeira(s, "D30", 2, 1, 0, false, 0);
   assert.ok(Math.abs(a.rs / b.rs - 1.3 / 1.5) < 1e-9 && Math.abs(M.esPontaleteMadeira(s, "D30", 0.5, 0, 1).r / M.esPontaleteMadeira(s, "D30", 0.5, 1, 0).r - 1.5 / 1.3) < 1e-9);
 });
+t("estabilidade global (NBR 6118:2026): sobrado de 2 andares pelo parâmetro α ≤ 0,2 + 0,1·2 (15.5.2), não pelo γz", () => {
+  const laje = { tipo: "laje", pts: [P(0, 0), P(8, 0), P(8, 6), P(0, 6)], cota: 2.8, esp: 0.12 };
+  const r = M.esCalcularEstrutura([{ paredes: casa, areas: [laje], nivel: 0 }, { paredes: casa, areas: [], nivel: 2.9 }], {});
+  const d = (r.dim.vento || {}).dirs.x;
+  assert.ok(d.porAlfa && Math.abs(d.alfa1 - 0.4) < 1e-12 && d.alfa > 0 && d.fixos === (d.alfa <= 0.4), JSON.stringify(d && { a: d.alfa, a1: d.alfa1 }));
+});
 console.log(`${ok} passou, ${falhou} falhou`);
 if (falhou) process.exit(1);

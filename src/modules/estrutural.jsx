@@ -19,35 +19,36 @@
 
 // ---------- valores das normas ----------
 const ES_NBR = {
-  // NBR 6118:2023, item 6.4.2, Tabela 6.1 — classes de agressividade ambiental
+  // NBR 6118:2026, item 6.4.2, Tabela 6.1 — classes de agressividade ambiental
   caa: {
     1: { rotulo: "I — fraca", ambiente: "Rural ou submersa" },
     2: { rotulo: "II — moderada", ambiente: "Urbana" },
     3: { rotulo: "III — forte", ambiente: "Marinha ou industrial" },
     4: { rotulo: "IV — muito forte", ambiente: "Industrial química ou respingos de maré" },
   },
-  // NBR 6118:2023, item 7.4.2, Tabela 7.1 — concreto armado: classe mínima e
+  // NBR 6118:2026, item 7.4.2, Tabela 7.1 — concreto armado: classe mínima e
   // relação água/cimento máxima por classe de agressividade
   classeMinima: { 1: 20, 2: 25, 3: 30, 4: 40 },
   acMaxima: { 1: 0.65, 2: 0.60, 3: 0.55, 4: 0.45 },
-  // NBR 6118:2023, item 7.4.7.2, Tabela 7.2 — cobrimento nominal (mm),
+  // NBR 6118:2026, item 7.4.7.2, Tabela 7.2 — cobrimento nominal (mm),
   // concreto armado, com Δc = 10 mm
   cobrimento: {
     laje: { 1: 20, 2: 25, 3: 35, 4: 45 },
     vigaPilar: { 1: 25, 2: 30, 3: 40, 4: 50 },
     contatoSolo: { 1: 30, 2: 30, 3: 40, 4: 50 },
+    pilarSolo: 45, // trecho do pilar em contato com o solo junto à fundação: ≥ 45 mm (Tabela 7.2, nota d)
   },
-  // NBR 6118:2023, item 13.2.2 — vigas: largura mínima 12 cm (10 cm só em
+  // NBR 6118:2026, item 13.2.2 — vigas: largura mínima 12 cm (10 cm só em
   // casos excepcionais, com as condições do item)
   vigaLarguraMin: 12,
   vigaLarguraExcepcional: 10,
-  // NBR 6118:2023, item 13.2.3 — pilares: menor dimensão 19 cm; entre 14 e
+  // NBR 6118:2026, item 13.2.3 — pilares: menor dimensão 19 cm; entre 14 e
   // 19 cm com o coeficiente adicional γn da Tabela 13.1; área mínima 360 cm²
   pilarDimMin: 19,
   pilarDimAbsoluta: 14,
   pilarAreaMin: 360,
   gamaN: (b) => Math.round((1.95 - 0.05 * b) * 100) / 100, // Tabela 13.1, b em cm (14 ≤ b < 19)
-  // NBR 6118:2023, item 13.2.4.1 — lajes maciças: espessura mínima (cm)
+  // NBR 6118:2026, item 13.2.4.1 — lajes maciças: espessura mínima (cm)
   lajeEspMin: {
     cobertura: 7,       // cobertura não em balanço
     piso: 8,            // piso não em balanço
@@ -1701,7 +1702,7 @@ function esPaineisLajeCalc(pts, vigas, sentido, duasDir, passo, furos) {
 }
 
 // ═══════════════════════════════════════════════════════════════
-// DIMENSIONAMENTO (etapa 4) — NBR 6118:2023, CA-50, a conferir no texto oficial
+// DIMENSIONAMENTO (etapa 4) — NBR 6118:2026, CA-50, a conferir no texto oficial
 // ═══════════════════════════════════════════════════════════════
 // Combinação última normal: γf = 1,4 em permanente e variável (11.7, Tabela
 // 11.1). Serviço (flecha): quase permanente, ψ2 = 0,3 (residencial, Tabela
@@ -2174,13 +2175,21 @@ function esVento(pavs, lanc, descida, params) {
     if (rig.some((r) => r.SD <= 1e-9)) { avisos.push({ tipo: "nbr", texto: `Vento em ${dn.toUpperCase()}: um andar não tem rigidez lateral (pilares sem vigas que os travem nessa direção) — o vento não tem por onde descer.` }); dirs[dn] = { F, V, gz: null, ok: false }; continue; }
     const drift = rig.map((r, i) => 1.4 * V[i] / r.SD), u = drift.map((_, i) => drift.slice(0, i + 1).reduce((t, x) => t + x, 0));
     const M1 = andares.reduce((t, a, i) => t + 1.4 * F[i] * a.topo, 0), dM = andares.reduce((t, a, i) => t + 1.4 * (vert[i].G + 0.5 * vert[i].Q) * u[i], 0);
-    const gz = dM < M1 ? 1 / (1 - dM / M1) : Infinity, amp = gz > 1.1 ? 0.95 * gz : 1;
+    const gz = dM < M1 ? 1 / (1 - dM / M1) : Infinity;
+    // NBR 6118:2026, 15.5.2/15.5.3: γz só vale com quatro andares ou mais; abaixo disso, parâmetro de
+    // instabilidade α = Htot·√(Nk/(EcsIc)) ≤ α1 = 0,2 + 0,1n (nós fixos). EcsIc do pilar equivalente
+    // engastado que tem o mesmo deslocamento do topo com o vento característico (rigidez bruta)
+    const nAnd = andares.length, uK = rig.reduce((t, r, i) => t + V[i] / r.SDS, 0);
+    const EIeq = uK > 0 ? andares.reduce((t, a, i) => t + F[i] * a.topo * a.topo * (3 * H - a.topo) / 6, 0) / uK : Infinity;
+    const Nk = vert.reduce((t, v) => t + v.G + v.Q, 0), alfa = isFinite(EIeq) && EIeq > 0 ? H * Math.sqrt(Nk / EIeq) : 0, alfa1 = 0.2 + 0.1 * Math.min(nAnd, 3);
+    const porAlfa = nAnd <= 3, fixos = porAlfa ? alfa <= alfa1 : gz <= 1.1, amp = fixos ? 1 : Math.max(1, 0.95 * gz);
     // serviço: vento frequente (ψ1 = 0,3), rigidez bruta
     const driftS = rig.map((r, i) => 0.3 * V[i] / r.SDS), uS = driftS.map((_, i) => driftS.slice(0, i + 1).reduce((t, x) => t + x, 0));
     const limTopo = H / 1700, okTopo = uS[uS.length - 1] <= limTopo + 1e-9, okAndar = driftS.every((d, i) => d <= rig[i].h / 850 + 1e-9);
     const rot = dn.toUpperCase(), f3 = (x) => String(Math.round(x * 100) / 100).replace(".", ",");
-    if (gz > 1.3) avisos.push({ tipo: "nbr", texto: `Estabilidade global em ${rot}: γz = ${isFinite(gz) ? f3(gz) : "∞"} > 1,3 (NBR 6118, 15.5.3) — a estrutura é deslocável demais; aumente pilares ou vigas nessa direção.` });
-    else if (gz > 1.1) avisos.push({ tipo: "atencao", texto: `Estabilidade global em ${rot}: γz = ${f3(gz)} (nós móveis) — esforços do vento ampliados ×${f3(amp)} (15.7.2).` });
+    if (porAlfa && !fixos) avisos.push({ tipo: gz > 1.3 ? "nbr" : "atencao", texto: `Estabilidade global em ${rot}: α = ${f3(alfa)} > α1 = ${f3(alfa1)} (NBR 6118, 15.5.2, ${nAnd} andar${nAnd > 1 ? "es" : ""}) — nós móveis: precisa da análise de 2ª ordem global no projeto; esforços do vento ampliados ×${f3(amp)} como estimativa.` });
+    else if (!porAlfa && gz > 1.3) avisos.push({ tipo: "nbr", texto: `Estabilidade global em ${rot}: γz = ${isFinite(gz) ? f3(gz) : "∞"} > 1,3 (NBR 6118, 15.5.3) — a estrutura é deslocável demais; aumente pilares ou vigas nessa direção.` });
+    else if (!porAlfa && gz > 1.1) avisos.push({ tipo: "atencao", texto: `Estabilidade global em ${rot}: γz = ${f3(gz)} (nós móveis) — esforços do vento ampliados ×${f3(amp)} (15.7.2).` });
     if (!okTopo) avisos.push({ tipo: "nbr", texto: `Deslocamento do topo com vento em ${rot}: ${f3(uS[uS.length - 1] * 1000)} mm > H/1700 = ${f3(limTopo * 1000)} mm (Tabela 13.3).` });
     if (!okAndar) avisos.push({ tipo: "nbr", texto: `Deslocamento entre andares com vento em ${rot} acima de hi/850 (Tabela 13.3).` });
     // momento do vento em cada pilar (característico, já ampliado por γz)
@@ -2193,7 +2202,7 @@ function esVento(pavs, lanc, descida, params) {
       o.Mu = Math.max(o.Mu, Math.max(Mt, Mb) * cu); o.Mv = Math.max(o.Mv, Math.max(Mt, Mb) * Math.sqrt(Math.max(0, 1 - cu * cu))); o.V = Math.max(o.V, Vi);
       o.Mbase = i === 0 ? Math.max(o.Mbase || 0, Mb) : o.Mbase;
     }));
-    dirs[dn] = { F, V, gz, amp, u, uS, limTopo, okTopo, okAndar, q: andares.map((a) => q(a.topo)), H };
+    dirs[dn] = { F, V, gz, alfa, alfa1, porAlfa, fixos, amp, u, uS, limTopo, okTopo, okAndar, q: andares.map((a) => q(a.topo)), H };
   }
   // por pavimento (índice k do lançamento)
   const porPav = pavs.map(() => ({})); andares.forEach((a, i) => { porPav[a.k] = pilaresV[i]; });
