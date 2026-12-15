@@ -10,7 +10,7 @@ const raiz = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(raiz, "src", "modules", "teste-projeto.jsx"), "utf8");
 const corte = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); if (i < 0 || j < 0) throw new Error("Marcador não encontrado: " + (i < 0 ? a : b)); return src.slice(i, j); };
 const puro = corte("const TP_AZUL", "let _tpThreePromise") + "\n" + corte("// Geometria de polígonos", "// Editor em tela cheia.");
-const T_ = new Function("useState", "useRef", "useEffect", puro + "\nreturn { tpPeDireito, tpCargaAr, tpRumo, tpAmbienteComAr, TP_AR, tpDesenhoParaObra, tpDesenhoParaObraPavs, tpMesclarProjetoObra, tpSoNova, tpMatrizReforma, tpAssinaturaDesenho, tpMemorialReforma, tpAreaBruta, tpTabelasDesenho, tpAmbientesRepetidos, tpAmbientesValidos, tpContrapisosAmbientes, tpDetectarAmbiente, tpPegadaConstruida, tpParedesUnidas, tpAtualizarCotasLivres, tpAnguloCota, tpMedidaCota, tpTelhadoGeo, tpQuadroEsquadrias, tpSoPortao, tpClassificarQtd };")(() => [], () => ({}), () => {});
+const T_ = new Function("useState", "useRef", "useEffect", puro + "\nreturn { tpDesempenhoAPP, tpPeDireito, tpCargaAr, tpRumo, tpAmbienteComAr, TP_AR, tpDesenhoParaObra, tpDesenhoParaObraPavs, tpMesclarProjetoObra, tpSoNova, tpMatrizReforma, tpAssinaturaDesenho, tpMemorialReforma, tpAreaBruta, tpTabelasDesenho, tpAmbientesRepetidos, tpAmbientesValidos, tpContrapisosAmbientes, tpDetectarAmbiente, tpPegadaConstruida, tpParedesUnidas, tpAtualizarCotasLivres, tpAnguloCota, tpMedidaCota, tpTelhadoGeo, tpQuadroEsquadrias, tpSoPortao, tpClassificarQtd };")(() => [], () => ({}), () => {});
 const T = T_;
 
 const testes = []; let falhas = 0; const teste = (n, f) => testes.push([n, f]);
@@ -20,6 +20,23 @@ const ret = (x0, y0, x1, y1) => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y:
 const casa = [W(0, 0, 6, 0), W(6, 0, 6, 4), W(6, 4, 0, 4), W(0, 4, 0, 0)];
 const muros = [W(-2, -8, 8, -8, { h: 2.2 }), W(8, -8, 8, 12, { h: 2.2 }), W(8, 12, -2, 12, { h: 2.2 }), W(-2, 12, -2, -8, { h: 2.2 })];
 
+teste("NBR 15575-4: ventilação efetiva e vidros dos APP (salas e dormitórios)", () => {
+  const jan = (larg, alt) => ({ id: "j" + larg, tipo: "janela_correr", x: 2, larg, alt, peit: 1 });
+  const casa = (ab) => [W(0, 0, 4, 0), W(4, 0, 4, 4), W(4, 4, 0, 4), W(0, 4, 0, 0, { ab: [ab] })];
+  const dorm = { tipo: "ambiente", nome: "Dormitório 1", pts: ret(0.07, 0.07, 3.93, 3.93) }; // 14,9 m²
+  // janela 1,5 × 1,2 = 1,8 m² de vão: ventilação 45% = 0,81 m² (5,4% do piso) e vidro 12%
+  let r = T.tpDesempenhoAPP(dorm, casa(jan(1.5, 1.2)), { zona: "1-4" });
+  assert.ok(Math.abs(r.Av - 0.81) < 1e-9 && !r.ventOk && r.vidroOk && r.pvMin === 7, JSON.stringify(r));
+  // janela 2,0 × 1,5 = 3 m²: ventilação 1,35 m² (9,1%) ok; vidro 20,1% passa de 20%
+  r = T.tpDesempenhoAPP(dorm, casa(jan(2.0, 1.5)), { zona: "1-4" });
+  assert.ok(r.ventOk && !r.vidroOk, JSON.stringify(r));
+  // a mesma janela única virada para o sul pode ter até 30% de vidro (latitude abaixo de −15°)
+  r = T.tpDesempenhoAPP(dorm, casa(jan(2.0, 1.5)), { zona: "1-4", norte: 90 }); // parede x = 0 olha para o sul
+  assert.ok(r.sulUnica && r.vidroOk, JSON.stringify(r));
+  // sem zona informada não julga a ventilação; WC não é APP
+  assert.strictEqual(T.tpDesempenhoAPP(dorm, casa(jan(1.5, 1.2)), {}).ventOk, null);
+  assert.strictEqual(T.tpDesempenhoAPP({ ...dorm, nome: "WC" }, casa(jan(1.5, 1.2)), {}), null);
+});
 teste("NBR 15575-1: pé-direito mínimo de 2,50 m (2,30 m em banheiro, hall e despensa), da laje ao piso", () => {
   const laje = (cota) => ({ tipo: "laje", pts: ret(0, 0, 8, 4), esp: 0.1, cota });
   const dorm = { tipo: "ambiente", nome: "Dormitório 1", pts: ret(0.07, 0.07, 3.93, 3.93) };

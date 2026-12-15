@@ -1869,6 +1869,47 @@ function tpCargaAr(amb, areas, paredes, op) {
   return { id, A, itens, sens, lat, W, btu, aparelho, pessoas, equip, acima };
 }
 
+// ---- Ventilação e vidros dos APP (NBR 15575-4:2025, 11.2.5 a 11.2.7) ----
+// APP: salas, dormitórios e escritório. Ventilação efetiva: só o que abre,
+// sem perfis e vidros (janela de correr ~45% do vão, maxim-ar ~50%, fixo 0,
+// porta de correr de vidro ~45%, vão livre 100%); portas internas não contam.
+// Vidro pelo vão inteiro (a favor da segurança). Mínimo de ventilação pela zona
+// bioclimática (Tabela 15); vidro ≤ 20% do piso até 20 m², ≤ 4 m² acima
+// (Tabela 16); fachada sul em latitude abaixo de −15°, se for a única: 30% / 6 m².
+const TP_APP = ["salaTV", "living", "salaJantar", "dormitorio", "suite", "suiteMaster", "escritorio"];
+const TP_ZONAS_BIO = [{ id: "1-4", rotulo: "Zonas 1 a 4", pv: 7 }, { id: "5A6A", rotulo: "Zonas 5A e 6A", pv: 12 }, { id: "5B6B", rotulo: "Zonas 5B e 6B", pv: 8 }];
+const TP_VENT_FATOR = { janela_correr: 0.45, maxim_ar: 0.5, fixo: 0, porta_correr: 0.45, vao: 1 };
+// aberturas nas paredes externas do ambiente: [{ ab, area, rumo }]
+function tpAberturasExternas(amb, paredes, norte, pegada) {
+  const pts = amb.pts; let peg = pegada; if (!peg) { try { peg = tpPegadaConstruida(tpParedesDesenho(paredes)) || []; } catch (e) { peg = []; } }
+  const naCasa = (q) => peg.some((P) => P && P.length >= 3 && tpDentroPoli(q, P)), out = [];
+  for (const w of paredes || []) {
+    const L = tpLen(w); if (!(L > 0.05) || !(w.ab || []).length) continue;
+    const ux = (w.b.x - w.a.x) / L, uy = (w.b.y - w.a.y) / L, nx = -uy, ny = ux, d = (w.t || 0.14) / 2 + 0.12;
+    for (const ab of w.ab) {
+      const m = { x: w.a.x + ux * ab.x, y: w.a.y + uy * ab.x }, p1 = { x: m.x + nx * d, y: m.y + ny * d }, p2 = { x: m.x - nx * d, y: m.y - ny * d };
+      let fora = null, sg = 0;
+      if (tpDentroPoli(p1, pts)) { fora = p2; sg = -1; } else if (tpDentroPoli(p2, pts)) { fora = p1; sg = 1; }
+      if (!fora || naCasa(fora)) continue;
+      out.push({ ab, area: (ab.larg || 0) * (ab.alt || 0), rumo: norte == null ? null : tpRumo(nx * sg, ny * sg, norte) });
+    }
+  }
+  return out;
+}
+function tpDesempenhoAPP(amb, paredes, op) {
+  const o = op || {}, id = tpComodoDoNome(amb.nome);
+  if (!TP_APP.includes(id) || !amb.pts || amb.pts.length < 3 || amb.aberto) return null;
+  const Ap = tpAreaPoli(amb.pts), abs = tpAberturasExternas(amb, paredes, o.norte, o.pegada);
+  const Av = abs.reduce((t, x) => t + x.area * (TP_VENT_FATOR[x.ab.tipo] != null ? (x.ab.tipo === "porta_correr" && tpVidroEsq(x.ab) === false ? 0 : TP_VENT_FATOR[x.ab.tipo]) : 0), 0);
+  const vid = abs.filter((x) => tpVidroEsq(x.ab)), At = vid.reduce((t, x) => t + x.area, 0);
+  const Pv = Ap > 0 ? 100 * Av / Ap : 0, Pt = Ap > 0 ? 100 * At / Ap : 0;
+  const sulUnica = vid.length === 1 && vid[0].rumo === "S";
+  const ptMax = sulUnica ? 30 : 20, atMax = sulUnica ? 6 : 4;
+  const vidroOk = Ap <= 20 ? Pt <= ptMax + 1e-9 : At <= atMax + 1e-9;
+  const z = TP_ZONAS_BIO.find((x) => x.id === o.zona), pvMin = z ? z.pv : null;
+  return { id, Ap, Av, Pv, At, Pt, ptMax, atMax, sulUnica, vidroOk, pvMin, ventOk: pvMin == null ? null : Pv >= pvMin - 1e-9 };
+}
+
 // ---- Pé-direito mínimo (NBR 15575-1:2025, 16.1) ----
 // 2,50 m; 2,30 m em hall, corredor, banheiro e despensa. Medido da laje que
 // cobre o ambiente (cota de baixo) até o piso, descontado o contrapiso.
@@ -2610,6 +2651,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   const [faseVista, setFaseVista] = useState(() => (TP_FASES_REFORMA.some((x) => x.id === projeto.faseVista) ? projeto.faseVista : "final"));
   // norte da planta (graus, sentido horário a partir do topo) — rumo das fachadas no cálculo do ar-condicionado
   const [norte, setNorte] = useState(() => (projeto.norte != null && projeto.norte !== "" && Number.isFinite(+projeto.norte) ? ((+projeto.norte % 360) + 360) % 360 : null));
+  // zona bioclimática (NBR 15220-3) — mínimo de ventilação dos APP (NBR 15575-4)
+  const [zonaBio, setZonaBio] = useState(() => (TP_ZONAS_BIO.some((z) => z.id === projeto.zonaBio) ? projeto.zonaBio : null));
   const [etapa, setEtapa] = useState(() => (TP_ETAPAS_PROJETO.some((x) => x.id === projeto.etapa) ? projeto.etapa : null));
   const [ocultos, setOcultos] = useState(TP_SEM_OCULTOS);
   const [fasesAberto, setFasesAberto] = useState(false); // trilho: menu Fases aberto
@@ -2691,10 +2734,11 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     if (cortes.length) dados.cortes = cortes; else delete dados.cortes;
     if (estrutura.ativa) dados.estrutura = estrutura; else delete dados.estrutura;
     if (norte != null) dados.norte = norte; else delete dados.norte;
+    if (zonaBio) dados.zonaBio = zonaBio; else delete dados.zonaBio;
     gravarPendente.current = () => { gravarPendente.current = null; onAlterar(dados); };
     const t = setTimeout(() => gravarPendente.current && gravarPendente.current(), 400);
     return () => clearTimeout(t);
-  }, [paredes, areas, obraId, servicoId, sincronizar, escala, pavimentos, dadosPav, pavAtivo, cortes, estrutura, varsOrc, ocultos, faseVista, etapa, norte]);
+  }, [paredes, areas, obraId, servicoId, sincronizar, escala, pavimentos, dadosPav, pavAtivo, cortes, estrutura, varsOrc, ocultos, faseVista, etapa, norte, zonaBio]);
   useEffect(() => {
     const sair = () => gravarPendente.current && gravarPendente.current();
     window.addEventListener("beforeunload", sair);
@@ -2712,7 +2756,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   // Histórico guarda a foto do projeto inteiro (pavimento ativo, todos os
   // pavimentos e os cortes): o Ctrl+Z atravessa a troca de pavimento e desfaz
   // também criar/excluir pavimento, levar parede para cima e os cortes.
-  const fotoAtual = () => ({ estrutura, pavAtivo, paredes, areas, pavimentos, dadosPav, cortes, ocultos, faseVista, norte });
+  const fotoAtual = () => ({ estrutura, pavAtivo, paredes, areas, pavimentos, dadosPav, cortes, ocultos, faseVista, norte, zonaBio });
   const registrar = (extra) => {
     historico.current.push({ ...fotoAtual(), ...(extra || {}) });
     if (historico.current.length > 200) historico.current.shift();
@@ -2727,6 +2771,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     if (f.cortes) { setCortes(f.cortes); if (!f.cortes.some((c) => c.id === verCorte)) setVerCorte(f.cortes[0] ? f.cortes[0].id : null); }
     if (f.faseVista) setFaseVista(f.faseVista);
     if ("norte" in f) setNorte(f.norte);
+    if ("zonaBio" in f) setZonaBio(f.zonaBio);
     if (f.ocultos) { setParedes(f.paredes); setAreas(f.areas); setOcultos(f.ocultos); }
     else { const s = tpSepararFase({ paredes: f.paredes, areas: f.areas }, f.faseVista && vistaEf ? f.faseVista : vistaEf); setParedes(s.paredes); setAreas(s.areas); setOcultos(s.ocultos); }
     setSel([]);
@@ -8886,6 +8931,44 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
               })}
               <div style={{ fontSize: 11, color: "#6b7280", lineHeight: 1.45, padding: "6px 0 2px" }}>NBR 16655-3: paredes e vidros pelo rumo de cada fachada (sol das 16 h), teto, paredes para cômodos sem ar, infiltração e pessoas. Vidro simples sem cortina; com película e cortina a carga cai. Aparelho: o tamanho comercial mais próximo, sem folga, como a norma pede.{pavimentos.length > 1 ? " Os outros pavimentos aparecem ao trocar de pavimento." : ""}</div>
             </>)}
+          </div>
+        ));
+      })()}
+      {areas.some((a) => a.tipo === "ambiente" && TP_APP.includes(tpComodoDoNome(a.nome))) && (() => {
+        // ventilação e vidros dos ambientes de permanência prolongada (NBR 15575-4, procedimento simplificado)
+        const repet = tpAmbientesRepetidos(areas);
+        let peg = []; try { peg = tpPegadaConstruida(tpParedesDesenho(paredes)) || []; } catch (err) { peg = []; }
+        const lista = areas.map((a, i) => ({ a, i })).filter(({ a, i }) => !repet.has(i)).map(({ a, i }) => { let r = null; try { r = tpDesempenhoAPP(a, paredes, { norte, zona: zonaBio, pegada: peg }); } catch (err) { r = null; } return { a, i, r }; }).filter((x) => x.r);
+        const falhas = lista.filter((x) => !x.r.vidroOk || x.r.ventOk === false).length;
+        const pct = (v) => `${tpFmt(v, 1)}%`;
+        return dobra("desemp", "Ventilação e vidros", falhas ? `${falhas} a rever` : zonaBio ? "atende" : "falta a zona", (
+          <div data-tp-desemp="1">
+            <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 0 6px", flexWrap: "wrap" }}>
+              <label htmlFor="tp-zona-bio" style={{ fontSize: 12, color: "#4b5563" }}>Zona bioclimática</label>
+              <select id="tp-zona-bio" value={zonaBio || ""} onChange={(e) => { registrar(); setZonaBio(e.target.value || null); }}
+                style={{ padding: "5px 7px", border: "1px solid #d1d5db", borderRadius: 6, fontSize: 13, fontFamily: "inherit", background: "#fff" }}>
+                <option value="">Escolha a zona</option>
+                {TP_ZONAS_BIO.map((z) => <option key={z.id} value={z.id}>{z.rotulo} (ventilação ≥ {z.pv}%)</option>)}
+              </select>
+              <span style={{ display: "block", width: "100%", fontSize: 11, color: "#6b7280", lineHeight: 1.4 }}>Pela NBR 15220-3. O código de obras da cidade, se exigir outra área de ventilação, vale antes.</span>
+            </div>
+            {lista.map(({ a, i, r }) => {
+              const ok = r.vidroOk && r.ventOk !== false;
+              return (
+                <button key={i} data-tp-desemp-amb={a.nome || "Ambiente"} onClick={() => { trocarFerramenta("selecionar"); setSel(["a" + i]); }}
+                  style={{ ...linhaQ, width: "100%", background: "none", border: "none", borderBottom: "1px solid #f0f2f5", cursor: "pointer", fontFamily: "inherit", textAlign: "left", alignItems: "flex-start" }}>
+                  <span style={{ minWidth: 0 }}>{a.nome || "Ambiente"}
+                    <span style={{ display: "block", fontSize: 11.5, lineHeight: 1.35, color: "#6b7280" }}>
+                      <span style={{ color: r.ventOk === false ? "#b45309" : undefined }}>ventilação {pct(r.Pv)}{r.pvMin != null ? ` (mín. ${r.pvMin}%)` : ""}</span>
+                      {" · "}
+                      <span style={{ color: !r.vidroOk ? "#b45309" : undefined }}>{r.Ap <= 20 ? `vidro ${pct(r.Pt)} (máx. ${r.ptMax}%)` : `vidro ${tpFmt(r.At)} m² (máx. ${tpFmt(r.atMax, 0)} m²)`}{r.sulUnica ? ", única janela ao sul" : ""}</span>
+                    </span>
+                  </span>
+                  <span style={{ ...numQ, whiteSpace: "nowrap", color: ok ? (r.ventOk == null ? "#6b7280" : "#15803d") : "#b45309" }}>{!ok ? "rever" : r.ventOk == null ? "—" : "atende"}</span>
+                </button>
+              );
+            })}
+            <div style={{ fontSize: 11, color: "#6b7280", lineHeight: 1.45, padding: "6px 0 2px" }}>NBR 15575-4 (procedimento simplificado): ventilação pela área que abre (janela de correr ~45% do vão, maxim-ar ~50%, vidro fixo 0); vidro pelo vão inteiro. Quem não atende vai para a simulação computacional da NBR 15575-1 ou usa vidro de controle solar ou brise.{norte == null ? " Informe o norte (em Ar-condicionado) para valer a exceção da janela ao sul." : ""}</div>
           </div>
         ));
       })()}
