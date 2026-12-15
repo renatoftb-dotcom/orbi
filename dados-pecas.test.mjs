@@ -126,7 +126,7 @@ teste("memorial por escolhas: o texto sai das opções, genérico e sem ponto fi
   const s = F.dpMontarMemorial({ ...F.DP_MEM_PADRAO.Baixo, estrutura: { sistema: "bloco_ceramico" }, hidraulica: { esgoto: "fossa" } }, { pav: 2 });
   assert.ok(/treliçada/.test(s.md_laje_piso) && /Escada em concreto armado/.test(s.md_escada));
   assert.strictEqual(s.md_fechamento, "");
-  assert.ok(/fossa séptica e sumidouro/.test(s.md_hidraulica) && !/rede pública/.test(s.md_hidraulica));
+  assert.ok(/tanque séptico \(fossa\) e sumidouro conforme a NBR 17076/.test(s.md_hidraulica) && !/rede pública/.test(s.md_hidraulica));
   // forro: laje e acabamento juntos (laje + gesso), ou só um deles
   const fr = (o) => F.dpMontarMemorial({ forro: o }, { pav: 1 }).md_forro;
   assert.strictEqual(fr({ laje: "sim", tipoLaje: "trelicada", acabamento: "gesso" }), "Laje de forro treliçada pré-moldada conforme o projeto estrutural, com forro de gesso nos ambientes internos, conforme o projeto arquitetônico");

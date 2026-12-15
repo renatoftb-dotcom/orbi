@@ -493,7 +493,7 @@ function dpMontarMemorial(E, ctx) {
     + (arr(el.extras).length ? `; inclui ${dpLista(arr(el.extras).map((x) => ({ chuveiro: "circuito exclusivo para chuveiro elétrico", ar: "infraestrutura para ar-condicionado", dados: "tubulação seca para telefonia, internet e TV", spda: "sistema de proteção contra descargas atmosféricas conforme a NBR 5419" })[x]))}` : "");
   const hi = e("hidraulica");
   if (E && E.hidraulica) out.md_hidraulica = "Instalações hidrossanitárias conforme o projeto hidrossanitário e as exigências da concessionária de água e esgoto local: água fria conforme a NBR 5626, com hidrômetro individual por unidade e reservatório com capacidade conforme o projeto; esgoto sanitário conforme a NBR 8160, com caixas de inspeção e de gordura, "
-    + (hi.esgoto === "fossa" ? "com fossa séptica e sumidouro conforme as NBR 7229 e 13969" : "ligado à rede pública") + "; águas pluviais conforme a NBR 10844"
+    + (hi.esgoto === "fossa" ? "com tanque séptico (fossa) e sumidouro conforme a NBR 17076, dimensionados pelo número de moradores e pelo teste de percolação do solo" : "ligado à rede pública") + "; águas pluviais conforme a NBR 10844"
     + arr(hi.extras).map((x) => ({ solar: "; aquecimento de água por sistema solar conforme a NBR 15569", gas_aquecedor: "; aquecedor a gás e rede de água quente", gas: "; instalação de gás conforme a NBR 15526" })[x]).join("");
   const eq = e("esquadrias");
   if (eq.material) out.md_esquadrias = `Janelas e portas externas em ${{ aluminio: "alumínio", aco: "aço", madeira: "madeira", pvc: "PVC" }[eq.material]}${eq.vidro ? ` com vidro ${eq.vidro === "temperado" ? "temperado" : "comum"}` : ""}, e portas internas de madeira, com tipos e dimensões conforme a tabela de esquadrias do projeto arquitetônico`;
