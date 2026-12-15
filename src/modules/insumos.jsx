@@ -1473,7 +1473,7 @@ function GraficoPrecoInsumo({ compras }) {
 // ── Composições: kits por ambiente (estimativa preliminar de instalações) ──
 // Lê COMPOSICOES_SEED / AMBIENTES_TIPOS (composicoes-seed.jsx) e grava o que
 // o escritório mudar em data.escritorio.composicoes = { kits: {id: {itens}}, ambientes: {id: {pontos}} }.
-function ComposicoesEditor({ data, save, insumos, podeEditar, onVoltar }) {
+function ComposicoesEditor({ data, save, insumos, podeEditar, onVoltar, isMobile }) {
   var cfg = (data.escritorio && data.escritorio.composicoes) || {};
   var seed = typeof COMPOSICOES_SEED !== "undefined" ? COMPOSICOES_SEED : {};
   var tipos = typeof AMBIENTES_TIPOS !== "undefined" ? AMBIENTES_TIPOS : [];
@@ -1598,8 +1598,8 @@ function ComposicoesEditor({ data, save, insumos, podeEditar, onVoltar }) {
                     {kit.itens.map(function (it, idx) {
                       var st = statusNome(it.nome);
                       return (
-                        <div key={idx} style={{ display: "grid", gridTemplateColumns: "3fr 90px 110px auto", gap: 8, alignItems: "center", marginBottom: 6 }}>
-                          <div>
+                        <div key={idx} style={{ display: "grid", gridTemplateColumns: isMobile ? "minmax(0, 1fr) minmax(0, 1fr) auto" : "3fr 90px 110px auto", gap: 8, alignItems: "center", marginBottom: isMobile ? 12 : 6 }}>
+                          <div style={isMobile ? { gridColumn: "1 / -1", minWidth: 0 } : { minWidth: 0 }}>
                             <input list="vk-insumos-lista-comp" disabled={!podeEditar} value={it.nome || ""} style={INS_S.input}
                               onChange={function (e) { var n = kit.itens.slice(); n[idx] = Object.assign({}, it, { nome: e.target.value }); setItensKit(id, n); }} />
                             <div style={{ fontSize: 10.5, color: st.cor, marginTop: 2 }}>{st.texto}</div>
@@ -1908,7 +1908,7 @@ function Insumos({ data, save }) {
     return (
       <div style={{ padding: isMobile ? 16 : "28px 32px", background: INS.fundo, minHeight: "100%", fontFamily: INS_FONT }}>
         <div style={{ maxWidth: VK_PAGINA_MAX, margin: 0 }}>
-          <ComposicoesEditor data={data} save={save} insumos={insumos} podeEditar={perm.podeAlterarConfig} onVoltar={() => setView("lista")} />
+          <ComposicoesEditor data={data} save={save} insumos={insumos} podeEditar={perm.podeAlterarConfig} onVoltar={() => setView("lista")} isMobile={isMobile} />
         </div>
       </div>
     );

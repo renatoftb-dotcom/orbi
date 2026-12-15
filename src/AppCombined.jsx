@@ -8685,7 +8685,11 @@ if (typeof INSUMOS_SEED_CADASTRO !== "undefined") INSUMOS_SEED = INSUMOS_SEED.co
 //                trocado por 25/32 mm de residência
 //   água quente  SINAPI 104673 (banheiro, CPVC 15/22 → 22/28 do cadastro)
 //   esgoto       SINAPI 104676 (banheiro), 104678 (cozinha), 104679 (área de
-//                serviço) + ramal até a caixa de inspeção
+//                serviço) + ramal até a caixa de inspeção; conferido com a
+//                NBR 8160:1999: diâmetros mínimos da Tabela 3 (bacia DN 100,
+//                pia DN 50, lavatório, chuveiro e tanque DN 40, máquina DN 50),
+//                ventilação DN 50 por grupo com bacia (Tabela 8), caixa de
+//                gordura pequena por cozinha e caixa de inspeção de 60 cm
 //   elétrica     SINAPI 104475 (tomada geral), 104476 (tomada específica),
 //                104481 (chuveiro), 104473 (iluminação simples), 104478
 //                (iluminação paralela); pontos por cômodo pela NBR 5410 e
@@ -8913,16 +8917,18 @@ var COMPOSICOES_SEED = {
   // ═══ Esgoto ═══
   ESGOTO_BANHEIRO: { nome: "Esgoto — banheiro (lavatório, vaso, ralo, chuveiro)", disciplina: "ESGOTO", base: "ambiente", fonte: "SINAPI 104676 + ramal até caixa de inspeção", itens: [
     { nome: "PVC -  Esgoto – Tubo 40mm", qtd: 3, unidade: "Mts" },
-    { nome: "PVC -  Esgoto - Tubo 50mm", qtd: 1, unidade: "Mts" },
+    { nome: "PVC -  Esgoto - Tubo 50mm", qtd: 5, unidade: "Mts" }, // 1 m do ramal + 4 m da ventilação
     { nome: "PVC -  Esgoto – Tubo 100mm", qtd: 3, unidade: "Mts" },
     { nome: "PVC - Esgoto - Joelho 90° 40mm", qtd: 2, unidade: "Unidades" },
     { nome: "PVC - Esgoto - Joelho 45° 40mm", qtd: 1, unidade: "Unidades" },
-    { nome: "PVC - Esgoto - Joelho 90° 50mm", qtd: 1, unidade: "Unidades" },
+    { nome: "PVC - Esgoto - Joelho 90° 50mm", qtd: 2, unidade: "Unidades" },
     { nome: "PVC - Esgoto - Curva 90° Curta 100mm", qtd: 1, unidade: "Unidades" },
     { nome: "PVC - Esgoto - Junção 40mm", qtd: 1, unidade: "Unidades" },
     { nome: "PVC - Esgoto - Junção 100x50mm", qtd: 1, unidade: "Unidades" },
     { nome: "PVC - Esgoto - Caixas Sifonada 150x150x50mm", qtd: 1, unidade: "Unidades" },
     { nome: "PVC -  Esgoto - Ralo Click Inox 10cm", qtd: 1, unidade: "Unidades" },
+    // ventilação (NBR 8160:1999, 4.3 e Tabela 8): ramal DN 50 para grupo com bacia até 17 UHC, subindo acima do telhado
+    { nome: "PVC -  Esgoto - Terminal de ventilação 50mm", qtd: 1, unidade: "Unidades" },
   ] },
   ESGOTO_LAVABO: { nome: "Esgoto — lavabo", disciplina: "ESGOTO", base: "ambiente", fonte: "SINAPI 104676 sem chuveiro", itens: [
     { nome: "PVC -  Esgoto – Tubo 40mm", qtd: 2, unidade: "Mts" },
@@ -8932,6 +8938,10 @@ var COMPOSICOES_SEED = {
     { nome: "PVC - Esgoto - Curva 90° Curta 100mm", qtd: 1, unidade: "Unidades" },
     { nome: "PVC - Esgoto - Junção 100x50mm", qtd: 1, unidade: "Unidades" },
     { nome: "PVC - Esgoto - Caixas Sifonada 100x100x50mm", qtd: 1, unidade: "Unidades" },
+    // ventilação (NBR 8160:1999, 4.3 e Tabela 8): ramal DN 50 para grupo com bacia até 17 UHC, subindo acima do telhado
+    { nome: "PVC -  Esgoto - Tubo 50mm", qtd: 4, unidade: "Mts" },
+    { nome: "PVC - Esgoto - Joelho 90° 50mm", qtd: 1, unidade: "Unidades" },
+    { nome: "PVC -  Esgoto - Terminal de ventilação 50mm", qtd: 1, unidade: "Unidades" },
   ] },
   ESGOTO_COZINHA: { nome: "Esgoto — cozinha / área gourmet (pia)", disciplina: "ESGOTO", base: "ambiente", fonte: "SINAPI 104678 + ramal até caixa de gordura", itens: [
     { nome: "PVC -  Esgoto - Tubo 50mm", qtd: 2.5, unidade: "Mts" },
@@ -8939,6 +8949,8 @@ var COMPOSICOES_SEED = {
     { nome: "PVC - Esgoto - Joelho 90° 50mm", qtd: 2, unidade: "Unidades" },
     { nome: "PVC - Esgoto - Junção 50mm", qtd: 1, unidade: "Unidades" },
     { nome: "PVC - Esgoto - Junção 100x50mm", qtd: 1, unidade: "Unidades" },
+    // caixa de gordura por pia de cozinha (NBR 8160, 5.1.5.1: a pequena, Ø 30 cm, atende uma cozinha)
+    { nome: "PVC - Esgoto - Caixas Gordura 30cm", qtd: 1, unidade: "Unidades" },
   ] },
   ESGOTO_LAVANDERIA: { nome: "Esgoto — lavanderia (tanque, máquina, ralo)", disciplina: "ESGOTO", base: "ambiente", fonte: "SINAPI 104679", itens: [
     { nome: "PVC -  Esgoto – Tubo 40mm", qtd: 1, unidade: "Mts" },
@@ -8949,8 +8961,7 @@ var COMPOSICOES_SEED = {
     { nome: "PVC -  Esgoto - Ralo Click Inox 10cm", qtd: 1, unidade: "Unidades" },
   ] },
   ESGOTO_POR_OBRA: { nome: "Esgoto — rede da casa até a rua (por obra)", disciplina: "ESGOTO", base: "obra", fonte: "prática do escritório", itens: [
-    { nome: "PVC - Esgoto - Caixas Gordura 30cm", qtd: 1, unidade: "Unidades" },
-    { nome: "PVC - Esgoto - Caixas Inspeção 60x60cm", qtd: 3, unidade: "Unidades" },
+    { nome: "PVC - Esgoto - Caixas Inspeção 60x60cm", qtd: 3, unidade: "Unidades" }, // lado mínimo de 60 cm (NBR 8160, 5.1.5.3)
     { nome: "PVC -  Esgoto – Tubo 100mm", qtd: 15, unidade: "Mts" },
     { nome: "PVC -  Esgoto – Tubo 150mm", qtd: 6, unidade: "Mts" },
     { nome: "PVC - Esgoto - Curva 45° Longa 100mm", qtd: 4, unidade: "Unidades" },
@@ -10847,7 +10858,7 @@ function GraficoPrecoInsumo({ compras }) {
 // ── Composições: kits por ambiente (estimativa preliminar de instalações) ──
 // Lê COMPOSICOES_SEED / AMBIENTES_TIPOS (composicoes-seed.jsx) e grava o que
 // o escritório mudar em data.escritorio.composicoes = { kits: {id: {itens}}, ambientes: {id: {pontos}} }.
-function ComposicoesEditor({ data, save, insumos, podeEditar, onVoltar }) {
+function ComposicoesEditor({ data, save, insumos, podeEditar, onVoltar, isMobile }) {
   var cfg = (data.escritorio && data.escritorio.composicoes) || {};
   var seed = typeof COMPOSICOES_SEED !== "undefined" ? COMPOSICOES_SEED : {};
   var tipos = typeof AMBIENTES_TIPOS !== "undefined" ? AMBIENTES_TIPOS : [];
@@ -10972,8 +10983,8 @@ function ComposicoesEditor({ data, save, insumos, podeEditar, onVoltar }) {
                     {kit.itens.map(function (it, idx) {
                       var st = statusNome(it.nome);
                       return (
-                        <div key={idx} style={{ display: "grid", gridTemplateColumns: "3fr 90px 110px auto", gap: 8, alignItems: "center", marginBottom: 6 }}>
-                          <div>
+                        <div key={idx} style={{ display: "grid", gridTemplateColumns: isMobile ? "minmax(0, 1fr) minmax(0, 1fr) auto" : "3fr 90px 110px auto", gap: 8, alignItems: "center", marginBottom: isMobile ? 12 : 6 }}>
+                          <div style={isMobile ? { gridColumn: "1 / -1", minWidth: 0 } : { minWidth: 0 }}>
                             <input list="vk-insumos-lista-comp" disabled={!podeEditar} value={it.nome || ""} style={INS_S.input}
                               onChange={function (e) { var n = kit.itens.slice(); n[idx] = Object.assign({}, it, { nome: e.target.value }); setItensKit(id, n); }} />
                             <div style={{ fontSize: 10.5, color: st.cor, marginTop: 2 }}>{st.texto}</div>
@@ -11282,7 +11293,7 @@ function Insumos({ data, save }) {
     return (
       <div style={{ padding: isMobile ? 16 : "28px 32px", background: INS.fundo, minHeight: "100%", fontFamily: INS_FONT }}>
         <div style={{ maxWidth: VK_PAGINA_MAX, margin: 0 }}>
-          <ComposicoesEditor data={data} save={save} insumos={insumos} podeEditar={perm.podeAlterarConfig} onVoltar={() => setView("lista")} />
+          <ComposicoesEditor data={data} save={save} insumos={insumos} podeEditar={perm.podeAlterarConfig} onVoltar={() => setView("lista")} isMobile={isMobile} />
         </div>
       </div>
     );
