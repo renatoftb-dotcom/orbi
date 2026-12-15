@@ -75,7 +75,9 @@ const ES_PADRAO = {
   cinta: 0.20,              // m: altura da cinta onde não há laje nem parede em cima
   // fundação: estacas escavadas (brocas) com bloco, ou sapatas. padm (kN por
   // estaca) e sigma (kPa) vêm da sondagem (NBR 6122); vazios = estimativa
-  fundacao: { tipo: "estaca", diam: 0.25, prof: 4, padm: null, sigma: null },
+  // estimado (sem padm): o comprimento de cada broca sai da carga do pilar,
+  // entre profMin e prof (máximo); com padm da sondagem, prof é o comprimento
+  fundacao: { tipo: "estaca", diam: 0.25, prof: 6, profMin: 3, padm: null, sigma: null },
   // vento (NBR 6123): V0 do mapa de isopletas do município, terreno plano
   // (S1 = 1), categoria de rugosidade (IV: subúrbio com casas), residência
   // (S3 = 1) e coeficiente de arrasto Ca (Fig. 4, edificação baixa)
@@ -83,6 +85,7 @@ const ES_PADRAO = {
 };
 
 const esR3 = (x) => Math.round(x * 1000) / 1000;
+const esFmt = (x, c = 2) => String(Math.round(x * 10 ** c) / 10 ** c).replace(".", ",");
 const esDist = (p, q) => Math.hypot(q.x - p.x, q.y - p.y);
 const esLen = (w) => esDist(w.a, w.b);
 
@@ -282,7 +285,11 @@ function esLancar(paredes, areas, params, opts = {}) {
     const t = Math.round(Math.max(0, ...(dirs || []).map((d) => (ws[d.i] && ws[d.i].t) || 0)) * 100);
     return esSecaoMinimaPilar(t);
   };
-  const ws = (paredes || []).filter((w) => esLen(w) > 0.05);
+  const todas = (paredes || []).filter((w) => esLen(w) > 0.05);
+  // mureta (parede baixa): não pede pilar nem viga em cima — no 1º pavimento
+  // fica só no baldrame, apoiado em brocas (passo 3b); nos outros, o peso dela
+  // vai para a viga de baixo na descida de cargas
+  const ws = todas.filter((w) => !esEhMureta(w)), muretas = todas.filter(esEhMureta);
   const nos = esNos(ws);
   const pilares = [];
   // no = ponto da rede de paredes onde o pilar está (é por ele que as vigas
@@ -427,6 +434,33 @@ function esLancar(paredes, areas, params, opts = {}) {
       if (opts.baldrames && P.baldrames) baldrames.push({ ...trecho, b_: P.baldrame.b, h: P.baldrame.h, topo: 0, baldrame: true, _num: num });
     }
   }
+  // 3b) mureta no 1º pavimento: baldrame apoiado em brocas (sem pilar e sem
+  // bloco — o baldrame faz o papel do bloco), nas pontas soltas e a cada
+  // ES_MURETA.vao no máximo; ponta que encosta numa parede da casa descarrega
+  // no baldrame dela; pilar da casa que cai na mureta também serve de apoio
+  if (opts.baldrames && P.baldrames) {
+    let nBr = 0;
+    const naCasa = (q) => ws.some((w) => { const L = esLen(w), ux = (w.b.x - w.a.x) / L, uy = (w.b.y - w.a.y) / L, s = (q.x - w.a.x) * ux + (q.y - w.a.y) * uy; return s > -0.05 && s < L + 0.05 && Math.abs((q.x - w.a.x) * -uy + (q.y - w.a.y) * ux) <= (w.t || 0.14) / 2 + 0.06; });
+    for (const w of muretas) {
+      const L = esLen(w), ux = (w.b.x - w.a.x) / L, uy = (w.b.y - w.a.y) / L, ang = Math.atan2(uy, ux), pt = (s) => ({ x: w.a.x + ux * s, y: w.a.y + uy * s });
+      const broca = (s) => { const q = pt(s), p = { x: esR3(q.x), y: esR3(q.y), b: P.baldrame.b, h: P.baldrame.b, ang: esR3(ang), no: { x: esR3(q.x), y: esR3(q.y) }, origem: "mureta", broca: true, id: "BR" + (++nBr), base: esR3(-P.baldrame.h), topo: 0 }; pilares.push(p); return p; };
+      const marcos = naParede(w).filter((q) => q.s > -0.1 && q.s < L + 0.1).map((q) => ({ s: Math.min(L, Math.max(0, q.s)), p: q.p }));
+      for (const s of [0, L]) if (!marcos.some((m) => Math.abs(m.s - s) <= 0.3)) marcos.push({ s, p: naCasa(pt(s)) ? null : broca(s) });
+      marcos.sort((a, b) => a.s - b.s);
+      for (let k = 0; k < marcos.length - 1; k++) {
+        const vao = marcos[k + 1].s - marcos[k].s; if (vao <= ES_MURETA.vao + 1e-9) continue;
+        const n = Math.ceil(vao / ES_MURETA.vao), passo = vao / n, s0 = marcos[k].s;
+        for (let j = 1; j < n; j++) marcos.splice(k + j, 0, { s: s0 + passo * j, p: broca(s0 + passo * j) });
+        k += n - 1;
+      }
+      for (let k = 0; k < marcos.length - 1; k++) {
+        const s0 = marcos[k].s, s1 = marcos[k + 1].s; if (s1 - s0 < 0.05) continue;
+        const a = pt(s0), b = pt(s1);
+        baldrames.push({ a: { x: esR3(a.x), y: esR3(a.y) }, b: { x: esR3(b.x), y: esR3(b.y) }, apoioA: marcos[k].p ? marcos[k].p.id : null, apoioB: marcos[k + 1].p ? marcos[k + 1].p.id : null,
+          parede: paredes.indexOf(w), s0: esR3(s0), s1: esR3(s1), b_: P.baldrame.b, h: P.baldrame.h, topo: 0, baldrame: true, mureta: true, _num: ++nViga });
+      }
+    }
+  }
   for (const [lista, pre] of [[vigas, "V"], [baldrames, "VB"]]) {
     const cont = new Map(); for (const v of lista) cont.set(v._num, (cont.get(v._num) || 0) + 1);
     const usado = new Map(); for (const v of lista) { const c = cont.get(v._num), i = usado.get(v._num) || 0; usado.set(v._num, i + 1); v.id = pre + v._num + (c > 1 ? "abcdefghij"[i] || String(i + 1) : ""); delete v._num; }
@@ -446,6 +480,11 @@ function esLancar(paredes, areas, params, opts = {}) {
 // senão o topo das paredes.
 // parede até 0,60 m abaixo do topo da estrutura chega nela (a viga fica no topo da estrutura)
 const ES_TOPO_TOL = 0.6;
+// mureta: parede mais baixa que isso não leva pilar nem cinta — só baldrame
+// sobre brocas, com no máximo `vao` entre apoios (valores adotados, a conferir
+// pelo engenheiro responsável)
+const ES_MURETA = { h: 1.2, vao: 3.0 };
+function esEhMureta(w) { return !!w && w.h > 0 && w.h < ES_MURETA.h; }
 function esTopoPavimento(pavs, k) {
   const p = pavs[k], cima = pavs[k + 1];
   if (cima && cima.nivel != null && p.nivel != null) return esR3(cima.nivel - p.nivel);
@@ -842,7 +881,7 @@ function esVerificar(est, paredes, params, ctx = {}) {
   if (!fk.ok) add("nbr", "geral", `Concreto C${P.fck} abaixo do mínimo C${fk.min} para a classe de agressividade ${ES_NBR.caa[P.caa].rotulo}.`, null, "NBR 6118, Tabela 7.1");
   // pilares (o γn, que vale para muitos de uma vez, sai num aviso só por espessura)
   const comGamaN = new Map(), grossos = new Map();
-  for (const p of est.pilares || []) {
+  for (const p of est.pilares || []) { if (p.broca) continue;
     const b = Math.round(Math.min(p.b, p.h) * 100), area = Math.round(p.b * 100) * Math.round(p.h * 100);
     if (b < ES_NBR.pilarDimAbsoluta) add("nbr", p.id, `${p.id}: menor dimensão ${b} cm, abaixo de ${ES_NBR.pilarDimAbsoluta} cm.`, p, "NBR 6118, 13.2.3");
     else if (b < ES_NBR.pilarDimMin) { if (!comGamaN.has(b)) comGamaN.set(b, []); comGamaN.get(b).push(p); }
@@ -898,7 +937,7 @@ function esVerificar(est, paredes, params, ctx = {}) {
 function esQuantitativos(est, alturaPav) {
   let concreto = 0, forma = 0;
   const q = { pilares: { n: 0, concreto: 0, forma: 0 }, vigas: { n: 0, comprimento: 0, concreto: 0, forma: 0 }, baldrames: { n: 0, comprimento: 0, concreto: 0, forma: 0 }, lajes: { n: 0, area: 0, concreto: 0, forma: 0 } };
-  for (const p of est.pilares || []) {
+  for (const p of est.pilares || []) { if (p.broca) continue;
     const H = p.topo != null ? p.topo - (p.base || 0) : (alturaPav || 2.8); q.pilares.n++; q.pilares.concreto += p.b * p.h * H; q.pilares.forma += 2 * (p.b + p.h) * H;
   }
   for (const v of est.vigas || []) {
@@ -965,8 +1004,18 @@ const ES_CARGAS = {
       "Telha Barro Portuguesa": { g: 0.45, grupo: "ceramica" }, "Telha Barro Americana": { g: 0.45, grupo: "ceramica" },
       "Telha Fibrocimento 6mm": { g: 0.18, grupo: "fibro6" }, "Telha Fibrocimento 8mm": { g: 0.24, grupo: "fibro8" },
       "Telha Metálica Simples": { g: 0.06, grupo: "aco" },
-      // telha de concreto e telha termoacústica não estão na tabela: peso do fabricante
+      // telha de concreto, termoacústica e cobertura de vidro não estão na
+      // tabela: peso do fabricante; sem ele, a estimativa abaixo (nunca zero)
     },
+    // estimativa (a favor da segurança) quando o peso do fabricante não foi
+    // informado: concreto e telha fora da tabela = a mais pesada da Tabela 5
+    // (cerâmica colonial, 0,60); termoacústica = duas chapas de aço 0,5 mm
+    // (2 × 0,06) + núcleo; vidro = "telha de vidro" da Tabela 5 (0,45)
+    estimadas: { "Telha Americana Concreto": 0.60, "Telha Plana Concreto": 0.60, "Telha Metálica Termoacústica": 0.15, "Cobertura de Vidro": 0.45, outra: 0.60 },
+    // estrutura (kN/m² em planta) sem peso informado: o que sobra dos telhados
+    // prontos da Tabela 6 tirando a telha da Tabela 5 (cerâmica e fibrocimento
+    // com madeira ≈ 0,22–0,24; alumínio com aço ≈ 0,27), arredondado para cima
+    estruturaEstimada: { madeira: 0.25, aco: 0.27 },
     // telhado pronto (telha + estrutura) por m² em planta
     prontos: [
       { grupo: "ceramica", estrutura: "madeira", pctMax: 40, g: 0.7 },
@@ -1061,10 +1110,14 @@ function esCargaTelhado(a, pctMedio) {
     const pronto = T.prontos.find((p) => p.grupo === tel.grupo && p.estrutura === estrutura && (p.pctMax == null || pct <= p.pctMax + 1e-9));
     if (pronto) return { g: pronto.g, modo: "pronto", estrutura, telhaG: tel.g, falta: null };
   }
-  const telhaPlanta = tel ? tel.g / cos : (a.pesoTelha != null ? +a.pesoTelha / cos : null);
-  const estr = a.pesoEstrutura != null && a.pesoEstrutura !== "" ? +a.pesoEstrutura : null;
-  const falta = telhaPlanta == null ? "telha" : estr == null ? "estrutura" : null;
-  return { g: (telhaPlanta || 0) + (estr || 0), modo: "somado", estrutura, telhaG: tel ? tel.g : (a.pesoTelha != null ? +a.pesoTelha : null), telhaPlanta, estr, falta };
+  const telhaInf = tel ? tel.g : (a.pesoTelha != null && a.pesoTelha !== "" ? +a.pesoTelha : null);
+  const estrInf = a.pesoEstrutura != null && a.pesoEstrutura !== "" ? +a.pesoEstrutura : null;
+  const falta = telhaInf == null ? "telha" : estrInf == null ? "estrutura" : null;
+  // o que não foi informado entra estimado (a carga do telhado nunca fica de fora)
+  const telhaUsada = telhaInf != null ? telhaInf : (T.estimadas[a.telha] != null ? T.estimadas[a.telha] : T.estimadas.outra);
+  const estr = estrInf != null ? estrInf : (T.estruturaEstimada[estrutura] != null ? T.estruturaEstimada[estrutura] : T.estruturaEstimada.madeira);
+  const telhaPlanta = telhaUsada / cos;
+  return { g: telhaPlanta + estr, modo: "somado", estrutura, telhaG: telhaInf, telhaPlanta, estr, falta, estimado: falta ? { telha: telhaInf == null, estrutura: estrInf == null } : null };
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -1380,7 +1433,7 @@ function esDescidaCargas(pavs, lanc, params) {
       } else if (a.tipo === "telhado") {
         const ls = (a.lados || []).filter((l) => l && l.inclina !== false && l.pct != null), pct = ls.length ? ls.reduce((t, l) => t + (+l.pct || 0), 0) / ls.length : 30;
         const c = esCargaTelhado(a, pct), inf = esAreasDeInfluencia(a.pts, vigas);
-        if (c.falta) res[k].avisos.push(`Telhado sem ${c.falta === "telha" ? "peso da telha" : "peso da estrutura"}: a carga dele não entrou.`);
+        if (c.falta) res[k].avisos.push(`Telhado sem ${[c.estimado.telha ? "peso da telha" : null, c.estimado.estrutura ? "peso da estrutura" : null].filter(Boolean).join(" e ")} informado: entrou estimado (${esFmt(c.g)} kN/m² em planta). Confirme com o fabricante.`);
         inf.forEach((A, i) => { if (A) add(vigas[i].id, c.g * A, 0); });
       }
     });
@@ -1394,9 +1447,14 @@ function esDescidaCargas(pavs, lanc, params) {
       else { res[k].escadas.push({ ...r, viga: null }); res[k].avisos.push("Escada sem viga onde ela chega em cima: confira o furo da laje."); }
     }
     // paredes do pavimento de cima sobre as vigas deste; paredes deste sobre os baldrames (no 1º)
-    const sobre = (paredesAcima, alvo, hLivre) => {
+    // altura que pesa de cada parede: a que chega na estrutura vai até o fundo
+    // da viga; a mais baixa, a altura dela (menos a cinta, se tiver); a mureta,
+    // inteira (não tem cinta)
+    const hDe = (w, topoP) => (!(w.h > 0) || w.h >= topoP - ES_TOPO_TOL ? Math.max(0, topoP - P.viga.h) : esEhMureta(w) ? w.h : Math.max(0, w.h - P.viga.h));
+    const sobre = (paredesAcima, alvo, topoP) => {
       for (const w of paredesAcima || []) {
         const L = esLen(w); if (L < 0.05) continue;
+        const hLivre = hDe(w, topoP);
         const ux = (w.b.x - w.a.x) / L, uy = (w.b.y - w.a.y) / L, g = esCargaParede(w, 0).g;
         for (const v of alvo) {
           const Lv = esDist(v.a, v.b); if (!Lv) continue;
@@ -1409,8 +1467,8 @@ function esDescidaCargas(pavs, lanc, params) {
         }
       }
     };
-    if (k + 1 < nPav) sobre(pavs[k + 1].paredes, vigas, Math.max(0, esTopoPavimento(pavs, k + 1) - P.viga.h));
-    if (k === 0) sobre(pavs[0].paredes, bald, Math.max(0, topo - P.viga.h));
+    if (k + 1 < nPav) sobre(pavs[k + 1].paredes, vigas, esTopoPavimento(pavs, k + 1));
+    if (k === 0) sobre(pavs[0].paredes, bald, topo);
     // tramos e reações
     for (const grupo of [vigas, bald]) {
       const ts = esTramos(grupo, est.pilares || []);
@@ -1869,7 +1927,9 @@ function esDimPilar(p, N, l, params, vento, grav) {
 // fretagem 0,25·Nd·(1 − ap/B)/fyd. Espaçamento 3D (escavadas), 15 cm da
 // estaca à face. Estaca: armadura de ligação 4 φ10 × 2,5 m + estribo φ5 c/20.
 // Sapata rígida (h ≥ (A − ap)/3), tirante Nd(A − ap)/(8d) em cada direção.
-const ES_FUND = { fsLateral: 30, qPonta: 0, FS: 2, sigmaPadrao: 150, espacamento: 3, folga: 0.15, pesoBloco: 1.05,
+// pMaxBroca: broca (trado manual) só para cargas até 100 kN por estaca
+// (Caderno de Encargos SUDECAP/PBH, cap. 4, Tabela 8); passo de 0,5 m no comprimento
+const ES_FUND = { fsLateral: 30, qPonta: 0, FS: 2, sigmaPadrao: 150, espacamento: 3, folga: 0.15, pesoBloco: 1.05, pMaxBroca: 100, passoL: 0.5,
   estaca: { n: 4, d: 10, comp: 2.5, estribo: 5, s: 0.20 }, cobrimento: 0.05 };
 function esPadmEstaca(D, L) { return (Math.PI * D * L * ES_FUND.fsLateral + Math.PI * D * D / 4 * ES_FUND.qPonta) / ES_FUND.FS; }
 function esBarrasTirante(As) {
@@ -1906,7 +1966,7 @@ function esSepararBlocos(rs, itens, P) {
   for (let pass = 0; pass < 3; pass++) {
     let mexeu = false;
     for (let i = 0; i < rs.length; i++) for (let j = i + 1; j < rs.length; j++) {
-      if (rs[i].semBloco || rs[j].semBloco || !toca(i, j)) continue;
+      if (rs[i].semBloco || rs[j].semBloco || rs[i].soBroca || rs[j].soBroca || !toca(i, j)) continue;
       // girar o de 2 estacas (o mais comprido) resolve na maioria
       let resolvido = false;
       for (const x of [i, j]) {
@@ -1945,7 +2005,7 @@ function esDimFundacaoCom(pl, N, dimPilar, P) {
   const somaAco = (d, kg) => { r.aco[d] = (r.aco[d] || 0) + kg; };
   // arranque: as barras do pilar entram no bloco/sapata e passam 40φ para a emenda
   const arranque = (hb) => { const b = dimPilar && dimPilar.barras; if (!b) return; somaAco(b.d, b.n * (hb - ES_FUND.cobrimento + 0.20 + 40 * b.d / 1000) * esKgBarra(b.d)); r.arranque = b; };
-  if (F.tipo === "sapata") {
+  if (F.tipo === "sapata" && !pl.broca) {
     const sig = +F.sigma > 0 ? +F.sigma : ES_FUND.sigmaPadrao; r.sigma = sig; r.estimado = !(+F.sigma > 0);
     const Areq = ES_FUND.pesoBloco * Nk / sig, dd = ap - bp; // mesmas abas nas duas direções
     const B = Math.max(0.6, Math.ceil(((-dd + Math.sqrt(dd * dd + 4 * Areq)) / 2) * 20) / 20), L = Math.max(B, Math.ceil((B + dd) * 20) / 20);
@@ -1959,9 +2019,32 @@ function esDimFundacaoCom(pl, N, dimPilar, P) {
     arranque(h);
     return r;
   }
-  const D = +F.diam || 0.25, Lp = +F.prof || 4, padm = +F.padm > 0 ? +F.padm : esPadmEstaca(D, Lp);
-  r.D = D; r.L = Lp; r.padm = padm; r.estimado = !(+F.padm > 0);
-  const n = Math.max(1, Math.ceil(ES_FUND.pesoBloco * Nk / padm - 1e-9)); r.n = n;
+  const D = +F.diam || 0.25, sond = +F.padm > 0, Lmax = Math.max(1, +F.prof || ES_PADRAO.fundacao.prof), Lmin = Math.min(Lmax, Math.max(1, +F.profMin || ES_PADRAO.fundacao.profMin));
+  const cap = (L) => Math.min(esPadmEstaca(D, L), ES_FUND.pMaxBroca); // carga admissível estimada por broca
+  // com sondagem: comprimento e carga dela. Sem: o menor número de brocas
+  // (até 4 num bloco; 1 sob o baldrame da mureta) e, com ele, o menor
+  // comprimento que leva a carga (atrito lateral, FS 2), entre o mínimo e o máximo
+  let n, Lp, padm;
+  if (sond) { Lp = Lmax; padm = +F.padm; n = Math.max(1, Math.ceil(ES_FUND.pesoBloco * Nk / padm - 1e-9)); }
+  else {
+    const Nb = (pl.broca ? 1 : ES_FUND.pesoBloco) * Nk, nMax = pl.broca ? 1 : 4;
+    n = 0;
+    for (let k = Math.max(1, Math.ceil(Nb / ES_FUND.pMaxBroca - 1e-9)); k <= nMax && !n; k++) {
+      const Lreq = ES_FUND.FS * (Nb / k) / (Math.PI * D * ES_FUND.fsLateral);
+      if (Lreq <= Lmax + 1e-9 && Nb / k <= ES_FUND.pMaxBroca + 1e-9) { n = k; Lp = Math.min(Lmax, Math.max(Lmin, Math.ceil(Lreq / ES_FUND.passoL - 1e-9) * ES_FUND.passoL)); }
+    }
+    if (!n) { n = pl.broca ? 1 : Math.max(1, Math.ceil(Nb / cap(Lmax) - 1e-9)); Lp = Lmax; }
+    padm = cap(Lp);
+  }
+  r.D = D; r.L = esR3(Lp); r.padm = padm; r.estimado = !sond; r.n = n;
+  if (pl.broca) {
+    // broca sob o baldrame da mureta: o baldrame é o bloco
+    r.soBroca = true; r.tipo = "estaca"; r.bloco = { L: D, B: D, h: 0 }; r.estacas = [{ x: 0, y: 0 }];
+    if (Nk > padm + 1e-9) { r.ok = false; r.motivos.push(`${esFmt(Nk, 1)} kN numa broca de Ø${Math.round(D * 100)} cm × ${esFmt(Lp, 1)} m: diminua o espaçamento das brocas ou aumente o diâmetro`); }
+    r.concreto.estacas = Math.PI * D * D / 4 * Lp;
+    const A = ES_FUND.estaca; somaAco(A.d, A.n * (A.comp + 0.3) * esKgBarra(A.d)); somaAco(A.estribo, (A.comp / A.s + 1) * (Math.PI * (D - 0.10) + 0.10) * esKgBarra(A.estribo)); r.estacaArm = A;
+    return r;
+  }
   if (n > 4) { r.ok = false; r.motivos.push(`${n} estacas de Ø${Math.round(D * 100)} cm: use diâmetro ou profundidade maiores (bloco de até 4)`); }
   const e = ES_FUND.espacamento * D, f = ES_FUND.folga;
   let bl, raio = 0, c = 0;
@@ -2048,7 +2131,7 @@ function esVento(pavs, lanc, descida, params) {
       const vigasEm = (vs, no) => vs.filter((v) => esDist(v.a, no) <= 0.3 || esDist(v.b, no) <= 0.3);
       const kb = (vs, no, fat) => vigasEm(vs, no).reduce((t, v) => { const L = esDist(v.a, v.b); if (L < 0.2) return t; const c = ((v.b.x - v.a.x) * ux + (v.b.y - v.a.y) * uy) / L; return t + fat * E * v.b_ * v.h ** 3 / 12 / L * c * c; }, 0);
       const cima = (est.vigas || []).filter((v) => !v.baldrame), baixoV = i ? (lanc[andares[i - 1].k].vigas || []).filter((v) => !v.baldrame) : (est.vigas || []).filter((v) => v.baldrame);
-      const itens = (est.pilares || []).map((p) => {
+      const itens = (est.pilares || []).filter((p) => !p.broca).map((p) => {
         const h = Math.max(0.5, (p.topo != null ? p.topo : h0) - (p.base || 0)); // no térreo, desde o fundo do baldrame
         const c = Math.cos(p.ang || 0), sn = Math.sin(p.ang || 0), Iu = p.b * p.h ** 3 / 12, Iv = p.h * p.b ** 3 / 12, cu = c * ux + sn * uy, I = Iu * cu * cu + Iv * (1 - cu * cu);
         const kc = 0.8 * E * I / h, kt = kb(cima, p.no, 0.4), kbt = kb(baixoV, p.no, 0.4);
@@ -2121,7 +2204,7 @@ function esDimensionar(pavs, lanc, descida, params) {
         if (extremos[0]) { const m1 = ponta(extremos[0]), m2 = ponta(extremos[1]); if (m1 + m2 > 1e-6) Mw = { A: m1, B: m2 }; } }
       const r = esDimViga(Mw ? { ...t, Mw } : t, params); r.tramo = t.ids.join("+"); for (const id of t.ids) out[k].vigas[id] = r; soma(r.aco);
     }
-    for (const p of lanc[k].pilares || []) {
+    for (const p of lanc[k].pilares || []) { if (p.broca) continue;
       const N = pv.pilares[p.id]; if (!N) continue;
       const l = (p.topo != null ? p.topo : esTopoPavimento(pavs, k)) - (p.base || 0);
       // momentos de gravidade que a grelha mandou para este lance (topo e pé), nos eixos do pilar
@@ -2566,7 +2649,7 @@ function esParaOrcamento(pavs, calc) {
       if (v.baldrame) conc.baldrames += v.b_ * v.h * L; else conc[gv] += v.b_ * v.h * L;
       if (r && !vistos.has(r.tramo)) { vistos.add(r.tramo); somaM(grupos[v.baldrame ? "baldrames" : gv], r.aco); }
     }
-    for (const pl of lanc[k].pilares) {
+    for (const pl of lanc[k].pilares) { if (pl.broca) continue;
       const H = (pl.topo != null ? pl.topo : 2.8) - (pl.base || 0), b = Math.min(pl.b, pl.h), hh = Math.max(pl.b, pl.h);
       conc[gc] += pl.b * pl.h * H; ct[b <= 0.165 ? 15 : b <= 0.225 ? 20 : 30]++;
       if (hh > 0.25) ct.forma += 2 * (pl.b + pl.h) * H;
@@ -2591,7 +2674,8 @@ function esParaOrcamento(pavs, calc) {
         if (f.arranque) { const b = f.arranque, hb = (f.bloco || f.sapata || { h: f.hBloco || 0.4 }).h, kg = b.n * (hb - ES_FUND.cobrimento + 0.20 + 40 * b.d / 1000) * esKgBarra(b.d); somaM(arr, { [b.d]: kg }); a[b.d] -= kg; }
         somaM(g.blocos, Object.fromEntries(Object.entries(a).filter(([, kg]) => kg > 1e-6)));
       }
-      return { tipo: fs[0] ? fs[0].tipo : null, qtdEstacas: est.reduce((t, f) => t + (f.n || 0), 0), profEstacas: est[0] ? est[0].L : 0, diametro: est[0] ? est[0].D : 0,
+      const nEst = est.reduce((t, f) => t + (f.n || 0), 0), mEst = est.reduce((t, f) => t + (f.n || 0) * (f.L || 0), 0);
+      return { tipo: fs.find((f) => !f.soBroca) ? fs.find((f) => !f.soBroca).tipo : fs[0] ? fs[0].tipo : null, qtdEstacas: nEst, profEstacas: nEst ? Math.round(mEst / nEst * 100) / 100 : 0, // comprimento médio: estacas × médio = metros perfurados diametro: est[0] ? est[0].D : 0,
         estimado: fs.some((f) => f.estimado),
         concreto: { estacas: r2(fs.reduce((t, f) => t + f.concreto.estacas, 0)), sapatas: r2(fs.reduce((t, f) => t + f.concreto.blocos + f.concreto.sapatas, 0)) },
         ferro: { estacas: arred(g.estacas), sapatas: arred(g.blocos), arranques: arred(arr) } };
@@ -2627,7 +2711,7 @@ function esResumoMateriais(pavs, calc) {
       gv.concreto += v.b_ * v.h * L;
       const r = p.vigas[v.id]; if (r && !vistos.has(r.tramo)) { vistos.add(r.tramo); somaKg(gv, r.aco); }
     }
-    for (const pl of lanc[k].pilares) { const gp = g(nome("Pilares")); gp.concreto += pl.b * pl.h * ((pl.topo != null ? pl.topo : 2.8) - (pl.base || 0)); somaKg(gp, (p.pilares[pl.id] || {}).aco); }
+    for (const pl of lanc[k].pilares) { if (pl.broca) continue; const gp = g(nome("Pilares")); gp.concreto += pl.b * pl.h * ((pl.topo != null ? pl.topo : 2.8) - (pl.base || 0)); somaKg(gp, (p.pilares[pl.id] || {}).aco); }
     const gl = g(nome("Lajes"));
     for (const l of lanc[k].lajes || []) gl.concreto += esAreaPoli(l.pts) * (l.concretoM2 != null ? l.concretoM2 : l.esp);
     for (const r of p.lajes || []) if (r) somaKg(gl, r.aco);

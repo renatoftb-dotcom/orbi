@@ -1071,6 +1071,7 @@ function tpTextoFundacao(f) {
   return tpTextoFundacao0(f) + conj + (f.girado ? " (bloco girado 90°)" : "");
 }
 function tpTextoFundacao0(f) {
+  if (f.soBroca) return `${f.n} broca Ø${Math.round(f.D * 100)} × ${tpFmt(f.L, 1)} m sob o baldrame da mureta (sem bloco)`;
   if (f.sapata) return `sapata ${tpFmt(f.sapata.L)} × ${tpFmt(f.sapata.B)} × ${tpFmt(f.sapata.h)} m${f.malha ? ` · Ø${String(f.malha[0].d).replace(".", ",")} c/${Math.round(f.malha[0].s * 100)}` : ""}`;
   if (!f.bloco) return "—";
   return `${f.n} estaca${f.n > 1 ? "s" : ""} Ø${Math.round(f.D * 100)} × ${tpFmt(f.L, 1)} m · bloco ${tpFmt(f.bloco.L)} × ${tpFmt(f.bloco.B)} × ${tpFmt(f.bloco.h)} m${f.tirante ? ` · ${f.tirante.n} Ø${String(f.tirante.d).replace(".", ",")}` : ""}`;
@@ -2990,7 +2991,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         if (a.tipo === "telhado") {
           const ls = (a.lados || []).filter((l) => l && l.inclina !== false && l.pct != null), pct = ls.length ? ls.reduce((t, l) => t + (+l.pct || 0), 0) / ls.length : tpTelha(a.telha).pct;
           const c = esCargaTelhado(a, pct); let Ap = 0; try { Ap = tpTelhadoGeo(a).areaProjecao || 0; } catch (err) { Ap = tpAreaPoli(a.pts); }
-          tel += c.g * Ap; if (c.falta) falta.push(c.falta === "telha" ? "peso da telha" : "peso da estrutura do telhado");
+          tel += c.g * Ap; if (c.falta) { if (c.estimado.telha) falta.push("peso da telha"); if (c.estimado.estrutura) falta.push("peso da estrutura do telhado"); }
         }
       }
       return { id: p.id, nome: p.nome, paredes: par, lajeG: lg, lajeQ: lq, telhado: tel, total: par + lg + lq + tel, falta };
@@ -4579,6 +4580,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         }
       }
       for (const pl of estAt.pilares) {
+        if (pl.broca) continue; // broca sob o baldrame da mureta: aparece na fundação
         const mkP = marcadas.has("e" + pl.id);
         caminho(esCantosPilar(pl)); ctx.fillStyle = mkP ? TP_AZUL : "#111827"; ctx.fill();
         const [x, y] = T(pl), r = Math.max(pl.b, pl.h) * vista.current.s / 2 + 8 * dpr;
@@ -5154,6 +5156,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       // cada peça é selecionável: chave "e" + nome (eP1, eV3, eVB2)
       const matE = new THREE.MeshLambertMaterial({ color: 0xc4c9d0 }), matEs = new THREE.MeshLambertMaterial({ color: 0x8dbbff });
       for (const pl of estP.pilares) {
+        if (pl.broca) continue;
         // contínuo: do fundo do baldrame (1º pavimento) até o piso de cima
         const z0 = pl.base != null ? pl.base : 0, z1 = pl.topo != null ? pl.topo : Hp;
         const mk = marcadas.has("e" + pl.id), g = new THREE.BoxGeometry(pl.h, z1 - z0, pl.b), m = new THREE.Mesh(g, mk ? matEs : matE);
@@ -5172,8 +5175,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         for (const f of estDescida.fundacao || []) {
           const pl = estP.pilares.find((x) => x.id === f.id), bl = f.bloco || f.sapata; if (!pl || !bl) continue;
           const mk = marcadas.has("eBL:" + f.id), z0 = pl.base != null ? pl.base : 0, ang = f.ang != null ? f.ang : (pl.ang || 0), c = Math.cos(ang), sn = Math.sin(ang), fc = f.centro || pl;
-          const gb = new THREE.BoxGeometry(bl.L, bl.h, bl.B), mb = new THREE.Mesh(gb, mk ? matFs : matF);
-          mb.position.set(fc.x - cx, z0 - bl.h / 2, fc.y - cz); mb.rotation.y = -ang; mb.userData.est = pl.id; mb.userData.chave = "eBL:" + f.id; G.add(mb); contorno(gb, mb, mk ? 0x0474f4 : 0x57534e);
+          if (bl.h > 0) { const gb = new THREE.BoxGeometry(bl.L, bl.h, bl.B), mb = new THREE.Mesh(gb, mk ? matFs : matF);
+          mb.position.set(fc.x - cx, z0 - bl.h / 2, fc.y - cz); mb.rotation.y = -ang; mb.userData.est = pl.id; mb.userData.chave = "eBL:" + f.id; G.add(mb); contorno(gb, mb, mk ? 0x0474f4 : 0x57534e); }
           (f.estacas || []).forEach((e, ie) => {
             const mkE = marcadas.has("eES:" + f.id + ":" + ie), ge = new THREE.CylinderGeometry(f.D / 2, f.D / 2, f.L, 16), me = new THREE.Mesh(ge, mkE ? matFs : matF);
             me.position.set(fc.x + e.x * c - e.y * sn - cx, z0 - bl.h - f.L / 2 + 0.05, fc.y + e.x * sn + e.y * c - cz); me.userData.est = pl.id; me.userData.chave = "eES:" + f.id + ":" + ie; G.add(me);
@@ -5294,7 +5297,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       const id0 = (estC._ids || [])[0];
       for (const p of pavs) {
         const e = estC[p.id]; if (!e) continue;
-        for (const pl of e.pilares || []) pecasEst.push({ pts: esCantosPilar(pl), za: p.nivel + (pl.base || 0), zb: p.nivel + (pl.topo != null ? pl.topo : 2.8), al: { pav: p.id, key: "e" + pl.id } });
+        for (const pl of (e.pilares || []).filter((x) => !x.broca)) pecasEst.push({ pts: esCantosPilar(pl), za: p.nivel + (pl.base || 0), zb: p.nivel + (pl.topo != null ? pl.topo : 2.8), al: { pav: p.id, key: "e" + pl.id } });
         for (const v of e.vigas || []) {
           const L = Math.hypot(v.b.x - v.a.x, v.b.y - v.a.y); if (L < 0.05) continue;
           const nx = -(v.b.y - v.a.y) / L * v.b_ / 2, ny = (v.b.x - v.a.x) / L * v.b_ / 2, topo = v.baldrame ? 0 : (v.topo || 2.8);
@@ -5304,7 +5307,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
           const pl = (e.pilares || []).find((x) => x.id === f.id), bl = f.bloco || f.sapata; if (!pl || !bl) continue;
           const fa = f.ang != null ? f.ang : (pl.ang || 0), fc = f.centro || pl, c0 = Math.cos(fa), s0_ = Math.sin(fa), loc = (uu, vv) => ({ x: fc.x + uu * c0 - vv * s0_, y: fc.y + uu * s0_ + vv * c0 });
           const zt = p.nivel + (pl.base || 0);
-          pecasEst.push({ pts: [loc(-bl.L / 2, -bl.B / 2), loc(bl.L / 2, -bl.B / 2), loc(bl.L / 2, bl.B / 2), loc(-bl.L / 2, bl.B / 2)], za: zt - bl.h, zb: zt, al: { pav: p.id, key: "eBL:" + f.id } });
+          if (bl.h > 0) pecasEst.push({ pts: [loc(-bl.L / 2, -bl.B / 2), loc(bl.L / 2, -bl.B / 2), loc(bl.L / 2, bl.B / 2), loc(-bl.L / 2, bl.B / 2)], za: zt - bl.h, zb: zt, al: { pav: p.id, key: "eBL:" + f.id } });
           for (const [iec, ec] of (f.estacas || []).entries()) {
             const q = loc(ec.x, ec.y), r = f.D / 2;
             pecasEst.push({ pts: [{ x: q.x - r, y: q.y - r }, { x: q.x + r, y: q.y - r }, { x: q.x + r, y: q.y + r }, { x: q.x - r, y: q.y + r }], za: Math.max(zFund, zt - bl.h - f.L), zb: zt - bl.h, al: { pav: p.id, key: "eES:" + f.id + ":" + iec }, estaca: f, quebra: zt - bl.h - f.L < zFund });
@@ -5887,7 +5890,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     const ea = estrutura.ativa && estrutura.mostrar !== false && estNaFase ? estPorPav[pavAtivo] : null;
     if (ea) {
       // pilar da estrutura (desenhado por cima de tudo) vem primeiro
-      for (const pl of ea.pilares) { const c = Math.cos(pl.ang || 0), sn = Math.sin(pl.ang || 0), dx = p.x - pl.x, dy = p.y - pl.y;
+      for (const pl of ea.pilares) { if (pl.broca) continue; const c = Math.cos(pl.ang || 0), sn = Math.sin(pl.ang || 0), dx = p.x - pl.x, dy = p.y - pl.y;
         if (Math.abs(dx * c + dy * sn) <= pl.h / 2 + tol && Math.abs(-dx * sn + dy * c) <= pl.b / 2 + tol) out.push("e" + pl.id); }
       // com o painel da estrutura aberto, a viga vem antes da parede
       if (estAberta) { const vs = []; for (const vg of ea.vigas) { if (vg.baldrame) continue; const dd = distSeg(p, vg.a, vg.b); if (dd <= vg.b_ / 2 + tol) vs.push([dd, "e" + vg.id]); } vs.sort((a, b) => a[0] - b[0]).forEach(([, k]) => out.push(k)); }
@@ -7071,9 +7074,9 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
             : selA.length && !selP.length ? (selA.length === 1 ? TP_AREA_TIPOS[areas[selA[0]].tipo].nome : `${selA.length} áreas`)
             : sel.every((k) => k[0] === "x") ? (sel.length === 1 && cortes[+sel[0].slice(1)] ? `Corte ${tpNomeCorte(cortes[+sel[0].slice(1)])}` : `${sel.length} cortes`)
             : sel.every((k) => k[0] === "l") ? (sel.length === 1 ? "Comprimento da parede" : `${sel.length} comprimentos`)
-            : sel.every((k) => k[0] === "e") ? (sel.length === 1 ? (() => { const id = sel[0].slice(1); if (id.startsWith("BL:")) { const f = ((estDescida || {}).fundacao || []).find((x) => x.id === id.slice(3)); return `${f && f.sapata ? "Sapata" : "Bloco"} do ${id.slice(3)}`; }
+            : sel.every((k) => k[0] === "e") ? (sel.length === 1 ? (() => { const id = sel[0].slice(1); if (id.startsWith("BL:")) { const f = ((estDescida || {}).fundacao || []).find((x) => x.id === id.slice(3)); return f && f.soBroca ? `Broca ${id.slice(3)} (mureta)` : `${f && f.sapata ? "Sapata" : "Bloco"} do ${id.slice(3)}`; }
               if (id.startsWith("ES:")) { const [, pid, ie] = id.split(":"); return `Estaca ${+ie + 1} do ${pid}`; }
-              return id.startsWith("P") ? `Pilar ${id}` : id.startsWith("VB") ? `Baldrame ${id}` : id.startsWith("VP") ? `Viga de piso ${id}` : id.startsWith("VE") ? `Viga da escada ${id}` : `Viga ${id}`; })() : `${sel.length} peças da estrutura`)
+              return id.startsWith("BR") ? `Broca ${id} (mureta)` : id.startsWith("P") ? `Pilar ${id}` : id.startsWith("VB") ? `Baldrame ${id}` : id.startsWith("VP") ? `Viga de piso ${id}` : id.startsWith("VE") ? `Viga da escada ${id}` : `Viga ${id}`; })() : `${sel.length} peças da estrutura`)
             : `${sel.length} elementos`}
         </div>
         {ehReforma && chavesFase().length > 0 && (() => {
@@ -7472,7 +7475,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                   {ct.modo === "somado" && <div style={{ gridColumn: "1 / -1" }}><TpCampo id="tp-t-pestr" rotulo="Peso da estrutura (kN/m² em planta)" vazio="Informe o peso" min={-0.0001} valor={a.pesoEstrutura != null && a.pesoEstrutura !== "" ? +a.pesoEstrutura : null} onConfirmar={(v) => editarAreas([ai], (x) => ({ ...x, pesoEstrutura: v }))} /></div>}
                   <div style={{ gridColumn: "1 / -1", fontSize: 12, color: "#374151", lineHeight: 1.45 }}>
                     {ct.falta
-                      ? <span style={{ color: "#b45309" }}>Informe o peso {ct.falta === "telha" ? "da telha (não está na tabela da norma)" : "da estrutura (a tabela da norma não traz esta combinação)"}.</span>
+                      ? <span style={{ color: "#b45309" }}>Peso estimado: <b style={{ fontWeight: 600 }}>{tpFmt(ct.g)} kN/m²</b> em planta (telha {tpFmt(ct.telhaPlanta)}{ct.estimado.telha ? " estimada" : ""} + estrutura {tpFmt(ct.estr)}{ct.estimado.estrutura ? " estimada" : ""}) · total {tpFmt(ct.g * (g.areaProjecao || 0), 1)} kN. Informe o peso {ct.estimado.telha ? "da telha (não está na tabela da norma)" : "da estrutura (a tabela da norma não traz esta combinação)"} do fabricante para trocar a estimativa.</span>
                       : <>Peso: <b style={{ fontWeight: 600 }}>{tpFmt(ct.g)} kN/m²</b> em planta {ct.modo === "pronto" ? <span style={{ color: "#6b7280" }}>(telhado pronto da tabela, com a estrutura)</span> : <span style={{ color: "#6b7280" }}>(telha {tpFmt(ct.telhaPlanta)} + estrutura {tpFmt(ct.estr)})</span>}{" "}· total {tpFmt(ct.g * (g.areaProjecao || 0), 1)} kN</>}
                   </div>
                   {notaNorma(ES_CARGAS.telhas.fonte)}
@@ -8150,7 +8153,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                       {linhaTab("Lajes — uso", tpFmt(c.lajeQ, 1), "kN", true)}
                       {c.telhado > 0 && linhaTab("Telhado", tpFmt(c.telhado, 1), "kN")}
                       {linhaTab("Total", tpFmt(c.total, 1), "kN")}
-                      {c.falta.length > 0 && <div style={{ fontSize: 11.5, color: "#b45309", padding: "4px 0" }}>Falta informar: {[...new Set(c.falta)].join(", ")}.</div>}
+                      {c.falta.length > 0 && <div style={{ fontSize: 11.5, color: "#b45309", padding: "4px 0" }}>Entrou estimado (informe o do fabricante): {[...new Set(c.falta)].join(", ")}.</div>}
                     </div>
                   ))}
                   <div style={{ fontSize: 11, color: "#9ca3af", marginTop: 6, lineHeight: 1.4 }}>Peso próprio de vigas e pilares entra em Cargas nos pilares. Escolha a alvenaria de cada parede, o uso de cada laje e a estrutura do telhado clicando no elemento. Valores da NBR 6120 a conferir no texto oficial.</div>
@@ -8176,7 +8179,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                   const fs = estDescida.fundacao, F = P.fundacao || {}, mf = (k, v) => mudarParam("fundacao", { ...ES_PADRAO.fundacao, ...F, [k]: v }), sap = F.tipo === "sapata";
                   const ne = fs.reduce((t, f) => t + (f.n || 0), 0), vol = fs.reduce((t, f) => t + f.concreto.estacas + f.concreto.blocos + f.concreto.sapatas, 0);
                   return (<>
-                    {fs.some((f) => f.estimado) && <div style={{ fontSize: 11.5, color: "#b45309", padding: "6px 0", lineHeight: 1.4 }}>Sem sondagem: {sap ? `tensão admissível estimada de ${ES_FUND.sigmaPadrao} kPa` : `carga por estaca estimada (${tpFmt(fs[0].padm, 0)} kN para Ø${Math.round(fs[0].D * 100)} × ${tpFmt(fs[0].L, 1)} m)`}, típica de solo médio, sem contar a ponta (cerca de 1 t por metro em Ø20–25). Solo poroso ou colapsível, comum na região, só a sondagem SPT mostra (NBR 6122): informe o valor dela abaixo.</div>}
+                    {fs.some((f) => f.estimado) && <div style={{ fontSize: 11.5, color: "#b45309", padding: "6px 0", lineHeight: 1.4 }}>Sem sondagem: {sap ? `tensão admissível estimada de ${ES_FUND.sigmaPadrao} kPa` : `o comprimento de cada broca sai da carga do pilar (atrito lateral estimado de ${ES_FUND.fsLateral} kPa, fator de segurança ${ES_FUND.FS}, até ${ES_FUND.pMaxBroca} kN por broca), entre ${tpFmt(+F.profMin || ES_PADRAO.fundacao.profMin, 1)} e ${tpFmt(+F.prof || ES_PADRAO.fundacao.prof, 1)} m`}, típico de solo médio, sem contar a ponta (cerca de 1 t por metro em Ø20–25). Solo poroso ou colapsível, comum na região, só a sondagem SPT mostra (NBR 6122): informe o valor dela abaixo.</div>}
                     <label htmlFor="tp-est-ftipo" style={{ display: "block", fontSize: 12, color: "#4b5563", margin: "6px 0 4px" }}>Tipo</label>
                     <select id="tp-est-ftipo" value={sap ? "sapata" : "estaca"} onChange={(e) => mf("tipo", e.target.value)} style={selCss}>
                       <option value="estaca">Estacas escavadas (brocas) com bloco</option>
@@ -8187,7 +8190,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                     ) : (
                       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginTop: 6 }}>
                         <TpCampo id="tp-est-fdiam" rotulo="Ø mínimo (cm)" casas={0} valor={Math.round((+F.diam || 0.25) * 100)} onConfirmar={(v) => mf("diam", Math.max(0.15, v / 100))} />
-                        <TpCampo id="tp-est-fprof" rotulo="Profundidade (m)" casas={1} valor={+F.prof || 4} onConfirmar={(v) => mf("prof", Math.max(1, v))} />
+                        <TpCampo id="tp-est-fprof" rotulo={+F.padm > 0 ? "Profundidade (m)" : "Prof. máxima (m)"} casas={1} valor={+F.prof || ES_PADRAO.fundacao.prof} onConfirmar={(v) => mf("prof", Math.max(1, v))} />
+                        {!(+F.padm > 0) && <TpCampo id="tp-est-fprofmin" rotulo="Prof. mínima (m)" casas={1} valor={+F.profMin || ES_PADRAO.fundacao.profMin} onConfirmar={(v) => mf("profMin", Math.max(1, v))} />}
                         <div style={{ gridColumn: "1 / -1" }}><TpCampo id="tp-est-fpadm" rotulo="Carga admissível por estaca (kN)" casas={0} vazio="Da sondagem" valor={+F.padm > 0 ? +F.padm : null} onConfirmar={(v) => mf("padm", v > 0 ? v : null)} /></div>
                       </div>
                     )}
@@ -8198,7 +8202,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                         <span style={{ display: "block", fontSize: 11.5, color: "#6b7280" }}>{f.ok ? tpTextoFundacao(f) : f.motivos.join("; ")}</span>
                       </button>
                     ))}
-                    {!sap && linhaTab("Estacas", `${ne} × ${tpFmt(fs[0].L, 1)} m`, "")}
+                    {(() => { const es = fs.filter((f) => f.n && f.L), m = es.reduce((s, f) => s + f.n * f.L, 0), Ls = es.map((f) => f.L); return es.length ? linhaTab("Estacas", `${ne} · ${tpFmt(Math.min(...Ls), 1)}${Math.max(...Ls) > Math.min(...Ls) ? ` a ${tpFmt(Math.max(...Ls), 1)}` : ""} m · ${tpFmt(m, 1)} m perfurados`, "") : null; })()}
                     {linhaTab("Concreto da fundação", tpFmt(vol), "m³")}
                     <div style={{ fontSize: 11, color: "#9ca3af", marginTop: 6, lineHeight: 1.4 }}>{sap ? "Sapata rígida (h ≥ (A − ap)/3), armadura pelo método das bielas." : "Um diâmetro para a obra toda (o de menor volume com até 4 estacas por bloco). Blocos pelo método das bielas (Blévot), estacas a 3Ø. Estaca com armadura de ligação 4 Ø10 × 2,5 m."} Arranques do pilar com 40Ø de emenda.</div>
                   </>);

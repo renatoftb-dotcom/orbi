@@ -8,7 +8,7 @@ import assert from "assert";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(__dirname, "src", "modules", "estrutural.jsx"), "utf-8");
-const M = new Function(`${src}\nreturn { esLancarPavimentos, esDescidaCargas, esTopoPavimento, esCargaParede, esCargaLaje, esCargaTelhado, ES_NBR, ES_PADRAO, esNos, esNoPedePilar, esLancar, esVerificar, esQuantitativos, esCantosPilar, esMenorVao, esFckOk, esPilarNoVao, esLinhaContinua, esPaineisLaje, esDimViga, esDimPilar, esDimensionar, esMRd, esConcreto, esPlacaApoiada, esDimLaje, esCalcularEstrutura, esParaOrcamento, esDimFundacao, esFundacaoObra, esPadmEstaca, esCargaEscada, esResumoMateriais, esAlturaLivreEscada, esCompatibilizar, esSepararBlocos, esApoiosIndiretos, esVento, esS2, esGrelha, esTramoDaGrelha };`)();
+const M = new Function(`${src}\nreturn { esLancarPavimentos, esDescidaCargas, esTopoPavimento, esCargaParede, esCargaLaje, esCargaTelhado, ES_NBR, ES_PADRAO, esNos, esNoPedePilar, esLancar, esVerificar, esQuantitativos, esCantosPilar, esMenorVao, esFckOk, esPilarNoVao, esLinhaContinua, esPaineisLaje, esDimViga, esDimPilar, esDimensionar, esMRd, esConcreto, esPlacaApoiada, esDimLaje, esCalcularEstrutura, esParaOrcamento, esDimFundacao, esFundacaoObra, esPadmEstaca, esCargaEscada, esResumoMateriais, esAlturaLivreEscada, esCompatibilizar, esSepararBlocos, esApoiosIndiretos, esVento, esS2, esGrelha, esTramoDaGrelha, esCargaTelhado };`)();
 
 let ok = 0, falhou = 0;
 const t = (nome, fn) => { try { fn(); ok++; } catch (e) { falhou++; console.log("FALHOU:", nome, "\n ", e.message); } };
@@ -36,6 +36,40 @@ t("com pavimento em cima, viga e pilar vão até o piso de cima", () => {
   const [a] = M.esLancarPavimentos([{ paredes: ps, areas: [], nivel: 0 }, { paredes: casa, areas: [], nivel: 2.9 }], V6);
   assert.ok(a.vigas.filter((v) => !v.baldrame && !v.vigaPiso).every((v) => v.topo === 2.9));
   assert.ok(a.pilares.every((p) => p.topo === 2.9));
+});
+t("fundação calculada: a broca cresce com a carga (paredes < + laje < + telhado), entre o mínimo e o máximo", () => {
+  const laje = { tipo: "laje", pts: [P(0, 0), P(8, 0), P(8, 6), P(0, 6)], cota: 2.8, esp: 0.12 };
+  const tel = { tipo: "telhado", pts: [P(-0.5, -0.5), P(8.5, -0.5), P(8.5, 6.5), P(-0.5, 6.5)], telha: "Telha Barro Portuguesa", lados: [] };
+  const L = (ars) => { const r = M.esCalcularEstrutura([{ paredes: casa, areas: ars, nivel: 0, usoPadrao: "forro" }], {}); return r.dim.fundacao.reduce((s, f) => s + f.n * f.L, 0); };
+  const a = L([]), b = L([laje]), c = L([laje, tel]);
+  assert.ok(a < b && b < c, `metros de broca: ${a} / ${b} / ${c}`);
+  const r = M.esCalcularEstrutura([{ paredes: casa, areas: [laje, tel], nivel: 0 }], {});
+  assert.ok(r.dim.fundacao.every((f) => f.L >= 3 && f.L <= 6), "entre 3 e 6 m");
+  assert.ok(new Set(r.dim.fundacao.map((f) => f.L)).size > 1, "pilar mais carregado, broca mais longa");
+});
+t("telhado sem peso informado entra estimado (nunca zero)", () => {
+  const c = M.esCargaTelhado({ telha: "Telha Metálica Termoacústica", estrutura: "aco" }, 10);
+  assert.ok(c.g > 0.3 && c.falta && c.estimado.telha && c.estimado.estrutura, JSON.stringify(c));
+  const v = M.esCargaTelhado({ telha: "Cobertura de Vidro", estrutura: "aco", pesoTelha: 0.3, pesoEstrutura: 0.2 }, 5);
+  assert.ok(!v.falta && Math.abs(v.g - (0.3 / (1 / Math.sqrt(1 + 0.0025)) + 0.2)) < 1e-6);
+});
+t("mureta: sem pilar, sem bloco — baldrame sobre brocas a cada 3 m no máximo, carga pela altura dela", () => {
+  const mureta = [{ a: P(0, 0), b: P(10, 0), t: 0.14, h: 0.6 }];
+  const r = M.esCalcularEstrutura([{ paredes: mureta, areas: [], nivel: 0 }], {});
+  const lanc = r.lanc[0];
+  assert.ok(lanc.pilares.every((p) => p.broca), "só brocas");
+  assert.ok(!lanc.vigas.some((v) => !v.baldrame), "sem cinta");
+  assert.strictEqual(lanc.pilares.length, 5);
+  assert.ok(r.dim.fundacao.every((f) => f.soBroca && f.n === 1 && f.concreto.blocos === 0));
+  assert.ok(r.dim.fundacao.every((f) => f.Nk < 8), "mureta de 0,6 m pesa pouco: " + r.dim.fundacao.map((f) => f.Nk.toFixed(1)).join(", "));
+  assert.strictEqual(M.esQuantitativos(lanc, 0.6).pilares.n, 0);
+});
+t("parede baixa ao lado da alta: a carga dela é pela altura dela, não pela do pavimento", () => {
+  const ps = [{ a: P(0, 0), b: P(6, 0), t: 0.14, h: 4 }, { a: P(0, 3), b: P(6, 3), t: 0.14, h: 1.6 }];
+  const d = M.esCalcularEstrutura([{ paredes: ps, areas: [], nivel: 0 }], {}).desc.pavimentos[0];
+  const tr = d.tramos.filter((x) => x.ids.every((id) => /^VB/.test(id)));
+  const gs = tr.map((x) => x.g).sort((a, b) => a - b);
+  assert.ok(gs[0] < gs[gs.length - 1] * 0.6, "baldrame da parede de 1,6 m carrega bem menos: " + gs.map((x) => x.toFixed(2)).join(", "));
 });
 t("NBR 6118 Tabela 7.2: cobrimentos nominais", () => {
   assert.deepStrictEqual(M.ES_NBR.cobrimento.laje, { 1: 20, 2: 25, 3: 35, 4: 45 });
