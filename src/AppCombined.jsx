@@ -31304,6 +31304,9 @@ function itensProjeto(cp, out, data) {
 // 15,7 A em 127 V, dentro dos 16 A de 9.5.3.3, com cabo 2,5 mm² e disjuntor 20 A
 const ES_TUG_EXCLUSIVO = ["cozinha", "lavanderia", "areaLazer"];
 const ES_DORMITORIOS = ["dormitorio", "suite", "suiteMaster"]; // população do reservatório (NBR 5626)
+// NBR 15569:2021 (conferida), Anexo B: dimensionamento do aquecimento solar
+const ES_SOLAR = { litrosPessoa: 102, fracArm: 0.75, tConsumo: 42, tArm: 50, tAmb: 21, perdas: 0.15, fc: 1.06, pmee: 78.5, irr: 5.0, areaColetor: 2,
+  boiler: "Equipamentos e Sistemas - Boiler Baixa Pressão 500 L", coletor: "Aquecedor - Coletor Solares Casa" };
 const ES_TUG_VA_CIRCUITO = 2000;
 const DISCIPLINAS_INSTALACOES = ["HIDRAULICA", "ESGOTO", "ELETRICA", "LOUCAS", "AQUECIMENTO", "PORTAS"];
 
@@ -31442,6 +31445,23 @@ function instalacoesPorAmbiente(cp, out, data) {
   if (algumAmbiente && !doProjeto.AQUECIMENTO) {
     const sis = sistemas.find((x) => x.id === inst.aquecimento);
     if (sis && sis.kit) aplicarKit(escolherKit(kits, sis.kit, inst.padrao), 1, "AQUECIMENTO", `Sistema de aquecimento escolhido: ${sis.nome || inst.aquecimento}`);
+    if (sis && sis.id === "solar") {
+      // NBR 15569:2021, Anexo B: consumo pelo exemplo da norma (ducha 6,6 L/min ×
+      // 10 min, lavatório e pia 3 L/min × 3 min × 2 usos = 102 L por pessoa);
+      // armazenamento ≥ 75% do consumo; área coletora pela Equação 4 com
+      // PMEE de 78,5 kWh/mês·m², irradiação de 5,0 kWh/m²·dia, perdas de 15% e
+      // FC de 1,06. O conjunto do escritório vale como mínimo; falta, completa.
+      const S = ES_SOLAR, dormS = ES_DORMITORIOS.reduce((t, id) => t + numOrZero(amb[id]), 0), pessoasS = Math.max(2, 2 * dormS);
+      const vCons = pessoasS * S.litrosPessoa, vArm = Math.max(S.fracArm * vCons, vCons * (S.tConsumo - S.tAmb) / (S.tArm - S.tAmb));
+      const eUtil = vArm * 4.18 * (S.tArm - S.tAmb) * 30 / 3600, area = eUtil * (1 + S.perdas) * S.fc * 4.89 / (S.pmee * S.irr);
+      const kitS = escolherKit(kits, sis.kit, inst.padrao) || { itens: [] };
+      const nomeBoiler = ((kitS.itens || []).find((it) => it && /Boiler .*500 L/.test(it.nome)) || {}).nome || S.boiler; // pressurizado no padrão Alto
+      const precisa = { [nomeBoiler]: Math.ceil(vArm / 500 - 1e-9), [S.coletor]: Math.ceil(area / S.areaColetor - 1e-9) };
+      for (const nome of Object.keys(precisa)) {
+        const noKit = (kitS.itens || []).filter((it) => it && it.nome === nome).reduce((t, it) => t + numOrZero(it.qtd), 0);
+        if (precisa[nome] > noKit) add("AQUECIMENTO", nome, precisa[nome] - noKit, "Unidades", `NBR 15569: ${numMem(pessoasS)} pessoas × ${S.litrosPessoa} L = ${numMem(vCons)} L/dia de água quente, ${numMem(Math.round(vArm))} L de reservatório e ${numMem(Math.round(area * 10) / 10)} m² de coletor (${S.areaColetor} m² cada) — completa o conjunto`);
+      }
+    }
     if (inst.pressurizador) aplicarKit(escolherKit(kits, "PRESSURIZADOR", inst.padrao), 1, "AQUECIMENTO", "Pressurizador marcado no bloco Instalações");
   }
 

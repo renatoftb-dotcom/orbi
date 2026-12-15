@@ -502,6 +502,20 @@ teste("casa com 2 suítes, 1 lavabo, cozinha, lavanderia e 3 dormitórios gera k
   assert.ok(est.some((i) => i.etapa === "Portas internas" && i.tipo === "Acabamento"));
 });
 
+teste("NBR 15569: aquecimento solar dimensionado pelos moradores, o conjunto vale como mínimo", () => {
+  const solar = (dorm) => gerarOrcamentoObra({ tipologia: "Térrea", ambientes: { dormitorio: dorm, wc: 1, cozinha: 1 }, instalacoes: { padrao: "Médio", aquecimento: "solar" } }, { materiais: [] })
+    .itens.filter((i) => i.subEtapa === "Estimativa por ambientes");
+  const q = (est, nome) => (est.find((i) => i.item === nome) || { qtd: 0 }).qtd;
+  // 2 dormitórios = 4 pessoas: 408 L/dia, 306 L de reservatório, ~4,7 m² → o conjunto (3 coletores, 1 boiler) basta
+  let est = solar(2);
+  assert.strictEqual(q(est, "Aquecedor - Coletor Solares Casa"), 3);
+  assert.strictEqual(q(est, "Equipamentos e Sistemas - Boiler Baixa Pressão 500 L"), 1);
+  // 4 dormitórios = 8 pessoas: 816 L/dia, 612 L → 2 boilers; ~9,4 m² → 5 coletores
+  est = solar(4);
+  assert.strictEqual(q(est, "Aquecedor - Coletor Solares Casa"), 5);
+  assert.strictEqual(q(est, "Equipamentos e Sistemas - Boiler Baixa Pressão 500 L"), 2);
+});
+
 teste("padrão Alto troca os kits _ALTO; aquecimento solar e pressurizador entram por obra", () => {
   const r = gerarOrcamentoObra({ tipologia: "Térrea", ambientes: { banheiroSuite: 1 },
     instalacoes: { padrao: "Alto", aquecimento: "solar", pressurizador: true } }, { materiais: [] });
