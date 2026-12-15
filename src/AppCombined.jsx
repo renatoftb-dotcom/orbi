@@ -27120,18 +27120,21 @@ function numOrZero(x) {
 
 // ── Helpers de ferro, compartilhados por todos os módulos que somam barras
 // por elemento estrutural (fundação, colunas, arrimo, piscina, cobertura) ──
+// NBR 7480: 5,0 mm só existe como fio CA-60 — o que vier lançado como
+// "CA50 5.0" (projetos antigos) soma no CA60 5.0
+function juntarCinco(out) { out.CA60_5MM = numOrZero(out.CA60_5MM) + numOrZero(out.CA50_5MM); out.CA50_5MM = 0; return out; }
 function normalizarFerro(obj) {
   const o = obj || {};
   const out = {};
   for (const k of Object.keys(PESOS_FERRO)) out[k] = numOrZero(o[k]);
-  return out;
+  return juntarCinco(out);
 }
 function somarFerro(...objs) {
   const out = {};
   for (const k of Object.keys(PESOS_FERRO)) {
     out[k] = objs.reduce((acc, o) => acc + numOrZero(o && o[k]), 0);
   }
-  return out;
+  return juntarCinco(out);
 }
 function barrasPorBitola(somaPorBitola) {
   const out = {};
@@ -27149,7 +27152,7 @@ function somaN(...vals) {
 
 const LABEL_BARRA = {
   CA60_4MM: "Aço - Barras de CA60 4.2mm 12mts",
-  CA50_5MM: "Aço - Barras de CA50 5.0mm 12mts",
+  CA50_5MM: "Aço - Barras de CA60 5.0mm 12mts", // não existe barra CA-50 de 5,0 mm (NBR 7480): vai para o CA60
   CA50_6MM: "Aço - Barras de CA50 6.3mm 12mts",
   CA50_8MM: "Aço - Barras de CA50 8.0mm 12mts",
   CA50_10MM: "Aço - Barras de CA50 10.0mm 12mts",
@@ -29061,7 +29064,7 @@ function muroDivisa(cp, out) {
   const ferro5 = teto(ferro5Bruto);
   const ferro8Bruto = ((numBrocas * PROF_BROCAS * 3 * PERDA) + (alt * 4 * numBrocas * PERDA) + (comp * 2 * 4 * PERDA)) / 12 * PERDA;
   const ferro8 = teto(ferro8Bruto);
-  const pesoFerroMuro = (ferro5 * PERDA * PESOS_FERRO.CA50_5MM) + (ferro8 * PERDA * PESOS_FERRO.CA50_8MM);
+  const pesoFerroMuro = (ferro5 * PERDA * PESOS_FERRO.CA60_5MM) + (ferro8 * PERDA * PESOS_FERRO.CA50_8MM);
   const arameBruto = 0.06 * pesoFerroMuro;
   const arame = teto(arameBruto);
   const pregoBruto = 0.55 * arame;
@@ -29136,12 +29139,12 @@ function muroDivisa(cp, out) {
   ] });
   emitir(out, { ...base, subEtapa: "Caixaria", item: "Aço - Arame Recozido", unidade: "KG", qtd: arame, memoria: [
     MEM.nota("Arame para amarrar as armaduras do muro: 0,06 kg por quilo de ferro."),
-    MEM.conta("Peso do ferro do muro", "(barras 5 mm × 1,10 × 1,92 + barras 8 mm × 1,10 × 4,80)", [["barras 5 mm", ferro5], ["barras 8 mm", ferro8]], pesoFerroMuro, "kg"),
+    MEM.conta("Peso do ferro do muro", `(barras 5 mm × 1,10 × ${numMem(PESOS_FERRO.CA60_5MM)} + barras 8 mm × 1,10 × ${numMem(PESOS_FERRO.CA50_8MM)})`, [["barras 5 mm", ferro5], ["barras 8 mm", ferro8]], pesoFerroMuro, "kg"),
     MEM.conta("Arame", "peso × 0,06", [["peso", pesoFerroMuro]], arameBruto, "kg"),
     MEM.teto(arameBruto, arame, "kg"),
   ] });
   emitir(out, { ...base, subEtapa: "Caixaria", item: "Aço - Pregos 18x27", unidade: "KG", qtd: prego, memoria: MEMB.pregoDoArame(arame, pregoBruto, prego) });
-  emitir(out, { ...base, subEtapa: "Supra Estrutura", item: "Aço - Barras de CA50 5.0mm 12mts", unidade: "Barras 12mts", qtd: ferro5, memoria: [
+  emitir(out, { ...base, subEtapa: "Supra Estrutura", item: "Aço - Barras de CA60 5.0mm 12mts", unidade: "Barras 12mts", qtd: ferro5, memoria: [
     MEM.nota("Ferro de 5 mm do muro: estribos das brocas (a cada 15 cm, dois ramos de 12,5 cm de diâmetro), estribos das colunas (a cada 15 cm, 0,90 m cada) e estribos das vigas (a cada 15 cm, 1 m cada)."),
     ...memMuro, memBrocas,
     MEM.conta("Barras de 12 m, com 10% de perda", "(4 ÷ 0,15 × 0,125 × 2 × 1,10 × brocas + altura ÷ 0,15 × 0,90 × 1,10 × brocas + comprimento ÷ 0,15 × 1 × 1,10) ÷ 12 × 1,10",
@@ -31563,7 +31566,7 @@ function normalizarProjeto(projeto) {
     areaFormaColunaMaior25cmTerreo: numOrZero(colunasTerreo.areaFormaMaior25cm),
     concrColunaTerreo: numOrZero(colunasTerreo.concreto),
     ca60_4mmColunaTerreo: numOrZero(ferroColunasTerreo.CA60_4MM),
-    ca50_5mmColunaTerreo: numOrZero(ferroColunasTerreo.CA50_5MM),
+    ca50_5mmColunaTerreo: 0, // somado no CA60 5.0 (NBR 7480)
     ca50_6mmColunaTerreo: numOrZero(ferroColunasTerreo.CA50_6MM),
     ca50_8mmColunaTerreo: numOrZero(ferroColunasTerreo.CA50_8MM),
     ca50_10mmColunaTerreo: numOrZero(ferroColunasTerreo.CA50_10MM),
@@ -31571,7 +31574,7 @@ function normalizarProjeto(projeto) {
     ca50_16mmColunaTerreo: numOrZero(ferroColunasTerreo.CA50_16MM),
     ca50_20mmColunaTerreo: numOrZero(ferroColunasTerreo.CA50_20MM),
     ca50_25mmColunaTerreo: numOrZero(ferroColunasTerreo.CA50_25MM),
-    ca60_5mmColunaTerreo: numOrZero(ferroColunasTerreo.CA60_5MM),
+    ca60_5mmColunaTerreo: numOrZero(ferroColunasTerreo.CA60_5MM) + numOrZero(ferroColunasTerreo.CA50_5MM),
     perimetroParedesTerreo: perimetroTerreo,
     areaTerreo: numOrZero(terreoIn.area),
     // contrapiso interno: a área dos ambientes cobertos do desenho (é onde vai piso); sem ela, a área do térreo
@@ -32878,7 +32881,6 @@ function CampoSelect({ label, valor, onChange, opcoes }) {
 // o nome comercial completo está em LABEL_BARRA.
 const BITOLAS_FERRO = [
   { k: "CA60_4MM", label: "CA60 4.2" },
-  { k: "CA50_5MM", label: "CA50 5.0" },
   { k: "CA50_6MM", label: "CA50 6.3" },
   { k: "CA50_8MM", label: "CA50 8.0" },
   { k: "CA50_10MM", label: "CA50 10" },
@@ -32893,6 +32895,19 @@ const BITOLAS_FERRO = [
 // bitola (metros lineares), mais a coluna de concreto (m³). Substitui
 // dezenas de campos soltos pela mesma matriz que a planilha de origem usa
 // na aba GERAL (PREENCHIMENTO × ESTACAS/SAPATAS/ARRANQUES/BALDRAMES).
+// CA60 5.0 mostra também o que estava lançado como "CA50 5.0" (projetos antigos)
+// e, ao ser editado, absorve aquele valor
+function valorBitola(get, base, k) {
+  const v = get(`${base}.${k}`);
+  if (k !== "CA60_5MM") return v ?? "";
+  const velho = get(`${base}.CA50_5MM`);
+  if (velho === "" || velho == null || !Number(velho)) return v ?? "";
+  return numOrZero(v) + numOrZero(velho);
+}
+function mudarBitola(get, set, base, k, txt) {
+  set(`${base}.${k}`, txt === "" ? "" : Number(txt));
+  if (k === "CA60_5MM") { const velho = get(`${base}.CA50_5MM`); if (velho !== "" && velho != null) set(`${base}.CA50_5MM`, ""); }
+}
 function GradeFerro({ elementos, pathFerro, pathConcreto, get, set, comConcreto = true }) {
   return (
     <div style={{ gridColumn: "1 / -1" }}>
@@ -32917,8 +32932,8 @@ function GradeFerro({ elementos, pathFerro, pathConcreto, get, set, comConcreto 
                 {BITOLAS_FERRO.map((b) => (
                   <td key={b.k} style={{ padding: 3 }}>
                     <input type="number" step="0.01" style={{ ...C.input, width: 72, padding: "5px 6px", fontSize: 11.5, borderRadius: 7 }}
-                      value={get(`${pathFerro}.${el.key}.${b.k}`) ?? ""}
-                      onChange={(e) => set(`${pathFerro}.${el.key}.${b.k}`, e.target.value === "" ? "" : Number(e.target.value))} />
+                      value={valorBitola(get, `${pathFerro}.${el.key}`, b.k)}
+                      onChange={(e) => mudarBitola(get, set, `${pathFerro}.${el.key}`, b.k, e.target.value)} />
                   </td>
                 ))}
                 {comConcreto && (
@@ -32957,8 +32972,8 @@ function LinhaFerro({ rotulo, pathFerro, get, set }) {
               {BITOLAS_FERRO.map((b) => (
                 <td key={b.k} style={{ padding: 3 }}>
                   <input type="number" step="0.01" style={{ ...C.input, width: 72, padding: "5px 6px", fontSize: 11.5, borderRadius: 7 }}
-                    value={get(`${pathFerro}.${b.k}`) ?? ""}
-                    onChange={(e) => set(`${pathFerro}.${b.k}`, e.target.value === "" ? "" : Number(e.target.value))} />
+                    value={valorBitola(get, pathFerro, b.k)}
+                    onChange={(e) => mudarBitola(get, set, pathFerro, b.k, e.target.value)} />
                 </td>
               ))}
             </tr>

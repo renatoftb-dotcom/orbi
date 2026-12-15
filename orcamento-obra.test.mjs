@@ -184,6 +184,15 @@ teste("ceil(804/12 × 1.1) = 74 barras de CA50 8mm, peso 355.2kg", () => {
   assert.ok(Math.abs(item.qtd * PESOS_FERRO.CA50_8MM - 74 * 0.395 * 12) < 0.01);
 });
 
+teste("NBR 7480: o que vier como CA50 5.0 (projeto antigo) entra no CA60 5.0", () => {
+  const cp = normalizarProjeto({ arquitetura: {}, terreo: { vigaRespaldo: { CA50_5MM: 60, CA60_5MM: 60 } }, engenharia: { colunasTerreo: { ferro: { CA50_5MM: 120 } } } });
+  const out = [];
+  paredesTerreo(cp, out);
+  assert.ok(!out.some((i) => /CA50 5\.0mm/.test(i.item)), "não sai mais CA50 5.0");
+  const c60 = out.filter((i) => i.item === "Aço - Barras de CA60 5.0mm 12mts");
+  assert.ok(c60.length >= 1 && c60.some((i) => i.qtd === Math.ceil(120 / 12 * 1.1)), JSON.stringify(c60.map((i) => [i.subEtapa, i.qtd])));
+});
+
 teste("peso das barras de 12 m pela massa nominal da NBR 7480:2024", () => {
   const nbr = { CA60_4MM: 0.109, CA50_5MM: 0.154, CA50_6MM: 0.245, CA50_8MM: 0.395, CA50_10MM: 0.617, CA50_12MM: 0.963, CA50_16MM: 1.578, CA50_20MM: 2.466, CA50_25MM: 3.853, CA60_5MM: 0.154 };
   for (const [k, kgm] of Object.entries(nbr)) assert.ok(Math.abs(PESOS_FERRO[k] - kgm * 12) < 0.006, k + " " + PESOS_FERRO[k]);
