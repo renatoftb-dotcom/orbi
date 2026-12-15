@@ -435,6 +435,16 @@ t("laje treliçada: vão curto passa, 5 m com 8 + 4 não passa na flecha e pede 
   const curta = M.esDimLaje(pn(3), {}); assert.ok(curta.ok && Math.abs(curta.l - 3) < 0.05, JSON.stringify(curta.motivos));
   const longa = M.esDimLaje(pn(5.2), {}); assert.ok(!longa.ok && longa.heSugerido > 0.08, `he ${longa.heSugerido}`);
 });
+t("laje pré-fabricada pela NBR 14859-1: alma de 10 cm, capa mínima de 4 cm e ensaio acima de 6 m", () => {
+  const vigas = (L) => [{ a: P(0, 0), b: P(8, 0) }, { a: P(8, 0), b: P(8, L) }, { a: P(8, L), b: P(0, L) }, { a: P(0, L), b: P(0, 0) }];
+  const laje = (L, capa) => ({ tipo: "laje", pts: [P(0, 0), P(8, 0), P(8, L), P(0, L)], esp: 0.12, carga: { tipo: "trelicada", uso: "forro", ...(capa ? { capa } : {}) } });
+  const pn = (L, capa) => { const c = M.esCargaLaje(laje(L, capa), "forro"), p0 = M.esPaineisLaje(laje(L).pts, vigas(L), "auto", false).paineis[0]; return { ...p0, tipo: "trelicada", g: c.g, q: c.q, pre: c.pre, esp: 0.12 }; };
+  const r = M.esDimLaje(pn(3), {});
+  assert.ok(r.ok && !r.ensaio, JSON.stringify(r.motivos));
+  const fina = M.esDimLaje(pn(3, 0.03), {});
+  assert.ok(!fina.ok && fina.motivos.some((m) => /capa de 3 cm abaixo do mínimo de 4 cm/.test(m)), JSON.stringify(fina.motivos));
+  assert.ok(M.esDimLaje(pn(6.5), {}).ensaio, "vão de 6,5 m pede ensaio");
+});
 t("cálculo completo: viga que não passa sobe de altura e o orçamento recebe metros por bitola", () => {
   const caixa = [W(P(0, 0), P(5, 0)), W(P(5, 0), P(5, 4)), W(P(5, 4), P(0, 4)), W(P(0, 4), P(0, 0))].map((w) => ({ ...w, t: 0.19 }));
   const pavs = [{ paredes: caixa, areas: [{ tipo: "laje", pts: [P(0, 0), P(5, 0), P(5, 4), P(0, 4)], esp: 0.16, carga: { tipo: "protendida", uso: "residencial" } }], nivel: 0, usoPadrao: "residencial" },

@@ -2295,7 +2295,15 @@ function esDimensionar(pavs, lanc, descida, params) {
 // própria malha do painel (Marcus: ∇²M = −p, ∇²u = −M; ν = 0,2), flexão nas
 // duas direções por metro, As,mín 0,67 ρmín nas duas direções (Tabela 19.1),
 // s ≤ 2h e 20 cm, flecha com Branson. Balanço: pendente (critério 9).
-const ES_LAJE = { banzoTrelica: 2 * Math.PI * 0.0042 ** 2 / 4, fyCA60: 600, contraflecha: 350, alfaT: 1.2, nu: 0.2 };
+// NBR 14859-1:2016 (conferida): vigota treliçada com base de no mínimo 130 mm
+// e apoio do enchimento de 15 mm de cada lado — a alma da nervura que resiste
+// fica em 130 − 2×15 = 100 mm (o peso continua pela largura média, a favor da
+// segurança). Banzo inferior: 4,2 mm CA-60, o mínimo da Tabela 6 e da
+// NBR 14859-3:2024 (treliça TR 8634, a mais leve). Capa: NBR 6118, 13.2.4.2
+// (≥ 4 cm e ≥ 1/15 da distância entre nervuras). Vão acima de 6 m ou carga
+// acidental acima de 5 kN/m²: ensaio das vigotas (NBR 14859-1, 6.3).
+const ES_LAJE = { banzoTrelica: 2 * Math.PI * 0.0042 ** 2 / 4, fyCA60: 600, contraflecha: 350, alfaT: 1.2, nu: 0.2,
+  bwNervura: 0.10, bvVigota: 0.13, hbVigota: 0.03, capaMin: 0.04, ensaioVao: 6, ensaioQ: 5 };
 function esLinhaNeutraII(bf, hf, bw, As, d, ae) {
   // estádio II: momento estático da parte comprimida = ae·As·(d − x)
   const f = (x) => (x <= hf ? bf * x * x / 2 : bw * x * x / 2 + (bf - bw) * hf * (x - hf / 2)) - ae * As * (d - x);
@@ -2316,8 +2324,11 @@ function esDimLajePre(pn, params, heTeste) {
   const P = { ...ES_PADRAO, ...(params || {}) }, C = esConcreto(P.fck), kPa = 1000;
   const pre0 = pn.pre, he = heTeste || pre0.he, pre = { ...pre0, he, hTotal: he + pre0.capa };
   const ppNovo = ES_CARGAS.pesos.concretoArmado * (pre.capa + pre.bw * he / pre.intereixo) + ES_LAJES_PRE.enchimentos[pre.ench].gama * (pre.intereixo - pre.bw) * he / pre.intereixo;
-  const g = pn.g - pre0.pp + ppNovo, q = pn.q, i = pre.intereixo, bw = pre.bw, hf = pre.capa, h = pre.hTotal, l = pn.vao;
+  const g = pn.g - pre0.pp + ppNovo, q = pn.q, i = pre.intereixo, bw = Math.min(pre.bw, ES_LAJE.bwNervura), hf = pre.capa, h = pre.hTotal, l = pn.vao;
   const r = { tipo: pn.tipo, l, g, q, h, he, i, ok: true, motivos: [] };
+  const capaMin = Math.max(ES_LAJE.capaMin, (i - bw) / 15);
+  if (hf < capaMin - 1e-9) { r.ok = false; r.motivos.push(`capa de ${(Math.round(hf * 1000) / 10).toString().replace(".", ",")} cm abaixo do mínimo de ${(Math.ceil(capaMin * 1000) / 10).toString().replace(".", ",")} cm (NBR 6118, 13.2.4.2)`); }
+  r.ensaio = l > ES_LAJE.ensaioVao + 1e-9 || q > ES_LAJE.ensaioQ + 1e-9;
   const w = (g + q) * i; r.Mk = w * l * l / 8; r.Md = ES_DIM.gamaF * r.Mk; r.Vd = ES_DIM.gamaF * w * l / 2;
   if (pn.tipo === "protendida") { r.consultar = true; r.cargaAlem = g - pre0.pp + q; return r; }
   const c = Math.max(0.015, ES_NBR.cobrimento.laje[P.caa] / 1000 - 0.005), d = h - c - 0.005, fcd = C.fcd * kPa, fyd = C.fyd * kPa;
@@ -2338,8 +2349,11 @@ function esDimLajePre(pn, params, heTeste) {
   r.VRd1 = tauRd * kk * (1.2 + 40 * rho) * bw * d;
   if (r.Vd > r.VRd1) { r.ok = false; r.motivos.push("cortante na nervura acima de VRd1 (pede faixa maciça no apoio ou nervura mais larga)"); }
   // flecha
-  const ycg = ((i - bw) * hf * hf / 2 + bw * h * h / 2) / Ac;
-  const Ic = (i - bw) * hf ** 3 / 12 + (i - bw) * hf * (ycg - hf / 2) ** 2 + bw * h ** 3 / 12 + bw * h * (h / 2 - ycg) ** 2;
+  // seção bruta: capa + alma + a base da vigota (130 × 30 mm, NBR 14859-1 Tabela 3), medida do topo
+  const ret = [[i, hf, hf / 2], [bw, h - hf, hf + (h - hf) / 2]];
+  if (bw < ES_LAJE.bvVigota && h - hf > ES_LAJE.hbVigota) ret.push([ES_LAJE.bvVigota - bw, ES_LAJE.hbVigota, h - ES_LAJE.hbVigota / 2]);
+  const Ab = ret.reduce((t, [b, a]) => t + b * a, 0), ycg = ret.reduce((t, [b, a, y]) => t + b * a * y, 0) / Ab;
+  const Ic = ret.reduce((t, [b, a, y]) => t + b * a ** 3 / 12 + b * a * (y - ycg) ** 2, 0);
   const Mr = ES_LAJE.alfaT * C.fctm * kPa * Ic / (h - ycg), ws = (g + ES_DIM.psi2 * q) * i, Ma = ws * l * l / 8;
   const II = esLinhaNeutraII(i, hf, bw, Asef, d, ES_DIM.Es / C.Ecs);
   const Ie = Ma <= Mr ? Ic : Math.min(Ic, (Mr / Ma) ** 3 * Ic + (1 - (Mr / Ma) ** 3) * II.I);

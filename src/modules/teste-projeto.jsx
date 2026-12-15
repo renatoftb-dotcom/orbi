@@ -8464,7 +8464,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                         r.consultar ? `fabricante: ${tpFmt(r.cargaAlem, 2)} kN/m² além do peso próprio · Mk ${tpFmt(r.Mk, 2)} kN·m/vigota` : null,
                         r.tipo === "trelicada" && r.ok ? `${r.adicional ? `${r.adicional.n} Ø${esFmtBit(r.adicional.d)} adicional por nervura` : "só a treliça"} · flecha ${tpFmt(r.flecha.total * 100, 1)} cm${r.flecha.contraflecha ? ` com contraflecha de ${tpFmt(r.flecha.contraflecha * 100, 1)} cm` : ""}` : null,
                         r.tipo === "macica" && r.ok ? r.dir.map((dd, i) => dd.arm ? `${i ? "y" : "x"}: Ø${esFmtBit(dd.arm.d)} c/${Math.round(dd.arm.s * 100)}` : "").join(" · ") + ` · flecha ${tpFmt(r.flecha.total * 100, 1)} cm` : null,
-                        !r.ok ? "não atende (veja acima)" : null].filter(Boolean).join(" · ")}</span>
+                        !r.ok ? "não atende (veja acima)" : null,
+                        r.ensaio ? "vão acima de 6 m ou carga acima de 5 kN/m²: pedir o ensaio das vigotas (NBR 14859-1)" : null].filter(Boolean).join(" · ")}</span>
                     </button>
                   ))}
                   {estDescida.negativas.length > 0 && <div style={{ fontSize: 12, color: "#374151", padding: "6px 0", borderBottom: "1px solid #f0f2f5", lineHeight: 1.45 }}>
@@ -8480,7 +8481,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                   {linhaTab("Aço CA-60 (estribo Ø5)", tpFmt(estDescida.ca60, 0), "kg")}
                   {Object.entries(estDescida.aco).sort((a, b) => +a[0] - +b[0]).map(([d, kg]) => <div key={d}>{linhaTab(`Ø ${esFmtBit(+d)} mm`, tpFmt(kg, 0), "kg", true)}</div>)}
                   {estQtd.concreto > 0 && linhaTab("Taxa (vigas e pilares)", `${tpFmt((estDescida.ca50 + estDescida.ca60) / Math.max(0.001, estQtd.pilares.concreto + estQtd.vigas.concreto + estQtd.baldrames.concreto), 0)} kg/m³`, "")}
-                  <div style={{ fontSize: 11, color: "#9ca3af", marginTop: 6, lineHeight: 1.4 }}>Vigas contínuas apoiadas nos pilares (14.6.7.1), flexão, cisalhamento (modelo I) e flecha com fissuração e fluência. Pilares com momento mínimo e 2ª ordem pelo pilar-padrão (15.8.3.3.2). Lajes: treliçada como nervura em T (banzo da treliça 2 Ø4,2 + adicional), protendida pela tabela do fabricante, maciça como placa apoiada nas bordas. Aço com ganchos e ancoragens estimados; o detalhamento vem depois.</div>
+                  <div style={{ fontSize: 11, color: "#9ca3af", marginTop: 6, lineHeight: 1.4 }}>Vigas contínuas apoiadas nos pilares (14.6.7.1), flexão, cisalhamento (modelo I) e flecha com fissuração e fluência. Pilares com momento mínimo e 2ª ordem pelo pilar-padrão (15.8.3.3.2). Lajes: treliçada como nervura em T com alma de 10 cm sobre a base da vigota de 13 × 3 cm (NBR 14859-1) e capa de no mínimo 4 cm (banzo da treliça 2 Ø4,2 + adicional), protendida pela tabela do fabricante, maciça como placa apoiada nas bordas. Aço com ganchos e ancoragens estimados; o detalhamento vem depois.</div>
                 </>)}
                 {grupoQ("est-p", "Parâmetros", `C${P.fck} · CAA ${["", "I", "II", "III", "IV"][P.caa]}`)}
                 {!qFechado("est-p") && (
