@@ -1016,6 +1016,12 @@ const ES_CARGAS = {
     // prontos da Tabela 6 tirando a telha da Tabela 5 (cerâmica e fibrocimento
     // com madeira ≈ 0,22–0,24; alumínio com aço ≈ 0,27), arredondado para cima
     estruturaEstimada: { madeira: 0.25, aco: 0.27 },
+    // sobrecarga (carga variável) de cobertura comum, em projeção horizontal:
+    // NBR 6120:2019, item 6.4 — de 0,25 a 0,50 kN/m² conforme a inclinação
+    // (Figura 6). Adotado 0,25 com inclinação a partir de 10 % e 0,50 abaixo
+    // (a favor da segurança; os pontos da Figura 6 a conferir no texto oficial).
+    // Laje de cobertura de concreto: Tabela 10 (uso "cobertura", 1 kN/m²).
+    sobrecarga: { comum: 0.25, baixa: 0.50, pctLimite: 10, fonte: "NBR 6120:2019, item 6.4 (Figura 6 a conferir)" },
     // telhado pronto (telha + estrutura) por m² em planta
     prontos: [
       { grupo: "ceramica", estrutura: "madeira", pctMax: 40, g: 0.7 },
@@ -1108,7 +1114,8 @@ function esCargaTelhado(a, pctMedio) {
   const pct = pctMedio || 0, cos = 1 / Math.sqrt(1 + (pct / 100) ** 2);
   if (tel) {
     const pronto = T.prontos.find((p) => p.grupo === tel.grupo && p.estrutura === estrutura && (p.pctMax == null || pct <= p.pctMax + 1e-9));
-    if (pronto) return { g: pronto.g, modo: "pronto", estrutura, telhaG: tel.g, falta: null };
+    if (pronto) { const S = T.sobrecarga, qInf = a.sobrecarga != null && a.sobrecarga !== "" && +a.sobrecarga >= 0 ? +a.sobrecarga : null;
+      return { g: pronto.g, q: qInf != null ? qInf : (pct >= S.pctLimite ? S.comum : S.baixa), qInformada: qInf != null, modo: "pronto", estrutura, telhaG: tel.g, falta: null }; }
   }
   const telhaInf = tel ? tel.g : (a.pesoTelha != null && a.pesoTelha !== "" ? +a.pesoTelha : null);
   const estrInf = a.pesoEstrutura != null && a.pesoEstrutura !== "" ? +a.pesoEstrutura : null;
@@ -1117,7 +1124,9 @@ function esCargaTelhado(a, pctMedio) {
   const telhaUsada = telhaInf != null ? telhaInf : (T.estimadas[a.telha] != null ? T.estimadas[a.telha] : T.estimadas.outra);
   const estr = estrInf != null ? estrInf : (T.estruturaEstimada[estrutura] != null ? T.estruturaEstimada[estrutura] : T.estruturaEstimada.madeira);
   const telhaPlanta = telhaUsada / cos;
-  return { g: telhaPlanta + estr, modo: "somado", estrutura, telhaG: telhaInf, telhaPlanta, estr, falta, estimado: falta ? { telha: telhaInf == null, estrutura: estrInf == null } : null };
+  const S = T.sobrecarga, qInf = a.sobrecarga != null && a.sobrecarga !== "" && +a.sobrecarga >= 0 ? +a.sobrecarga : null;
+  const q = qInf != null ? qInf : (pct >= S.pctLimite ? S.comum : S.baixa);
+  return { q, qInformada: qInf != null, g: telhaPlanta + estr, modo: "somado", estrutura, telhaG: telhaInf, telhaPlanta, estr, falta, estimado: falta ? { telha: telhaInf == null, estrutura: estrInf == null } : null };
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -1137,8 +1146,8 @@ function esCargaTelhado(a, pctMedio) {
 //   em que se apoia (carga concentrada);
 // - pilar: reações das vigas + peso próprio + o pilar de cima; pilar sem pilar
 //   embaixo (transição) entra como carga concentrada na viga de baixo.
-// Telhado: só a carga permanente; a variável de cobertura (NBR 6120 item 6.4)
-// ainda não entra (a conferir no texto oficial).
+// Telhado: permanente (telha + estrutura) e variável de cobertura (NBR 6120,
+// 6.4: 0,25 a 0,50 kN/m² em projeção, conforme a inclinação).
 function esPontoNoSeg(q, a, b) {
   const L = esDist(a, b); if (!L) return { d: esDist(q, a), t: 0 };
   const ux = (b.x - a.x) / L, uy = (b.y - a.y) / L, t = Math.max(0, Math.min(L, (q.x - a.x) * ux + (q.y - a.y) * uy));
@@ -1434,7 +1443,7 @@ function esDescidaCargas(pavs, lanc, params) {
         const ls = (a.lados || []).filter((l) => l && l.inclina !== false && l.pct != null), pct = ls.length ? ls.reduce((t, l) => t + (+l.pct || 0), 0) / ls.length : 30;
         const c = esCargaTelhado(a, pct), inf = esAreasDeInfluencia(a.pts, vigas);
         if (c.falta) res[k].avisos.push(`Telhado sem ${[c.estimado.telha ? "peso da telha" : null, c.estimado.estrutura ? "peso da estrutura" : null].filter(Boolean).join(" e ")} informado: entrou estimado (${esFmt(c.g)} kN/m² em planta). Confirme com o fabricante.`);
-        inf.forEach((A, i) => { if (A) add(vigas[i].id, c.g * A, 0); });
+        inf.forEach((A, i) => { if (A) add(vigas[i].id, c.g * A, c.q * A); });
       }
     });
     // escada (critério 11): metade da carga na viga onde ela chega (em cima),

@@ -71,6 +71,15 @@ t("parede baixa ao lado da alta: a carga dela é pela altura dela, não pela do 
   const gs = tr.map((x) => x.g).sort((a, b) => a - b);
   assert.ok(gs[0] < gs[gs.length - 1] * 0.6, "baldrame da parede de 1,6 m carrega bem menos: " + gs.map((x) => x.toFixed(2)).join(", "));
 });
+t("sobrecarga do telhado (NBR 6120, 6.4): 0,25 kN/m² a partir de 10 %, 0,50 abaixo, ou a informada; desce até a fundação", () => {
+  assert.strictEqual(M.esCargaTelhado({ telha: "Telha Barro Portuguesa" }, 30).q, 0.25);
+  assert.strictEqual(M.esCargaTelhado({ telha: "Telha Metálica Simples", estrutura: "aco" }, 5).q, 0.5);
+  assert.strictEqual(M.esCargaTelhado({ telha: "Telha Barro Portuguesa", sobrecarga: 0.6 }, 30).q, 0.6);
+  const tel = { tipo: "telhado", pts: [P(-0.5, -0.5), P(8.5, -0.5), P(8.5, 6.5), P(-0.5, 6.5)], telha: "Telha Barro Portuguesa", lados: [] };
+  const Nq = (ars) => M.esCalcularEstrutura([{ paredes: casa, areas: ars, nivel: 0, usoPadrao: "forro" }], {}).desc.fundacao.reduce((s, f) => s + f.Nq, 0);
+  const so = Nq([]), com = Nq([tel]);
+  assert.ok(com - so > 0.25 * 9 * 7 * 0.9, `variável do telhado na fundação: ${(com - so).toFixed(1)} kN`);
+});
 t("NBR 6118 Tabela 7.2: cobrimentos nominais", () => {
   assert.deepStrictEqual(M.ES_NBR.cobrimento.laje, { 1: 20, 2: 25, 3: 35, 4: 45 });
   assert.deepStrictEqual(M.ES_NBR.cobrimento.vigaPilar, { 1: 25, 2: 30, 3: 40, 4: 50 });

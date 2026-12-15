@@ -110676,6 +110676,12 @@ const ES_CARGAS = {
     // prontos da Tabela 6 tirando a telha da Tabela 5 (cerâmica e fibrocimento
     // com madeira ≈ 0,22–0,24; alumínio com aço ≈ 0,27), arredondado para cima
     estruturaEstimada: { madeira: 0.25, aco: 0.27 },
+    // sobrecarga (carga variável) de cobertura comum, em projeção horizontal:
+    // NBR 6120:2019, item 6.4 — de 0,25 a 0,50 kN/m² conforme a inclinação
+    // (Figura 6). Adotado 0,25 com inclinação a partir de 10 % e 0,50 abaixo
+    // (a favor da segurança; os pontos da Figura 6 a conferir no texto oficial).
+    // Laje de cobertura de concreto: Tabela 10 (uso "cobertura", 1 kN/m²).
+    sobrecarga: { comum: 0.25, baixa: 0.50, pctLimite: 10, fonte: "NBR 6120:2019, item 6.4 (Figura 6 a conferir)" },
     // telhado pronto (telha + estrutura) por m² em planta
     prontos: [
       { grupo: "ceramica", estrutura: "madeira", pctMax: 40, g: 0.7 },
@@ -110768,7 +110774,8 @@ function esCargaTelhado(a, pctMedio) {
   const pct = pctMedio || 0, cos = 1 / Math.sqrt(1 + (pct / 100) ** 2);
   if (tel) {
     const pronto = T.prontos.find((p) => p.grupo === tel.grupo && p.estrutura === estrutura && (p.pctMax == null || pct <= p.pctMax + 1e-9));
-    if (pronto) return { g: pronto.g, modo: "pronto", estrutura, telhaG: tel.g, falta: null };
+    if (pronto) { const S = T.sobrecarga, qInf = a.sobrecarga != null && a.sobrecarga !== "" && +a.sobrecarga >= 0 ? +a.sobrecarga : null;
+      return { g: pronto.g, q: qInf != null ? qInf : (pct >= S.pctLimite ? S.comum : S.baixa), qInformada: qInf != null, modo: "pronto", estrutura, telhaG: tel.g, falta: null }; }
   }
   const telhaInf = tel ? tel.g : (a.pesoTelha != null && a.pesoTelha !== "" ? +a.pesoTelha : null);
   const estrInf = a.pesoEstrutura != null && a.pesoEstrutura !== "" ? +a.pesoEstrutura : null;
@@ -110777,7 +110784,9 @@ function esCargaTelhado(a, pctMedio) {
   const telhaUsada = telhaInf != null ? telhaInf : (T.estimadas[a.telha] != null ? T.estimadas[a.telha] : T.estimadas.outra);
   const estr = estrInf != null ? estrInf : (T.estruturaEstimada[estrutura] != null ? T.estruturaEstimada[estrutura] : T.estruturaEstimada.madeira);
   const telhaPlanta = telhaUsada / cos;
-  return { g: telhaPlanta + estr, modo: "somado", estrutura, telhaG: telhaInf, telhaPlanta, estr, falta, estimado: falta ? { telha: telhaInf == null, estrutura: estrInf == null } : null };
+  const S = T.sobrecarga, qInf = a.sobrecarga != null && a.sobrecarga !== "" && +a.sobrecarga >= 0 ? +a.sobrecarga : null;
+  const q = qInf != null ? qInf : (pct >= S.pctLimite ? S.comum : S.baixa);
+  return { q, qInformada: qInf != null, g: telhaPlanta + estr, modo: "somado", estrutura, telhaG: telhaInf, telhaPlanta, estr, falta, estimado: falta ? { telha: telhaInf == null, estrutura: estrInf == null } : null };
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -110797,8 +110806,8 @@ function esCargaTelhado(a, pctMedio) {
 //   em que se apoia (carga concentrada);
 // - pilar: reações das vigas + peso próprio + o pilar de cima; pilar sem pilar
 //   embaixo (transição) entra como carga concentrada na viga de baixo.
-// Telhado: só a carga permanente; a variável de cobertura (NBR 6120 item 6.4)
-// ainda não entra (a conferir no texto oficial).
+// Telhado: permanente (telha + estrutura) e variável de cobertura (NBR 6120,
+// 6.4: 0,25 a 0,50 kN/m² em projeção, conforme a inclinação).
 function esPontoNoSeg(q, a, b) {
   const L = esDist(a, b); if (!L) return { d: esDist(q, a), t: 0 };
   const ux = (b.x - a.x) / L, uy = (b.y - a.y) / L, t = Math.max(0, Math.min(L, (q.x - a.x) * ux + (q.y - a.y) * uy));
@@ -111094,7 +111103,7 @@ function esDescidaCargas(pavs, lanc, params) {
         const ls = (a.lados || []).filter((l) => l && l.inclina !== false && l.pct != null), pct = ls.length ? ls.reduce((t, l) => t + (+l.pct || 0), 0) / ls.length : 30;
         const c = esCargaTelhado(a, pct), inf = esAreasDeInfluencia(a.pts, vigas);
         if (c.falta) res[k].avisos.push(`Telhado sem ${[c.estimado.telha ? "peso da telha" : null, c.estimado.estrutura ? "peso da estrutura" : null].filter(Boolean).join(" e ")} informado: entrou estimado (${esFmt(c.g)} kN/m² em planta). Confirme com o fabricante.`);
-        inf.forEach((A, i) => { if (A) add(vigas[i].id, c.g * A, 0); });
+        inf.forEach((A, i) => { if (A) add(vigas[i].id, c.g * A, c.q * A); });
       }
     });
     // escada (critério 11): metade da carga na viga onde ela chega (em cima),
@@ -116245,7 +116254,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     const hV = ({ ...ES_PADRAO, ...(estrutura.params || {}) }).viga.h;
     return pavsOrd.map((p, k) => {
       const d = dadosEst(p.id), acima = pavsOrd[k + 1], usoP = acima && (dadosEst(acima.id).paredes || []).length ? "residencial" : "forro";
-      let par = 0, lg = 0, lq = 0, tel = 0; const falta = [];
+      let par = 0, lg = 0, lq = 0, tel = 0, telQ = 0; const falta = [];
       for (const w of d.paredes || []) { const c = esCargaParede(w, hV); par += c.linha * c.L; }
       for (const a of d.areas || []) {
         if (!a.pts || a.pts.length < 3) continue;
@@ -116253,10 +116262,10 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         if (a.tipo === "telhado") {
           const ls = (a.lados || []).filter((l) => l && l.inclina !== false && l.pct != null), pct = ls.length ? ls.reduce((t, l) => t + (+l.pct || 0), 0) / ls.length : tpTelha(a.telha).pct;
           const c = esCargaTelhado(a, pct); let Ap = 0; try { Ap = tpTelhadoGeo(a).areaProjecao || 0; } catch (err) { Ap = tpAreaPoli(a.pts); }
-          tel += c.g * Ap; if (c.falta) { if (c.estimado.telha) falta.push("peso da telha"); if (c.estimado.estrutura) falta.push("peso da estrutura do telhado"); }
+          tel += c.g * Ap; telQ += (c.q || 0) * Ap; if (c.falta) { if (c.estimado.telha) falta.push("peso da telha"); if (c.estimado.estrutura) falta.push("peso da estrutura do telhado"); }
         }
       }
-      return { id: p.id, nome: p.nome, paredes: par, lajeG: lg, lajeQ: lq, telhado: tel, total: par + lg + lq + tel, falta };
+      return { id: p.id, nome: p.nome, paredes: par, lajeG: lg, lajeQ: lq, telhado: tel, telhadoQ: telQ, total: par + lg + lq + tel + telQ, falta };
     });
   }, [estrutura, paredes, areas, dadosPav, pavimentos, pavAtivo, ehReforma, ocultos]); // eslint-disable-line react-hooks/exhaustive-deps
   const estQtd = useMemo(() => {
@@ -120735,10 +120744,11 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                   </div>
                   {ct.modo === "somado" && ct.telhaG == null && <div style={{ gridColumn: "1 / -1" }}><TpCampo id="tp-t-ptelha" rotulo="Peso da telha (kN/m², do fabricante)" vazio="Informe o peso" min={-0.0001} valor={a.pesoTelha != null ? +a.pesoTelha : null} onConfirmar={(v) => editarAreas([ai], (x) => ({ ...x, pesoTelha: v }))} /></div>}
                   {ct.modo === "somado" && <div style={{ gridColumn: "1 / -1" }}><TpCampo id="tp-t-pestr" rotulo="Peso da estrutura (kN/m² em planta)" vazio="Informe o peso" min={-0.0001} valor={a.pesoEstrutura != null && a.pesoEstrutura !== "" ? +a.pesoEstrutura : null} onConfirmar={(v) => editarAreas([ai], (x) => ({ ...x, pesoEstrutura: v }))} /></div>}
+                  <div style={{ gridColumn: "1 / -1" }}><TpCampo id="tp-t-sobre" rotulo="Sobrecarga (kN/m² em planta, NBR 6120)" vazio={`${tpFmt(ct.q)} (pela inclinação)`} min={-0.0001} valor={ct.qInformada ? ct.q : null} onConfirmar={(v) => editarAreas([ai], (x) => ({ ...x, sobrecarga: v != null && v >= 0 ? v : null }))} /></div>
                   <div style={{ gridColumn: "1 / -1", fontSize: 12, color: "#374151", lineHeight: 1.45 }}>
                     {ct.falta
                       ? <span style={{ color: "#b45309" }}>Peso estimado: <b style={{ fontWeight: 600 }}>{tpFmt(ct.g)} kN/m²</b> em planta (telha {tpFmt(ct.telhaPlanta)}{ct.estimado.telha ? " estimada" : ""} + estrutura {tpFmt(ct.estr)}{ct.estimado.estrutura ? " estimada" : ""}) · total {tpFmt(ct.g * (g.areaProjecao || 0), 1)} kN. Informe o peso {ct.estimado.telha ? "da telha (não está na tabela da norma)" : "da estrutura (a tabela da norma não traz esta combinação)"} do fabricante para trocar a estimativa.</span>
-                      : <>Peso: <b style={{ fontWeight: 600 }}>{tpFmt(ct.g)} kN/m²</b> em planta {ct.modo === "pronto" ? <span style={{ color: "#6b7280" }}>(telhado pronto da tabela, com a estrutura)</span> : <span style={{ color: "#6b7280" }}>(telha {tpFmt(ct.telhaPlanta)} + estrutura {tpFmt(ct.estr)})</span>}{" "}· total {tpFmt(ct.g * (g.areaProjecao || 0), 1)} kN</>}
+                      : <>Peso: <b style={{ fontWeight: 600 }}>{tpFmt(ct.g)} kN/m²</b> em planta {ct.modo === "pronto" ? <span style={{ color: "#6b7280" }}>(telhado pronto da tabela, com a estrutura)</span> : <span style={{ color: "#6b7280" }}>(telha {tpFmt(ct.telhaPlanta)} + estrutura {tpFmt(ct.estr)})</span>}{" "}· total {tpFmt(ct.g * (g.areaProjecao || 0), 1)} kN · sobrecarga {tpFmt(ct.q)} kN/m² ({tpFmt(ct.q * (g.areaProjecao || 0), 1)} kN){ct.qInformada ? "" : <span style={{ color: "#6b7280" }}> pela inclinação</span>}</>}
                   </div>
                   {notaNorma(ES_CARGAS.telhas.fonte)}
                 </>);
@@ -121413,7 +121423,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                       {linhaTab("Paredes (sobre vigas)", tpFmt(c.paredes, 1), "kN")}
                       {linhaTab("Lajes — permanente", tpFmt(c.lajeG, 1), "kN")}
                       {linhaTab("Lajes — uso", tpFmt(c.lajeQ, 1), "kN", true)}
-                      {c.telhado > 0 && linhaTab("Telhado", tpFmt(c.telhado, 1), "kN")}
+                      {c.telhado > 0 && linhaTab("Telhado — permanente", tpFmt(c.telhado, 1), "kN")}
+                      {c.telhadoQ > 0 && linhaTab("Telhado — sobrecarga", tpFmt(c.telhadoQ, 1), "kN", true)}
                       {linhaTab("Total", tpFmt(c.total, 1), "kN")}
                       {c.falta.length > 0 && <div style={{ fontSize: 11.5, color: "#b45309", padding: "4px 0" }}>Entrou estimado (informe o do fabricante): {[...new Set(c.falta)].join(", ")}.</div>}
                     </div>
