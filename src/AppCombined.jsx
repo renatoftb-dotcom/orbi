@@ -26939,17 +26939,19 @@ function PlanoDeContasConfig({ data, save, podeEditar }) {
 const PERDA = 1.1; // 10% de perda, aplicado em toda linha onde o VBA a tem
 const BARRA_FERRO_MTS = 12; // metros → barras: ceil(mts / 12 * 1.1)
 
+// kg por barra de 12 m = massa nominal da NBR 7480:2024 (Tabelas B.1 e B.2) × 12
+// (conferida no texto oficial; 5, 6,3, 8 e 10 mm vinham 1 a 4% acima)
 const PESOS_FERRO = {
-  CA60_4MM: 1.31,
-  CA50_5MM: 1.92,
-  CA50_6MM: 3.00,
-  CA50_8MM: 4.80,
-  CA50_10MM: 7.56,
-  CA50_12MM: 11.56,
-  CA50_16MM: 18.94,
-  CA50_20MM: 29.59, // 2,466 kg/m × 12 m (NBR 7480)
-  CA50_25MM: 46.24, // 3,853 kg/m × 12 m (NBR 7480)
-  CA60_5MM: 1.92,
+  CA60_4MM: 1.31,   // 4,2 mm: 0,109 kg/m
+  CA50_5MM: 1.85,   // 5,0 mm: 0,154 kg/m (na norma, 5,0 mm só existe como fio CA-60)
+  CA50_6MM: 2.94,   // 6,3 mm: 0,245 kg/m
+  CA50_8MM: 4.74,   // 8,0 mm: 0,395 kg/m
+  CA50_10MM: 7.40,  // 10,0 mm: 0,617 kg/m
+  CA50_12MM: 11.56, // 12,5 mm: 0,963 kg/m
+  CA50_16MM: 18.94, // 16,0 mm: 1,578 kg/m
+  CA50_20MM: 29.59, // 20,0 mm: 2,466 kg/m
+  CA50_25MM: 46.24, // 25,0 mm: 3,853 kg/m
+  CA60_5MM: 1.85,   // 5,0 mm: 0,154 kg/m
 };
 
 // Ordem das etapas (campo `ordem` de cada linha emitida), de Z_DECLARAR_VARIAVEIS.bas
@@ -28191,7 +28193,7 @@ function escadasConcreto(cp, out) {
   ] });
   const barrasBruto = aco * PERDA / PESOS_FERRO.CA50_8MM, barras = teto(barrasBruto);
   emitir(out, { ordem: o, tipo: "Bruto", etapa, subEtapa: sub, item: LABEL_BARRA.CA50_8MM, unidade: "Unidade", qtd: barras, memoria: [
-    MEM.nota("Armadura da escada pela taxa de 80 kg de aço por m³ de concreto, em barras de CA50 8,0 mm (4,80 kg por barra de 12 m). Com projeto estrutural, ajuste no item."),
+    MEM.nota("Armadura da escada pela taxa de 80 kg de aço por m³ de concreto, em barras de CA50 8,0 mm (" + numMem(PESOS_FERRO.CA50_8MM) + " kg por barra de 12 m, NBR 7480). Com projeto estrutural, ajuste no item."),
     MEM.dado("Aço estimado", aco, "kg", "Projetar: volume × 80 kg/m³"),
     MEM.conta("Barras, com 10% de perda", "kg × 1,10 ÷ 4,80", [["kg", aco]], barrasBruto, "barras"),
     MEM.teto(barrasBruto, barras, "barras"),

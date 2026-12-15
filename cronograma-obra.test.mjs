@@ -147,7 +147,7 @@ teste("alvenaria do térreo = m² de parede; pav. 1 idem; muro = comprimento × 
   perto(q("MURO_DIVISA", "ALVENARIA"), 156, 0.01);
 });
 teste("aço em kg: baldrames 600 m de 8 mm + 400 m de CA60 5 mm + estacas 300 m de 8 mm", () => {
-  perto(q("FUNDACAO", "ARMACAO"), 600 * 4.8 / 12 + 400 * 1.92 / 12 + 300 * 4.8 / 12, 0.05);
+  perto(q("FUNDACAO", "ARMACAO"), (600 + 300) * 4.74 / 12 + 400 * 1.85 / 12, 0.05); // barra de 12 m pela massa nominal da NBR 7480
 });
 teste("pontos: 3 banheiros + cozinha 0,5 + lavanderia 0,5 = 4 conjuntos de água fria; portas contam os cômodos com kit", () => {
   perto(q("INSTALACOES", "HIDRO_BANHEIRO"), 4, 1e-9);

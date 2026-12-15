@@ -181,7 +181,12 @@ teste("ceil(804/12 × 1.1) = 74 barras de CA50 8mm, peso 355.2kg", () => {
   paredesTerreo(cp, out);
   const item = acharItem(out, "Aço - Barras de CA50 8.0mm 12mts");
   assert.strictEqual(item.qtd, 74);
-  assert.strictEqual(item.qtd * PESOS_FERRO.CA50_8MM, 355.2);
+  assert.ok(Math.abs(item.qtd * PESOS_FERRO.CA50_8MM - 74 * 0.395 * 12) < 0.01);
+});
+
+teste("peso das barras de 12 m pela massa nominal da NBR 7480:2024", () => {
+  const nbr = { CA60_4MM: 0.109, CA50_5MM: 0.154, CA50_6MM: 0.245, CA50_8MM: 0.395, CA50_10MM: 0.617, CA50_12MM: 0.963, CA50_16MM: 1.578, CA50_20MM: 2.466, CA50_25MM: 3.853, CA60_5MM: 0.154 };
+  for (const [k, kgm] of Object.entries(nbr)) assert.ok(Math.abs(PESOS_FERRO[k] - kgm * 12) < 0.006, k + " " + PESOS_FERRO[k]);
 });
 
 teste("CA50 20 e 25 mm (cálculo estrutural): barras, peso e arame das colunas do térreo", () => {
