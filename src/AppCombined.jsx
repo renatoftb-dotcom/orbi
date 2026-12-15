@@ -110641,11 +110641,11 @@ const ES_CARGAS = {
   // Alvenarias: peso por m² de parede (kN/m²), por espessura nominal do bloco
   // (cm), sem revestimento / com 1 cm / com 2 cm de revestimento em cada face
   alvenarias: {
-    fonte: "NBR 6120:2019, tabela de alvenarias (via calculistadeaco.com.br)", conferido: false,
+    fonte: "NBR 6120:2019, Tabela 2 (conferida no texto oficial)", conferido: true,
     sistemas: [
       { id: "ceramico_vedacao", rotulo: "Bloco cerâmico vazado — vedação (furo horizontal)", esp: { 9: [0.7, 1.1, 1.6], 11.5: [0.9, 1.3, 1.7], 14: [1.1, 1.5, 1.9], 19: [1.4, 1.8, 2.3] } },
-      { id: "concreto_vedacao", rotulo: "Bloco de concreto vazado — vedação (classe C)", esp: { 6.5: [1.0, 1.4, 1.8], 9: [1.1, 1.5, 1.9], 11.5: [1.3, 1.7, 2.1], 14: [1.4, 1.8, 2.2], 19: [1.8, 1.9, 2.6] } },
-      { id: "ceramico_estrutural", rotulo: "Bloco cerâmico estrutural (furo vertical, paredes vazadas)", esp: { 9: [1.1, 1.5, 1.9], 11.5: [1.4, 1.8, 2.2], 14: [1.7, 2.1, 2.5], 19: [3.4, 3.8, 4.2] } },
+      { id: "concreto_vedacao", rotulo: "Bloco de concreto vazado — vedação (classe C)", esp: { 6.5: [1.0, 1.4, 1.8], 9: [1.1, 1.5, 1.9], 11.5: [1.3, 1.7, 2.1], 14: [1.4, 1.8, 2.2], 19: [1.8, 2.2, 2.6] } },
+      { id: "ceramico_estrutural", rotulo: "Bloco cerâmico estrutural (furo vertical, paredes vazadas)", esp: { 9: [1.1, 1.5, 1.9], 11.5: [1.4, 1.8, 2.2], 14: [1.7, 2.1, 2.5], 19: [2.3, 2.7, 3.1] } },
       { id: "ceramico_estrutural_macico", rotulo: "Bloco cerâmico estrutural (furo vertical, paredes maciças)", esp: { 14: [2.0, 2.3, 2.7] } },
       { id: "concreto_estrutural", rotulo: "Bloco de concreto estrutural (classes A e B)", esp: { 14: [2.0, 2.3, 2.7], 19: [2.7, 3.0, 3.4] } },
       { id: "tijolo_macico", rotulo: "Tijolo cerâmico maciço", esp: { 9: [1.6, 2.0, 2.4], 11.5: [2.1, 2.5, 2.9], 14: [2.5, 2.9, 3.3], 19: [3.4, 3.8, 4.2] } },
@@ -110653,10 +110653,11 @@ const ES_CARGAS = {
     ],
   },
   // Pesos específicos (kN/m³) e revestimento de piso
-  pesos: { fonte: "NBR 6120 (projeto de revisão 2017, Tabelas 5.1 e 5.4)", conferido: false, concretoArmado: 25, argamassa: 19, revestimentoPiso: 20 },
+  // madeira de telhado (eucalipto, umidade 12 %): 10 kN/m³ (Tabela 1)
+  pesos: { fonte: "NBR 6120:2019, Tabelas 1 e 4 (conferidas no texto oficial)", conferido: true, concretoArmado: 25, argamassa: 19, revestimentoPiso: 20, eucalipto: 10 },
   // Forros (kN/m², com a estrutura de suporte)
   forros: {
-    fonte: "NBR 6120 (projeto de revisão 2017, Tabela 5.8); reboco = 1,5 cm de argamassa a 19 kN/m³", conferido: false,
+    fonte: "NBR 6120:2019, Tabela 8 (conferida); reboco = 1,5 cm de argamassa a 19 kN/m³ (Tabela 1)", conferido: true,
     tipos: [
       { id: "nenhum", rotulo: "Sem forro / sem reboco", g: 0 },
       { id: "reboco", rotulo: "Reboco na laje (1,5 cm)", g: 0.285 },
@@ -110668,19 +110669,20 @@ const ES_CARGAS = {
   },
   // Cargas variáveis de uso (kN/m²) — edifícios residenciais
   usos: {
-    fonte: "NBR 6120 (projeto de revisão 2017, Tabela 6.1)", conferido: false,
+    fonte: "NBR 6120:2019, Tabela 10 (conferida no texto oficial)", conferido: true,
     tipos: [
       { id: "residencial", rotulo: "Piso residencial (dormitório, sala, cozinha, banheiro)", q: 1.5, piso: true },
       { id: "servico", rotulo: "Área de serviço, lavanderia, despensa", q: 2.0, piso: true },
       { id: "varanda", rotulo: "Varanda, sacada, terraço", q: 2.5, piso: true },
       { id: "cobertura", rotulo: "Cobertura com acesso só para manutenção", q: 1.0, piso: false },
-      { id: "forro", rotulo: "Forro sem acesso e sem estoque", q: 0, piso: false },
+      { id: "forro", rotulo: "Forro acessível só para manutenção, sem estoque", q: 0.1, piso: false },
+      { id: "sotao", rotulo: "Sótão", q: 2.0, piso: false },
     ],
   },
   // Telhas (kN/m² de telhado inclinado) e telhados prontos (kN/m² em planta,
   // com a estrutura). Chaves = ids das telhas do Projetar (TP_TELHAS).
   telhas: {
-    fonte: "NBR 6120 (projeto de revisão 2017, Tabelas 5.5 e 5.6)", conferido: false,
+    fonte: "NBR 6120:2019, Tabelas 5 e 6 (conferidas no texto oficial)", conferido: true,
     porTelha: {
       "Telha Barro Portuguesa": { g: 0.45, grupo: "ceramica" }, "Telha Barro Americana": { g: 0.45, grupo: "ceramica" },
       "Telha Fibrocimento 6mm": { g: 0.18, grupo: "fibro6" }, "Telha Fibrocimento 8mm": { g: 0.24, grupo: "fibro8" },
@@ -110698,11 +110700,10 @@ const ES_CARGAS = {
     // com madeira ≈ 0,22–0,24; alumínio com aço ≈ 0,27), arredondado para cima
     estruturaEstimada: { madeira: 0.25, aco: 0.27 },
     // sobrecarga (carga variável) de cobertura comum, em projeção horizontal:
-    // NBR 6120:2019, item 6.4 — de 0,25 a 0,50 kN/m² conforme a inclinação
-    // (Figura 6). Adotado 0,25 com inclinação a partir de 10 % e 0,50 abaixo
-    // (a favor da segurança; os pontos da Figura 6 a conferir no texto oficial).
-    // Laje de cobertura de concreto: Tabela 10 (uso "cobertura", 1 kN/m²).
-    sobrecarga: { comum: 0.25, baixa: 0.50, pctLimite: 10, fonte: "NBR 6120:2019, item 6.4 (Figura 6 a conferir)" },
+    // NBR 6120:2019, 6.4 — q = 0,50·α: α = 1,0 até 2 % de inclinação, 2,0 − 0,5·i
+    // entre 2 % e 3 % e 0,5 a partir de 3 % (0,25 kN/m²). Laje de cobertura de
+    // concreto: Tabela 10 (uso "cobertura", 1 kN/m²).
+    sobrecarga: { comum: 0.25, baixa: 0.50, fonte: "NBR 6120:2019, 6.4 (conferida no texto oficial)" },
     // telhado pronto (telha + estrutura) por m² em planta
     prontos: [
       { grupo: "ceramica", estrutura: "madeira", pctMax: 40, g: 0.7 },
@@ -110711,6 +110712,8 @@ const ES_CARGAS = {
   },
 };
 
+// NBR 6120:2019, 6.4: q = 0,50·α (kN/m²), α = 1 (i ≤ 2 %), 2 − 0,5·i (2 % < i < 3 %), 0,5 (i ≥ 3 %)
+function esSobrecargaCobertura(pct) { const i = +pct || 0, a = i <= 2 ? 1 : i < 3 ? 2 - 0.5 * i : 0.5; return 0.5 * a; }
 const esAlvSistema = (id) => ES_CARGAS.alvenarias.sistemas.find((s) => s.id === id) || ES_CARGAS.alvenarias.sistemas[0];
 // alvenaria de uma parede: a escolhida, ou a deduzida da espessura (bloco de
 // vedação cerâmico mais largo que deixa ao menos 1 cm de revestimento por face)
@@ -110745,7 +110748,7 @@ const esForro = (id) => ES_CARGAS.forros.tipos.find((f) => f.id === id) || ES_CA
 const ES_LAJES_PRE = {
   enchimentos: {
     fonte: "pesos aparentes do enchimento: manual de lajes treliçadas (Belgo) — confirmar com o fornecedor", conferido: false,
-    eps: { rotulo: "EPS (isopor)", gama: 0.2 },        // 12 a 25 kgf/m³
+    eps: { rotulo: "EPS (isopor)", gama: 0.3 },        // NBR 6120:2019, Tabela 7 (EPS de alta densidade)
     ceramica: { rotulo: "Lajota cerâmica", gama: 6.0 }, // 600 kgf/m³
   },
   padrao: {
@@ -110796,7 +110799,7 @@ function esCargaTelhado(a, pctMedio) {
   if (tel) {
     const pronto = T.prontos.find((p) => p.grupo === tel.grupo && p.estrutura === estrutura && (p.pctMax == null || pct <= p.pctMax + 1e-9));
     if (pronto) { const S = T.sobrecarga, qInf = a.sobrecarga != null && a.sobrecarga !== "" && +a.sobrecarga >= 0 ? +a.sobrecarga : null;
-      return { g: pronto.g, q: qInf != null ? qInf : (pct >= S.pctLimite ? S.comum : S.baixa), qInformada: qInf != null, modo: "pronto", estrutura, telhaG: tel.g, falta: null }; }
+      return { g: pronto.g, q: qInf != null ? qInf : esSobrecargaCobertura(pct), qInformada: qInf != null, modo: "pronto", estrutura, telhaG: tel.g, falta: null }; }
   }
   const telhaInf = tel ? tel.g : (a.pesoTelha != null && a.pesoTelha !== "" ? +a.pesoTelha : null);
   const estrInf = a.pesoEstrutura != null && a.pesoEstrutura !== "" ? +a.pesoEstrutura : null;
@@ -110806,7 +110809,7 @@ function esCargaTelhado(a, pctMedio) {
   const estr = estrInf != null ? estrInf : (T.estruturaEstimada[estrutura] != null ? T.estruturaEstimada[estrutura] : T.estruturaEstimada.madeira);
   const telhaPlanta = telhaUsada / cos;
   const S = T.sobrecarga, qInf = a.sobrecarga != null && a.sobrecarga !== "" && +a.sobrecarga >= 0 ? +a.sobrecarga : null;
-  const q = qInf != null ? qInf : (pct >= S.pctLimite ? S.comum : S.baixa);
+  const q = qInf != null ? qInf : esSobrecargaCobertura(pct);
   return { q, qInformada: qInf != null, g: telhaPlanta + estr, modo: "somado", estrutura, telhaG: telhaInf, telhaPlanta, estr, falta, estimado: falta ? { telha: telhaInf == null, estrutura: estrInf == null } : null };
 }
 
@@ -112345,7 +112348,8 @@ const ES_MADEIRA = {
   // bitolas de eucalipto do cadastro de insumos (b = largura, h = altura, m)
   pecas: {
     // ripa: peça secundária com no mínimo 18 cm² e 2,5 cm de espessura (NBR 7190-1, 9.2.1) — a ripa 2,5x5 (12,5 cm²) não atende
-    ripa: [{ b: 0.10, h: 0.025, nome: "Sarrafos 2,5x10" }],
+    // e leva 1 kN na pior posição (NBR 6120:2019, 6.4) — se o sarrafo não passa, ripão 5x5 (mesma área, o dobro de resistência)
+    ripa: [{ b: 0.10, h: 0.025, nome: "Sarrafos 2,5x10" }, { b: 0.05, h: 0.05, nome: "Caibros 5x5" }],
     caibro: [{ b: 0.05, h: 0.05, nome: "Caibros 5x5" }, { b: 0.05, h: 0.10, nome: "Vigas 5x10" }, { b: 0.05, h: 0.11, nome: "Vigas 5x11" }, { b: 0.05, h: 0.15, nome: "Vigas 5x15" }],
     terca: [{ b: 0.05, h: 0.10, nome: "Vigas 5x10" }, { b: 0.05, h: 0.11, nome: "Vigas 5x11" }, { b: 0.05, h: 0.15, nome: "Vigas 5x15" }, { b: 0.05, h: 0.20, nome: "Vigas 5x20" }],
     pontalete: [{ b: 0.05, h: 0.10, nome: "Vigas 5x10" }, { b: 0.05, h: 0.15, nome: "Vigas 5x15" }],
@@ -112429,7 +112433,8 @@ function esClasseMadeira(c) { const M = ES_MADEIRA; return M.classes[c] ? c : M.
 // (folhosas, 6.4.2); E0,05 = 0,7·Ec0,med para estabilidade (5.8.7) e E0,med para flechas.
 function esMadeiraRes(cls, curta = false) {
   const M = ES_MADEIRA, C = M.classes[esClasseMadeira(cls)], k = (curta ? M.kmod1Curta : M.kmod1) * M.kmod2, fcd = k * C.fc0k / M.gc * 1000;
-  return { fcd, ftd: fcd, fvd: M.fvFolhosa * fcd, fc0k: C.fc0k * 1000, Em: C.Ec0m * 1000, E005: 0.7 * C.Ec0m * 1000, G: C.Ec0m * 1000 / 16, peso: C.rho * 9.81 / 1000, k };
+  // peso próprio: eucalipto 10 kN/m³ (NBR 6120:2019, Tabela 1) — mais pesado que a densidade da classe
+  return { fcd, ftd: fcd, fvd: M.fvFolhosa * fcd, fc0k: C.fc0k * 1000, Em: C.Ec0m * 1000, E005: 0.7 * C.Ec0m * 1000, G: C.Ec0m * 1000 / 16, peso: Math.max(C.rho * 9.81 / 1000, ES_CARGAS.pesos.eucalipto), k };
 }
 // flexão simples: w (kN/m) distribuída, P (kN) no meio (ou na ponta, no balanço);
 // wg = parte permanente de w (sem informar, tudo permanente); curta = carga de curta duração
@@ -112471,6 +112476,15 @@ function esPontaleteMadeira(sec, cls, L0, Ng, Nq) {
   let kc = 1; if (lr > 0.3) { const k = 0.5 * (1 + ES_MADEIRA.betaC * (lr - 0.3) + lr * lr); kc = 1 / (k + Math.sqrt(k * k - lr * lr)); }
   const r = sN / (kc * R.fcd);
   return { ok: r <= 1, r, lam, kc };
+}
+// banzo superior com a compressão permanente Ng e a força de 1 kN (P) no meio do painel L
+// (NBR 6120:2019, 6.4; curta duração): σN/(kc·fc0,d) + σM/fm,d ≤ 1 (NBR 7190-1, 6.5.5); aço: N/Nrd + M/Mrd ≤ 1
+function esFlexoCompMadeira(sec, cls, L, Ng, P) {
+  const v = esPontaleteMadeira(sec, cls, L, Ng, 0); if (!isFinite(v.r)) return { ok: false, r: Infinity };
+  const Md = ES_MADEIRA.gf * P * L / 4;
+  if (sec.aco) { const r = v.r + Md / (ES_ACO.ef * sec.W * ES_ACO.fy / ES_ACO.gFlex); return { ok: r <= 1, r }; }
+  const Rc = esMadeiraRes(cls, true), r = v.r * ES_MADEIRA.kmod1 / ES_MADEIRA.kmod1Curta + Md / (sec.b * sec.h * sec.h / 6) / Rc.fcd;
+  return { ok: r <= 1, r };
 }
 function esTracaoMadeira(sec, cls, N) {
   const Nd = ES_MADEIRA.gf * N;
@@ -112673,8 +112687,8 @@ function esMadeiramento(geo, o) {
     if (!semCaibro) {
       const g = T.galga;
       const wQ = (larg) => q * cos * cos * larg; // parte variável (sobrecarga) de wSup
-      ripa = esEscolherPeca(M.pecas.ripa, (s) => esFlexaoMadeira(s, cls, M.espCaibro, wSup(g) + peso(s) * cos, 0, false, wSup(g) - wQ(g) + peso(s) * cos));
-      verif.push({ agua: nome, tipo: "Ripas", sec: ripa.sec, ok: !ripa.falha, r: ripa.v.r, texto: `vão ${fsTxt(M.espCaibro)} m (entre caibros), passo ${fsTxt(g)} m` });
+      ripa = esEscolherPeca(lista("ripa"), (s) => { const wg = wSup(g) - wQ(g) + peso(s) * cos, a = esFlexaoMadeira(s, cls, M.espCaibro, wSup(g) + peso(s) * cos, 0, false, wg), b = esFlexaoMadeira(s, cls, M.espCaibro, wg, 1, false, wg, true); return { ok: a.ok && b.ok, r: Math.max(a.r, b.r) }; });
+      verif.push({ agua: nome, tipo: "Ripas", sec: ripa.sec, ok: !ripa.falha, r: ripa.v.r, texto: `vão ${fsTxt(M.espCaibro)} m (entre caibros), passo ${fsTxt(g)} m, com 1 kN da montagem` });
       const pesoRipasM2 = peso(ripa.sec) / g;
       const vaoC = (dMax / Math.max(1, Math.ceil(dMax / (M.espTerca * cos) - 1e-9))) / cos, balC = Math.max(0, -dMin) / cos;
       const wC = (s) => wSup(M.espCaibro) + pesoRipasM2 * cos * M.espCaibro + peso(s) * cos;
@@ -112846,7 +112860,8 @@ function esMadeiramento(geo, o) {
         for (const b of bs) {
           const Nt = b.g + b.q, v = Nt >= 0 ? esTracaoMadeira(s, cls, Math.max(0, b.g + Math.max(0, b.q))) : esPontaleteMadeira(s, cls, b.Lb, Math.max(0, -b.g), Math.max(0, -b.q));
           const w = !b.up ? { ok: true, r: 0 } : b.up >= 0 ? esTracaoMadeira(s, cls, b.up) : esPontaleteMadeira(s, cls, b.Lb, -b.up, 0); // vento ao contrário
-          ok = ok && v.ok && w.ok; r = Math.max(r, v.r, w.r);
+          const p1 = tp === "banzoSup" ? esFlexoCompMadeira(s, cls, b.Lb, Math.max(0, -b.g), 1) : { ok: true, r: 0 }; // 1 kN no painel (NBR 6120, 6.4)
+          ok = ok && v.ok && w.ok && p1.ok; r = Math.max(r, v.r, w.r, p1.r);
         }
         return { ok: ok && !!Ng, r };
       });

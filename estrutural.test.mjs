@@ -8,7 +8,7 @@ import assert from "assert";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(__dirname, "src", "modules", "estrutural.jsx"), "utf-8");
-const M = new Function(`${src}\nreturn { esLancarPavimentos, esDescidaCargas, esTopoPavimento, esCargaParede, esCargaLaje, esCargaTelhado, ES_NBR, ES_PADRAO, esNos, esNoPedePilar, esLancar, esVerificar, esQuantitativos, esCantosPilar, esMenorVao, esFckOk, esPilarNoVao, esLinhaContinua, esPaineisLaje, esDimViga, esDimPilar, esDimensionar, esMRd, esConcreto, esPlacaApoiada, esDimLaje, esCalcularEstrutura, esParaOrcamento, esDimFundacao, esFundacaoObra, esPadmEstaca, esCargaEscada, esResumoMateriais, esAlturaLivreEscada, esCompatibilizar, esSepararBlocos, esApoiosIndiretos, esVento, esS2, esGrelha, esTramoDaGrelha, esCargaTelhado, esMadeiramento, esTrelica, esMadeiraRes, esPontaleteMadeira, esClasseMadeira, esFlexaoMadeira, ES_MADEIRA };`)();
+const M = new Function(`${src}\nreturn { esLancarPavimentos, esDescidaCargas, esTopoPavimento, esCargaParede, esCargaLaje, esCargaTelhado, ES_NBR, ES_PADRAO, esNos, esNoPedePilar, esLancar, esVerificar, esQuantitativos, esCantosPilar, esMenorVao, esFckOk, esPilarNoVao, esLinhaContinua, esPaineisLaje, esDimViga, esDimPilar, esDimensionar, esMRd, esConcreto, esPlacaApoiada, esDimLaje, esCalcularEstrutura, esParaOrcamento, esDimFundacao, esFundacaoObra, esPadmEstaca, esCargaEscada, esResumoMateriais, esAlturaLivreEscada, esCompatibilizar, esSepararBlocos, esApoiosIndiretos, esVento, esS2, esGrelha, esTramoDaGrelha, esCargaTelhado, esMadeiramento, esTrelica, esMadeiraRes, esPontaleteMadeira, esClasseMadeira, esFlexaoMadeira, ES_MADEIRA, ES_CARGAS, esFlexoCompMadeira };`)();
 
 let ok = 0, falhou = 0;
 const t = (nome, fn) => { try { fn(); ok++; } catch (e) { falhou++; console.log("FALHOU:", nome, "\n ", e.message); } };
@@ -71,9 +71,11 @@ t("parede baixa ao lado da alta: a carga dela é pela altura dela, não pela do 
   const gs = tr.map((x) => x.g).sort((a, b) => a - b);
   assert.ok(gs[0] < gs[gs.length - 1] * 0.6, "baldrame da parede de 1,6 m carrega bem menos: " + gs.map((x) => x.toFixed(2)).join(", "));
 });
-t("sobrecarga do telhado (NBR 6120, 6.4): 0,25 kN/m² a partir de 10 %, 0,50 abaixo, ou a informada; desce até a fundação", () => {
+t("sobrecarga do telhado (NBR 6120:2019, 6.4): 0,50 até 2 %, linear até 0,25 em 3 % e 0,25 acima, ou a informada; desce até a fundação", () => {
   assert.strictEqual(M.esCargaTelhado({ telha: "Telha Barro Portuguesa" }, 30).q, 0.25);
-  assert.strictEqual(M.esCargaTelhado({ telha: "Telha Metálica Simples", estrutura: "aco" }, 5).q, 0.5);
+  assert.strictEqual(M.esCargaTelhado({ telha: "Telha Metálica Simples", estrutura: "aco" }, 5).q, 0.25);
+  assert.strictEqual(M.esCargaTelhado({ telha: "Telha Metálica Simples", estrutura: "aco" }, 2).q, 0.5);
+  assert.ok(Math.abs(M.esCargaTelhado({ telha: "Telha Metálica Simples", estrutura: "aco" }, 2.5).q - 0.375) < 1e-9);
   assert.strictEqual(M.esCargaTelhado({ telha: "Telha Barro Portuguesa", sobrecarga: 0.6 }, 30).q, 0.6);
   const tel = { tipo: "telhado", pts: [P(-0.5, -0.5), P(8.5, -0.5), P(8.5, 6.5), P(-0.5, 6.5)], telha: "Telha Barro Portuguesa", lados: [] };
   const Nq = (ars) => M.esCalcularEstrutura([{ paredes: casa, areas: ars, nivel: 0, usoPadrao: "forro" }], {}).desc.fundacao.reduce((s, f) => s + f.Nq, 0);
@@ -272,13 +274,13 @@ t("cargas: laje maciça 10 cm de piso = 2,5 + 1,0 + 0,285 e q = 1,5", () => {
 });
 t("cargas: sem escolha, forro = treliçada EPS 8+4 e piso = protendida EPS 12+4 (peso pela geometria)", () => {
   const f = M.esCargaLaje({ esp: 0.12 }, "forro");
-  assert.strictEqual(f.tipo, "trelicada"); assert.strictEqual(f.q, 0); assert.strictEqual(f.pre.he, 0.08); // 12 desenhada = 8 + 4
+  assert.strictEqual(f.tipo, "trelicada"); assert.strictEqual(f.q, 0.1); assert.strictEqual(f.pre.he, 0.08); // 12 desenhada = 8 + 4; forro acessível só para manutenção 0,1 (Tabela 10)
   // 25 × (0,04 + 0,12 × 0,08 / 0,42) + 0,2 × (0,30 × 0,08 / 0,42)
-  const ppT = 25 * (0.04 + 0.12 * 0.08 / 0.42) + 0.2 * (0.30 * 0.08 / 0.42);
+  const ppT = 25 * (0.04 + 0.12 * 0.08 / 0.42) + 0.3 * (0.30 * 0.08 / 0.42);
   assert.ok(Math.abs(f.pp - ppT) < 1e-9, f.pp);
   const p = M.esCargaLaje({ esp: 0.16 }, "residencial");
   assert.strictEqual(p.tipo, "protendida"); assert.strictEqual(p.pre.hTotal, 0.16);
-  const ppP = 25 * (0.04 + 0.12 * 0.12 / 0.42) + 0.2 * (0.30 * 0.12 / 0.42);
+  const ppP = 25 * (0.04 + 0.12 * 0.12 / 0.42) + 0.3 * (0.30 * 0.12 / 0.42);
   assert.ok(Math.abs(p.pp - ppP) < 1e-9);
   const cer = M.esCargaLaje({ esp: 0.12, carga: { tipo: "trelicada", ench: "ceramica" } }, "forro");
   assert.ok(Math.abs(cer.pp - (25 * (0.04 + 0.12 * 0.08 / 0.42) + 6 * (0.30 * 0.08 / 0.42))) < 1e-9);
@@ -713,6 +715,11 @@ t("flecha (8.2): instantânea ≤ L/300 e final com fluência 0,8 na parte perma
   const s = { b: 0.05, h: 0.15 }, v = M.esFlexaoMadeira(s, "D30", 2, 1, 0, false, 1), q = M.esFlexaoMadeira(s, "D30", 2, 1, 0, false, 0);
   assert.ok(Math.abs(v.uFin - 1.8 * v.u) < 1e-9 && Math.abs(q.uFin - q.u) < 1e-9);
   assert.ok(Math.abs(v.ru - v.uFin / (2 / 250)) < 1e-9, "governa a final");
+});
+t("NBR 6120:2019 conferida: alvenaria de bloco cerâmico estrutural 19 cm 2,3/2,7/3,1 e concreto de vedação 19 cm 1,8/2,2/2,6 (Tabela 2); madeira de telhado 10 kN/m³", () => {
+  const A = (id) => M.ES_CARGAS.alvenarias.sistemas.find((s) => s.id === id).esp[19];
+  assert.deepStrictEqual(A("ceramico_estrutural"), [2.3, 2.7, 3.1]); assert.deepStrictEqual(A("concreto_vedacao"), [1.8, 2.2, 2.6]);
+  assert.ok(Math.abs(M.esMadeiraRes("D30").peso - 10) < 1e-9);
 });
 t("S2 da NBR 6123:2023 (Tabela 3): abaixo de 5 m vale o de 5 m (categoria IV, classe A: 0,79); categoria V constante até 10 m (0,74)", () => {
   assert.ok(Math.abs(M.esS2(3, 4, "A") - 0.79) < 0.005 && Math.abs(M.esS2(3, 4, "A") - M.esS2(5, 4, "A")) < 1e-12);
