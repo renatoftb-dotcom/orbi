@@ -10,7 +10,7 @@ const raiz = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(raiz, "src", "modules", "teste-projeto.jsx"), "utf8");
 const corte = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); if (i < 0 || j < 0) throw new Error("Marcador não encontrado: " + (i < 0 ? a : b)); return src.slice(i, j); };
 const puro = corte("const TP_AZUL", "let _tpThreePromise") + "\n" + corte("// Geometria de polígonos", "// Editor em tela cheia.");
-const T_ = new Function("useState", "useRef", "useEffect", puro + "\nreturn { tpCargaAr, tpRumo, tpAmbienteComAr, TP_AR, tpDesenhoParaObra, tpDesenhoParaObraPavs, tpMesclarProjetoObra, tpSoNova, tpMatrizReforma, tpAssinaturaDesenho, tpMemorialReforma, tpAreaBruta, tpTabelasDesenho, tpAmbientesRepetidos, tpAmbientesValidos, tpContrapisosAmbientes, tpDetectarAmbiente, tpPegadaConstruida, tpParedesUnidas, tpAtualizarCotasLivres, tpAnguloCota, tpMedidaCota, tpTelhadoGeo, tpQuadroEsquadrias, tpSoPortao, tpClassificarQtd };")(() => [], () => ({}), () => {});
+const T_ = new Function("useState", "useRef", "useEffect", puro + "\nreturn { tpPeDireito, tpCargaAr, tpRumo, tpAmbienteComAr, TP_AR, tpDesenhoParaObra, tpDesenhoParaObraPavs, tpMesclarProjetoObra, tpSoNova, tpMatrizReforma, tpAssinaturaDesenho, tpMemorialReforma, tpAreaBruta, tpTabelasDesenho, tpAmbientesRepetidos, tpAmbientesValidos, tpContrapisosAmbientes, tpDetectarAmbiente, tpPegadaConstruida, tpParedesUnidas, tpAtualizarCotasLivres, tpAnguloCota, tpMedidaCota, tpTelhadoGeo, tpQuadroEsquadrias, tpSoPortao, tpClassificarQtd };")(() => [], () => ({}), () => {});
 const T = T_;
 
 const testes = []; let falhas = 0; const teste = (n, f) => testes.push([n, f]);
@@ -20,6 +20,16 @@ const ret = (x0, y0, x1, y1) => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y:
 const casa = [W(0, 0, 6, 0), W(6, 0, 6, 4), W(6, 4, 0, 4), W(0, 4, 0, 0)];
 const muros = [W(-2, -8, 8, -8, { h: 2.2 }), W(8, -8, 8, 12, { h: 2.2 }), W(8, 12, -2, 12, { h: 2.2 }), W(-2, 12, -2, -8, { h: 2.2 })];
 
+teste("NBR 15575-1: pé-direito mínimo de 2,50 m (2,30 m em banheiro, hall e despensa), da laje ao piso", () => {
+  const laje = (cota) => ({ tipo: "laje", pts: ret(0, 0, 8, 4), esp: 0.1, cota });
+  const dorm = { tipo: "ambiente", nome: "Dormitório 1", pts: ret(0.07, 0.07, 3.93, 3.93) };
+  const wc = { tipo: "ambiente", nome: "WC", pts: ret(4.07, 0.07, 7.93, 3.93) };
+  let r = T.tpPeDireito(dorm, [dorm, laje(2.5)]);          // 2,50 − 5 cm de contrapiso = 2,45
+  assert.ok(r && !r.ok && r.min === 2.5 && Math.abs(r.pd - 2.45) < 1e-9, JSON.stringify(r));
+  r = T.tpPeDireito(dorm, [dorm, laje(2.8)]); assert.ok(r.ok, JSON.stringify(r));
+  r = T.tpPeDireito(wc, [wc, laje(2.4)]); assert.ok(r.ok && r.min === 2.3, JSON.stringify(r));
+  assert.strictEqual(T.tpPeDireito(dorm, [dorm]), null); // sem laje: não verifica
+});
 teste("NBR 16655-3: rumo das fachadas pelo norte e carga térmica do ambiente", () => {
   // norte para o topo da planta (y cresce para baixo): normal (−1, 0) é oeste; norte a 90° (para a direita): a mesma normal é sul
   assert.strictEqual(T.tpRumo(-1, 0, 0), "O"); assert.strictEqual(T.tpRumo(0, -1, 0), "N"); assert.strictEqual(T.tpRumo(1, 1, 0), "SE");

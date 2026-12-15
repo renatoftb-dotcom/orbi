@@ -1869,6 +1869,22 @@ function tpCargaAr(amb, areas, paredes, op) {
   return { id, A, itens, sens, lat, W, btu, aparelho, pessoas, equip, acima };
 }
 
+// ---- Pé-direito mínimo (NBR 15575-1:2025, 16.1) ----
+// 2,50 m; 2,30 m em hall, corredor, banheiro e despensa. Medido da laje que
+// cobre o ambiente (cota de baixo) até o piso, descontado o contrapiso.
+const TP_PD_MIN = 2.5, TP_PD_MIN_REDUZIDO = 2.3;
+const TP_PD_REDUZIDO = ["hallEntrada", "wc", "wcSuite", "wcSuiteMaster", "lavabo", "lavaboLazer", "deposito"];
+function tpPeDireito(amb, areas) {
+  if (!amb || amb.tipo !== "ambiente" || !amb.pts || amb.pts.length < 3 || amb.aberto) return null;
+  const c = amb.ponto || { x: amb.pts.reduce((t, q) => t + q.x, 0) / amb.pts.length, y: amb.pts.reduce((t, q) => t + q.y, 0) / amb.pts.length };
+  const lajes = (areas || []).filter((a) => a.tipo === "laje" && a.pts && a.pts.length >= 3 && Number.isFinite(+a.cota) && +a.cota > 0 && tpDentroPoli(c, a.pts));
+  if (!lajes.length) return null; // sem laje em cima (telhado direto): fica para o forro
+  const teto = Math.min(...lajes.map((a) => +a.cota)), cp = amb.semContrapiso ? 0 : amb.cpEsp > 0 ? amb.cpEsp : TP_CP_AMB_ESP;
+  const id = tpComodoDoNome(amb.nome), min = TP_PD_REDUZIDO.includes(id) ? TP_PD_MIN_REDUZIDO : TP_PD_MIN;
+  const pd = Math.round((teto - cp) * 1000) / 1000;
+  return { pd, min, ok: pd >= min - 0.005 };
+}
+
 // ---- Escada ----
 // Paramétrica: pé do 1º degrau no ponto (x, y), subindo na direção ang;
 // largura, desnível (altura) e forma (reta, L, U, caracol). Degraus pela
@@ -8805,7 +8821,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
           <div>
             {areas.map((a, i) => (a.tipo === "ambiente" ? (
               <button key={i} onClick={() => { trocarFerramenta("selecionar"); setSel(["a" + i]); }} style={{ ...linhaQ, width: "100%", background: "none", border: "none", borderBottom: "1px solid #f0f2f5", cursor: "pointer", fontFamily: "inherit", textAlign: "left", alignItems: "flex-start" }}>
-                <span style={{ minWidth: 0 }}>{a.nome || "Ambiente"}{repet.has(i) && <span data-tp-amb-repetido="1" style={{ display: "block", fontSize: 11.5, color: "#b45309", lineHeight: 1.35 }}>no mesmo lugar de {(areas[repet.get(i)] || {}).nome || "outro ambiente"}: não conta (no Revit, feche as paredes dele)</span>}</span>
+                <span style={{ minWidth: 0 }}>{a.nome || "Ambiente"}{(() => { const pdv = repet.has(i) ? null : tpPeDireito(a, areas); return pdv && !pdv.ok ? <span data-tp-pe-direito="1" style={{ display: "block", fontSize: 11.5, color: "#b45309", lineHeight: 1.35 }}>pé-direito de {tpFmt(pdv.pd)} m, abaixo do mínimo de {tpFmt(pdv.min)} m (NBR 15575-1)</span> : null; })()}{repet.has(i) && <span data-tp-amb-repetido="1" style={{ display: "block", fontSize: 11.5, color: "#b45309", lineHeight: 1.35 }}>no mesmo lugar de {(areas[repet.get(i)] || {}).nome || "outro ambiente"}: não conta (no Revit, feche as paredes dele)</span>}</span>
                 <span style={{ ...numQ, ...(repet.has(i) ? { color: "#9ca3af", textDecoration: "line-through" } : {}) }}>{a.aberto ? "não fechado" : `${tpFmt(tpAreaPoli(a.pts))} m²`}</span>
               </button>
             ) : null))}
