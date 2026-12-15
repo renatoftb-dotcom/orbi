@@ -502,6 +502,16 @@ teste("casa com 2 suítes, 1 lavabo, cozinha, lavanderia e 3 dormitórios gera k
   assert.ok(est.some((i) => i.etapa === "Portas internas" && i.tipo === "Acabamento"));
 });
 
+teste("NBR 16264: pontos de rede (tubulação seca) e de TV por cômodo, sem banheiro", () => {
+  const est = gerarOrcamentoObra({ tipologia: "Térrea", ambientes: { dormitorio: 3, wc: 2, salaTV: 1 }, instalacoes: { padrao: "Médio", aquecimento: "nenhum" } }, { materiais: [] })
+    .itens.filter((i) => i.subEtapa === "Estimativa por ambientes");
+  const q = (nome) => (est.find((i) => i.item === nome) || { qtd: 0 }).qtd;
+  // rede: 3 dormitórios × 2 + sala 2 = 8 placas cegas; TV: 3 + 1 = 4 tomadas TV/SAT; banheiros não entram
+  assert.strictEqual(q("Elétrica - Interruptores e placas - Placa cega"), 8);
+  assert.strictEqual(q("Elétrica - Interruptores e placas - Tomada TV/SAT 2x4"), 4);
+  assert.strictEqual(q("Elétrica - Cabo Coaxial 75OHM"), 40);
+});
+
 teste("NBR 9575: banheiros com chuveiro impermeabilizados no piso e 20 cm de subida", () => {
   const r = gerarOrcamentoObra({ tipologia: "Térrea", ambientes: { wc: 2, lavabo: 1 }, instalacoes: { padrao: "Médio", aquecimento: "nenhum" } }, { materiais: [] });
   const it = r.itens.find((i) => i.etapa === "Impermeabilização de áreas molhadas");
