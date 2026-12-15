@@ -8,7 +8,7 @@ import assert from "assert";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(__dirname, "src", "modules", "estrutural.jsx"), "utf-8");
-const M = new Function(`${src}\nreturn { esLancarPavimentos, esDescidaCargas, esTopoPavimento, esCargaParede, esCargaLaje, esCargaTelhado, ES_NBR, ES_PADRAO, esNos, esNoPedePilar, esLancar, esVerificar, esQuantitativos, esCantosPilar, esMenorVao, esFckOk, esPilarNoVao, esLinhaContinua, esPaineisLaje, esDimViga, esDimPilar, esDimensionar, esMRd, esConcreto, esPlacaApoiada, esDimLaje, esCalcularEstrutura, esParaOrcamento, esDimFundacao, esFundacaoObra, esPadmEstaca, esCargaEscada, esResumoMateriais, esAlturaLivreEscada, esCompatibilizar, esSepararBlocos, esApoiosIndiretos, esVento, esS2, esGrelha, esTramoDaGrelha, esCargaTelhado, esMadeiramento };`)();
+const M = new Function(`${src}\nreturn { esLancarPavimentos, esDescidaCargas, esTopoPavimento, esCargaParede, esCargaLaje, esCargaTelhado, ES_NBR, ES_PADRAO, esNos, esNoPedePilar, esLancar, esVerificar, esQuantitativos, esCantosPilar, esMenorVao, esFckOk, esPilarNoVao, esLinhaContinua, esPaineisLaje, esDimViga, esDimPilar, esDimensionar, esMRd, esConcreto, esPlacaApoiada, esDimLaje, esCalcularEstrutura, esParaOrcamento, esDimFundacao, esFundacaoObra, esPadmEstaca, esCargaEscada, esResumoMateriais, esAlturaLivreEscada, esCompatibilizar, esSepararBlocos, esApoiosIndiretos, esVento, esS2, esGrelha, esTramoDaGrelha, esCargaTelhado, esMadeiramento, esTrelica };`)();
 
 let ok = 0, falhou = 0;
 const t = (nome, fn) => { try { fn(); ok++; } catch (e) { falhou++; console.log("FALHOU:", nome, "\n ", e.message); } };
@@ -82,7 +82,7 @@ t("sobrecarga do telhado (NBR 6120, 6.4): 0,25 kN/m² a partir de 10 %, 0,50 aba
 });
 {
   // telhado de 2 águas sobre uma casa 10 × 8 (beiral 0,5, 30 %)
-  const lados = [{ a: P(0, 0), b: P(10, 0), l: 10, nx: 0, ny: 1 }, { a: P(10, 0), b: P(10, 8), l: 8, nx: -1, ny: 0 }, { a: P(10, 8), b: P(0, 8), l: 10, nx: 0, ny: -1 }, { a: P(0, 8), b: P(0, 0), l: 8, nx: 1, ny: 0 }];
+  const lados = [{ a: P(0, 0), b: P(10, 0), l: 10, nx: 0, ny: 1, s: 0.3, inclina: true }, { a: P(10, 0), b: P(10, 8), l: 8, nx: -1, ny: 0, s: 0, inclina: false }, { a: P(10, 8), b: P(0, 8), l: 10, nx: 0, ny: -1, s: 0.3, inclina: true }, { a: P(0, 8), b: P(0, 0), l: 8, nx: 1, ny: 0, s: 0, inclina: false }];
   const geo = { cota: 2.8, lados, facetas: [{ pts: [P(-0.5, -0.5), P(10.5, -0.5), P(10.5, 4), P(-0.5, 4)], s: 0.3, k: 0 }, { pts: [P(10.5, 8.5), P(-0.5, 8.5), P(-0.5, 4), P(10.5, 4)], s: 0.3, k: 2 }] };
   const paredes = [{ a: P(0, 0), b: P(10, 0) }, { a: P(10, 0), b: P(10, 8) }, { a: P(10, 8), b: P(0, 8) }, { a: P(0, 8), b: P(0, 0) }, { a: P(5, 0), b: P(5, 8) }];
   const laje = [[P(0, 0), P(10, 0), P(10, 8), P(0, 8)]];
@@ -97,10 +97,22 @@ t("sobrecarga do telhado (NBR 6120, 6.4): 0,25 kN/m² a partir de 10 %, 0,50 aba
     assert.ok(r.pesoTotal > 0.45 * Math.sqrt(1.09) * 11 * 9, "telha + madeira nos apoios");
     assert.ok(Object.keys(r.resumo).every((k) => /^Telhado - Estrutura - Eucalipto S\/ Tratar - /.test(k)), "itens do cadastro de insumos");
   });
-  t("madeiramento: sem laje, terça de 5 m entre paredes não passa e pede apoio no meio", () => {
+  t("madeiramento: sem laje entram tesouras (não onde já corre parede), a terça fica com vão ≤ 2,5 m e a treliça é verificada", () => {
     const r = M.esMadeiramento(geo, { telha: "Telha Barro Portuguesa", gTelha: 0.45, q: 0.25, lajes: [], paredes });
-    const v = r.verif.find((x) => x.tipo === "Terças");
-    assert.ok(!r.ok && !v.ok && /apoio no meio/.test(v.texto));
+    assert.strictEqual(r.tesouras.length, 2, "x = 2,5 e 7,5 (em x = 5 já tem parede)");
+    assert.ok(r.ok, JSON.stringify(r.verif.filter((v) => !v.ok)));
+    assert.ok(r.verif.some((v) => /banzo superior/.test(v.tipo)) && r.pecas.some((p) => p.tipo === "tesoura"));
+    assert.ok(Math.abs(r.qTotal - 0.25 * 11 * 9) < 0.5, "a sobrecarga passa pela tesoura e chega nas paredes");
+  });
+  t("treliça: tesoura simétrica de 8 m com 3 × 3 kN — banzo superior −15,66 kN no apoio, inferior +15 kN", () => {
+    const nos = [{ x: 0, z: 0 }, { x: 2, z: 0.6 }, { x: 2, z: 0 }, { x: 4, z: 1.2 }, { x: 4, z: 0 }, { x: 6, z: 0.6 }, { x: 6, z: 0 }, { x: 8, z: 0 }];
+    const N = M.esTrelica(nos, [[0, 1], [1, 3], [3, 5], [5, 7], [0, 2], [2, 4], [4, 6], [6, 7], [1, 2], [3, 4], [5, 6], [2, 3], [3, 6]], [{ no: 1, fz: 3 }, { no: 3, fz: 3 }, { no: 5, fz: 3 }]);
+    assert.ok(Math.abs(N[0] + 15.66) < 0.01 && Math.abs(N[4] - 15) < 0.01, N.join(", "));
+  });
+  t("estrutura metálica (Ue): terças e tesouras em perfil, em kg; vento leve vira sucção que pede ancoragem", () => {
+    const r = M.esMadeiramento({ ...geo, z: (p) => 2.8 + 0.3 * Math.min(p.y, 8 - p.y), cumeeira: 4 }, { telha: "Telha Metálica Simples", gTelha: 0.06, q: 0.25, material: "aco", lajes: [], paredes, vento: { V0: 45 } });
+    assert.ok(Object.keys(r.resumo).every((k) => /Estrutura metálica - Perfil Ue/.test(k)));
+    assert.ok(r.vento && r.vento.inverte && r.vento.forcaMax > 0 && r.verif.some((v) => v.tipo === "Sucção"));
   });
   t("madeiramento: fibrocimento vai direto nas terças (sem caibro e sem ripa)", () => {
     const r = M.esMadeiramento(geo, { telha: "Telha Fibrocimento 6mm", gTelha: 0.18, q: 0.25, lajes: laje, paredes });

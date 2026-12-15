@@ -1859,11 +1859,11 @@ function cobertura(cp, out) {
     // estrutura do telhado lançada e verificada no Projetar (NBR 7190): os
     // metros de cada peça vêm de lá, com a perda
     for (const [item, m] of Object.entries(madD.itens)) {
-      const qtd = teto(m * PERDA);
-      emitir(out, { ...baseMad, item, unidade: "Mts", qtd, memoria: [
-        MEM.nota("Do lançamento da estrutura do telhado no Projetar (terças, frechais, cumeeira, caibros, ripas e pontaletes, verificados pela NBR 7190)."),
-        MEM.dado("Metros da peça no lançamento", m, "m", "Projetar — Estrutura, Telhado em madeira"),
-        MEM.conta("Com 10% de perda", "metros × 1,10, para cima", [["metros", m]], qtd, "m"),
+      const qtd = teto(m * PERDA), kg = /metálica/.test(item), un = kg ? "kg" : "m";
+      emitir(out, { ...baseMad, item, unidade: kg ? "KG" : "Mts", qtd, memoria: [
+        MEM.nota(kg ? "Do lançamento da estrutura metálica do telhado no Projetar (terças, tesouras e pontaletes em perfil Ue, pré-dimensionados pela NBR 14762)." : "Do lançamento da estrutura do telhado no Projetar (terças, frechais, cumeeira, tesouras, caibros, ripas e pontaletes, verificados pela NBR 7190)."),
+        MEM.dado(kg ? "Peso do perfil no lançamento" : "Metros da peça no lançamento", m, un, "Projetar — Estrutura do telhado"),
+        MEM.conta("Com 10% de perda", `${kg ? "kg" : "metros"} × 1,10, para cima`, [[kg ? "kg" : "metros", m]], qtd, un),
       ] });
     }
   } else {
