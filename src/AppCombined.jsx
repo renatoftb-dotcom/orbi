@@ -111632,12 +111632,18 @@ function esDimPilar(p, N, l, params, vento, grav) {
 // 55°, tirante Rs = (Nd/n)·(r − c)/d na direção de cada estaca (c = 0,25ap
 // para 2 estacas, 0,30ap para 3, 0,354ap para 4), majorado 1,15; 1 estaca:
 // fretagem 0,25·Nd·(1 − ap/B)/fyd. Espaçamento 3D (escavadas), 15 cm da
-// estaca à face. Estaca: armadura de ligação 4 φ10 × 2,5 m + estribo φ5 c/20.
-// Sapata rígida (h ≥ (A − ap)/3), tirante Nd(A − ap)/(8d) em cada direção.
-// pMaxBroca: broca (trado manual) só para cargas até 100 kN por estaca
-// (Caderno de Encargos SUDECAP/PBH, cap. 4, Tabela 8); passo de 0,5 m no comprimento
+// estaca à face. Estaca escavada sem fluido (NBR 6122:2022, Tabela 4): armadura mínima 0,4 % da seção
+// em 2,0 m (adotado 2,5 m, φ10, no mínimo 4) + estribo φ5 c/20; sem armar o resto se a compressão de
+// cálculo (1,4·N/A) não passa de 5 MPa; concreto C25 (CAA I e II) ou C40 (III e IV).
+// Sapata rígida (h ≥ (A − ap)/3), tirante Nd(A − ap)/(8d) em cada direção; lado ≥ 60 cm e lastro
+// de 5 cm de concreto não estrutural (7.7.1 e 7.7.3).
+// pMaxBroca: broca (trado manual) com no mínimo 3 m e cargas até 100 kN (NBR 6122:2022, 3.5);
+// passo de 0,5 m no comprimento
 const ES_FUND = { fsLateral: 30, qPonta: 0, FS: 2, sigmaPadrao: 150, espacamento: 3, folga: 0.15, pesoBloco: 1.05, pMaxBroca: 100, passoL: 0.5,
-  estaca: { n: 4, d: 10, comp: 2.5, estribo: 5, s: 0.20 }, cobrimento: 0.05 };
+  estaca: { n: 4, d: 10, comp: 2.5, estribo: 5, s: 0.20 }, cobrimento: 0.05, armMin: 0.004, sigmaSemArmar: 5000, lastro: 0.05,
+  fckEstaca: (caa) => (caa >= 3 ? 40 : 25) };
+// armadura de ligação da estaca: 0,4 % da seção (Tabela 4), em φ10, no mínimo 4 barras
+function esArmEstaca(D) { const A = ES_FUND.estaca, n = Math.max(A.n, Math.ceil(ES_FUND.armMin * Math.PI * D * D / 4 / esAreaBarra(A.d) - 1e-9)); return { ...A, n }; }
 function esPadmEstaca(D, L) { return (Math.PI * D * L * ES_FUND.fsLateral + Math.PI * D * D / 4 * ES_FUND.qPonta) / ES_FUND.FS; }
 function esBarrasTirante(As) {
   let m = null;
@@ -111717,7 +111723,7 @@ function esDimFundacaoCom(pl, N, dimPilar, P) {
     const Areq = ES_FUND.pesoBloco * Nk / sig, dd = ap - bp; // mesmas abas nas duas direções
     const B = Math.max(0.6, Math.ceil(((-dd + Math.sqrt(dd * dd + 4 * Areq)) / 2) * 20) / 20), L = Math.max(B, Math.ceil((B + dd) * 20) / 20);
     const h = Math.max(0.30, Math.ceil(((L - ap) / 3 + 0.05) * 20) / 20), d = h - ES_FUND.cobrimento;
-    r.sapata = { L, B, h }; r.concreto.sapatas = L * B * h;
+    r.sapata = { L, B, h }; r.concreto.sapatas = L * B * h + L * B * ES_FUND.lastro; // + lastro de 5 cm (7.7.3)
     for (const [Lx, ax, Ly] of [[L, ap, B], [B, bp, L]]) {
       const As = Math.max(1.15 * Nd * (Lx - ax) / (8 * d) / fyd, 0.0015 * Ly * h), arm = esArmaduraLaje(As / Ly, h);
       const a = arm || { d: 10, s: 0.10 }; somaAco(a.d, (Ly / a.s + 1) * (Lx - 0.10 + 0.30) * esKgBarra(a.d));
@@ -111726,7 +111732,7 @@ function esDimFundacaoCom(pl, N, dimPilar, P) {
     arranque(h);
     return r;
   }
-  const D = +F.diam || 0.25, sond = +F.padm > 0, Lmax = Math.max(1, +F.prof || ES_PADRAO.fundacao.prof), Lmin = Math.min(Lmax, Math.max(1, +F.profMin || ES_PADRAO.fundacao.profMin));
+  const D = +F.diam || 0.25, sond = +F.padm > 0, Lmax = Math.max(3, +F.prof || ES_PADRAO.fundacao.prof), Lmin = Math.min(Lmax, Math.max(3, +F.profMin || ES_PADRAO.fundacao.profMin)); // broca: no mínimo 3 m (NBR 6122, 3.5)
   const cap = (L) => Math.min(esPadmEstaca(D, L), ES_FUND.pMaxBroca); // carga admissível estimada por broca
   // com sondagem: comprimento e carga dela. Sem: o menor número de brocas
   // (até 4 num bloco; 1 sob o baldrame da mureta) e, com ele, o menor
@@ -111744,12 +111750,20 @@ function esDimFundacaoCom(pl, N, dimPilar, P) {
     padm = cap(Lp);
   }
   r.D = D; r.L = esR3(Lp); r.padm = padm; r.estimado = !sond; r.n = n;
+  // NBR 6122:2022, Tabela 4 (escavada sem fluido): compressão de cálculo até 5 MPa sem armar o fuste;
+  // concreto mínimo C25 (CAA I e II) / C40 (III e IV)
+  const verEstaca = (Pk) => {
+    const sd = 1.4 * Pk / (Math.PI * D * D / 4); r.sigmaEstaca = sd;
+    if (sd > ES_FUND.sigmaSemArmar + 1e-9) { r.ok = false; r.motivos.push(`estaca Ø${Math.round(D * 100)} cm com ${esFmt(sd / 1000, 1)} MPa de compressão de cálculo (acima de 5 MPa precisa de armadura em todo o comprimento — NBR 6122, Tabela 4): aumente o diâmetro`); }
+    const fMin = ES_FUND.fckEstaca(P.caa); if ((P.fck || 25) < fMin) r.motivos.push(`estaca: concreto mínimo C${fMin} para a classe de agressividade (NBR 6122, Tabela 4)`);
+  };
   if (pl.broca) {
     // broca sob o baldrame da mureta: o baldrame é o bloco
     r.soBroca = true; r.tipo = "estaca"; r.bloco = { L: D, B: D, h: 0 }; r.estacas = [{ x: 0, y: 0 }];
     if (Nk > padm + 1e-9) { r.ok = false; r.motivos.push(`${esFmt(Nk, 1)} kN numa broca de Ø${Math.round(D * 100)} cm × ${esFmt(Lp, 1)} m: diminua o espaçamento das brocas ou aumente o diâmetro`); }
     r.concreto.estacas = Math.PI * D * D / 4 * Lp;
-    const A = ES_FUND.estaca; somaAco(A.d, A.n * (A.comp + 0.3) * esKgBarra(A.d)); somaAco(A.estribo, (A.comp / A.s + 1) * (Math.PI * (D - 0.10) + 0.10) * esKgBarra(A.estribo)); r.estacaArm = A;
+    const A = esArmEstaca(D); somaAco(A.d, A.n * (A.comp + 0.3) * esKgBarra(A.d)); somaAco(A.estribo, (A.comp / A.s + 1) * (Math.PI * (D - 0.10) + 0.10) * esKgBarra(A.estribo)); r.estacaArm = A;
+    verEstaca(Nk);
     return r;
   }
   if (n > 4) { r.ok = false; r.motivos.push(`${n} estacas de Ø${Math.round(D * 100)} cm: use diâmetro ou profundidade maiores (bloco de até 4)`); }
@@ -111781,7 +111795,8 @@ function esDimFundacaoCom(pl, N, dimPilar, P) {
   // armadura de pele/estribos construtivos do bloco: φ6,3 c/15 no contorno
   somaAco(6.3, Math.ceil(h / 0.15) * (2 * (bl.L + bl.B)) * esKgBarra(6.3));
   // estacas: armadura de ligação
-  const A = ES_FUND.estaca; somaAco(A.d, n * A.n * (A.comp + 0.3) * esKgBarra(A.d));
+  const A = esArmEstaca(D); somaAco(A.d, n * A.n * (A.comp + 0.3) * esKgBarra(A.d));
+  verEstaca(ES_FUND.pesoBloco * Nk / n);
   somaAco(A.estribo, n * (A.comp / A.s + 1) * (Math.PI * (D - 0.10) + 0.10) * esKgBarra(A.estribo));
   r.estacaArm = A;
   arranque(h);
@@ -112326,12 +112341,10 @@ function esCompatibilizar(pavs, lanc, desc, params) {
 // (σ ≤ fc0,d, τ = 1,5V/A ≤ fv0,d, flecha ≤ L/200, L/100 no balanço); peça
 // comprimida com flambagem (λ ≤ 40, ≤ 80 com e1 = h/30 + L0/300, ≤ 140 com a
 // fluência, φ = 0,8); tracionada na seção líquida (70 % da bruta, ligações).
-// AÇO (pré-dimensionamento pela NBR 14762, perfis Ue): fy = 250 MPa,
-// E = 200 GPa; seção efetiva estimada em 85 % da bruta (flambagem local);
-// flexão MRd = 0,85·W·fy/1,10, cisalhamento 0,6·fy·h·t/1,10, flecha ≤ L/180
-// (NBR 8800, Anexo C); compressão χ·0,85·A·fy/1,20 com χ = 0,658^λ0²
-// (λ0 ≤ 1,5) ou 0,877/λ0², só a flambagem por flexão (a flexo-torção do Ue e
-// a distorcional ficam para o projeto); tração A·fy/1,10.
+// AÇO (perfis Ue, NBR 14762:2010): fy = 250 MPa, E = 200 GPa, G = 77 GPa; compressão
+// (9.7) global por flexão e flexo-torção, local e distorcional; flexão (9.8.2) local,
+// distorcional e lateral com torção na sucção; cortante (9.8.3); flecha L/180 e L/120
+// na sucção (Anexo A); tração A·fy/1,10 (ver esAcoNcRd e esAcoMRd).
 // Cargas: telha e estrutura (permanentes) e a sobrecarga de cobertura em
 // projeção (NBR 6120, 6.4); terça também com 1 kN no meio do vão no lugar
 // da sobrecarga (o pior). VENTO (estimativa a favor da segurança): pressão
@@ -112403,18 +112416,62 @@ function esVentoTelhado(thetaGraus, hb, umaAgua = false) {
   const f = (arr) => { const a = L.th[k], b = L.th[k + 1] ?? a; return b > a ? arr[k] + (arr[k + 1] - arr[k]) * (th - a) / (b - a) : arr[k]; };
   return { ce: f(L.ce), cpe: f(L.cpe) };
 }
-// perfis Ue (mm): h × b (aba) × d (enrijecedor) × t — propriedades pela linha média
-const ES_ACO = { fy: 250000, E: 200000000, ef: 0.85, gFlex: 1.10, gComp: 1.20, gTra: 1.10, flecha: 180, rho: 7850,
-  fonte: "NBR 14762 (pré-dimensionamento, seção efetiva estimada) e NBR 8800 Anexo C (flecha L/180)",
-  perfis: [[75, 40, 15, 2.0], [100, 40, 17, 2.0], [100, 50, 17, 2.25], [127, 50, 17, 2.25], [150, 60, 20, 2.65], [200, 75, 25, 2.65], [250, 85, 25, 3.0]] };
-function esPerfilUe([H, B, D, T]) {
-  const h = (H - T) / 1000, b = (B - T) / 1000, d = (D - T / 2) / 1000, t = T / 1000;
-  const A = t * (h + 2 * b + 2 * d);
-  const Ix = t * h ** 3 / 12 + 2 * b * t * (h / 2) ** 2 + 2 * (t * d ** 3 / 12 + d * t * (h / 2 - d / 2) ** 2);
-  const xc = (2 * b * t * (b / 2) + 2 * d * t * b) / A; // da alma
-  const Iy = h * t * xc ** 2 + 2 * (t * b ** 3 / 12 + b * t * (b / 2 - xc) ** 2) + 2 * d * t * (b - xc) ** 2;
+// Perfis Ue (mm): H × B (aba) × D (enrijecedor) × t. Pela NBR 14762:2010: compressão (9.7) com flambagem
+// global por flexão e por flexo-torção (perfil monossimétrico, 9.7.2.2), local pelo método da seção efetiva
+// e distorcional (9.7.3); flexão (9.8.2) com início de escoamento da seção efetiva, flambagem lateral com
+// torção (quando a mesa comprimida está solta, como na sucção do vento) e distorcional; cortante (9.8.3);
+// flecha (Anexo A): terça L/180 (combinação rara) e L/120 na sucção. γ = 1,20 (compressão), 1,10 (flexão,
+// cortante e tração). Propriedades pela linha média (sem os cantos arredondados): A (mm²), Ix, Iy (mm⁴),
+// J (mm⁴), Cw (mm⁶), x0 (mm, centróide ao centro de torção) e as tensões de flambagem elástica local e
+// distorcional (MPa) da seção, à compressão e à flexão — calculadas por faixas finitas (análise de estabilidade
+// elástica, como a norma pede); a parte local confere com as Tabelas 10 e 13 da norma (diferença até 2 %).
+const ES_ACO = { fy: 250000, E: 200000000, G: 77000000, gFlex: 1.10, gComp: 1.20, gTra: 1.10, flecha: 180, flechaSuccao: 120, rho: 7850,
+  fonte: "NBR 14762:2010",
+  perfis: [
+    // H, B, D, t, A, Ix, Iy, J, Cw, x0, local N, distorcional N, local M, distorcional M
+    [75, 40, 15, 2.0, 354, 316987, 82952, 472.0, 116728883, 34.81, 727, 746, 2290, 1258],
+    [100, 40, 17, 2.0, 412, 630767, 96884, 549.3, 227565890, 32.83, 416, 575, 1970, 1169],
+    [100, 50, 17, 2.25, 506, 809633, 182086, 854.3, 419429875, 41.72, 518, 599, 1833, 1003],
+    [127, 50, 17, 2.25, 567, 1413221, 197526, 956.8, 676072169, 38.38, 325, 454, 1576, 890],
+    [150, 60, 20, 2.65, 793, 2768950, 397705, 1857.2, 1894610317, 46.11, 323, 449, 1546, 866],
+    [200, 75, 25, 2.65, 1032, 6383031, 815477, 2415.5, 6862487397, 56.98, 182, 313, 909, 643],
+    [250, 85, 25, 3.0, 1374, 13038718, 1317889, 4122.0, 16396102135, 60.05, 150, 243, 776, 553],
+  ] };
+function esPerfilUe([H, B, D, T, Amm, Ixmm, Iymm, Jmm, Cwmm, x0mm, flN, fdN, flM, fdM]) {
+  const t = T / 1000, A = Amm * 1e-6, Ix = Ixmm * 1e-12, Iy = Iymm * 1e-12;
   const nome = `Ue ${H}x${B}x${D}x${String(T.toFixed(2)).replace(".", ",")}`;
-  return { aco: true, A, Ix, Iy, W: Ix / (H / 2000), h: H / 1000, b: B / 1000, t, kgm: A * ES_ACO.rho, nome, aw: (H / 1000) * t };
+  return { aco: true, A, Ix, Iy, J: Jmm * 1e-12, Cw: Cwmm * 1e-18, x0: x0mm / 1000, W: Ix / (H / 2000), h: H / 1000, b: B / 1000, D: D / 1000, t, kgm: A * ES_ACO.rho, nome,
+    aw: (H / 1000) * t, hw: (H - 2 * T) / 1000, flN: flN * 1000, fdN: fdN * 1000, flM: flM * 1000, fdM: fdM * 1000 };
+}
+// NBR 14762:2010 — força axial de compressão resistente de cálculo (kN), comprimento L (m): global (9.7.2:
+// flexão em y e flexo-torção em x, eixo de simetria), local pela seção efetiva e distorcional (9.7.3)
+function esAcoNcRd(s, L) {
+  const S = ES_ACO, pi2 = Math.PI ** 2, fy = S.fy;
+  const Nex = pi2 * S.E * s.Ix / (L * L), Ney = pi2 * S.E * s.Iy / (L * L), r02 = (s.Ix + s.Iy) / s.A + s.x0 * s.x0;
+  const Nez = (pi2 * S.E * s.Cw / (L * L) + S.G * s.J) / r02, k = 1 - s.x0 * s.x0 / r02;
+  const Nexz = (Nex + Nez) / (2 * k) * (1 - Math.sqrt(1 - 4 * Nex * Nez * k / (Nex + Nez) ** 2));
+  const Ne = Math.min(Ney, Nexz), l0 = Math.sqrt(s.A * fy / Ne), chi = l0 <= 1.5 ? Math.pow(0.658, l0 * l0) : 0.877 / (l0 * l0);
+  const lp = Math.sqrt(chi * s.A * fy / (s.flN * s.A)), Aef = lp <= 0.776 ? s.A : s.A * (1 - 0.15 / lp ** 0.8) / lp ** 0.8;
+  const ld = Math.sqrt(fy / s.fdN), cd = ld <= 0.561 ? 1 : (1 - 0.25 / ld ** 1.2) / ld ** 1.2;
+  const lam = L / Math.sqrt(s.Iy / s.A);
+  return { NcRd: Math.min(chi * Aef * fy, cd * s.A * fy) / S.gComp, lam, chi, cd, l0 };
+}
+// momento fletor resistente de cálculo (kN·m) em torno do eixo de maior inércia (9.8.2): seção efetiva
+// (início de escoamento), distorcional e — com a mesa comprimida solta no comprimento Lb — lateral com torção
+// (Cb = 1, a favor da segurança). E a cortante resistente (9.8.3, alma sem enrijecedor, kv = 5)
+function esAcoMRd(s, Lb) {
+  const S = ES_ACO, fy = S.fy, W = s.W;
+  const ef = (Wc, chi) => { const lp = Math.sqrt(chi * Wc * fy / (s.flM * Wc)); return lp <= 0.673 ? Wc : Wc * (1 - 0.22 / lp) / lp; };
+  let M = ef(W, 1) * fy;
+  const ld = Math.sqrt(fy / s.fdM), cd = ld <= 0.673 ? 1 : (1 - 0.22 / ld) / ld; M = Math.min(M, cd * W * fy);
+  if (Lb > 0) {
+    const pi2 = Math.PI ** 2, r02 = (s.Ix + s.Iy) / s.A + s.x0 * s.x0, Ney = pi2 * S.E * s.Iy / (Lb * Lb), Nez = (pi2 * S.E * s.Cw / (Lb * Lb) + S.G * s.J) / r02;
+    const Me = Math.sqrt(r02) * Math.sqrt(Ney * Nez), l0 = Math.sqrt(W * fy / Me), chi = l0 <= 0.6 ? 1 : l0 < 1.336 ? 1.11 * (1 - 0.278 * l0 * l0) : 1 / (l0 * l0);
+    M = Math.min(M, chi * ef(W, chi) * fy);
+  }
+  const ht = s.hw / s.t, lim1 = 1.08 * Math.sqrt(S.E * 5 / fy), lim2 = 1.4 * Math.sqrt(S.E * 5 / fy);
+  const V = ht <= lim1 ? 0.6 * fy * s.hw * s.t : ht <= lim2 ? 0.65 * s.t * s.t * Math.sqrt(5 * fy * S.E) : 0.905 * S.E * 5 * s.t ** 3 / s.hw;
+  return { MRd: M / S.gFlex, VRd: V / S.gFlex, cd };
 }
 const ES_PERFIS_UE = ES_ACO.perfis.map(esPerfilUe);
 // trecho da reta P + t·d dentro do polígono: [tEntra, tSai] (ou null)
@@ -112452,14 +112509,15 @@ function esMadeiraRes(cls, curta = false) {
 // wg = parte permanente de w (sem informar, tudo permanente); curta = carga de curta duração
 // (a força de 1 kN da montagem). Flechas (8.1/8.2): instantânea com E0,med e cisalhamento ≤ L/300
 // (balanço L/150); final com fluência φ na permanente (sobrecarga de cobertura e vento: ψ2 = 0) ≤ L/250 (L/125)
-function esFlexaoMadeira(sec, cls, L, w, P = 0, balanco = false, wg = null, curta = false) {
+function esFlexaoMadeira(sec, cls, L, w, P = 0, balanco = false, wg = null, curta = false, mesaSolta = false) {
   if (!(L > 0)) return { ok: true, r: 0 };
   const M = balanco ? w * L * L / 2 + P * L : w * L * L / 8 + P * L / 4, V = balanco ? w * L + P : w * L / 2 + P / 2;
   const wG = Math.max(0, Math.min(w, wg == null ? w : wg)), fG = balanco ? L * L / 2 : L * L / 8, vG = balanco ? L : L / 2;
   const Md = ES_MADEIRA.gg * wG * fG + ES_MADEIRA.gq * (M - wG * fG), Vd = ES_MADEIRA.gg * wG * vG + ES_MADEIRA.gq * (V - wG * vG);
   if (sec.aco) {
-    const S = ES_ACO, u = (balanco ? w * L ** 4 / 8 + P * L ** 3 / 3 : 5 * w * L ** 4 / 384 + P * L ** 3 / 48) / (S.E * sec.Ix);
-    const rs = Md / (S.ef * sec.W * S.fy / S.gFlex), rt = Vd / (0.6 * S.fy * sec.aw / S.gFlex), ru = u / (L / (balanco ? S.flecha / 2 : S.flecha));
+    // mesa comprimida presa pela telha (peso, para baixo) ou solta (sucção do vento: mesa de baixo comprimida)
+    const S = ES_ACO, u = (balanco ? w * L ** 4 / 8 + P * L ** 3 / 3 : 5 * w * L ** 4 / 384 + P * L ** 3 / 48) / (S.E * sec.Ix), R = esAcoMRd(sec, mesaSolta ? L : 0);
+    const lim = mesaSolta ? S.flechaSuccao : S.flecha, rs = Md / R.MRd, rt = Vd / R.VRd, ru = u / (L / (balanco ? lim / 2 : lim));
     return { ok: rs <= 1 && rt <= 1 && ru <= 1, r: Math.max(rs, rt, ru), rs, rt, ru, u, L };
   }
   const R = esMadeiraRes(cls, curta), I = sec.b * sec.h ** 3 / 12, W = sec.b * sec.h ** 2 / 6, A = sec.b * sec.h, MM = ES_MADEIRA;
@@ -112473,10 +112531,8 @@ function esFlexaoMadeira(sec, cls, L, w, P = 0, balanco = false, wg = null, curt
 function esPontaleteMadeira(sec, cls, L0, Ng, Nq) {
   const Nd = ES_MADEIRA.gg * Ng + ES_MADEIRA.gq * Nq;
   if (sec.aco) {
-    const S = ES_ACO, I = Math.min(sec.Ix, sec.Iy), Ne = Math.PI ** 2 * S.E * I / (L0 * L0), l0 = Math.sqrt(sec.A * S.fy / Ne), lam = L0 / Math.sqrt(I / sec.A);
-    if (lam > 200) return { ok: false, r: Infinity, lam };
-    const chi = l0 <= 1.5 ? Math.pow(0.658, l0 * l0) : 0.877 / (l0 * l0), r = Nd / (chi * S.ef * sec.A * S.fy / S.gComp);
-    return { ok: r <= 1, r, lam };
+    const c = esAcoNcRd(sec, L0); if (c.lam > 200) return { ok: false, r: Infinity, lam: c.lam }; // 9.7.4
+    const r = Nd / c.NcRd; return { ok: r <= 1, r, lam: c.lam };
   }
   // NBR 7190-1:2022, 6.5: λ = L0/i ≤ 140 e L0 ≤ 40 vezes a espessura (9.3); λrel = λ/π·√(fc0,k/E0,05);
   // acima de 0,3, σ ≤ kc·fc0,d com k = 0,5·(1 + βc·(λrel − 0,3) + λrel²) e kc = 1/(k + √(k² − λrel²)).
@@ -112496,7 +112552,7 @@ function esPontaleteMadeira(sec, cls, L0, Ng, Nq) {
 function esFlexoCompMadeira(sec, cls, L, Ng, P) {
   const v = esPontaleteMadeira(sec, cls, L, Ng, 0); if (!isFinite(v.r)) return { ok: false, r: Infinity };
   const Md = ES_MADEIRA.gq * P * L / 4;
-  if (sec.aco) { const r = v.r + Md / (ES_ACO.ef * sec.W * ES_ACO.fy / ES_ACO.gFlex); return { ok: r <= 1, r }; }
+  if (sec.aco) { const r = v.r + Md / esAcoMRd(sec, 0).MRd; return { ok: r <= 1, r }; }
   const Rc = esMadeiraRes(cls, true), r = v.r * ES_MADEIRA.kmod1 / ES_MADEIRA.kmod1Curta + Md / (sec.b * sec.h * sec.h / 6) / Rc.fcd;
   return { ok: r <= 1, r };
 }
@@ -112782,7 +112838,7 @@ function esMadeiramento(geo, o) {
       const esc = esEscolherPeca(lista("terca"), (s) => {
         const wg = wg0 + peso(s);
         const v1 = esFlexaoMadeira(s, cls, vaoMax, wg + wq, 0, false, wg), v2 = esFlexaoMadeira(s, cls, vaoMax, wg, 1, false, wg, true), b1 = esFlexaoMadeira(s, cls, bal, wg + wq, 0, true, wg), b2 = esFlexaoMadeira(s, cls, bal, wg, 1, true, wg, true);
-        const up = subida(trib, wg), v3 = esFlexaoMadeira(s, cls, vaoMax, up, 0, false, 0), b3 = esFlexaoMadeira(s, cls, bal, up, 0, true, 0); // vento ao contrário
+        const up = subida(trib, wg), v3 = esFlexaoMadeira(s, cls, vaoMax, up, 0, false, 0, false, true), b3 = esFlexaoMadeira(s, cls, bal, up, 0, true, 0, false, true); // vento ao contrário (mesa de baixo comprimida, solta)
         return { ok: v1.ok && v2.ok && b1.ok && b2.ok && v3.ok && b3.ok, r: Math.max(v1.r, v2.r, b1.r, b2.r, v3.r, b3.r) };
       });
       const z = zPl(d) - acima - hSec(esc.sec) / 2;
@@ -112955,7 +113011,7 @@ function esMadeiramento(geo, o) {
         let M0 = 0; if (!bal) { for (let i = 0; i <= 20; i++) { const x = Lp * i / 20; let m = (wg + wqD) * x * (Lp - x) / 2; for (const c of Pg) { const a = c.t - t0; m += (c.g + c.q) * (x <= a ? x * (Lp - a) / Lp : a * (Lp - x) / Lp); } M0 = Math.max(M0, m); } }
         else M0 = (wg + wqD) * Lp * Lp / 2 + Pg.reduce((acc, c) => acc + (c.g + c.q) * Math.abs(c.t - (k === 0 ? t1 : t0)), 0);
         const Gt = wg * Lp + Pg.reduce((acc, c) => acc + c.g, 0), Qt = wqD * Lp + Pg.reduce((acc, c) => acc + c.q, 0), fG = Gt + Qt > 0 ? Gt / (Gt + Qt) : 1;
-        const wEq = bal ? 2 * M0 / (L3 * L3) : 8 * M0 / (L3 * L3), v = esFlexaoMadeira(s, cls, L3, wEq, 0, bal, wEq * fG), up = subida(larg + Pg.reduce((acc, c) => acc + c.area, 0) / Math.max(0.1, Lp), wg), v2 = esFlexaoMadeira(s, cls, L3, up, 0, bal, 0);
+        const wEq = bal ? 2 * M0 / (L3 * L3) : 8 * M0 / (L3 * L3), v = esFlexaoMadeira(s, cls, L3, wEq, 0, bal, wEq * fG), up = subida(larg + Pg.reduce((acc, c) => acc + c.area, 0) / Math.max(0.1, Lp), wg), v2 = esFlexaoMadeira(s, cls, L3, up, 0, bal, 0, false, true);
         ok = ok && v.ok && v2.ok; r = Math.max(r, v.r, v2.r);
       }
       return { ok, r };
@@ -122436,7 +122492,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                       {Object.entries(resumo).map(([k, v]) => { const un = ms.map((m) => (m.unidades || {})[k]).find(Boolean) || "m"; return linhaTab(k.replace(/^Telhado - (Estrutura( metálica)? - (Eucalipto (S\/ Tratar|Tratado) - |Perfil )?|Ancoragem - )/, ""), tpFmt(v, un === "m" ? 1 : un === "kg" && v < 10 ? 1 : 0), un.replace("m2", "m²")); })}
                       {nPont > 0 && linhaTab("Pontaletes", nPont, "un", true)}
                     </div>
-                    <div style={{ fontSize: 11, color: "#9ca3af", marginTop: 6, lineHeight: 1.4 }}>Terças paralelas ao beiral (a primeira é o frechal, a última a cumeeira), caibros a cada 50 cm, ripas no passo da telha; terças em pontaletes sobre a laje (a cada 2 m), nas paredes ou, sem laje, em tesouras a cada 2,5 m (treliça de parede a parede), com tesoura na ponta da cumeeira e meias-tesouras nas águas das pontas; espigões (viga do canto à cumeeira) recebem as pontas das terças e os caibros do canto. Travamento: mãos-francesas a 45° nos pontaletes e contraventamento das tesouras (X nos vãos das pontas, vertical na cumeeira e linha nos banzos inferiores). Pontalete sobre a laje com berço: a laje recebe o telhado como carga distribuída e é verificada com ela. Telhados que se tocam (em L ou em pedaços vindos do IFC) são lançados juntos: cada pedaço com tesouras na sua direção, e espigões ou rincões nas arestas que eles dividem. Amarração com arame galvanizado (madeira) ou chumbadores (aço). Cobertura de vidro tem estrutura própria (no preço dela). Madeira ({ES_MADEIRA.fonte}): classes D20 a D60 da Tabela 2; kmod 0,70 × 0,80 (carga de longa duração, umidade classe 3; a força de 1 kN da montagem como curta duração); flexão, cisalhamento (0,10·fc0,d) e flecha (instantânea L/300 e final com fluência L/250); compressão com flambagem pelo kc, λ até 140 e comprimento até 40 vezes a espessura; peça dupla ligada a cada 45 cm; tesoura com flecha dobrada pela fluência e pelas ligações (contraflecha L/300 recomendada); contraventamento com força Nd/150 por nó. Aço: pré-dimensionamento de perfis Ue ({ES_ACO.fonte}) — verifica a flambagem por flexão; a flambagem lateral com torção e a distorcional do perfil ficam para o projeto da estrutura metálica. Cargas: telha, estrutura, sobrecarga da cobertura (NBR 6120; terça também com 1 kN no meio do vão) e vento (NBR 6123:2023, Tabela 7 pela inclinação e h/b, ou Tabela 8 no telhado de uma água; cpe local nas bordas; onde a sucção vence o peso, as peças são verificadas ao contrário e o apoio pede ancoragem). Metros e kg sem perda (o orçamento soma 10%).</div>
+                    <div style={{ fontSize: 11, color: "#9ca3af", marginTop: 6, lineHeight: 1.4 }}>Terças paralelas ao beiral (a primeira é o frechal, a última a cumeeira), caibros a cada 50 cm, ripas no passo da telha; terças em pontaletes sobre a laje (a cada 2 m), nas paredes ou, sem laje, em tesouras a cada 2,5 m (treliça de parede a parede), com tesoura na ponta da cumeeira e meias-tesouras nas águas das pontas; espigões (viga do canto à cumeeira) recebem as pontas das terças e os caibros do canto. Travamento: mãos-francesas a 45° nos pontaletes e contraventamento das tesouras (X nos vãos das pontas, vertical na cumeeira e linha nos banzos inferiores). Pontalete sobre a laje com berço: a laje recebe o telhado como carga distribuída e é verificada com ela. Telhados que se tocam (em L ou em pedaços vindos do IFC) são lançados juntos: cada pedaço com tesouras na sua direção, e espigões ou rincões nas arestas que eles dividem. Amarração com arame galvanizado (madeira) ou chumbadores (aço). Cobertura de vidro tem estrutura própria (no preço dela). Madeira ({ES_MADEIRA.fonte}): classes D20 a D60 da Tabela 2; kmod 0,70 × 0,80 (carga de longa duração, umidade classe 3; a força de 1 kN da montagem como curta duração); flexão, cisalhamento (0,10·fc0,d) e flecha (instantânea L/300 e final com fluência L/250); compressão com flambagem pelo kc, λ até 140 e comprimento até 40 vezes a espessura; peça dupla ligada a cada 45 cm; tesoura com flecha dobrada pela fluência e pelas ligações (contraflecha L/300 recomendada); contraventamento com força Nd/150 por nó. Aço: perfis Ue pela {ES_ACO.fonte} — compressão com flambagem por flexão e por flexo-torção, local (seção efetiva) e distorcional (análise elástica da seção); flexão com flambagem local, distorcional e, na sucção do vento (mesa de baixo solta), lateral com torção; cortante; flecha L/180 e L/120 na sucção. Ligações (parafusos e soldas) ficam para o projeto da estrutura metálica. Cargas: telha, estrutura, sobrecarga da cobertura (NBR 6120; terça também com 1 kN no meio do vão) e vento (NBR 6123:2023, Tabela 7 pela inclinação e h/b, ou Tabela 8 no telhado de uma água; cpe local nas bordas; onde a sucção vence o peso, as peças são verificadas ao contrário e o apoio pede ancoragem). Metros e kg sem perda (o orçamento soma 10%).</div>
                   </div>);
                 })()}
                 {estDescida && estDescida.fundacao.length > 0 && grupoQ("est-fu", "Fundação (NBR 6122)", (() => { const fs = estDescida.fundacao, ne = fs.reduce((t, f) => t + (f.n || 0), 0); return fs[0].sapata ? `${fs.length} sapatas` : `${ne} estaca${ne === 1 ? "" : "s"}`; })())}
@@ -122455,8 +122511,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                     ) : (
                       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginTop: 6 }}>
                         <TpCampo id="tp-est-fdiam" rotulo="Ø mínimo (cm)" casas={0} valor={Math.round((+F.diam || 0.25) * 100)} onConfirmar={(v) => mf("diam", Math.max(0.15, v / 100))} />
-                        <TpCampo id="tp-est-fprof" rotulo={+F.padm > 0 ? "Profundidade (m)" : "Prof. máxima (m)"} casas={1} valor={+F.prof || ES_PADRAO.fundacao.prof} onConfirmar={(v) => mf("prof", Math.max(1, v))} />
-                        {!(+F.padm > 0) && <TpCampo id="tp-est-fprofmin" rotulo="Prof. mínima (m)" casas={1} valor={+F.profMin || ES_PADRAO.fundacao.profMin} onConfirmar={(v) => mf("profMin", Math.max(1, v))} />}
+                        <TpCampo id="tp-est-fprof" rotulo={+F.padm > 0 ? "Profundidade (m)" : "Prof. máxima (m)"} casas={1} valor={+F.prof || ES_PADRAO.fundacao.prof} onConfirmar={(v) => mf("prof", Math.max(3, v))} />
+                        {!(+F.padm > 0) && <TpCampo id="tp-est-fprofmin" rotulo="Prof. mínima (m)" casas={1} valor={+F.profMin || ES_PADRAO.fundacao.profMin} onConfirmar={(v) => mf("profMin", Math.max(3, v))} />}
                         <div style={{ gridColumn: "1 / -1" }}><TpCampo id="tp-est-fpadm" rotulo="Carga admissível por estaca (kN)" casas={0} vazio="Da sondagem" valor={+F.padm > 0 ? +F.padm : null} onConfirmar={(v) => mf("padm", v > 0 ? v : null)} /></div>
                       </div>
                     )}

@@ -8,7 +8,7 @@ import assert from "assert";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(__dirname, "src", "modules", "estrutural.jsx"), "utf-8");
-const M = new Function(`${src}\nreturn { esLancarPavimentos, esDescidaCargas, esTopoPavimento, esCargaParede, esCargaLaje, esCargaTelhado, ES_NBR, ES_PADRAO, esNos, esNoPedePilar, esLancar, esVerificar, esQuantitativos, esCantosPilar, esMenorVao, esFckOk, esPilarNoVao, esLinhaContinua, esPaineisLaje, esDimViga, esDimPilar, esDimensionar, esMRd, esConcreto, esPlacaApoiada, esDimLaje, esCalcularEstrutura, esParaOrcamento, esDimFundacao, esFundacaoObra, esPadmEstaca, esCargaEscada, esResumoMateriais, esAlturaLivreEscada, esCompatibilizar, esSepararBlocos, esApoiosIndiretos, esVento, esS2, esGrelha, esTramoDaGrelha, esCargaTelhado, esMadeiramento, esTrelica, esMadeiraRes, esPontaleteMadeira, esClasseMadeira, esFlexaoMadeira, ES_MADEIRA, ES_CARGAS, esFlexoCompMadeira };`)();
+const M = new Function(`${src}\nreturn { esLancarPavimentos, esDescidaCargas, esTopoPavimento, esCargaParede, esCargaLaje, esCargaTelhado, ES_NBR, ES_PADRAO, esNos, esNoPedePilar, esLancar, esVerificar, esQuantitativos, esCantosPilar, esMenorVao, esFckOk, esPilarNoVao, esLinhaContinua, esPaineisLaje, esDimViga, esDimPilar, esDimensionar, esMRd, esConcreto, esPlacaApoiada, esDimLaje, esCalcularEstrutura, esParaOrcamento, esDimFundacao, esFundacaoObra, esPadmEstaca, esCargaEscada, esResumoMateriais, esAlturaLivreEscada, esCompatibilizar, esSepararBlocos, esApoiosIndiretos, esVento, esS2, esGrelha, esTramoDaGrelha, esCargaTelhado, esMadeiramento, esTrelica, esMadeiraRes, esPontaleteMadeira, esClasseMadeira, esFlexaoMadeira, ES_MADEIRA, ES_CARGAS, esFlexoCompMadeira, esArmEstaca, ES_FUND, esAcoNcRd, esAcoMRd, ES_PERFIS_UE, ES_ACO };`)();
 
 let ok = 0, falhou = 0;
 const t = (nome, fn) => { try { fn(); ok++; } catch (e) { falhou++; console.log("FALHOU:", nome, "\n ", e.message); } };
@@ -734,6 +734,22 @@ t("estabilidade global (NBR 6118:2026): sobrado de 2 andares pelo parâmetro α 
   const r = M.esCalcularEstrutura([{ paredes: casa, areas: [laje], nivel: 0 }, { paredes: casa, areas: [], nivel: 2.9 }], {});
   const d = (r.dim.vento || {}).dirs.x;
   assert.ok(d.porAlfa && Math.abs(d.alfa1 - 0.4) < 1e-12 && d.alfa > 0 && d.fixos === (d.alfa <= 0.4), JSON.stringify(d && { a: d.alfa, a1: d.alfa1 }));
+});
+t("fundações pela NBR 6122:2022: armadura da estaca ≥ 0,4 % (Tabela 4), compressão de cálculo até 5 MPa sem armar o fuste, sapata com lastro de 5 cm", () => {
+  assert.strictEqual(M.esArmEstaca(0.25).n, 4); assert.strictEqual(M.esArmEstaca(0.40).n, 7); // 0,4 % de Ø40 = 5,03 cm² → 7 φ10
+  const pl = { id: "P1", x: 0, y: 0, b: 0.19, h: 0.19 };
+  const r = M.esDimFundacao(pl, { Ng: 300, Nq: 60 }, null, { fundacao: { tipo: "estaca", diam: 0.20, padm: 400, prof: 6 } });
+  assert.ok(!r.ok && r.motivos.some((m) => /5 MPa/.test(m)), JSON.stringify(r.motivos)); // 1,4·378/0,0314 = 16,8 MPa numa Ø20
+  const s = M.esDimFundacao(pl, { Ng: 100, Nq: 20 }, null, { fundacao: { tipo: "sapata", sigma: 150 } });
+  assert.ok(Math.abs(s.concreto.sapatas - s.sapata.L * s.sapata.B * (s.sapata.h + 0.05)) < 1e-9 && s.sapata.B >= 0.6);
+});
+t("perfis Ue pela NBR 14762:2010: flexo-torção governa a compressão do Ue 100x50x17x2,25 com 1,5 m; distorcional e local pela análise elástica; sucção solta a mesa (FLT)", () => {
+  const s = M.ES_PERFIS_UE[2], c = M.esAcoNcRd(s, 1.5), S = M.ES_ACO;
+  const Ney = Math.PI ** 2 * S.E * s.Iy / 2.25, l0 = Math.sqrt(s.A * S.fy / Ney), soFlexao = (l0 <= 1.5 ? 0.658 ** (l0 * l0) : 0.877 / (l0 * l0)) * s.A * S.fy / 1.2;
+  assert.ok(c.NcRd < soFlexao * 0.97, `${c.NcRd} × ${soFlexao}`);
+  assert.ok(Math.abs(c.l0 - Math.sqrt(s.A * S.fy / 108.1)) < 0.02, String(c.l0)); // Nexz ≈ 108 kN (conta à mão)
+  const presa = M.esAcoMRd(s, 0).MRd, solta = M.esAcoMRd(s, 3).MRd;
+  assert.ok(Math.abs(presa - s.W * S.fy / 1.1) < 1e-9 && solta < presa, `${presa} ${solta}`);
 });
 console.log(`${ok} passou, ${falhou} falhou`);
 if (falhou) process.exit(1);
