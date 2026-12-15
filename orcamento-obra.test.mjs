@@ -482,6 +482,9 @@ teste("casa com 2 suítes, 1 lavabo, cozinha, lavanderia e 3 dormitórios gera k
   // + 9 tomadas específicas (circuito próprio cada) = 15. DR de 30 mA no quadro.
   assert.strictEqual(dj20.qtd, 15, `disjuntores 20A: ${dj20.qtd}`);
   assert.strictEqual(est.find((i) => i.item === "Elétrica - Interruptor DR Tetrapolar 63A 30mA").qtd, 1);
+  // NBR 5626: 3 dormitórios → 6 pessoas × 150 L = 900 L → caixa de 1.000 L com boia
+  assert.strictEqual(est.find((i) => i.item === "PVC - Hidráulica - Caixa d'agua convencional 1000 L").qtd, 1);
+  assert.strictEqual(est.find((i) => i.item === "PVC - Hidráulica - Boia Caixa D'agua").qtd, 1);
   assert.strictEqual(est.find((i) => i.item === "Elétrica - Disjuntor Bipolar 32A - 10kA").qtd, 2); // 2 chuveiros
   assert.ok(est.every((i) => i.ordem >= 18 && i.ordem <= 24));
   assert.ok(est.some((i) => i.etapa === "Portas internas" && i.tipo === "Acabamento"));

@@ -31264,6 +31264,7 @@ function itensProjeto(cp, out, data) {
 // (9.5.3.2) e carga máxima adotada por circuito de tomadas — 2.000 VA dá
 // 15,7 A em 127 V, dentro dos 16 A de 9.5.3.3, com cabo 2,5 mm² e disjuntor 20 A
 const ES_TUG_EXCLUSIVO = ["cozinha", "lavanderia", "areaLazer"];
+const ES_DORMITORIOS = ["dormitorio", "suite", "suiteMaster"]; // população do reservatório (NBR 5626)
 const ES_TUG_VA_CIRCUITO = 2000;
 const DISCIPLINAS_INSTALACOES = ["HIDRAULICA", "ESGOTO", "ELETRICA", "LOUCAS", "AQUECIMENTO", "PORTAS"];
 
@@ -31385,6 +31386,18 @@ function instalacoesPorAmbiente(cp, out, data) {
       + numOrZero(totalPontos.tomadaEspecifica) + numOrZero(totalPontos.chuveiro) + numOrZero(totalPontos.arCondicionado);
     const reserva = nCirc <= 6 ? 2 : nCirc <= 12 ? 3 : nCirc <= 30 ? 4 : Math.ceil(0.15 * nCirc);
     if (nCirc + reserva > 32) avisos.push({ tipo: "quadro_pequeno", mensagem: `Elétrica: ${nCirc} circuitos estimados + ${reserva} de reserva (NBR 5410, Tabela 59) não cabem no quadro de 32 disjuntores do conjunto por obra — troque por um quadro maior em Insumos → Composições.` });
+  }
+  if (algumAmbiente && !doProjeto.HIDRAULICA) {
+    // Reservatório (NBR 5626:2020, 6.5.6.2): no mínimo 24 h de consumo e, de
+    // preferência, no máximo 3 dias (6.5.6.3). A norma deixa o consumo para as
+    // referências técnicas: 2 pessoas por dormitório (no mínimo 2) e 150 L por
+    // pessoa por dia no padrão Médio, 200 L no Alto.
+    const dorm = ES_DORMITORIOS.reduce((t, id) => t + numOrZero(amb[id]), 0);
+    const pessoas = Math.max(2, 2 * dorm), porPessoa = (inst.padrao || padraoDaObra) === "Alto" ? 200 : 150, litros = pessoas * porPessoa;
+    const caixas = litros <= 500 ? [[500, 1]] : litros <= 1000 ? [[1000, 1]] : litros <= 2000 ? [[1000, 2]] : litros <= 2500 ? [[2500, 1]] : [[3000, Math.ceil(litros / 3000 - 1e-9)]];
+    const nomeCaixa = { 500: "PVC - Hidráulica - Caixa d'agua convencional 500 L", 1000: "PVC - Hidráulica - Caixa d'agua convencional 1000 L", 2500: "PVC - Hidráulica - Caixa d'agua tanque 2.500 L", 3000: "PVC - Hidráulica - Caixa d'agua tanque 3.000 L" };
+    const origem = `Reservatório para 24 h de consumo (NBR 5626, 6.5.6.2): ${numMem(pessoas)} pessoas (2 por dormitório) × ${numMem(porPessoa)} L/dia = ${numMem(litros)} L`;
+    for (const [v, n] of caixas) { add("HIDRAULICA", nomeCaixa[v], n, "Unidades", origem); add("HIDRAULICA", "PVC - Hidráulica - Boia Caixa D'agua", n, "Unidades", origem); }
   }
   if (algumAmbiente && !doProjeto.ESGOTO) aplicarKit(escolherKit(kits, "ESGOTO_POR_OBRA", inst.padrao), 1, "ESGOTO", "Uma vez por obra (caixas, ramal de saída e ventilação)");
   if (algumAmbiente && !doProjeto.AQUECIMENTO) {
