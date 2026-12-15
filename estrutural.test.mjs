@@ -714,5 +714,9 @@ t("flecha (8.2): instantânea ≤ L/300 e final com fluência 0,8 na parte perma
   assert.ok(Math.abs(v.uFin - 1.8 * v.u) < 1e-9 && Math.abs(q.uFin - q.u) < 1e-9);
   assert.ok(Math.abs(v.ru - v.uFin / (2 / 250)) < 1e-9, "governa a final");
 });
+t("S2 da NBR 6123:2023 (Tabela 3): abaixo de 5 m vale o de 5 m (categoria IV, classe A: 0,79); categoria V constante até 10 m (0,74)", () => {
+  assert.ok(Math.abs(M.esS2(3, 4, "A") - 0.79) < 0.005 && Math.abs(M.esS2(3, 4, "A") - M.esS2(5, 4, "A")) < 1e-12);
+  assert.ok(Math.abs(M.esS2(8, 5, "A") - 0.74) < 1e-9 && Math.abs(M.esS2(15, 3, "A") - 0.98) < 0.005);
+});
 console.log(`${ok} passou, ${falhou} falhou`);
 if (falhou) process.exit(1);

@@ -51,7 +51,8 @@ teste("2 águas sem laje: contraventamento das tesouras (X nas pontas, vertical 
   assert.strictEqual(n(r, "contraventamento"), 7, "2 tesouras: X no plano (4) + X vertical na cumeeira (2) + 1 linha");
 });
 
-teste("vento pela Tabela 5 da NBR 6123: valor da tabela e interpolação entre inclinações", () => {
+teste("vento pela NBR 6123:2023 (Tabela 7 duas águas, Tabela 8 uma água): valor da tabela e interpolação entre inclinações", () => {
+  const u = T.esVentoTelhado(15, 0.4, true); assert.deepStrictEqual([u.ce, u.cpe], [-1.0, -2.0]);
   const a = T.esVentoTelhado(15, 0.4), b = T.esVentoTelhado(12.5, 1);
   assert.deepStrictEqual([a.ce, a.cpe], [-1.0, -1.4]);
   assert.ok(Math.abs(b.ce + 1.05) < 1e-9 && Math.abs(b.cpe + 1.9) < 1e-9, JSON.stringify(b));

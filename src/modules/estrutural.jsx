@@ -2121,7 +2121,8 @@ function esDimFundacaoCom(pl, N, dimPilar, P) {
 // bruta): topo H/1700 e entre andares hi/850. Momento do vento em cada pilar:
 // cortante dele × h, dividido entre as pontas pela rigidez das vigas em cada uma.
 const ES_VENTO_S2 = { A: { 1: [1.10, 0.06], 2: [1.00, 0.085], 3: [0.94, 0.10], 4: [0.86, 0.12], 5: [0.74, 0.15] }, B: { 1: [1.11, 0.065], 2: [1.00, 0.09], 3: [0.94, 0.105], 4: [0.85, 0.125], 5: [0.73, 0.16] } };
-function esS2(z, cat, classe) { const [b, p] = ES_VENTO_S2[classe][cat] || ES_VENTO_S2[classe][4], Fr = classe === "A" ? 1.0 : 0.98; return b * Fr * Math.pow(Math.max(z, 1) / 10, p); }
+// NBR 6123:2023 (Tabelas 1 a 3): abaixo de 5 m vale o S2 de 5 m; na categoria V, constante até 10 m (5.3.3)
+function esS2(z, cat, classe) { const [b, p] = ES_VENTO_S2[classe][cat] || ES_VENTO_S2[classe][4], Fr = classe === "A" ? 1.0 : 0.98; return b * Fr * Math.pow(Math.max(z, cat === 5 ? 10 : 5) / 10, p); }
 function esVento(pavs, lanc, descida, params) {
   const P = { ...ES_PADRAO, ...(params || {}) }, W = { ...ES_PADRAO.vento, ...(P.vento || {}) }, C = esConcreto(P.fck), E = C.Ecs * 1000; // kPa
   const nPav = pavs.length, avisos = [];
@@ -2688,18 +2689,18 @@ const ES_MADEIRA = {
     "Telha Metálica Simples": { vao: 1.8 }, "Telha Metálica Termoacústica": { vao: 2.0 }, "Cobertura de Vidro": { vao: 1.0 },
   },
 };
-// NBR 6123:1988, Tabela 5 (telhado de duas águas, planta retangular), por faixa de h/b:
+// NBR 6123:2023, Tabela 7 (telhado de duas águas, planta retangular — conferida no texto oficial), por faixa de h/b:
 // para cada inclinação θ (graus), o Ce mais negativo das regiões (EF, GH, EG, FH) e
 // o cpe médio mais negativo (faixas junto à beirada, à cumeeira e aos cantos, de
-// largura igual ao menor entre h e 0,15·b). Valores transcritos de reprodução da
-// tabela (Souza, PUC Goiás, 2022) — a conferir no texto oficial. Telhado de uma
-// água usa a mesma tabela (a Tabela 6 fica a conferir).
+// largura igual ao menor entre h e 0,15·b). Telhado de uma água: Tabela 8 (h/b < 2):
+// Ce mais negativo −1,0 e cpe médio −2,0 de 5° a 30° (abaixo de 5°, a Tabela 7 em 0°).
 const ES_VENTO_TELHADO = [
   { hb: 0.5, th: [0, 5, 10, 15, 20, 30, 45, 60], ce: [-0.8, -0.9, -1.2, -1.0, -0.7, -0.7, -0.7, -0.7], cpe: [-2.0, -1.4, -1.4, -1.4, -1.2, -1.1, -1.1, -1.1] },
   { hb: 1.5, th: [0, 5, 10, 15, 20, 30, 45, 60], ce: [-1.0, -0.9, -1.1, -1.0, -0.8, -0.8, -0.8, -0.8], cpe: [-2.0, -2.0, -2.0, -1.8, -1.5, -1.0, -0.8, -0.8] },
   { hb: 6, th: [0, 5, 10, 15, 20, 30, 40, 50, 60], ce: [-0.9, -0.8, -0.8, -0.8, -0.8, -1.0, -0.8, -0.8, -0.8], cpe: [-2.0, -2.0, -2.0, -1.8, -1.5, -1.5, -1.0, -0.8, -0.8] },
 ];
-function esVentoTelhado(thetaGraus, hb) {
+function esVentoTelhado(thetaGraus, hb, umaAgua = false) {
+  if (umaAgua && thetaGraus >= 5) return { ce: -1.0, cpe: -2.0 };
   const L = ES_VENTO_TELHADO.find((x) => hb <= x.hb) || ES_VENTO_TELHADO[ES_VENTO_TELHADO.length - 1];
   const th = Math.max(0, Math.min(60, thetaGraus)), k = Math.max(0, L.th.findIndex((v, i) => th >= v && th <= L.th[i + 1]));
   const f = (arr) => { const a = L.th[k], b = L.th[k + 1] ?? a; return b > a ? arr[k] + (arr[k + 1] - arr[k]) * (th - a) / (b - a) : arr[k]; };
@@ -2891,10 +2892,11 @@ function esMadeiramento(geo, o) {
   // vento: pressão dinâmica (NBR 6123) na altura do telhado e sucção líquida
   const Vn = o.vento ? { ...ES_PADRAO.vento, ...o.vento } : null, zTopo = Math.max(cota + 0.5, typeof geo.cumeeira === "number" ? geo.cumeeira : cota + 1);
   const Vk = Vn ? Vn.V0 * (Vn.S1 || 1) * esS2(zTopo + (Vn.nivel || 0), Vn.categoria || 4, "A") * (Vn.S3 || 1) : 0, qVento = 0.613 * Vk * Vk / 1000; // kN/m²
-  // coeficientes pela inclinação e pelo h/b da edificação (Tabela 5); cpi: fechada (−0,3 ou 0, o pior: 0) ou com abertura dominante a barlavento (+0,8)
+  // coeficientes pela inclinação e pelo h/b da edificação (NBR 6123:2023, Tabela 7; uma água, Tabela 8); cpi: fechada (−0,3 ou 0, o pior: 0) ou com abertura dominante a barlavento (+0,8)
   const baseG = (geo.lados || []).map((L) => L.a), hEd = Math.max(1, (Vn && Vn.h) || cota), bEd = (() => { if (baseG.length < 3) return 8; let bb = Infinity; for (const L of geo.lados) { const ll = L.l || Math.hypot(L.b.x - L.a.x, L.b.y - L.a.y); if (!ll) continue; const ux = (L.b.x - L.a.x) / ll, uy = (L.b.y - L.a.y) / ll; const ps = baseG.map((p) => -p.x * uy + p.y * ux); bb = Math.min(bb, Math.max(...ps) - Math.min(...ps)); } return isFinite(bb) ? bb : 8; })();
   const cpi = Vn && Vn.cpi != null ? +Vn.cpi : 0, zonaBorda = Math.min(hEd, 0.15 * bEd);
-  const coefs = (s) => esVentoTelhado(Math.atan(s || 0) * 180 / Math.PI, hEd / bEd);
+  const agsV = (geo.lados || []).filter((L) => L.inclina !== false && L.s > 0), umaAgua = !agsV.some((a) => agsV.some((b) => a.nx * b.nx + a.ny * b.ny < -0.5));
+  const coefs = (s) => esVentoTelhado(Math.atan(s || 0) * 180 / Math.PI, hEd / bEd, umaAgua);
   const sucDe = (s, borda) => { if (!Vn) return 0; const c = coefs(s); return Math.max(0, -((borda ? c.cpe : c.ce) - cpi)) * qVento; };
   const sMax = Math.max(0, ...(geo.facetas || []).map((f) => f.s || 0));
   let suc = sucDe(sMax, false); // a região do telhado (terças, caibros, tesouras); nas bordas, o cpe local (ancoragem)
