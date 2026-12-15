@@ -502,6 +502,14 @@ teste("casa com 2 suítes, 1 lavabo, cozinha, lavanderia e 3 dormitórios gera k
   assert.ok(est.some((i) => i.etapa === "Portas internas" && i.tipo === "Acabamento"));
 });
 
+teste("NBR 9575: banheiros com chuveiro impermeabilizados no piso e 20 cm de subida", () => {
+  const r = gerarOrcamentoObra({ tipologia: "Térrea", ambientes: { wc: 2, lavabo: 1 }, instalacoes: { padrao: "Médio", aquecimento: "nenhum" } }, { materiais: [] });
+  const it = r.itens.find((i) => i.etapa === "Impermeabilização de áreas molhadas");
+  assert.ok(it && it.item === "Impermeabilizantes - Vedatop 18KG" && it.qtd >= 2, JSON.stringify(it && [it.item, it.qtd]));
+  // lavabo (sem chuveiro) não entra; a área vai também para o impermeabilizador
+  assert.ok(modulo.areaImpermeabilizacao({ ambientes: { wc: 2, lavabo: 1 } }).banheiros > 10);
+});
+
 teste("NBR 15569: aquecimento solar dimensionado pelos moradores, o conjunto vale como mínimo", () => {
   const solar = (dorm) => gerarOrcamentoObra({ tipologia: "Térrea", ambientes: { dormitorio: dorm, wc: 1, cozinha: 1 }, instalacoes: { padrao: "Médio", aquecimento: "solar" } }, { materiais: [] })
     .itens.filter((i) => i.subEtapa === "Estimativa por ambientes");

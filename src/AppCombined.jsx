@@ -27437,8 +27437,25 @@ function areaImpermeabilizacao(cp) {
             + numOrZero(pi.paredesM2Total) + numOrZero(pi.areaConstruida);
   }
 
-  return { terreo: r1(terreo), pav1: r1(pav1), piscina: r1(piscina),
-           total: r1(terreo + pav1 + piscina) };
+  const banheiros = areaImperBanheiros(p).m2;
+  return { terreo: r1(terreo), pav1: r1(pav1), piscina: r1(piscina), banheiros: r1(banheiros),
+           total: r1(terreo + pav1 + piscina + banheiros) };
+}
+// NBR 9575:2010 (conferida), 6.2.1 e 6.4 c): área molhada (banheiro com
+// chuveiro) impermeabilizada no piso inteiro e subindo no mínimo 20 cm nas
+// paredes. Medidas do banheiro pelo tamanho dos cômodos da obra.
+const IMPER_BANHEIROS = ["wc", "wcSuite", "wcSuiteMaster"];
+const IMPER_SUBIDA = 0.20, IMPER_KG_M2 = 3;
+function areaImperBanheiros(cp) {
+  const p = cp || {}, amb = p.ambientes || {}, proj = { tamanhoComodos: p.tamanhoComodos, comodosCfg: p._comodosCfg || {} };
+  let m2 = 0; const det = [];
+  for (const id of IMPER_BANHEIROS) {
+    const n = numOrZero(amb[id]); if (!(n > 0)) continue;
+    const c = typeof comodoConfig === "function" ? comodoConfig(proj, id) : { L: 0, W: 0 };
+    const L = numOrZero(c.L) || 2.4, W = numOrZero(c.W) || 1.6, um = L * W + IMPER_SUBIDA * 2 * (L + W);
+    m2 += n * um; det.push({ id, n, L, W, um });
+  }
+  return { m2, det };
 }
 
 // Metragem automática de uma linha, lida do projeto.
@@ -31441,6 +31458,18 @@ function instalacoesPorAmbiente(cp, out, data) {
     const origem = `Reservatório para 24 h de consumo (NBR 5626, 6.5.6.2): ${numMem(pessoas)} pessoas (2 por dormitório) × ${numMem(porPessoa)} L/dia = ${numMem(litros)} L`;
     for (const [v, n] of caixas) { add("HIDRAULICA", nomeCaixa[v], n, "Unidades", origem); add("HIDRAULICA", "PVC - Hidráulica - Boia Caixa D'agua", n, "Unidades", origem); }
   }
+  if (algumAmbiente) {
+    const ib = areaImperBanheiros(cp);
+    if (ib.m2 > 0) {
+      const bruto = ib.m2 * IMPER_KG_M2 * PERDA / 18, baldes = teto(bruto);
+      emitir(out, { ordem: ORD.contrapisoInterno, tipo: "Bruto", etapa: "Impermeabilização de áreas molhadas", subEtapa: "Banheiros", item: "Impermeabilizantes - Vedatop 18KG", unidade: "Baldes 18L", qtd: baldes, memoria: [
+        MEM.nota(`Banheiros com chuveiro (área molhada): piso inteiro e ${numMem(IMPER_SUBIDA * 100)} cm de subida nas paredes (NBR 9575, 6.4 c), argamassa polimérica com ${IMPER_KG_M2} kg/m² e 10% de perda, balde de 18 kg. Medidas pelo tamanho dos cômodos da obra.`),
+        ...ib.det.map((d) => MEM.dado(`${d.n}× banheiro de ${numMem(d.L)} × ${numMem(d.W)} m`, Math.round(d.n * d.um * 100) / 100, "m²", "piso + subida")),
+        MEM.conta("Baldes", `${numMem(Math.round(ib.m2 * 100) / 100)} m² × ${IMPER_KG_M2} kg × 1,10 ÷ 18`, [], bruto, "baldes"),
+        MEM.teto(bruto, baldes, "baldes", "Arredonda para cima (balde inteiro)"),
+      ] });
+    }
+  }
   if (algumAmbiente && !doProjeto.ESGOTO) aplicarKit(escolherKit(kits, "ESGOTO_POR_OBRA", inst.padrao), 1, "ESGOTO", "Uma vez por obra (caixas, ramal de saída e ventilação)");
   if (algumAmbiente && !doProjeto.AQUECIMENTO) {
     const sis = sistemas.find((x) => x.id === inst.aquecimento);
@@ -32607,6 +32636,7 @@ function gerarOrcamentoObra(projeto, data) {
   const cp = normalizarProjeto(projeto);
   cp._dataCronograma = data || null;
   cp._cronograma = cronogramaDoOrcamento(projeto, data);
+  cp._comodosCfg = (projeto && projeto.comodosCfg) || {};
   const out = [];
 
   // Reforma: o que se derruba vem antes de tudo o que se levanta.
