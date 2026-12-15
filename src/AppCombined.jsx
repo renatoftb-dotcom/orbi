@@ -116647,10 +116647,11 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     const r = {}, classe = ((estrutura.params || {}).madeira || {}).classe || "C30";
     for (const p of pavsOrd) {
       const d = dadosEst(p.id), lajes = (d.areas || []).filter((a) => a.tipo === "laje" && a.pts && a.pts.length >= 3).map((a) => a.pts);
-      const ws = (d.paredes || []).filter((w) => !esEhMureta(w));
+      const ws = (d.paredes || []).filter((w) => !esEhMureta(w)), dTodo = p.id === pavAtivo ? tpJuntarFase({ paredes, areas }, ocultos) : dadosDe(p.id); // o desenho inteiro (o apoio do telhado é o mesmo da arquitetura)
       (d.areas || []).forEach((a, i) => {
         if (a.tipo !== "telhado" || !a.pts || a.pts.length < 3) return;
-        let geo; try { geo = tpTelhadoGeo(a); } catch (err) { return; }
+        // no nível em que o telhado é desenhado (apoio automático: topo da laje ou das paredes embaixo dele)
+        let geo; try { geo = tpTelhadoGeo({ ...a, cota: tpApoioTelhado(a, dTodo.paredes || [], dTodo.areas || [], altM) }); } catch (err) { return; }
         if (!geo || !geo.convexo) return;
         const ls = (a.lados || []).filter((l) => l && l.inclina !== false && l.pct != null), pct = ls.length ? ls.reduce((t, l) => t + (+l.pct || 0), 0) / ls.length : tpTelha(a.telha).pct;
         const ct = esCargaTelhado(a, pct), TT = ES_CARGAS.telhas, gTelha = ct.telhaG != null ? ct.telhaG : (TT.estimadas[a.telha] != null ? TT.estimadas[a.telha] : TT.estimadas.outra);
@@ -116658,7 +116659,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       });
     }
     return r;
-  }, [estrutura.ativa, estrutura.params, paredes, areas, dadosPav, pavimentos, pavAtivo, ehReforma, ocultos]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [estrutura.ativa, estrutura.params, paredes, areas, dadosPav, pavimentos, pavAtivo, ehReforma, ocultos, altM]); // eslint-disable-line react-hooks/exhaustive-deps
   const estLista = useMemo(() => {
     if (!estrutura.ativa) return null;
     return pavsOrd.map((p, k) => { const d = dadosEst(p.id), acima = pavsOrd[k + 1]; return { paredes: d.paredes || [], areas: (d.areas || []).map((a, i) => (estMadeira[p.id + ":" + i] ? { ...a, _apoiosTelhado: estMadeira[p.id + ":" + i].apoios } : a)), nivel: p.nivel || 0, nome: p.nome, usoPadrao: acima && (dadosEst(acima.id).paredes || []).length ? "residencial" : "forro", escadas: tpEscadasEstrutura(d.areas || []), edicoes: (estrutura.edicoes || {})[p.id] || [] }; });
