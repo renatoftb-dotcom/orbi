@@ -494,7 +494,7 @@ function dpMontarMemorial(E, ctx) {
   const hi = e("hidraulica");
   if (E && E.hidraulica) out.md_hidraulica = "Instalações hidrossanitárias conforme o projeto hidrossanitário e as exigências da concessionária de água e esgoto local: água fria conforme a NBR 5626, com hidrômetro individual por unidade e reservatório com capacidade conforme o projeto; esgoto sanitário conforme a NBR 8160, com caixas de inspeção e de gordura, "
     + (hi.esgoto === "fossa" ? "com tanque séptico (fossa) e sumidouro conforme a NBR 17076, dimensionados pelo número de moradores e pelo teste de percolação do solo" : "ligado à rede pública") + "; águas pluviais conforme a NBR 10844"
-    + arr(hi.extras).map((x) => ({ solar: "; aquecimento de água por sistema solar conforme a NBR 15569", gas_aquecedor: "; aquecedor a gás e rede de água quente", gas: "; instalação de gás conforme a NBR 15526" })[x]).join("");
+    + arr(hi.extras).map((x) => ({ solar: "; aquecimento de água por sistema solar conforme a NBR 15569", gas_aquecedor: "; aquecedor a gás em ambiente ventilado e com chaminé conforme a NBR 13103, e rede de água quente", gas: "; rede interna de gás conforme a NBR 15526, com válvula de bloqueio em cada ponto e ensaio de estanqueidade antes da ligação" })[x]).join("");
   const eq = e("esquadrias");
   if (eq.material) out.md_esquadrias = `Janelas e portas externas em ${{ aluminio: "alumínio", aco: "aço", madeira: "madeira", pvc: "PVC" }[eq.material]}${eq.vidro ? ` com vidro ${eq.vidro === "temperado" ? "temperado" : "comum"}` : ""}, e portas internas de madeira, com tipos e dimensões conforme a tabela de esquadrias do projeto arquitetônico`;
   const pt = e("pintura");
