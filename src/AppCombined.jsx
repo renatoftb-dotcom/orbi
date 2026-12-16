@@ -116927,15 +116927,15 @@ const TP_PECAS = [
     d2: [["ret", -0.19, 0, 0.19, 0.18], ["elipse", 0, 0.43, 0.17, 0.23]],
     d3: [[-0.19, 0, 0.19, 0.18, 0.38, 0.78], [-0.17, 0.18, 0.17, 0.66, 0, 0.4]],
     pede: { af: 1, esg: 100 } },
-  { id: "lavatorio", nome: "Lavatório com bancada", grupo: "banheiro", L: 0.8, P: 0.5, variavel: ["L", "P"],
+  { id: "lavatorio", nome: "Lavatório com bancada", grupo: "banheiro", L: 0.8, P: 0.5, variavel: ["L", "P"], min: 0.45,
     d2: [["elipse", 0, 0.27, 0.2, 0.14], ["circ", 0, 0.07, 0.025]],
     d3: [["L", 0, "P", 0.82, 0.85, 0xd1d5db]],
     pede: { af: 1, esg: 40, tug: 1 } },
-  { id: "chuveiro", nome: "Chuveiro (box)", grupo: "banheiro", L: 0.9, P: 0.9, variavel: ["L", "P"], enc: 1.4,
+  { id: "chuveiro", nome: "Chuveiro (box)", grupo: "banheiro", L: 0.9, P: 0.9, variavel: ["L", "P"], enc: 1.4, min: 0.7,
     d2: [["x"], ["circ", 0, "meio", 0.04]],
     d3: [["L", 0, "P", 0, 0.02, 0xcbd5e1], ["L", "P-", "P", 0, 1.9, 0xbfdbfe, 0.35]],
     pede: { af: 1, aq: 1, esg: 40, tue: 5500 } },
-  { id: "pia", nome: "Pia com bancada", grupo: "cozinha", L: 1.5, P: 0.6, variavel: ["L", "P"],
+  { id: "pia", nome: "Pia com bancada", grupo: "cozinha", L: 1.5, P: 0.6, variavel: ["L", "P"], min: 0.9,
     d2: [["ret", -0.25, 0.08, 0.25, 0.46], ["circ", 0, 0.05, 0.025]],
     d3: [["L", 0, "P-5", 0.1, 0.87, 0xe5e7eb], ["L", 0, "P", 0.87, 0.9, 0x9ca3af]],
     pede: { af: 1, aq: 1, esg: 50, gordura: 1, tug: 2 } },
@@ -116955,7 +116955,7 @@ const TP_PECAS = [
     d2: [["circ", 0, 0.36, 0.2]],
     d3: [["L", 0, "P", 0, 0.9, 0xf3f4f6]],
     pede: { af: 1, esg: 50, tug: 1 } },
-  { id: "bancada", nome: "Bancada", grupo: "outros", L: 1.2, P: 0.6, variavel: ["L", "P"],
+  { id: "bancada", nome: "Bancada", grupo: "outros", L: 1.2, P: 0.6, variavel: ["L", "P"], min: 0.4,
     d2: [],
     d3: [["L", 0, "P", 0.87, 0.9, 0x9ca3af]],
     pede: {} },
@@ -117022,6 +117022,47 @@ function tpEncaixarPeca(paredes, p, peca, dims) {
   const fx = nx * lado, fy = ny * lado;
   return { x: r3(w.a.x + ux * s + fx * t), y: r3(w.a.y + uy * s + fy * t), ang: Math.round(Math.atan2(fy, fx) * 1e6) / 1e6, parede: i, ...(cobre ? { cobre: true } : {}) };
 }
+// Peça "de parede a parede" (vao: true): a largura segue o espaço entre as
+// duas paredes dos lados e o fundo continua encostado na parede de trás —
+// mexeu nas paredes, o box ou a bancada acompanha.
+function tpRaioParede(paredes, p, d, max = 6) {
+  let best = Infinity;
+  for (const w of paredes || []) {
+    const L = tpLen(w); if (!L) continue;
+    const ux = (w.b.x - w.a.x) / L, uy = (w.b.y - w.a.y) / L, h = (w.t || 0.14) / 2, nx = -uy * h, ny = ux * h;
+    for (const sg of [1, -1]) {
+      const ax = w.a.x + nx * sg, ay = w.a.y + ny * sg, ex = ux * L, ey = uy * L, den = d.x * ey - d.y * ex;
+      if (Math.abs(den) < 1e-9) continue;
+      const t = ((ax - p.x) * ey - (ay - p.y) * ex) / den, s2 = ((ax - p.x) * d.y - (ay - p.y) * d.x) / den;
+      if (t > 1e-6 && t < best && s2 >= -1e-6 && s2 <= 1 + 1e-6) best = t;
+    }
+  }
+  return best <= max ? best : null;
+}
+function tpPecaVao(paredes, a) {
+  const d = tpPecaDef(a.peca), ang = +a.ang || 0, u = { x: Math.cos(ang), y: Math.sin(ang) }, v = { x: -u.y, y: u.x };
+  let base = { x: a.x, y: a.y };
+  // o fundo encosta de novo na parede de trás (se ela andou até 0,6 m)
+  const q0 = { x: base.x + u.x * 0.05, y: base.y + u.y * 0.05 }, tras = tpRaioParede(paredes, q0, { x: -u.x, y: -u.y }, 0.65);
+  if (tras != null) base = { x: q0.x - u.x * tras, y: q0.y - u.y * tras };
+  const q = { x: base.x + u.x * 0.05, y: base.y + u.y * 0.05 };
+  const dp = tpRaioParede(paredes, q, v), dn = tpRaioParede(paredes, q, { x: -v.x, y: -v.y });
+  if (dp == null || dn == null) return null;
+  const L = dp + dn; if (L < (d.min || 0.3) - 1e-6) return null;
+  const k = (dp - dn) / 2, r3 = (x) => Math.round(x * 1000) / 1000;
+  return { x: r3(base.x + v.x * k), y: r3(base.y + v.y * k), larg: r3(L) };
+}
+// acerta as peças de parede a parede depois que as paredes mudam (devolve o mesmo array se nada mudou)
+function tpAjustarPecasVao(areas, paredes) {
+  let mudou = false;
+  const out = (areas || []).map((a) => {
+    if (a.tipo !== "peca" || !a.vao) return a;
+    const r = tpPecaVao(paredes, a); if (!r) return a;
+    if (Math.abs(r.x - a.x) < 0.003 && Math.abs(r.y - a.y) < 0.003 && Math.abs(r.larg - (+a.larg || 0)) < 0.003) return a;
+    mudou = true; return { ...a, ...r };
+  });
+  return mudou ? out : areas;
+}
 // blocos do 3D em medidas reais: [a0, b0, a1, b1, z0, z1, cor, opacidade]
 function tpPecaBlocos(a) {
   const { L, P } = tpPecaDims(a), bb = (v) => (v === "P" ? P : v === "P-" ? P - 0.01 : v === "P-5" ? P - 0.05 : v);
@@ -117040,21 +117081,23 @@ function tpConvexosSobrepoem(A, B, folga = 0) {
     const p = P[k], q = P[(k + 1) % P.length], L = Math.hypot(q.x - p.x, q.y - p.y); if (!L) continue;
     const nx = -(q.y - p.y) / L, ny = (q.x - p.x) / L, pr = (Z) => Z.map((z) => z.x * nx + z.y * ny);
     const a = pr(A), b = pr(B);
-    if (Math.max(...a) + folga <= Math.min(...b) + 1e-6 || Math.max(...b) + folga <= Math.min(...a) + 1e-6) return false;
+    if (Math.max(...a) + folga <= Math.min(...b) + 1e-4 || Math.max(...b) + folga <= Math.min(...a) + 1e-4) return false;
   }
   return true;
 }
 // Peças sugeridas por tipo de cômodo, na ordem de colocação. "onde": longe da
 // porta, embaixo da janela ou ao lado de uma peça já posta (como se arruma
 // um banheiro: box no fundo, vaso ao lado, lavatório perto da porta).
-const TP_KIT_BANHEIRO = [{ peca: "chuveiro", onde: "longePorta" }, { peca: "vaso", onde: "chuveiro" }, { peca: "lavatorio", onde: "vaso" }];
+const TP_KIT_BANHEIRO = [{ peca: "chuveiro", onde: "longePorta", peso: 3 }, { peca: "vaso", onde: "chuveiro", peso: 3 }, { peca: "lavatorio", onde: "vaso" }];
 const TP_PECAS_POR_COMODO = {
   wc: TP_KIT_BANHEIRO, wcSuite: TP_KIT_BANHEIRO, wcSuiteMaster: TP_KIT_BANHEIRO,
-  lavabo: [{ peca: "vaso", onde: "longePorta" }, { peca: "lavatorio", onde: "vaso" }], lavaboLazer: [{ peca: "vaso", onde: "longePorta" }, { peca: "lavatorio", onde: "vaso" }],
+  lavabo: [{ peca: "vaso", onde: "longePorta", peso: 3 }, { peca: "lavatorio", onde: "vaso" }], lavaboLazer: [{ peca: "vaso", onde: "longePorta", peso: 3 }, { peca: "lavatorio", onde: "vaso" }],
   cozinha: [{ peca: "pia", onde: "janela" }, { peca: "fogao", onde: "pia" }, { peca: "geladeira", onde: "pia" }],
   lavanderia: [{ peca: "tanque", onde: "janela" }, { peca: "maquina", onde: "tanque" }],
 };
-const TP_FOLGA_PECA = { vaso: 0.15 };   // folga de cada lado do vaso (para sentar e limpar)
+// folga entre duas peças: 10 cm do vaso para lavatório e bancadas (para sentar e
+// limpar); 5 cm no resto (o vidro do box pode ficar perto do vaso)
+const tpFolgaPecas = (a, b) => ((a === "vaso" && b !== "chuveiro") || (b === "vaso" && a !== "chuveiro") ? 0.1 : 0.05);
 // Sugere as peças de um ambiente (banheiro, lavabo, cozinha, lavanderia):
 // encostadas nas faces internas, fora de porta e vão, sem invadir o giro das
 // portas, sem se sobrepor e sem repetir o que já está lá.
@@ -117085,8 +117128,18 @@ function tpSugerirPecas(amb, paredes, areas) {
         if (t.cat === "J") janelas.push(q);
         else {
           portas.push(q);
-          const fundo = t.cat === "P" && t.familia === "PORTA_GIRO" ? Math.min(1, o.larg || 0.8) : 0.6;   // giro da folha ou passagem
-          zonas.push([{ x: q.x - u.x * h, y: q.y - u.y * h }, { x: q.x + u.x * h, y: q.y + u.y * h }, { x: q.x + u.x * h + nr.x * fundo, y: q.y + u.y * h + nr.y * fundo }, { x: q.x - u.x * h + nr.x * fundo, y: q.y - u.y * h + nr.y * fundo }]);
+          // passagem: 0,40 m livres na frente do vão; porta de giro que abre para
+          // dentro do cômodo: o quarto de círculo da folha (do lado da dobradiça)
+          zonas.push([{ x: q.x - u.x * h, y: q.y - u.y * h }, { x: q.x + u.x * h, y: q.y + u.y * h }, { x: q.x + u.x * h + nr.x * 0.4, y: q.y + u.y * h + nr.y * 0.4 }, { x: q.x - u.x * h + nr.x * 0.4, y: q.y - u.y * h + nr.y * 0.4 }]);
+          const nW = { x: -uw.y, y: uw.x }, ld = o.lado || 1, md = o.mao || 1, hw = (w.t || 0.14) / 2;
+          if (tpGiro(o.tipo) && (nW.x * nr.x + nW.y * nr.y) * ld > 0) {
+            const e0 = o.x - h, e1 = o.x + h, folhas = o.tipo === "porta_giro2" ? [[e0, 1, h], [e1, -1, h]] : [[md > 0 ? e0 : e1, md > 0 ? 1 : -1, 2 * h]];
+            for (const [sh, dir, r] of folhas) {
+              const H = { x: w.a.x + uw.x * sh + nW.x * ld * hw, y: w.a.y + uw.y * sh + nW.y * ld * hw }, setor = [H];
+              for (let k = 0; k <= 8; k++) { const an = (k / 8) * Math.PI / 2; setor.push({ x: H.x + uw.x * dir * r * Math.sin(an) + nW.x * ld * r * Math.cos(an), y: H.y + uw.y * dir * r * Math.sin(an) + nW.y * ld * r * Math.cos(an) }); }
+              zonas.push(setor);
+            }
+          }
         }
       }
     }
@@ -117097,23 +117150,29 @@ function tpSugerirPecas(amb, paredes, areas) {
   const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   // posições possíveis de uma peça, da melhor para a pior
   const candidatos = (it, ocup) => {
-    const def = tpPecaDef(it.peca), enc = tpPecaEncosto(it.peca), folga = TP_FOLGA_PECA[it.peca] || 0.05, out = [];
+    const def = tpPecaDef(it.peca), enc = tpPecaEncosto(it.peca), out = [];
     for (const ld of lados) {
       const livres = []; let ini = 0;
       const bl = ld.bloq.filter((b) => tpAberturaBloqueia(b.o, enc)).map((b) => [b.s0, b.s1]).sort((a, b) => a[0] - b[0]);
       for (const [x0, x1] of bl) { if (x0 > ini) livres.push([ini, x0]); ini = Math.max(ini, x1); }
       if (ini < ld.L) livres.push([ini, ld.L]);
       for (const [x0, x1] of livres) {
-        // box: também ocupando a parede curta inteira (banheiro estreito)
-        const larguras = [def.L, ...(it.peca === "chuveiro" && x1 - x0 >= 0.8 && x1 - x0 <= 1.3 && Math.abs(x1 - x0 - def.L) > 0.02 ? [x1 - x0] : [])];
-        for (const Lp of larguras) for (let s = x0 + Lp / 2; s <= x1 - Lp / 2 + 1e-9; s += 0.05) {
-          const pc = { tipo: "peca", peca: it.peca, x: ld.P0.x + ld.u.x * s, y: ld.P0.y + ld.u.y * s, ang: Math.atan2(ld.nr.y, ld.nr.x), ...(Lp !== def.L ? { larg: Math.round(Lp * 100) / 100 } : {}) };
+        // box de parede a parede na parede do fundo (até 1,60 m); bancadas
+        // diminuem até a medida mínima para caber
+        const vaoBox = it.peca === "chuveiro" && x0 < 0.01 && x1 > ld.L - 0.01 && ld.L >= (def.min || 0.7) && ld.L <= 1.6;
+        const larguras = [def.L];
+        if (def.min) for (let Lx = Math.round((def.L - 0.05) * 20) / 20; Lx >= def.min - 1e-9; Lx -= 0.05) larguras.push(Math.round(Lx * 100) / 100);
+        if (vaoBox) larguras.unshift(ld.L);
+        for (const Lp of larguras) for (let s = x0 + Lp / 2; s <= x1 - Lp / 2 + 1e-9; s += Lp === ld.L && vaoBox ? 1 : 0.025) {
+          const ehVao = vaoBox && Math.abs(Lp - ld.L) < 1e-9;
+          const pc = { tipo: "peca", peca: it.peca, x: ld.P0.x + ld.u.x * s, y: ld.P0.y + ld.u.y * s, ang: Math.atan2(ld.nr.y, ld.nr.x), ...(Lp !== def.L ? { larg: Math.round(Lp * 1000) / 1000 } : {}), ...(ehVao ? { vao: true } : {}) };
           const c = tpPecaContorno(pc);
-          if (!c.every(dentro) || zonas.some((z) => tpConvexosSobrepoem(c, z)) || ocup.some((o) => tpConvexosSobrepoem(c, o.c, Math.max(folga, TP_FOLGA_PECA[o.peca] || 0.05)))) continue;
+          if (!c.every(dentro) || zonas.some((z) => tpConvexosSobrepoem(c, z)) || ocup.some((o) => tpConvexosSobrepoem(c, o.c, tpFolgaPecas(it.peca, o.peca)))) continue;
           const ce = tpCentro(c), alvo = ocup.find((o) => o.peca === it.onde);
-          const nota = it.onde === "longePorta" ? (portas.length ? Math.min(...portas.map((q) => dist(q, ce))) : 0) - 0.01 * Math.abs(s - (x0 + Lp / 2))
+          const menor = def.L - Math.min(def.L, Lp), extra = (pc.vao ? 0.3 : 0) - 3 * menor;   // box na largura toda é melhor; bancada menor é pior
+          const nota = extra + (it.onde === "longePorta" ? (portas.length ? Math.min(...portas.map((q) => dist(q, ce))) : 0) - 0.01 * Math.abs(s - (x0 + Lp / 2))
             : it.onde === "janela" ? -(janelas.length ? Math.min(...janelas.map((q) => dist(q, pc))) : 0) + 0.03 * ld.L
-            : alvo ? -dist(alvo.centro, ce) : 0;
+            : alvo ? -dist(alvo.centro, ce) : 0);
           out.push({ nota, pc, c, ce });
         }
       }
@@ -117121,7 +117180,8 @@ function tpSugerirPecas(amb, paredes, areas) {
     return out.sort((a, b) => b.nota - a.nota);
   };
   // busca com volta: experimenta as melhores posições de cada peça e fica com
-  // o arranjo que põe mais peças (empate: o de melhor posição)
+  // o arranjo que põe mais peças — box e vaso valem mais que o lavatório —
+  // e, no empate, o de melhor posição
   const itens = kit.filter((it) => !ocupado.some((o) => o.peca === it.peca));
   const busca = (k, ocup) => {
     if (k >= itens.length) return { pos: [], n: 0, nota: 0 };
@@ -117129,10 +117189,11 @@ function tpSugerirPecas(amb, paredes, areas) {
     const cs = candidatos(itens[k], ocup).slice(0, k === itens.length - 1 ? 1 : k === 0 ? 12 : 60);
     let melhor = busca(k + 1, ocup);   // esta peça não cabe (ou fica de fora)
     melhor = { pos: [null, ...melhor.pos], n: melhor.n, nota: melhor.nota };
+    const peso = itens[k].peso || 1, todos = itens.slice(k).reduce((t, it) => t + (it.peso || 1), 0);
     for (const c of cs) {
       const r = busca(k + 1, [...ocup, { peca: itens[k].peca, c: c.c, centro: c.ce }]);
-      if (r.n + 1 > melhor.n || (r.n + 1 === melhor.n && r.nota + c.nota > melhor.nota + 1e-9)) melhor = { pos: [c, ...r.pos], n: r.n + 1, nota: r.nota + c.nota };
-      if (melhor.n === itens.length - k && k > 0) break;   // já pôs tudo daqui para frente
+      if (r.n + peso > melhor.n || (r.n + peso === melhor.n && r.nota + c.nota > melhor.nota + 1e-9)) melhor = { pos: [c, ...r.pos], n: r.n + peso, nota: r.nota + c.nota };
+      if (melhor.n === todos && k > 0) break;   // já pôs tudo daqui para frente
     }
     return melhor;
   };
@@ -117140,7 +117201,7 @@ function tpSugerirPecas(amb, paredes, areas) {
   itens.forEach((it, k) => {
     const c = res.pos[k];
     if (!c) { falta.push(it.peca); return; }
-    pecas.push({ tipo: "peca", id: "pc" + Date.now().toString(36) + pecas.length, peca: it.peca, x: r3(c.pc.x), y: r3(c.pc.y), ang: Math.round(c.pc.ang * 1e6) / 1e6, ...(c.pc.larg ? { larg: c.pc.larg } : {}) });
+    pecas.push({ tipo: "peca", id: "pc" + Date.now().toString(36) + pecas.length, peca: it.peca, x: r3(c.pc.x), y: r3(c.pc.y), ang: Math.round(c.pc.ang * 1e6) / 1e6, ...(c.pc.larg ? { larg: c.pc.larg } : {}), ...(c.pc.vao ? { vao: true } : {}) });
   });
   return { comodo, pecas, falta };
 }
@@ -117596,6 +117657,9 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   };
   const inverterAberturas = (campo) => { if (selO.length) editarAberturas(selO.map((x) => x.o.id), (o) => ({ ...o, [campo]: -(o[campo] || 1) })); };
   const editarParedes = (idx, fn) => { const s = new Set(idx); mudar(paredes.map((w, i) => (s.has(i) ? fn(w) : w)), null, true); };
+  // box e bancadas "de parede a parede" acompanham as paredes (sem entrar no desfazer:
+  // o desfazer já guarda paredes e peças juntas)
+  useEffect(() => { const nv = tpAjustarPecasVao(areas, paredes); if (nv !== areas) setAreas(nv); }, [paredes, areas]);
   // sugere as peças dos cômodos (banheiro, lavabo, cozinha, lavanderia); idxs = ambientes
   const ambientesComKit = () => areas.map((a, i) => ({ a, i })).filter(({ a }) => a.tipo === "ambiente" && a.pts && a.pts.length >= 3 && TP_PECAS_POR_COMODO[tpComodoDoNome(a.nome || "")]).map(({ i }) => i);
   const sugerirPecas = (idxs) => {
@@ -121509,7 +121573,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     if (ferramenta === "peca") {
       // cada clique põe uma peça, encostada na parede mais próxima (a ferramenta continua ativa)
       const enc = tpEncaixarPeca(paredes, paraMundoLivre(devPx(e)), novaPeca);
-      const nova = { tipo: "peca", id: "pc" + Date.now().toString(36), peca: novaPeca, x: enc.x, y: enc.y, ang: enc.ang };
+      let nova = { tipo: "peca", id: "pc" + Date.now().toString(36), peca: novaPeca, x: enc.x, y: enc.y, ang: enc.ang };
+      if (novaPeca === "chuveiro" && enc.parede >= 0) { const r = tpPecaVao(paredes, nova); if (r && r.larg <= 1.6) nova = { ...nova, ...r, vao: true }; }
       mudar(null, [...areas, nova]); setPreviaPeca(null);
       avisar(`${tpPecaDef(novaPeca).nome}: ${enc.parede < 0 ? "sem parede perto, ficou onde clicou" : enc.cobre ? "encostou na parede, mas fica na frente de porta ou janela (não há trecho livre onde caiba)" : "encostou na parede"}. Clique para pôr outra; Esc volta a selecionar.`);
       return;
@@ -122487,7 +122552,18 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                   {TP_PECA_GRUPOS.map(([g, gr]) => <optgroup key={g} label={gr}>{TP_PECAS.filter((x) => x.grupo === g).map((x) => <option key={x.id} value={x.id}>{x.nome}</option>)}</optgroup>)}
                 </select>
               </div>
-              <TpCampo id="tp-peca-larg" rotulo="Largura (m)" valor={dm.L} somenteLeitura={!v.includes("L")} onConfirmar={(x) => ed({ larg: Math.max(0.3, x) })} />
+              {v.includes("L") && (
+                <label data-tp-peca-vao="1" style={{ gridColumn: "1 / -1", display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "#111827", cursor: "pointer" }}>
+                  <input type="checkbox" checked={!!a.vao} onChange={(ev) => {
+                    if (!ev.target.checked) { ed({ vao: false }); return; }
+                    const r = tpPecaVao(paredes, a);
+                    if (!r) { avisar("Não achei parede dos dois lados desta peça (até 6 m)."); return; }
+                    ed({ ...r, vao: true });
+                  }} />
+                  De parede a parede (acompanha as paredes)
+                </label>
+              )}
+              <TpCampo id="tp-peca-larg" rotulo="Largura (m)" valor={dm.L} somenteLeitura={!v.includes("L") || !!a.vao} onConfirmar={(x) => ed({ larg: Math.max(d.min || 0.3, x) })} />
               <TpCampo id="tp-peca-prof" rotulo="Profundidade (m)" valor={dm.P} somenteLeitura={!v.includes("P")} onConfirmar={(x) => ed({ prof: Math.max(0.3, x) })} />
               <button onClick={() => ed({ ang: r3((+a.ang || 0) + Math.PI / 2) })} style={{ ...btn, minHeight: 30, fontSize: 12.5 }}>Girar 90°</button>
               <button onClick={encostar} style={{ ...btn, minHeight: 30, fontSize: 12.5 }}>Encostar na parede</button>

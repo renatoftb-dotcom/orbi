@@ -10,7 +10,7 @@ const raiz = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(raiz, "src", "modules", "teste-projeto.jsx"), "utf8");
 const corte = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); if (i < 0 || j < 0) throw new Error("Marcador não encontrado: " + (i < 0 ? a : b)); return src.slice(i, j); };
 const puro = corte("const TP_AZUL", "let _tpThreePromise") + "\n" + corte("// Geometria de polígonos", "// Editor em tela cheia.");
-const T_ = new Function("useState", "useRef", "useEffect", puro + "\nreturn { tpSugerirPecas, tpConvexosSobrepoem, tpEncaixarPeca, tpPecaContorno, tpPecaDims, tpPecaBlocos, tpPecaPedeTexto, TP_PECAS, tpEscadaGeo, tpAvisosEscada, tpDesempenhoAPP, tpPeDireito, tpCargaAr, tpRumo, tpAmbienteComAr, TP_AR, tpDesenhoParaObra, tpDesenhoParaObraPavs, tpMesclarProjetoObra, tpSoNova, tpMatrizReforma, tpAssinaturaDesenho, tpMemorialReforma, tpAreaBruta, tpTabelasDesenho, tpAmbientesRepetidos, tpAmbientesValidos, tpContrapisosAmbientes, tpDetectarAmbiente, tpPegadaConstruida, tpParedesUnidas, tpAtualizarCotasLivres, tpAnguloCota, tpMedidaCota, tpTelhadoGeo, tpQuadroEsquadrias, tpSoPortao, tpClassificarQtd };")(() => [], () => ({}), () => {});
+const T_ = new Function("useState", "useRef", "useEffect", puro + "\nreturn { tpPecaVao, tpAjustarPecasVao, tpSugerirPecas, tpConvexosSobrepoem, tpEncaixarPeca, tpPecaContorno, tpPecaDims, tpPecaBlocos, tpPecaPedeTexto, TP_PECAS, tpEscadaGeo, tpAvisosEscada, tpDesempenhoAPP, tpPeDireito, tpCargaAr, tpRumo, tpAmbienteComAr, TP_AR, tpDesenhoParaObra, tpDesenhoParaObraPavs, tpMesclarProjetoObra, tpSoNova, tpMatrizReforma, tpAssinaturaDesenho, tpMemorialReforma, tpAreaBruta, tpTabelasDesenho, tpAmbientesRepetidos, tpAmbientesValidos, tpContrapisosAmbientes, tpDetectarAmbiente, tpPegadaConstruida, tpParedesUnidas, tpAtualizarCotasLivres, tpAnguloCota, tpMedidaCota, tpTelhadoGeo, tpQuadroEsquadrias, tpSoPortao, tpClassificarQtd };")(() => [], () => ({}), () => {});
 const T = T_;
 
 const testes = []; let falhas = 0; const teste = (n, f) => testes.push([n, f]);
@@ -67,7 +67,10 @@ teste("Sugestão de peças por cômodo: box longe da porta, vaso ao lado, lavat�
   // nenhuma peça fora do cômodo, nenhuma sobre outra, nenhuma no giro da porta (0,15–0,85 × 0–0,70)
   for (const a of r.pecas) assert.ok(cont(a).every((q) => q.x >= -1e-6 && q.x <= X + 1e-6 && q.y >= -1e-6 && q.y <= Y + 1e-6), a.peca + JSON.stringify(cont(a)));
   for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++) assert.ok(!T.tpConvexosSobrepoem(cont(r.pecas[i]), cont(r.pecas[j])), "sobrepõe");
-  const giro = ret(0.15, 0, 0.85, 0.7); for (const a of r.pecas) assert.ok(!T.tpConvexosSobrepoem(cont(a), giro), a.peca + " no giro da porta");
+  // giro da folha: dobradiça em x = 0,08 (face y = 0), raio 0,70
+  const giro = [{ x: 0.08, y: 0 }]; for (let k = 0; k <= 8; k++) { const an = k / 8 * Math.PI / 2; giro.push({ x: 0.08 + 0.7 * Math.sin(an), y: 0.7 * Math.cos(an) }); }
+  for (const a of r.pecas) assert.ok(!T.tpConvexosSobrepoem(cont(a), giro), a.peca + " no giro da porta");
+  assert.ok(!pc("chuveiro").larg, "box fica com 0,90 quando cabe");
   // box no fundo (longe da porta, que fica em y = 0)
   assert.ok(Math.min(...cont(pc("chuveiro")).map((q) => q.y)) > 1.2, JSON.stringify(cont(pc("chuveiro"))));
   // rodar de novo não repete nada
@@ -84,8 +87,34 @@ teste("Sugestão de peças por cômodo: box longe da porta, vaso ao lado, lavat�
   r = T.tpSugerirPecas(est, ew, [est]);
   assert.ok(r.pecas.length === 3 && !r.falta.length, JSON.stringify(r));
   for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++) assert.ok(!T.tpConvexosSobrepoem(T.tpPecaContorno(r.pecas[i]), T.tpPecaContorno(r.pecas[j])), "sobrepõe");
+  // o do print: 1,20 × 2,00 com a porta na parede comprida perto de uma ponta → box de parede a parede no fundo
+  const pp = [W(-t, -t, 2 + t, -t, { ab: [{ id: "p", tipo: "porta_giro", x: 0.5, larg: 0.8, alt: 2.1 }] }), W(2 + t, -t, 2 + t, 1.2 + t), W(2 + t, 1.2 + t, -t, 1.2 + t), W(-t, 1.2 + t, -t, -t)];
+  r = T.tpSugerirPecas(est, pp, [est]);
+  const bx = r.pecas.find((x) => x.peca === "chuveiro");
+  assert.ok(bx && bx.vao && Math.abs(bx.larg - 1.2) < 1e-6 && Math.abs(bx.x - 2) < 1e-6, JSON.stringify(r));
+  // aqui a folha da porta aberta encosta onde iria o lavatório: fica o vaso (vale mais) e o aviso do que faltou
+  assert.ok(r.pecas.some((x) => x.peca === "vaso") && r.falta.join() === "lavatorio", JSON.stringify(r));
+  // com a porta abrindo para fora, cabem as três (o lavatório diminui até 0,45)
+  const pf = pp.map((w, i) => (i ? w : { ...w, ab: [{ ...w.ab[0], lado: -1 }] }));
+  r = T.tpSugerirPecas(est, pf, [est]);
+  assert.ok(r.pecas.length === 3 && !r.falta.length && r.pecas.find((x) => x.peca === "chuveiro").vao, JSON.stringify(r));
   // cômodo sem kit (sala) não sugere nada
   assert.strictEqual(T.tpSugerirPecas({ tipo: "ambiente", nome: "Sala", pts: ret(0, 0, 4, 4) }, cw, []).pecas.length, 0);
+});
+
+teste("Box e bancada de parede a parede: largura entre as paredes dos lados e acompanha quando a parede anda", () => {
+  const t = 0.07, ps = (X) => [W(-t, -t, X + t, -t), W(X + t, -t, X + t, 1.2 + t), W(X + t, 1.2 + t, -t, 1.2 + t), W(-t, 1.2 + t, -t, -t)];
+  // box encostado na parede da direita (x = 2), olhando para −x, posto fora do centro
+  let a = { tipo: "peca", peca: "chuveiro", x: 2, y: 0.4, ang: Math.PI, vao: true };
+  let r = T.tpPecaVao(ps(2), a);
+  assert.ok(r && Math.abs(r.larg - 1.2) < 1e-6 && Math.abs(r.y - 0.6) < 1e-6 && Math.abs(r.x - 2) < 1e-6, JSON.stringify(r));
+  // a parede da direita anda 30 cm: o box vai junto e continua na largura toda
+  let ars = T.tpAjustarPecasVao([{ ...a, ...r }], ps(2.3));
+  assert.ok(Math.abs(ars[0].x - 2.3) < 1e-6 && Math.abs(ars[0].larg - 1.2) < 1e-6, JSON.stringify(ars[0]));
+  // nada mudou → devolve o mesmo array (não entra em laço)
+  assert.ok(T.tpAjustarPecasVao(ars, ps(2.3)) === ars);
+  // sem parede de um dos lados: não ajusta
+  assert.strictEqual(T.tpPecaVao([W(-t, -t, 3, -t)], { tipo: "peca", peca: "bancada", x: 1, y: 0.07, ang: Math.PI / 2 }), null);
 });
 
 teste("NBR 9050 (6.8.2 e 6.8.6) e NBR 9077 (9.5.9.1): degraus, largura, leque/caracol e corrimão da escada", () => {
