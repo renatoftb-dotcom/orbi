@@ -2591,7 +2591,7 @@ function tpTabelasDesenho(paredes, areas, coberturaRef) {
 // Desenho em coordenadas locais: a = lateral (−L/2…L/2), b = da parede para frente (0…P).
 // "pede" = os pontos que a peça precisa (base para os próximos passos:
 // tomadas, água e esgoto).
-const TP_PECA_GRUPOS = [["banheiro", "Banheiro"], ["cozinha", "Cozinha"], ["lavanderia", "Lavanderia"], ["outros", "Outros"]];
+const TP_PECA_GRUPOS = [["banheiro", "Banheiro"], ["cozinha", "Cozinha"], ["lavanderia", "Lavanderia"], ["quarto", "Quarto (mobília)"], ["sala", "Sala e jantar (mobília)"], ["garagem", "Garagem"], ["outros", "Outros"]];
 const TP_PECAS = [
   { id: "vaso", nome: "Vaso sanitário", grupo: "banheiro", L: 0.38, P: 0.68,
     d2: [["ret", -0.19, 0, 0.19, 0.18], ["elipse", 0, 0.43, 0.17, 0.23]],
@@ -2629,6 +2629,34 @@ const TP_PECAS = [
     d2: [],
     d3: [["L", 0, "P", 0.87, 0.9, 0x9ca3af]],
     pede: {} },
+  // Mobília (layout): não entra no orçamento; serve para posicionar luz e
+  // tomadas. "solta" = no meio do cômodo (clique = centro); "aereo" = acima
+  // da bancada (tracejado na planta, não ocupa o piso).
+  { id: "armario_aereo", nome: "Armário aéreo", grupo: "cozinha", L: 1.2, P: 0.35, variavel: ["L"], min: 0.4, aereo: true, mob: true,
+    d2: [["diag"]], d3: [["L", 0, "P", 1.5, 2.2, 0xd6d3d1]], pede: {} },
+  { id: "ilha", nome: "Ilha / península", grupo: "cozinha", L: 1.8, P: 0.9, variavel: ["L", "P"], min: 0.8, solta: true, mob: true,
+    d2: [], d3: [["L", 0, "P", 0, 0.9, 0xe7e5e4]], pede: {} },
+  { id: "cama_casal", nome: "Cama de casal", grupo: "quarto", L: 1.58, P: 1.98, variavel: ["L", "P"], min: 1.2, mob: true,
+    d2: [["ret", -0.79, 0, 0.79, 0.06], ["ret", -0.68, 0.12, -0.06, 0.42], ["ret", 0.06, 0.12, 0.68, 0.42], ["ret", -0.79, 0.55, 0.79, 0.6]],
+    d3: [["L", 0, "P", 0, 0.5, 0xf5f5f4], ["L", 0, 0.06, 0, 1.0, 0xa8a29e]], pede: {} },
+  { id: "cama_solteiro", nome: "Cama de solteiro", grupo: "quarto", L: 0.88, P: 1.88, variavel: ["L", "P"], min: 0.78, mob: true,
+    d2: [["ret", -0.44, 0, 0.44, 0.06], ["ret", -0.34, 0.12, 0.34, 0.42], ["ret", -0.44, 0.55, 0.44, 0.6]],
+    d3: [["L", 0, "P", 0, 0.5, 0xf5f5f4], ["L", 0, 0.06, 0, 0.9, 0xa8a29e]], pede: {} },
+  { id: "criado", nome: "Criado-mudo", grupo: "quarto", L: 0.45, P: 0.4, mob: true,
+    d2: [["circ", 0, "meio", 0.08]], d3: [["L", 0, "P", 0, 0.55, 0xd6d3d1]], pede: {} },
+  { id: "guarda_roupa", nome: "Guarda-roupa", grupo: "quarto", L: 2.0, P: 0.6, variavel: ["L", "P"], min: 1.0, frente: 0.6, mob: true,
+    d2: [["diag"]], d3: [["L", 0, "P", 0, 2.4, 0xd6d3d1]], pede: {} },
+  { id: "sofa", nome: "Sofá", grupo: "sala", L: 2.2, P: 0.9, variavel: ["L", "P"], min: 1.4, mob: true,
+    d2: [["ret", "-L", 0, "L", 0.2], ["ret", "-L", 0.2, "-L+", "P"], ["ret", "L-", 0.2, "L", "P"]],
+    d3: [["L", 0, "P", 0, 0.45, 0xa8a29e], ["L", 0, 0.2, 0, 0.85, 0x78716c]], pede: {} },
+  { id: "mesa_canto", nome: "Mesa de canto", grupo: "sala", L: 0.5, P: 0.5, mob: true,
+    d2: [["circ", 0, "meio", 0.06]], d3: [["L", 0, "P", 0, 0.55, 0xd6d3d1]], pede: {} },
+  { id: "rack", nome: "Rack com TV", grupo: "sala", L: 1.8, P: 0.45, variavel: ["L", "P"], min: 0.9, mob: true,
+    d2: [["ret", "-tv", 0.02, "tv", 0.07]], d3: [["L", 0, "P", 0, 0.5, 0xd6d3d1], ["tv", 0.02, 0.07, 0.9, 1.6, 0x1f2937]], pede: {} },
+  { id: "mesa_jantar", nome: "Mesa de jantar", grupo: "sala", L: 1.6, P: 0.9, variavel: ["L", "P"], min: 0.8, solta: true, mob: true,
+    d2: [["cadeiras"]], d3: [["L", 0, "P", 0, 0.75, 0xa8a29e]], pede: {} },
+  { id: "carro", nome: "Carro", grupo: "garagem", L: 1.8, P: 4.5, solta: true, mob: true,
+    d2: [["ret", -0.75, 1.1, 0.75, 1.7], ["ret", -0.75, 3.3, 0.75, 3.8]], d3: [["L", 0, "P", 0, 1.45, 0x94a3b8]], pede: {} },
 ];
 const tpPecaDef = (id) => TP_PECAS.find((p) => p.id === id) || TP_PECAS[0];
 // medidas da peça (as variáveis vêm da própria peça)
@@ -2660,6 +2688,7 @@ function tpPecaPedeTexto(a) {
 // pontas. Sem parede perto, fica solta no cursor.
 function tpEncaixarPeca(paredes, p, peca, dims) {
   const r3 = (x) => Math.round(x * 1000) / 1000, d = tpPecaDef(peca), L = (dims && dims.L) || d.L, P = (dims && dims.P) || d.P;
+  if (d.solta) return { x: r3(p.x), y: r3(p.y - P / 2), ang: Math.PI / 2, parede: -1, solta: true };   // o clique é o centro
   let best = null;
   (paredes || []).forEach((w, i) => {
     const Lw = tpLen(w); if (!Lw) return;
@@ -2750,8 +2779,9 @@ function tpAjustarPecasVao(areas, paredes) {
 // blocos do 3D em medidas reais: [a0, b0, a1, b1, z0, z1, cor, opacidade]
 function tpPecaBlocos(a) {
   const { L, P } = tpPecaDims(a), bb = (v) => (v === "P" ? P : v === "P-" ? P - 0.01 : v === "P-5" ? P - 0.05 : v);
-  return (tpPecaDef(a.peca).d3 || []).map((q) => (q[0] === "L"
-    ? [-L / 2, bb(q[1]), L / 2, bb(q[2]), q[3], q[4], q[5] != null ? q[5] : 0xffffff, q[6] != null ? q[6] : 1]
+  const tv = Math.min(L - 0.1, 1.25) / 2;
+  return (tpPecaDef(a.peca).d3 || []).map((q) => (q[0] === "L" || q[0] === "tv"
+    ? [q[0] === "tv" ? -tv : -L / 2, bb(q[1]), q[0] === "tv" ? tv : L / 2, bb(q[2]), q[3], q[4], q[5] != null ? q[5] : 0xffffff, q[6] != null ? q[6] : 1]
     : [q[0], q[1], q[2], q[3], q[4], q[5], q[6] != null ? q[6] : 0xffffff, q[7] != null ? q[7] : 1]));
 }
 
@@ -2772,11 +2802,21 @@ function tpConvexosSobrepoem(A, B, folga = 0) {
 // Peças sugeridas por tipo de cômodo, na ordem de colocação. "onde": longe da
 // porta, embaixo da janela ou ao lado de uma peça já posta (como se arruma
 // um banheiro: box no fundo, vaso ao lado, lavatório perto da porta).
+const TP_KIT_QUARTO_CASAL = [{ peca: "cama_casal", onde: "cabeceira", peso: 3 }, { peca: "criado", onde: "lado:cama_casal:1" }, { peca: "criado", onde: "lado:cama_casal:-1" }, { peca: "guarda_roupa", onde: "parede:cama_casal" }];
+const TP_KIT_SALA = [{ peca: "sofa", onde: "parede", peso: 3 }, { peca: "rack", onde: "oposto:sofa", peso: 2 }, { peca: "mesa_canto", onde: "lado:sofa:1" }, { peca: "mesa_canto", onde: "lado:sofa:-1" }];
 const TP_KIT_BANHEIRO = [{ peca: "chuveiro", onde: "longePorta", peso: 3 }, { peca: "vaso", onde: "chuveiro", peso: 3 }, { peca: "lavatorio", onde: "vaso" }];
 const TP_PECAS_POR_COMODO = {
   wc: TP_KIT_BANHEIRO, wcSuite: TP_KIT_BANHEIRO, wcSuiteMaster: TP_KIT_BANHEIRO,
   lavabo: [{ peca: "vaso", onde: "longePorta", peso: 3 }, { peca: "lavatorio", onde: "vaso" }], lavaboLazer: [{ peca: "vaso", onde: "longePorta", peso: 3 }, { peca: "lavatorio", onde: "vaso" }],
-  cozinha: [{ peca: "pia", onde: "janela" }, { peca: "fogao", onde: "pia" }, { peca: "geladeira", onde: "pia" }],
+  cozinha: [{ peca: "pia", onde: "janela", peso: 3 }, { peca: "fogao", onde: "pia" }, { peca: "geladeira", onde: "pia" }, { peca: "armario_aereo", onde: "sobre:pia", opcional: true }],
+  // mobília: cama com a cabeceira na parede sem porta nem janela, criados dos
+  // lados; guarda-roupa noutra parede, com 60 cm livres na frente; sofá numa
+  // parede e o rack de frente para ele; mesa de jantar no meio
+  suite: TP_KIT_QUARTO_CASAL, suiteMaster: TP_KIT_QUARTO_CASAL,
+  dormitorio: [{ peca: "cama_casal", alt: "cama_solteiro", onde: "cabeceira", peso: 3 }, { peca: "criado", onde: "lado:cama_casal:1" }, { peca: "criado", onde: "lado:cama_casal:-1" }, { peca: "guarda_roupa", onde: "parede:cama_casal" }],
+  living: TP_KIT_SALA, salaTV: TP_KIT_SALA,
+  salaJantar: [{ peca: "mesa_jantar", onde: "centro", peso: 2 }],
+  garagem: [{ peca: "carro", onde: "centro", peso: 2 }, { peca: "carro", onde: "centro" }],
   lavanderia: [{ peca: "tanque", onde: "janela" }, { peca: "maquina", onde: "tanque" }],
 };
 // folga entre duas peças: 10 cm do vaso para lavatório e bancadas (para sentar e
@@ -2830,62 +2870,108 @@ function tpSugerirPecas(amb, paredes, areas) {
     lados.push({ P0, u, nr, L, bloq });
   }
   const postas = (areas || []).filter((a) => a.tipo === "peca" && tpDentroPoli({ x: a.x + Math.cos(+a.ang || 0) * 0.1, y: a.y + Math.sin(+a.ang || 0) * 0.1 }, pts));
-  const ocupado = postas.map((a) => ({ peca: a.peca, c: tpPecaContorno(a), centro: tpCentro(tpPecaContorno(a)) }));
+  const ocupado = postas.map((a) => { const fr = tpPecaDef(a.peca).frente; return { peca: a.peca, pc: a, c: tpPecaContorno(a), centro: tpCentro(tpPecaContorno(a)), cf: fr ? tpPecaContorno({ ...a, prof: tpPecaDims(a).P + fr }) : null }; });
   const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   // posições possíveis de uma peça, da melhor para a pior
   // posições possíveis de uma peça, da melhor para a pior; as notas saem
   // primeiro (conta barata) e só as melhores passam pela conferência de
   // espaço, até achar "quantas" que cabem
   const candidatos = (it, ocup, quantas) => {
-    const def = tpPecaDef(it.peca), enc = tpPecaEncosto(it.peca), todos = [], alvo = ocup.find((o) => o.peca === it.onde);
-    const profs = [def.P]; if (def.minP) for (let Px = Math.round((def.P - 0.05) * 20) / 20; Px >= def.minP - 1e-9; Px -= 0.05) profs.push(Math.round(Px * 100) / 100);
-    for (const ld of lados) {
-      const livres = []; let ini = 0;
-      const bl = ld.bloq.filter((b) => tpAberturaBloqueia(b.o, enc)).map((b) => [b.s0, b.s1]).sort((a, b) => a[0] - b[0]);
-      for (const [x0, x1] of bl) { if (x0 > ini) livres.push([ini, x0]); ini = Math.max(ini, x1); }
-      if (ini < ld.L) livres.push([ini, ld.L]);
-      const ang = Math.atan2(ld.nr.y, ld.nr.x);
-      for (const [x0, x1] of livres) {
-        // box de parede a parede na parede do fundo (até 1,60 m); bancadas
-        // diminuem (largura e fundo) até a medida mínima para caber
-        const vaoBox = it.peca === "chuveiro" && x0 < 0.01 && x1 > ld.L - 0.01 && ld.L >= (def.min || 0.7) && ld.L <= 1.6;
-        const larguras = [def.L];
-        if (def.min) for (let Lx = Math.round((def.L - 0.05) * 20) / 20; Lx >= def.min - 1e-9; Lx -= 0.05) larguras.push(Math.round(Lx * 100) / 100);
-        if (vaoBox) larguras.unshift(ld.L);
-        for (const Lp of larguras) for (const Pp of profs) for (let s = x0 + Lp / 2; s <= x1 - Lp / 2 + 1e-9; s += Lp === ld.L && vaoBox ? 1 : 0.025) {
-          const ehVao = vaoBox && Math.abs(Lp - ld.L) < 1e-9;
-          const pc = { tipo: "peca", peca: it.peca, x: ld.P0.x + ld.u.x * s, y: ld.P0.y + ld.u.y * s, ang, ...(Lp !== def.L ? { larg: Math.round(Lp * 1000) / 1000 } : {}), ...(Pp !== def.P ? { prof: Pp } : {}), ...(ehVao ? { vao: true } : {}) };
-          const ce = { x: pc.x + ld.nr.x * Pp / 2, y: pc.y + ld.nr.y * Pp / 2 };
-          const menor = def.L - Math.min(def.L, Lp) + (def.P - Pp), extra = (pc.vao ? 0.3 : 0) - 3 * menor;   // box na largura toda é melhor; bancada menor é pior
-          const nota = extra + (it.onde === "longePorta" ? (portas.length ? Math.min(...portas.map((q) => dist(q, ce))) : 0) - 0.01 * Math.abs(s - (x0 + Lp / 2))
-            : it.onde === "janela" ? -(janelas.length ? Math.min(...janelas.map((q) => dist(q, pc))) : 0) + 0.03 * ld.L
-            : alvo ? -dist(alvo.centro, ce) : 0);
-          todos.push({ nota, pc, ce });
+    const todos = [], alvo = ocup.find((o) => o.peca === (it.onde || "").split(":")[1] || o.peca === it.onde);
+    const [modo, ref, ladoRef] = (it.onde || "").includes(":") ? it.onde.split(":") : [it.onde];
+    const refO = ref ? ocup.find((o) => o.peca === ref) : null;
+    const nota0 = (pc, ce, ld, s, x0, Lp, def) => {
+      if (modo === "longePorta") return (portas.length ? Math.min(...portas.map((q) => dist(q, ce))) : 0) - 0.01 * Math.abs(s - (x0 + Lp / 2));
+      if (modo === "janela") return -(janelas.length ? Math.min(...janelas.map((q) => dist(q, pc))) : 0) + 0.03 * ld.L;
+      if (modo === "cabeceira") return (ld.bloq.length ? 0 : 0.8) + 0.05 * ld.L - 0.5 * Math.abs(s - ld.L / 2) - (portas.length ? Math.max(0, 1.2 - Math.min(...portas.map((q) => dist(q, ce)))) : 0);
+      if (modo === "parede") return 0.05 * ld.L - (refO && Math.abs(Math.cos(pc.ang - refO.pc.ang) - 1) < 1e-3 && dist(refO.centro, ce) < ld.L ? 2 : 0) - (portas.length ? Math.max(0, 1 - Math.min(...portas.map((q) => dist(q, ce)))) : 0);
+      if (modo === "lado" && refO) {   // ao lado da peça de referência, encostado na mesma parede
+        const r = refO.pc, rd = tpPecaDims(r), vx = -Math.sin(r.ang), vy = Math.cos(r.ang), k = (+ladoRef || 1) * (rd.L / 2 + def.L / 2 + 0.02);
+        return -dist({ x: r.x + vx * k, y: r.y + vy * k }, pc) * 3;
+      }
+      if (modo === "oposto" && refO) {   // de frente para a peça de referência, centrado no eixo dela
+        const r = refO.pc, ux = Math.cos(r.ang), uy = Math.sin(r.ang), lat = Math.abs(-(ce.x - refO.centro.x) * uy + (ce.y - refO.centro.y) * ux);
+        return -3 * (1 + Math.cos(pc.ang - r.ang)) - lat;
+      }
+      if (modo === "centro") return -dist(ce, cen);
+      return alvo ? -dist(alvo.centro, ce) : 0;
+    };
+    for (const pid of [it.peca, ...(it.alt ? [it.alt] : [])]) {
+      const def = tpPecaDef(pid), enc = tpPecaEncosto(pid), alt = pid !== it.peca ? -0.8 : 0;
+      const profs = [def.P]; if (def.minP) for (let Px = Math.round((def.P - 0.05) * 20) / 20; Px >= def.minP - 1e-9; Px -= 0.05) profs.push(Math.round(Px * 100) / 100);
+      // armário aéreo: em cima da peça de referência (a pia), na mesma largura
+      if (modo === "sobre") {
+        // não vai na frente de janela (armário de 1,50 a 2,20 m)
+        const tapaJanela = refO && lados.some((ld) => {
+          const s0 = (refO.pc.x - ld.P0.x) * ld.u.x + (refO.pc.y - ld.P0.y) * ld.u.y, per = Math.abs((refO.pc.x - ld.P0.x) * ld.u.y - (refO.pc.y - ld.P0.y) * ld.u.x), hL = tpPecaDims(refO.pc).L / 2;
+          if (per > 0.02 || Math.cos(refO.pc.ang - Math.atan2(ld.nr.y, ld.nr.x)) < 0.99) return false;
+          return ld.bloq.some((b) => { const t = tpEsq(b.o.tipo), pe = b.o.peit != null ? +b.o.peit : t.peit, al = b.o.alt || t.alt; return b.s0 < s0 + hL && b.s1 > s0 - hL && pe < 2.2 && pe + al > 1.5; });
+        });
+        if (refO && !tapaJanela) todos.push({ nota: 1, pc: { tipo: "peca", peca: pid, x: refO.pc.x, y: refO.pc.y, ang: refO.pc.ang, ...(def.variavel || []).includes("L") ? { larg: tpPecaDims(refO.pc).L } : {} }, ce: refO.centro });
+        continue;
+      }
+      // peça solta (mesa, ilha, carro): numa malha de 10 cm, alinhada com o lado comprido do cômodo
+      if (def.solta) {
+        const xs = pts.map((q) => q.x), ys = pts.map((q) => q.y), bx0 = Math.min(...xs), bx1 = Math.max(...xs), by0 = Math.min(...ys), by1 = Math.max(...ys);
+        const angs = bx1 - bx0 >= by1 - by0 ? [Math.PI / 2, 0] : [0, Math.PI / 2];
+        for (const ang of angs) for (let x = bx0 + 0.05; x < bx1; x += 0.1) for (let y = by0 + 0.05; y < by1; y += 0.1) {
+          const ux = Math.cos(ang), uy = Math.sin(ang), pc = { tipo: "peca", peca: pid, x: x - ux * def.P / 2, y: y - uy * def.P / 2, ang };
+          todos.push({ nota: alt + nota0(pc, { x, y }, null, 0, 0, def.L, def) - (ang === angs[0] ? 0 : 0.3), pc, ce: { x, y } });
+        }
+        continue;
+      }
+      for (const ld of lados) {
+        const livres = []; let ini = 0;
+        const bl = ld.bloq.filter((b) => tpAberturaBloqueia(b.o, enc)).map((b) => [b.s0, b.s1]).sort((a, b) => a[0] - b[0]);
+        for (const [x0, x1] of bl) { if (x0 > ini) livres.push([ini, x0]); ini = Math.max(ini, x1); }
+        if (ini < ld.L) livres.push([ini, ld.L]);
+        const ang = Math.atan2(ld.nr.y, ld.nr.x);
+        for (const [x0, x1] of livres) {
+          // box de parede a parede na parede do fundo (até 1,60 m); bancadas
+          // diminuem (largura e fundo) até a medida mínima para caber
+          const vaoBox = pid === "chuveiro" && x0 < 0.01 && x1 > ld.L - 0.01 && ld.L >= (def.min || 0.7) && ld.L <= 1.6;
+          const larguras = [def.L];
+          if (def.min) for (let Lx = Math.round((def.L - 0.05) * 20) / 20; Lx >= def.min - 1e-9; Lx -= 0.05) larguras.push(Math.round(Lx * 100) / 100);
+          if (vaoBox) larguras.unshift(ld.L);
+          for (const Lp of larguras) for (const Pp of profs) for (let s = x0 + Lp / 2; s <= x1 - Lp / 2 + 1e-9; s += Lp === ld.L && vaoBox ? 1 : 0.025) {
+            const ehVao = vaoBox && Math.abs(Lp - ld.L) < 1e-9;
+            const pc = { tipo: "peca", peca: pid, x: ld.P0.x + ld.u.x * s, y: ld.P0.y + ld.u.y * s, ang, ...(Lp !== def.L ? { larg: Math.round(Lp * 1000) / 1000 } : {}), ...(Pp !== def.P ? { prof: Pp } : {}), ...(ehVao ? { vao: true } : {}) };
+            const ce = { x: pc.x + ld.nr.x * Pp / 2, y: pc.y + ld.nr.y * Pp / 2 };
+            const menor = def.L - Math.min(def.L, Lp) + (def.P - Pp), extra = (pc.vao ? 0.3 : 0) - 3 * menor;   // box na largura toda é melhor; bancada menor é pior
+            todos.push({ nota: alt + extra + nota0(pc, ce, ld, s, x0, Lp, def), pc, ce });
+          }
         }
       }
     }
     todos.sort((a, b) => b.nota - a.nota);
     const out = [];
     for (const t of todos) {
-      const c = tpPecaContorno(t.pc);
-      if (!c.every(dentro) || zonas.some((z) => tpConvexosSobrepoem(c, z)) || ocup.some((o) => tpConvexosSobrepoem(c, o.c, tpFolgaPecas(it.peca, o.peca)))) continue;
-      out.push({ ...t, c }); if (out.length >= quantas) break;
+      const c = tpPecaContorno(t.pc), dA = tpPecaDef(t.pc.peca);
+      if (!c.every(dentro)) continue;
+      if (!dA.aereo && zonas.some((z) => tpConvexosSobrepoem(c, z))) continue;
+      // guarda-roupa: 60 cm livres na frente para abrir as portas
+      const cf = dA.frente ? tpPecaContorno({ ...t.pc, prof: tpPecaDims(t.pc).P + dA.frente }) : c;
+      if (ocup.some((o) => !dA.aereo && !tpPecaDef(o.peca).aereo && (tpConvexosSobrepoem(c, o.c, tpFolgaPecas(t.pc.peca, o.peca)) || (dA.frente && tpConvexosSobrepoem(cf, o.c)) || (o.cf && tpConvexosSobrepoem(c, o.cf))))) continue;
+      out.push({ ...t, c, cf: dA.frente ? cf : null }); if (out.length >= quantas) break;
     }
     return out;
   };
   // busca com volta: experimenta as melhores posições de cada peça e fica com
   // o arranjo que põe mais peças — box e vaso valem mais que o lavatório —
   // e, no empate, o de melhor posição
-  const itens = kit.filter((it) => !ocupado.some((o) => o.peca === it.peca));
+  // o que já está no cômodo conta (dois criados no kit e um já posto → falta um)
+  const ja = {}; ocupado.forEach((o) => { ja[o.peca] = (ja[o.peca] || 0) + 1; });
+  const itens = kit.filter((it) => { const k = ja[it.peca] ? it.peca : it.alt && ja[it.alt] ? it.alt : null; if (k) { ja[k]--; return false; } return true; });
   const busca = (k, ocup) => {
     if (k >= itens.length) return { pos: [], n: 0, nota: 0 };
     // a última peça só precisa da melhor posição que sobrou; as outras experimentam várias
-    const cs = candidatos(itens[k], ocup, k === itens.length - 1 ? 1 : k === 0 ? 12 : 60);
+    // (as peças principais — peso 2 ou mais — experimentam várias; as que vêm ao lado delas, só a melhor)
+    const cs = candidatos(itens[k], ocup, k === itens.length - 1 || (itens[k].peso || 1) < 2 ? 1 : k === 0 ? 12 : 40);
     let melhor = busca(k + 1, ocup);   // esta peça não cabe (ou fica de fora)
     melhor = { pos: [null, ...melhor.pos], n: melhor.n, nota: melhor.nota };
     const peso = itens[k].peso || 1, todos = itens.slice(k).reduce((t, it) => t + (it.peso || 1), 0);
     for (const c of cs) {
-      const r = busca(k + 1, [...ocup, { peca: itens[k].peca, c: c.c, centro: c.ce }]);
+      const r = busca(k + 1, [...ocup, { peca: c.pc.peca, pc: c.pc, c: c.c, centro: c.ce, cf: c.cf }]);
       if (r.n + peso > melhor.n || (r.n + peso === melhor.n && r.nota + c.nota > melhor.nota + 1e-9)) melhor = { pos: [c, ...r.pos], n: r.n + peso, nota: r.nota + c.nota };
       if (melhor.n === todos && k > 0) break;   // já pôs tudo daqui para frente
     }
@@ -2894,8 +2980,8 @@ function tpSugerirPecas(amb, paredes, areas) {
   const res = busca(0, ocupado), pecas = [], falta = [];
   itens.forEach((it, k) => {
     const c = res.pos[k];
-    if (!c) { falta.push(it.peca); return; }
-    pecas.push({ tipo: "peca", id: "pc" + Date.now().toString(36) + pecas.length, peca: it.peca, x: r3(c.pc.x), y: r3(c.pc.y), ang: Math.round(c.pc.ang * 1e6) / 1e6, ...(c.pc.larg ? { larg: c.pc.larg } : {}), ...(c.pc.prof ? { prof: c.pc.prof } : {}), ...(c.pc.vao ? { vao: true } : {}) });
+    if (!c) { if (!it.opcional) falta.push(it.peca); return; }
+    pecas.push({ tipo: "peca", id: "pc" + Date.now().toString(36) + pecas.length, peca: c.pc.peca, x: r3(c.pc.x), y: r3(c.pc.y), ang: Math.round(c.pc.ang * 1e6) / 1e6, ...(c.pc.larg ? { larg: c.pc.larg } : {}), ...(c.pc.prof ? { prof: c.pc.prof } : {}), ...(c.pc.vao ? { vao: true } : {}) });
   });
   return { comodo, pecas, falta };
 }
@@ -3507,7 +3593,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     }
     if (novas.length) mudar(null, [...areas, ...novas]);
     const nf = falta.length ? ` Não couberam: ${falta.join("; ")}.` : "";
-    avisar(novas.length ? `Coloquei ${novas.length} peça${novas.length > 1 ? "s" : ""}. Arraste para ajustar; Ctrl+Z desfaz.${nf}` : idxs.length ? (nf ? nf.trim() : "Esses cômodos já têm as peças.") : "Nenhum banheiro, lavabo, cozinha ou lavanderia com nome no desenho.");
+    avisar(novas.length ? `Coloquei ${novas.length} peça${novas.length > 1 ? "s" : ""}. Arraste para ajustar; Ctrl+Z desfaz.${nf}` : idxs.length ? (nf ? nf.trim() : "Esses cômodos já têm as peças.") : "Nenhum cômodo com nome conhecido (banheiro, cozinha, quarto, sala…) no desenho.");
   };
   const editarAreas = (idx, fn) => { const s = new Set(idx); mudar(null, areas.map((a, i) => (s.has(i) ? fn(a) : a)), true); };
   const endireitarParede = (i) => {
@@ -4717,10 +4803,19 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     const desenharPeca = (a, marc, fantasma) => {
       const cor = fantasma || marc ? TP_AZUL : "#374151", P0 = (la, lb) => tpPecaPonto(a, la, lb), { L, P } = tpPecaDims(a);
       const reta = (q1, q2) => { const [x1, y1] = T(q1), [x2, y2] = T(q2); ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); };
-      caminho(tpPecaContorno(a)); ctx.fillStyle = marc ? "rgba(4,116,244,0.08)" : fantasma ? "rgba(4,116,244,0.06)" : "rgba(255,255,255,0.95)"; ctx.fill();
+      const def = tpPecaDef(a.peca), tv = Math.min(L - 0.1, 1.25) / 2;
+      const nv = (x) => (typeof x !== "string" ? x : { "-L": -L / 2, L: L / 2, "-L+": -L / 2 + 0.2, "L-": L / 2 - 0.2, P, "-tv": -tv, tv }[x] ?? 0);
+      if (def.aereo) ctx.setLineDash([5 * dpr, 4 * dpr]);
+      caminho(tpPecaContorno(a)); ctx.fillStyle = marc ? "rgba(4,116,244,0.08)" : fantasma ? "rgba(4,116,244,0.06)" : def.aereo ? "rgba(255,255,255,0.35)" : "rgba(255,255,255,0.95)"; ctx.fill();
       ctx.strokeStyle = cor; ctx.lineWidth = 1.2 * dpr; ctx.stroke(); ctx.lineWidth = 0.9 * dpr;
-      for (const q of tpPecaDef(a.peca).d2 || []) {
-        if (q[0] === "ret") { caminho([P0(q[1], q[2]), P0(q[3], q[2]), P0(q[3], q[4]), P0(q[1], q[4])]); ctx.stroke(); }
+      for (const q of def.d2 || []) {
+        if (q[0] === "ret") { caminho([P0(nv(q[1]), nv(q[2])), P0(nv(q[3]), nv(q[2])), P0(nv(q[3]), nv(q[4])), P0(nv(q[1]), nv(q[4]))]); ctx.stroke(); }
+        else if (q[0] === "cadeiras") {
+          // cadeiras em volta da mesa: uma a cada 60 cm nos lados compridos e uma em cada cabeceira
+          const n = Math.max(1, Math.floor(L / 0.6)), c = 0.21, cad = (ca, cb) => { caminho([P0(ca - c, cb - c), P0(ca + c, cb - c), P0(ca + c, cb + c), P0(ca - c, cb + c)]); ctx.stroke(); };
+          for (let k = 0; k < n; k++) { const ca = -L / 2 + L * (k + 0.5) / n; cad(ca, -0.08 - c); cad(ca, P + 0.08 + c); }
+          if (P >= 0.8) { cad(-L / 2 - 0.08 - c, P / 2); cad(L / 2 + 0.08 + c, P / 2); }
+        }
         else if (q[0] === "elipse" || q[0] === "circ") {
           const ra = q[3], rb = q[0] === "circ" ? q[3] : q[4], cb = q[2] === "meio" ? P / 2 : q[2], pts = [];
           for (let k = 0; k < 24; k++) { const t = k / 24 * 2 * Math.PI; pts.push(P0(q[1] + Math.cos(t) * ra, cb + Math.sin(t) * rb)); }
@@ -4728,6 +4823,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         } else if (q[0] === "x") { reta(P0(-L / 2, 0), P0(L / 2, P)); reta(P0(L / 2, 0), P0(-L / 2, P)); }
         else if (q[0] === "diag") reta(P0(-L / 2, P), P0(L / 2, 0));
       }
+      ctx.setLineDash([]);
     };
     areas.forEach((a, i) => { if (a.tipo === "peca") desenharPeca(a, marcadas.has("a" + i), false); });
     // peça selecionada sozinha: quadradinhos nos lados (largura) e na frente (fundo) das que mudam de medida
@@ -8362,7 +8458,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
               })()}
               {TP_PECAS_POR_COMODO[tpComodoDoNome(a.nome || "")] && (
                 <button data-tp-sugerir-amb="1" style={{ ...btn, gridColumn: "1 / -1", minHeight: 30, padding: "4px 8px", fontSize: 12.5 }} onClick={() => sugerirPecas([ai])}>
-                  Sugerir peças ({TP_PECAS_POR_COMODO[tpComodoDoNome(a.nome || "")].map((x) => tpPecaDef(x.peca).nome.split(" ")[0].toLowerCase()).join(", ")})
+                  Sugerir peças ({[...new Set(TP_PECAS_POR_COMODO[tpComodoDoNome(a.nome || "")].map((x) => tpPecaDef(x.peca).nome.toLowerCase()))].join(", ")})
                 </button>
               )}
               {!(a.id && areas.some((x) => x.tipo === "cota" && x.amb === a.id)) && (
@@ -9784,7 +9880,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
           ))}
           <div style={{ fontSize: 11.5, color: "#4b5563", lineHeight: 1.4 }}>Clique perto da parede: a peça encosta na face do lado do clique, de frente para o cômodo. Medidas de bancada e box mudam depois, na peça selecionada.</div>
           <button data-tp-sugerir-todos="1" onClick={() => sugerirPecas(ambientesComKit())} style={{ ...btn, minHeight: 32, fontSize: 12.5 }}>Sugerir peças nos cômodos</button>
-          <div style={{ fontSize: 11.5, color: "#4b5563", lineHeight: 1.4 }}>Banheiros, lavabos, cozinha e lavanderia (pelo nome do ambiente): box no fundo, vaso ao lado, lavatório perto da porta; pia embaixo da janela. Fora de porta e do giro dela; não repete o que já está lá.</div>
+          <div style={{ fontSize: 11.5, color: "#4b5563", lineHeight: 1.4 }}>Pelo nome do ambiente: banheiro (box no fundo, vaso, lavatório), cozinha (pia sob a janela, fogão, geladeira, armário aéreo), lavanderia, quarto (cama na parede sem porta nem janela, criados, guarda-roupa), sala (sofá e rack de frente), jantar (mesa no meio) e garagem (carros). Fora da porta e do giro dela; não repete o que já está lá.</div>
         </div>
       </>)}
       {ferramenta === "escada" && (<>

@@ -102,7 +102,38 @@ teste("Sugestão de peças por cômodo: box longe da porta, vaso ao lado, lavat�
   r = T.tpSugerirPecas(est, pf, [est]);
   assert.ok(r.pecas.length === 3 && !r.falta.length && r.pecas.find((x) => x.peca === "chuveiro").vao, JSON.stringify(r));
   // cômodo sem kit (sala) não sugere nada
-  assert.strictEqual(T.tpSugerirPecas({ tipo: "ambiente", nome: "Sala", pts: ret(0, 0, 4, 4) }, cw, []).pecas.length, 0);
+  assert.strictEqual(T.tpSugerirPecas({ tipo: "ambiente", nome: "Escritório", pts: ret(0, 0, 4, 4) }, cw, []).pecas.length, 0);
+});
+
+teste("Mobília sugerida: cama na parede sem porta nem janela com criados dos lados, guarda-roupa com frente livre; sofá e rack de frente; mesa no meio; armário aéreo sobre a pia sem janela", () => {
+  const t = 0.07, ps = (X, Y, abs) => [W(-t, -t, X + t, -t, { ab: abs[0] || [] }), W(X + t, -t, X + t, Y + t, { ab: abs[1] || [] }), W(X + t, Y + t, -t, Y + t, { ab: abs[2] || [] }), W(-t, Y + t, -t, -t, { ab: abs[3] || [] })];
+  const cont = (a) => T.tpPecaContorno(a), sob = (a, b) => T.tpConvexosSobrepoem(cont(a), cont(b));
+  // quarto 3,20 × 3,60: porta na parede de baixo (y = 0), janela na da direita (x = 3,2)
+  const qw = ps(3.2, 3.6, [[{ id: "p", tipo: "porta_giro", x: 0.6, larg: 0.8, alt: 2.1 }], [{ id: "j", tipo: "janela_correr", x: 1.8, larg: 1.5, alt: 1.2, peit: 1 }]]);
+  const q = { tipo: "ambiente", nome: "Quarto", pts: ret(0, 0, 3.2, 3.6) };
+  let r = T.tpSugerirPecas(q, qw, [q]);
+  const cama = r.pecas.find((x) => x.peca === "cama_casal"), cr = r.pecas.filter((x) => x.peca === "criado"), gr = r.pecas.find((x) => x.peca === "guarda_roupa");
+  assert.ok(cama && cr.length === 2 && gr && !r.falta.length, JSON.stringify(r));
+  // cabeceira na parede de cima (y = 3,6) ou na da esquerda (x = 0): as duas sem abertura
+  assert.ok(Math.abs(cama.y - 3.6) < 1e-6 || Math.abs(cama.x) < 1e-6, JSON.stringify(cama));
+  for (const c of cr) assert.ok(Math.abs(Math.cos(c.ang - cama.ang) - 1) < 1e-6 && !sob(c, cama), JSON.stringify(c));
+  assert.ok(r.pecas.every((a, i) => r.pecas.every((b, j) => i >= j || !sob(a, b))), "nada sobreposto");
+  // sala 4 × 5 com porta: sofá e rack de frente um para o outro
+  const sw = ps(4, 5, [[{ id: "p", tipo: "porta_giro", x: 3.4, larg: 0.8, alt: 2.1 }]]);
+  const sala = { tipo: "ambiente", nome: "Sala", pts: ret(0, 0, 4, 5) };
+  r = T.tpSugerirPecas(sala, sw, [sala]);
+  const so = r.pecas.find((x) => x.peca === "sofa"), rk = r.pecas.find((x) => x.peca === "rack");
+  assert.ok(so && rk && Math.abs(Math.cos(so.ang - rk.ang) + 1) < 1e-6, JSON.stringify(r));
+  // jantar: mesa no meio do cômodo
+  const ja = { tipo: "ambiente", nome: "Sala de jantar", pts: ret(0, 0, 3, 4) };
+  r = T.tpSugerirPecas(ja, ps(3, 4, []), [ja]);
+  const me = r.pecas[0], mc = { x: cont(me).reduce((s2, p2) => s2 + p2.x, 0) / 4, y: cont(me).reduce((s2, p2) => s2 + p2.y, 0) / 4 };
+  assert.ok(me.peca === "mesa_jantar" && Math.hypot(mc.x - 1.5, mc.y - 2) < 0.1, JSON.stringify(me));
+  // cozinha sem janela atrás da pia: armário aéreo em cima dela, na mesma largura
+  const cz = { tipo: "ambiente", nome: "Cozinha", pts: ret(0, 0, 3, 3) };
+  r = T.tpSugerirPecas(cz, ps(3, 3, [[{ id: "p", tipo: "porta_giro", x: 1.5, larg: 0.8, alt: 2.1 }]]), [cz]);
+  const pi = r.pecas.find((x) => x.peca === "pia"), aa = r.pecas.find((x) => x.peca === "armario_aereo");
+  assert.ok(pi && aa && aa.x === pi.x && aa.y === pi.y && T.tpPecaDims(aa).L === T.tpPecaDims(pi).L, JSON.stringify(r.pecas));
 });
 
 teste("Box e bancada de parede a parede: largura entre as paredes dos lados e acompanha quando a parede anda", () => {
