@@ -117505,7 +117505,15 @@ function tpLancarLuminotecnico(amb, paredes, areas, letra) {
   // interruptores: do lado da fechadura, a 15 cm do batente, na face interna;
   // a caixa da porta comanda tudo do cômodo (menos a cabeceira, que tem a dela)
   const letrasPorta = cmds.filter((c) => c.nome !== "criados-mudos").map((c) => c.l).join(",") || (cmds[0] && cmds[0].l) || letra();
-  const portas = tpPortasDoAmbiente(amb, paredes), interruptores = [];
+  // com duas portas ou mais, o interruptor fica só nas que vêm de passagem
+  // (sala, cozinha, hall, rua): a porta de um quarto, banheiro ou closet que
+  // dá para cá não leva o interruptor deste cômodo (eles têm o deles lá dentro)
+  const TERMINAIS = ["dormitorio", "suite", "suiteMaster", "wc", "wcSuite", "wcSuiteMaster", "lavabo", "lavaboLazer", "closet", "closetSuite", "deposito"];
+  const ambs = (areas || []).filter((a) => a.tipo === "ambiente" && a.pts && a.pts.length >= 3 && a !== amb && a.id !== amb.id);
+  const todasPortas = tpPortasDoAmbiente(amb, paredes);
+  const doOutroLado = (pt) => { const c = { x: pt.w.a.x + pt.uw.x * pt.o.x, y: pt.w.a.y + pt.uw.y * pt.o.x }, d = (pt.w.t || 0.14) / 2 + 0.15, q = { x: c.x - pt.nr.x * d, y: c.y - pt.nr.y * d }; return ambs.find((a) => tpDentroPoli(q, a.pts)) || null; };
+  const deEntrada = todasPortas.filter((pt) => { const o2 = doOutroLado(pt); return !o2 || !TERMINAIS.includes(tpComodoDoNome(o2.nome || "")); });
+  const portas = todasPortas.length > 1 ? (deEntrada.length ? deEntrada : todasPortas.slice(0, 1)) : todasPortas, interruptores = [];
   portas.forEach((pt, k) => {
     const { o, w, uw, u, nr, L } = pt, md = o.mao || 1, giro = tpGiro(o.tipo);
     const nW = { x: -uw.y, y: uw.x }, sNr = nW.x * nr.x + nW.y * nr.y >= 0 ? 1 : -1, hw = (w.t || 0.14) / 2;
@@ -117543,7 +117551,7 @@ function tpLancarLuminotecnico(amb, paredes, areas, letra) {
   const usos = {}; interruptores.forEach((it) => it.cmd.split(",").forEach((l) => { usos[l] = (usos[l] || 0) + 1; }));
   interruptores.forEach((it) => { it.paralelo = it.cmd.split(",").some((l) => usos[l] > 1); });
   const va = tpVaIluminacao(A);
-  return { luzes, interruptores, semPorta: !portas.length, va, area: A, comandos: cmds };
+  return { luzes, interruptores, semPorta: !todasPortas.length, va, area: A, comandos: cmds };
 }
 // interruptor posto à mão: gruda na face da parede mais próxima (até 0,6 m)
 function tpEncaixarNaFace(paredes, p) {

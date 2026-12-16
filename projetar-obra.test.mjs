@@ -198,6 +198,12 @@ teste("Luminotécnico pelas regras do escritório: cálculo base, quarto, banhei
   const cw = ps(1, 5, [[{ id: "p1", tipo: "porta_giro", x: 0.5 + t, larg: 0.7, alt: 2.1 }]]), cor = { tipo: "ambiente", id: "c1", nome: "Circulação", pts: ret(0, 0, 1, 5) };
   r = T.tpLancarLuminotecnico(cor, cw, [cor], letra);
   assert.ok(r.luzes.length === 3 && r.luzes.every((l) => Math.abs(l.x - 0.5) < 0.03), JSON.stringify(r.luzes));
+  // circulação com portas para dois quartos e um vão para a sala: o interruptor só no vão da sala
+  const hw2 = [W(-t, -t, 1 + t, -t, { ab: [{ id: "v", tipo: "vao", x: 0.5 + t, larg: 0.9, alt: 2.1 }] }), W(1 + t, -t, 1 + t, 5 + t, { ab: [{ id: "q1", tipo: "porta_giro", x: 1.5, larg: 0.8, alt: 2.1 }, { id: "q2", tipo: "porta_giro", x: 3.8, larg: 0.8, alt: 2.1 }] }), W(1 + t, 5 + t, -t, 5 + t), W(-t, 5 + t, -t, -t)];
+  const circ = { tipo: "ambiente", id: "c2", nome: "Circulação", pts: ret(0, 0, 1, 5) };
+  const viz = [circ, { tipo: "ambiente", id: "s9", nome: "Sala", pts: ret(-3, -4, 4, -0.14) }, { tipo: "ambiente", id: "q8", nome: "Quarto 1", pts: ret(1.14, 0, 4, 2.5) }, { tipo: "ambiente", id: "q9", nome: "Quarto 2", pts: ret(1.14, 2.6, 4, 5) }];
+  r = T.tpLancarLuminotecnico(circ, hw2, viz, letra);
+  assert.ok(r.interruptores.length === 1 && Math.abs(r.interruptores[0].y) < 0.2 && !r.interruptores[0].paralelo, JSON.stringify(r.interruptores));
   // cozinha com bancada na parede: spots só na área livre; fita embaixo do armário aéreo
   const zw = ps(3, 3, [[{ id: "p", tipo: "porta_giro", x: 1.5, larg: 0.8, alt: 2.1 }]]), cz = { tipo: "ambiente", id: "z1", nome: "Cozinha", pts: ret(0, 0, 3, 3) };
   const mz = T.tpSugerirPecas(cz, zw, [cz]).pecas; r = T.tpLancarLuminotecnico(cz, zw, [cz, ...mz], letra);
