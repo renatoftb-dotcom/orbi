@@ -10,7 +10,7 @@ const raiz = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(raiz, "src", "modules", "teste-projeto.jsx"), "utf8");
 const corte = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); if (i < 0 || j < 0) throw new Error("Marcador não encontrado: " + (i < 0 ? a : b)); return src.slice(i, j); };
 const puro = corte("const TP_AZUL", "let _tpThreePromise") + "\n" + corte("// Geometria de polígonos", "// Editor em tela cheia.");
-const T_ = new Function("useState", "useRef", "useEffect", puro + "\nreturn { tpDesempenhoAPP, tpPeDireito, tpCargaAr, tpRumo, tpAmbienteComAr, TP_AR, tpDesenhoParaObra, tpDesenhoParaObraPavs, tpMesclarProjetoObra, tpSoNova, tpMatrizReforma, tpAssinaturaDesenho, tpMemorialReforma, tpAreaBruta, tpTabelasDesenho, tpAmbientesRepetidos, tpAmbientesValidos, tpContrapisosAmbientes, tpDetectarAmbiente, tpPegadaConstruida, tpParedesUnidas, tpAtualizarCotasLivres, tpAnguloCota, tpMedidaCota, tpTelhadoGeo, tpQuadroEsquadrias, tpSoPortao, tpClassificarQtd };")(() => [], () => ({}), () => {});
+const T_ = new Function("useState", "useRef", "useEffect", puro + "\nreturn { tpEscadaGeo, tpAvisosEscada, tpDesempenhoAPP, tpPeDireito, tpCargaAr, tpRumo, tpAmbienteComAr, TP_AR, tpDesenhoParaObra, tpDesenhoParaObraPavs, tpMesclarProjetoObra, tpSoNova, tpMatrizReforma, tpAssinaturaDesenho, tpMemorialReforma, tpAreaBruta, tpTabelasDesenho, tpAmbientesRepetidos, tpAmbientesValidos, tpContrapisosAmbientes, tpDetectarAmbiente, tpPegadaConstruida, tpParedesUnidas, tpAtualizarCotasLivres, tpAnguloCota, tpMedidaCota, tpTelhadoGeo, tpQuadroEsquadrias, tpSoPortao, tpClassificarQtd };")(() => [], () => ({}), () => {});
 const T = T_;
 
 const testes = []; let falhas = 0; const teste = (n, f) => testes.push([n, f]);
@@ -19,6 +19,29 @@ const ret = (x0, y0, x1, y1) => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y:
 // casa 6×4 dentro de um lote 10×20 fechado por muros
 const casa = [W(0, 0, 6, 0), W(6, 0, 6, 4), W(6, 4, 0, 4), W(0, 4, 0, 0)];
 const muros = [W(-2, -8, 8, -8, { h: 2.2 }), W(8, -8, 8, 12, { h: 2.2 }), W(8, 12, -2, 12, { h: 2.2 }), W(-2, 12, -2, -8, { h: 2.2 })];
+
+teste("NBR 9050 (6.8.2 e 6.8.6) e NBR 9077 (9.5.9.1): degraus, largura, leque/caracol e corrimão da escada", () => {
+  const ok = (g) => g.esp >= 0.16 - 1e-9 && g.esp <= 0.18 + 1e-9 && g.piso >= 0.28 - 1e-9 && g.piso <= 0.32 + 1e-9 && g.piso + 2 * g.esp >= 0.63 - 1e-9 && g.piso + 2 * g.esp <= 0.65 + 1e-9;
+  // 2,00 m: 11 espelhos dariam 18,2 cm; vira 12 (16,7 cm) e piso 29,7 cm
+  let g = T.tpEscadaGeo({ x: 0, y: 0, altura: 2.0, largura: 0.9 });
+  assert.ok(g.n === 12 && ok(g), JSON.stringify({ n: g.n, esp: g.esp, piso: g.piso }));
+  // de 1,50 a 3,60 m, toda altura cai dentro da norma e sem aviso de degrau
+  for (let h = 1.5; h <= 3.6; h += 0.01) { g = T.tpEscadaGeo({ x: 0, y: 0, altura: h, largura: 0.9 }); assert.ok(ok(g) && T.tpAvisosEscada(g, { largura: 0.9 }).length === 0, h + " " + JSON.stringify({ n: g.n, esp: g.esp, piso: g.piso })); }
+  // caracol: o piso fica medido a 0,55 m da borda interna (pilar de 10 cm → raio 0,65 m)
+  g = T.tpEscadaGeo({ x: 0, y: 0, altura: 2.8, largura: 1.2, forma: "caracol" });
+  const d0 = g.degraus[0].pts, a0 = Math.atan2(d0[0].y, d0[0].x), a1 = Math.atan2(d0[6].y, d0[6].x);
+  assert.ok(Math.abs(Math.abs(a1 - a0) * 0.65 - g.piso) < 1e-9, JSON.stringify({ arco: Math.abs(a1 - a0) * 0.65, piso: g.piso }));
+  // NBR 9077, 9.5.9.1: largura mínima 0,80 m, leque/caracol até 3,70 m, corrimão em um lado (dois a partir de 1,20 m)
+  const av = (x) => T.tpAvisosEscada(T.tpEscadaGeo({ x: 0, y: 0, altura: 2.8, largura: 0.9, ...x }), { altura: 2.8, largura: 0.9, ...x });
+  assert.ok(av({ largura: 0.75 }).some((x) => /0,80 m/.test(x)));
+  assert.ok(av({ forma: "caracol", altura: 3.8 }).some((x) => /3,70 m/.test(x)) && !av({ forma: "caracol", altura: 3.6 }).some((x) => /3,70 m/.test(x)));
+  assert.ok(av({ forma: "reta", altura: 3.8 }).every((x) => !/3,70 m/.test(x)));
+  assert.ok(av({ corrimao: "nenhum" }).some((x) => /pelo menos um lado/.test(x)) && av({ corrimao: "dir" }).length === 0);
+  assert.ok(av({ corrimao: "dir", largura: 1.2 }).some((x) => /dois lados/.test(x)) && av({ largura: 1.2 }).length === 0);
+  // aviso de Blondel quando o desenho foge (escada baixa demais)
+  g = T.tpEscadaGeo({ x: 0, y: 0, altura: 0.3, largura: 0.9 });
+  assert.ok(T.tpAvisosEscada(g, { largura: 0.9 }).some((x) => /63 a 65/.test(x)));
+});
 
 teste("NBR 15575-4: ventilação efetiva e vidros dos APP (salas e dormitórios)", () => {
   const jan = (larg, alt) => ({ id: "j" + larg, tipo: "janela_correr", x: 2, larg, alt, peit: 1 });

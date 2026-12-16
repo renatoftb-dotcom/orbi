@@ -761,8 +761,8 @@ function esBalancosSoltos(p, est, P, k) {
 }
 
 // ALTURA LIVRE SOBRE A ESCADA: nenhuma viga pode passar em cima dos degraus
-// com menos que o mínimo de altura livre (2,10 m, valor usual de código de
-// obras e da NBR 9077 — a conferir na legislação do município).
+// com menos que o mínimo de altura livre (2,10 m sob vigas e outros
+// obstáculos, NBR 9077:2025, 4.2 b; confira também o código de obras do município).
 // escadas: [{ degraus: [{ pts, z }] }] do pavimento; est: o lançamento dele.
 const ES_ALTURA_LIVRE_ESCADA = 2.10;
 function esSegCruza(p1, p2, q1, q2) {

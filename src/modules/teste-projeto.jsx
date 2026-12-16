@@ -1932,28 +1932,41 @@ function tpPeDireito(amb, areas) {
 // fórmula de Blondel: espelho ~17,5 cm (altura / nº inteiro), piso = 63 − 2e
 // (entre 25 e 32 cm). L e U têm patamar no meio; giro 1 = vira à direita.
 const TP_ESCADA_FORMAS = [{ id: "reta", rotulo: "Reta" }, { id: "L", rotulo: "Em L" }, { id: "Lleque", rotulo: "L em leque" }, { id: "U", rotulo: "Em U" }, { id: "caracol", rotulo: "Caracol" }];
-// Conforto e norma (NBR 9050 / códigos de obra usuais): espelho 16–18 cm,
-// piso 28–32 cm, Blondel 63–64 cm, largura mínima usual 0,80 m
+// NBR 9050:2020, 6.8.2: espelho 16–18 cm, piso 28–32 cm e 63 ≤ p + 2e ≤ 65 cm
+// (na casa, fora de rota acessível, é a referência de conforto). Escada curva
+// (6.8.6): piso e espelho medidos a 0,55 m da borda interna.
+// NBR 9077:2025, 9.5.9.1 (escada de área privativa, menos de 20 pessoas):
+// largura mínima 0,80 m; leque ou espiral só até 3,70 m de altura; corrimão
+// em pelo menos um lado (nos dois a partir de 1,20 m de largura).
+const TP_ESC = { espMin: 0.16, espMax: 0.18, pisoMin: 0.28, pisoMax: 0.32, blondelMin: 0.63, blondelMax: 0.65, linhaCurva: 0.55,
+  largMin: 0.80, largDoisCorrimaos: 1.20, alturaLequeMax: 3.70 };
 function tpAvisosEscada(g, e) {
-  const av = [];
-  if (g.esp > 0.185) av.push(`Espelho de ${tpFmt(g.esp * 100, 1)} cm: alto (máx. 18 cm).`);
-  if (g.esp < 0.155) av.push(`Espelho de ${tpFmt(g.esp * 100, 1)} cm: baixo (mín. 16 cm).`);
-  if (g.piso < 0.275) av.push(`Piso de ${tpFmt(g.piso * 100, 1)} cm: curto (mín. 28 cm).`);
-  if ((+e.largura || 0.9) < 0.8) av.push("Largura abaixo de 0,80 m.");
-  if (g.forma === "caracol" && (+e.largura || 0.9) < 0.7) av.push("Caracol com menos de 0,70 m de passagem.");
+  const av = [], tol = 0.0005, bl = g.piso + 2 * g.esp;
+  if (g.esp > TP_ESC.espMax + tol) av.push(`Espelho de ${tpFmt(g.esp * 100, 1)} cm: alto (máx. 18 cm).`);
+  if (g.esp < TP_ESC.espMin - tol) av.push(`Espelho de ${tpFmt(g.esp * 100, 1)} cm: baixo (mín. 16 cm).`);
+  if (g.piso < TP_ESC.pisoMin - tol) av.push(`Piso de ${tpFmt(g.piso * 100, 1)} cm: curto (mín. 28 cm).`);
+  if (bl < TP_ESC.blondelMin - tol || bl > TP_ESC.blondelMax + tol) av.push(`Piso + 2 espelhos = ${tpFmt(bl * 100, 1)} cm: fora de 63 a 65 cm (NBR 9050).`);
+  const L = +e.largura || 0.9, H = +e.altura || 2.9, corr = e.corrimao || "ambos";
+  if (L < TP_ESC.largMin - tol) av.push("Largura abaixo de 0,80 m (NBR 9077).");
+  if ((g.forma === "caracol" || g.forma === "Lleque") && H > TP_ESC.alturaLequeMax + tol) av.push(`Escada ${g.forma === "caracol" ? "caracol" : "em leque"} vencendo ${tpFmt(H)} m: a NBR 9077 só aceita até 3,70 m — use lances retos com patamar.`);
+  if (corr === "nenhum") av.push("Sem corrimão: a NBR 9077 pede corrimão em pelo menos um lado.");
+  else if (corr !== "ambos" && L >= TP_ESC.largDoisCorrimaos - tol) av.push("Com 1,20 m ou mais de largura, a NBR 9077 pede corrimão dos dois lados.");
   return av;
 }
 function tpEscadaGeo(e) {
-  const H = Math.max(0.3, +e.altura || 2.9), L = Math.max(0.6, +e.largura || 0.9), n = Math.max(2, Math.round(H / 0.175)), esp = H / n;
-  const piso = Math.max(0.25, Math.min(0.32, 0.63 - 2 * esp)), T = n - 1; // pisos (o último espelho chega no pavimento de cima)
+  const H = Math.max(0.3, +e.altura || 2.9), L = Math.max(0.6, +e.largura || 0.9), n0 = Math.max(2, Math.round(H / 0.175));
+  // nº de espelhos mais perto de 17,5 cm que caiba em 16–18 cm (NBR 9050, 6.8.2)
+  const n = H / n0 > TP_ESC.espMax ? Math.ceil(H / TP_ESC.espMax - 1e-9) : H / n0 < TP_ESC.espMin && n0 > 2 ? Math.max(2, Math.floor(H / TP_ESC.espMin + 1e-9)) : n0, esp = H / n;
+  const piso = Math.max(TP_ESC.pisoMin, Math.min(TP_ESC.pisoMax, 0.63 - 2 * esp)), T = n - 1; // pisos (o último espelho chega no pavimento de cima)
   const ang = +e.ang || 0, u = { x: Math.cos(ang), y: Math.sin(ang) }, g = (e.giro || 1) >= 0 ? 1 : -1, v = { x: -u.y * g, y: u.x * g };
   const P = (s, t) => ({ x: e.x + u.x * s + v.x * t, y: e.y + u.y * s + v.y * t });
   const degraus = [], patamares = [], caminho = [];
   const ret = (s0, s1, t0, t1) => [P(s0, t0), P(s1, t0), P(s1, t1), P(s0, t1)];
   const forma = e.forma || "reta";
   if (forma === "caracol") {
-    // centro em (x, y); raio = largura + 10 cm de pilar; passo medido a 2/3 do raio
-    const R = L + 0.1, rc = 0.1, dth = piso / (R * 0.66), th0 = ang;
+    // centro em (x, y); raio = largura + 10 cm de pilar; piso medido a 0,55 m da
+    // borda interna (NBR 9050, 6.8.6)
+    const R = L + 0.1, rc = 0.1, rL = Math.min(rc + TP_ESC.linhaCurva, R - 0.05), dth = piso / rL, th0 = ang;
     for (let k = 0; k < T; k++) {
       const a0 = th0 + g * dth * k, a1 = th0 + g * dth * (k + 1), pts = [];
       const N = 6; for (let j = 0; j <= N; j++) { const a = a0 + (a1 - a0) * j / N; pts.push({ x: e.x + Math.cos(a) * R, y: e.y + Math.sin(a) * R }); }
@@ -7873,7 +7886,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                 </div>
               ); })()}
               <div style={{ gridColumn: "1 / -1", fontSize: 11.5, color: "#4b5563", lineHeight: 1.4 }}>
-                {`2 × espelho + piso = ${tpFmt((2 * g.esp + g.piso) * 100, 1)} cm (Blondel: 63 a 64). `}Arraste a escada para mudar de lugar; o quadradinho do lado muda a largura e a bolinha na ponta gira. A laje deste pavimento abre sozinha sobre a escada.
+                {`2 × espelho + piso = ${tpFmt((2 * g.esp + g.piso) * 100, 1)} cm (NBR 9050: 63 a 65). `}Arraste a escada para mudar de lugar; o quadradinho do lado muda a largura e a bolinha na ponta gira. A laje deste pavimento abre sozinha sobre a escada.
               </div>
             </div>
           );
