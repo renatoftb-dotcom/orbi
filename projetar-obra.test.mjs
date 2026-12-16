@@ -10,7 +10,7 @@ const raiz = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(raiz, "src", "modules", "teste-projeto.jsx"), "utf8");
 const corte = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); if (i < 0 || j < 0) throw new Error("Marcador não encontrado: " + (i < 0 ? a : b)); return src.slice(i, j); };
 const puro = corte("const TP_AZUL", "let _tpThreePromise") + "\n" + corte("// Geometria de polígonos", "// Editor em tela cheia.");
-const T_ = new Function("useState", "useRef", "useEffect", puro + "\nreturn { tpEncaixarPeca, tpPecaContorno, tpPecaDims, tpPecaBlocos, tpPecaPedeTexto, TP_PECAS, tpEscadaGeo, tpAvisosEscada, tpDesempenhoAPP, tpPeDireito, tpCargaAr, tpRumo, tpAmbienteComAr, TP_AR, tpDesenhoParaObra, tpDesenhoParaObraPavs, tpMesclarProjetoObra, tpSoNova, tpMatrizReforma, tpAssinaturaDesenho, tpMemorialReforma, tpAreaBruta, tpTabelasDesenho, tpAmbientesRepetidos, tpAmbientesValidos, tpContrapisosAmbientes, tpDetectarAmbiente, tpPegadaConstruida, tpParedesUnidas, tpAtualizarCotasLivres, tpAnguloCota, tpMedidaCota, tpTelhadoGeo, tpQuadroEsquadrias, tpSoPortao, tpClassificarQtd };")(() => [], () => ({}), () => {});
+const T_ = new Function("useState", "useRef", "useEffect", puro + "\nreturn { tpSugerirPecas, tpConvexosSobrepoem, tpEncaixarPeca, tpPecaContorno, tpPecaDims, tpPecaBlocos, tpPecaPedeTexto, TP_PECAS, tpEscadaGeo, tpAvisosEscada, tpDesempenhoAPP, tpPeDireito, tpCargaAr, tpRumo, tpAmbienteComAr, TP_AR, tpDesenhoParaObra, tpDesenhoParaObraPavs, tpMesclarProjetoObra, tpSoNova, tpMatrizReforma, tpAssinaturaDesenho, tpMemorialReforma, tpAreaBruta, tpTabelasDesenho, tpAmbientesRepetidos, tpAmbientesValidos, tpContrapisosAmbientes, tpDetectarAmbiente, tpPegadaConstruida, tpParedesUnidas, tpAtualizarCotasLivres, tpAnguloCota, tpMedidaCota, tpTelhadoGeo, tpQuadroEsquadrias, tpSoPortao, tpClassificarQtd };")(() => [], () => ({}), () => {});
 const T = T_;
 
 const testes = []; let falhas = 0; const teste = (n, f) => testes.push([n, f]);
@@ -54,6 +54,38 @@ teste("Peças fixas: encostam na face da parede do lado do clique, de frente par
   assert.ok(bl.length === 2 && bl[0][2] - bl[0][0] === 1.2 && bl[1][7] < 1 && Math.abs(bl[1][3] - 0.8) < 1e-9, JSON.stringify(bl));
   assert.ok(/água fria e quente/.test(T.tpPecaPedeTexto({ peca: "chuveiro" }).join(";")) && /caixa de gordura/.test(T.tpPecaPedeTexto({ peca: "pia" }).join(";")));
   assert.ok(T.TP_PECAS.length >= 9);
+});
+
+teste("Sugestão de peças por cômodo: box longe da porta, vaso ao lado, lavatório; pia embaixo da janela; sem repetir nem invadir a porta", () => {
+  // banheiro 1,60 × 2,40 por dentro (paredes de 14 cm), porta de 0,70 na parede de baixo, perto do canto esquerdo
+  const t = 0.07, X = 1.6, Y = 2.4;
+  const pw = [W(-t, -t, X + t, -t, { ab: [{ id: "pt", tipo: "porta_giro", x: 0.5, larg: 0.7, alt: 2.1 }] }), W(X + t, -t, X + t, Y + t), W(X + t, Y + t, -t, Y + t), W(-t, Y + t, -t, -t)];
+  const wc = { tipo: "ambiente", nome: "WC", pts: ret(0, 0, X, Y) };
+  let r = T.tpSugerirPecas(wc, pw, [wc]);
+  assert.ok(r.comodo === "wc" && r.pecas.length === 3 && !r.falta.length, JSON.stringify(r));
+  const pc = (id) => r.pecas.find((x) => x.peca === id), cont = (a) => T.tpPecaContorno(a);
+  // nenhuma peça fora do cômodo, nenhuma sobre outra, nenhuma no giro da porta (0,15–0,85 × 0–0,70)
+  for (const a of r.pecas) assert.ok(cont(a).every((q) => q.x >= -1e-6 && q.x <= X + 1e-6 && q.y >= -1e-6 && q.y <= Y + 1e-6), a.peca + JSON.stringify(cont(a)));
+  for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++) assert.ok(!T.tpConvexosSobrepoem(cont(r.pecas[i]), cont(r.pecas[j])), "sobrepõe");
+  const giro = ret(0.15, 0, 0.85, 0.7); for (const a of r.pecas) assert.ok(!T.tpConvexosSobrepoem(cont(a), giro), a.peca + " no giro da porta");
+  // box no fundo (longe da porta, que fica em y = 0)
+  assert.ok(Math.min(...cont(pc("chuveiro")).map((q) => q.y)) > 1.2, JSON.stringify(cont(pc("chuveiro"))));
+  // rodar de novo não repete nada
+  r = T.tpSugerirPecas(wc, pw, [wc, ...r.pecas]); assert.ok(r.pecas.length === 0, JSON.stringify(r));
+  // cozinha 3 × 3 com janela (peitoril 1,10) na parede da direita: pia embaixo da janela
+  const cw = [W(-t, -t, 3 + t, -t, { ab: [{ id: "p", tipo: "porta_giro", x: 1.5, larg: 0.8, alt: 2.1 }] }), W(3 + t, -t, 3 + t, 3 + t, { ab: [{ id: "j", tipo: "janela_correr", x: 1.5, larg: 1.2, alt: 1, peit: 1.1 }] }), W(3 + t, 3 + t, -t, 3 + t), W(-t, 3 + t, -t, -t)];
+  const coz = { tipo: "ambiente", nome: "Cozinha", pts: ret(0, 0, 3, 3) };
+  r = T.tpSugerirPecas(coz, cw, [coz]);
+  const pia = r.pecas.find((x) => x.peca === "pia");
+  assert.ok(r.pecas.length === 3 && pia && Math.abs(pia.x - 3) < 1e-6 && Math.abs(pia.y - 1.57) < 0.2, JSON.stringify(r.pecas));
+  // banheiro estreito 1,20 × 2,00 sem porta desenhada: o box ocupa a largura toda e as três peças cabem
+  const ew = [W(-t, -t, 2 + t, -t), W(2 + t, -t, 2 + t, 1.2 + t), W(2 + t, 1.2 + t, -t, 1.2 + t), W(-t, 1.2 + t, -t, -t)];
+  const est = { tipo: "ambiente", nome: "WC", pts: ret(0, 0, 2, 1.2) };
+  r = T.tpSugerirPecas(est, ew, [est]);
+  assert.ok(r.pecas.length === 3 && !r.falta.length, JSON.stringify(r));
+  for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++) assert.ok(!T.tpConvexosSobrepoem(T.tpPecaContorno(r.pecas[i]), T.tpPecaContorno(r.pecas[j])), "sobrepõe");
+  // cômodo sem kit (sala) não sugere nada
+  assert.strictEqual(T.tpSugerirPecas({ tipo: "ambiente", nome: "Sala", pts: ret(0, 0, 4, 4) }, cw, []).pecas.length, 0);
 });
 
 teste("NBR 9050 (6.8.2 e 6.8.6) e NBR 9077 (9.5.9.1): degraus, largura, leque/caracol e corrimão da escada", () => {
