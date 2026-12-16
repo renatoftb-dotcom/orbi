@@ -102,6 +102,8 @@ const TP_AREA_TIPOS = {
   cota: { nome: "Cota", esp: 0, cor3d: 0xffffff },
   escada: { nome: "Escada", esp: 0, cor3d: 0xd6d3cd },
   peca: { nome: "Peça", esp: 0, cor3d: 0xffffff },
+  luz: { nome: "Ponto de luz", esp: 0, cor3d: 0xffffff },
+  interruptor: { nome: "Interruptor", esp: 0, cor3d: 0xffffff },
 };
 const tpEhPoli = (f) => f === "contrapiso" || f === "laje" || f === "telhado" || f === "terreno";
 // Área exata da união de polígonos (contorno simples): fatias verticais entre
@@ -2898,6 +2900,115 @@ function tpSugerirPecas(amb, paredes, areas) {
   return { comodo, pecas, falta };
 }
 
+// ---- Luminotécnico (fase Executivo → Luminotécnico) ----
+// Pontos de luz no teto e interruptores ficam em areas: { tipo: "luz", x, y,
+// va, cmd, amb } e { tipo: "interruptor", x, y, ang, cmd, paralelo, amb }.
+// cmd é a letra do comando (o interruptor "a" acende as luzes "a").
+// Só aparecem e só se editam na subfase Luminotécnico do Executivo.
+const TP_SUBFASES_EXEC = [{ id: "arquitetura", rotulo: "Arquitetura" }, { id: "luminotecnico", rotulo: "Luminotécnico", dica: "Pontos de luz e interruptores (NBR 5410)" }];
+const tpEhLum = (a) => !!a && (a.tipo === "luz" || a.tipo === "interruptor");
+// NBR 5410, 9.5.2.1.2: até 6 m², 100 VA; acima, 100 VA + 60 VA a cada 4 m² inteiros
+const tpVaIluminacao = (A) => (A <= 6 + 1e-9 ? 100 : 100 + 60 * Math.floor((A - 6) / 4 + 1e-9));
+const TP_LETRAS_CMD = "abcdefghijklmnopqrstuvwxyz";
+// portas (e vãos) de um ambiente: em cada lado do contorno, as aberturas das
+// paredes que coincidem com ele; com a face interna, o sentido do lado e a
+// normal para dentro do cômodo
+function tpPortasDoAmbiente(amb, paredes) {
+  const pts = amb.pts || [], n = pts.length, out = [];
+  for (let k = 0; k < n; k++) {
+    const P0 = pts[k], P1 = pts[(k + 1) % n], L = Math.hypot(P1.x - P0.x, P1.y - P0.y); if (L < 0.2) continue;
+    const u = { x: (P1.x - P0.x) / L, y: (P1.y - P0.y) / L }, m = { x: (P0.x + P1.x) / 2, y: (P0.y + P1.y) / 2 };
+    let nr = { x: -u.y, y: u.x }; if (!tpDentroPoli({ x: m.x + nr.x * 0.05, y: m.y + nr.y * 0.05 }, pts)) nr = { x: u.y, y: -u.x };
+    for (const w of paredes || []) {
+      const Lw = tpLen(w); if (!Lw || !(w.ab || []).length) continue;
+      const uw = { x: (w.b.x - w.a.x) / Lw, y: (w.b.y - w.a.y) / Lw };
+      if (Math.abs(uw.x * u.y - uw.y * u.x) > 0.02) continue;
+      const dl = Math.abs((P0.x - w.a.x) * uw.y - (P0.y - w.a.y) * uw.x); if (Math.abs(dl - (w.t || 0.14) / 2) > 0.05) continue;
+      for (const o of w.ab) {
+        if (tpEsq(o.tipo).cat === "J") continue;
+        const c = { x: w.a.x + uw.x * o.x, y: w.a.y + uw.y * o.x }, s = (c.x - P0.x) * u.x + (c.y - P0.y) * u.y, h = (o.larg || 0) / 2;
+        if (s + h <= 0 || s - h >= L) continue;
+        out.push({ o, w, uw, P0, u, nr, L, s, h });
+      }
+    }
+  }
+  return out;
+}
+// Lança o luminotécnico de um ambiente: pontos de luz em grade (1 a cada
+// ~12 m², 2 no cômodo comprido), fora do box; a carga mínima da NBR 5410
+// dividida entre eles; um interruptor em cada porta, do lado da fechadura
+// (paralelos quando são duas portas ou mais). → { luzes, interruptores, semPorta }
+function tpLancarLuminotecnico(amb, paredes, areas, cmd) {
+  const pts = amb.pts || []; if (pts.length < 3) return { luzes: [], interruptores: [], semPorta: false };
+  const r3 = (x) => Math.round(x * 1000) / 1000, A = tpAreaPoli(pts), va = tpVaIluminacao(A);
+  const xs = pts.map((q) => q.x), ys = pts.map((q) => q.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const Lx = x1 - x0, Ly = y1 - y0, longo = Math.max(Lx, Ly), curto = Math.max(0.1, Math.min(Lx, Ly));
+  let nPts = Math.max(1, Math.ceil(A / 12 - 1e-9)); if (nPts === 1 && longo > 4 && longo / curto > 2.2) nPts = 2;
+  let nx = Math.max(1, Math.round(Math.sqrt(nPts * Lx / Math.max(0.1, Ly)))), ny = Math.max(1, Math.ceil(nPts / nx));
+  if (nx * ny < nPts) nx++;
+  // peças que não podem ter luz em cima no teto (box): o ponto foge delas
+  const boxes = (areas || []).filter((a) => a.tipo === "peca" && a.peca === "chuveiro" && tpDentroPoli(tpCentro(tpPecaContorno(a)), pts)).map((a) => tpPecaContorno(a));
+  const livre = (q) => tpDentroPoli(q, pts) && !boxes.some((b) => tpDentroPoli(q, b));
+  const cand = [];
+  for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) cand.push({ x: x0 + Lx * (i + 0.5) / nx, y: y0 + Ly * (j + 0.5) / ny });
+  let pos = cand.filter(livre);
+  if (!pos.length) {
+    // centro do que sobra: o ponto livre mais perto do centro, numa malha de 10 cm
+    const c = tpCentro(pts); let best = null;
+    for (let x = x0 + 0.05; x < x1; x += 0.1) for (let y = y0 + 0.05; y < y1; y += 0.1) {
+      const q = { x, y }; if (!livre(q)) continue;
+      const fol = Math.min(...boxes.flatMap((b) => b.map((_, k) => { const p1 = b[k], p2 = b[(k + 1) % b.length], dx = p2.x - p1.x, dy = p2.y - p1.y, t = Math.max(0, Math.min(1, ((q.x - p1.x) * dx + (q.y - p1.y) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(q.x - p1.x - dx * t, q.y - p1.y - dy * t); })), 9);
+      const nota = -Math.hypot(q.x - c.x, q.y - c.y) + Math.min(fol, 0.4);
+      if (!best || nota > best.nota) best = { q, nota };
+    }
+    pos = best ? [best.q] : [tpCentro(pts)];
+  }
+  const vaPt = Math.max(60, Math.ceil(va / pos.length / 10) * 10), id0 = Date.now().toString(36);
+  const luzes = pos.map((q, k) => ({ tipo: "luz", id: "lz" + id0 + k + cmd, x: r3(q.x), y: r3(q.y), va: vaPt, cmd, amb: amb.id || null }));
+  // interruptores: do lado da fechadura, a 15 cm do batente, na face interna
+  const portas = tpPortasDoAmbiente(amb, paredes), interruptores = [];
+  portas.forEach((pt, k) => {
+    const { o, w, uw, u, nr, L } = pt, md = o.mao || 1, giro = tpGiro(o.tipo);
+    const nW = { x: -uw.y, y: uw.x }, sNr = nW.x * nr.x + nW.y * nr.y >= 0 ? 1 : -1, hw = (w.t || 0.14) / 2;
+    // fechadura: o batente do lado oposto à dobradiça (sem giro: o lado do fim da parede)
+    const lados = [giro && md < 0 ? -1 : 1, giro && md < 0 ? 1 : -1];
+    let q = null;
+    for (const lado of lados) {
+      const sw = o.x + lado * ((o.larg || 0) / 2 + 0.15), c = { x: w.a.x + uw.x * sw + nW.x * sNr * hw, y: w.a.y + uw.y * sw + nW.y * sNr * hw };
+      const se = (c.x - pt.P0.x) * u.x + (c.y - pt.P0.y) * u.y;
+      const outra = (w.ab || []).some((x) => x !== o && Math.abs(x.x - sw) < (x.larg || 0) / 2 + 0.05);
+      if (se > 0.05 && se < L - 0.05 && sw > 0.05 && sw < tpLen(w) - 0.05 && !outra) { q = c; break; }
+    }
+    let ang = Math.atan2(nr.y, nr.x);
+    if (!q) {
+      // sem parede ao lado da porta (porta quase no canto): na parede do lado, a 15 cm do canto da fechadura
+      for (const lado of lados) {
+        const sgU = (uw.x * u.x + uw.y * u.y) >= 0 ? lado : -lado, se = sgU > 0 ? L : 0, canto = { x: pt.P0.x + u.x * se, y: pt.P0.y + u.y * se };
+        const c = { x: canto.x + nr.x * 0.15, y: canto.y + nr.y * 0.15 }, teste = { x: c.x - u.x * sgU * 0.03, y: c.y - u.y * sgU * 0.03 };
+        if (tpDentroPoli(teste, pts)) { q = c; ang = Math.atan2(-u.y * sgU, -u.x * sgU); break; }
+      }
+    }
+    if (!q) return;
+    interruptores.push({ tipo: "interruptor", id: "it" + id0 + k + cmd, x: r3(q.x), y: r3(q.y), ang: Math.round(ang * 1e6) / 1e6, cmd, paralelo: portas.length > 1, amb: amb.id || null });
+  });
+  if (interruptores.length === 1) interruptores[0].paralelo = false;
+  return { luzes, interruptores, semPorta: !portas.length, va, area: A };
+}
+// interruptor posto à mão: gruda na face da parede mais próxima (até 0,6 m)
+function tpEncaixarNaFace(paredes, p) {
+  let best = null;
+  for (const w of paredes || []) {
+    const L = tpLen(w); if (!L) continue;
+    const ux = (w.b.x - w.a.x) / L, uy = (w.b.y - w.a.y) / L, s = Math.max(0, Math.min(L, (p.x - w.a.x) * ux + (p.y - w.a.y) * uy));
+    const qx = w.a.x + ux * s, qy = w.a.y + uy * s, d = Math.hypot(p.x - qx, p.y - qy);
+    if (d > 0.6 || (best && d >= best.d)) continue;
+    const nx = -uy, ny = ux, lado = (p.x - qx) * nx + (p.y - qy) * ny >= 0 ? 1 : -1, h = (w.t || 0.14) / 2;
+    best = { d, x: qx + nx * lado * h, y: qy + ny * lado * h, ang: Math.atan2(ny * lado, nx * lado) };
+  }
+  const r3 = (x) => Math.round(x * 1000) / 1000;
+  return best ? { x: r3(best.x), y: r3(best.y), ang: Math.round(best.ang * 1e6) / 1e6, naParede: true } : { x: r3(p.x), y: r3(p.y), ang: 0, naParede: false };
+}
+
 // Editor em tela cheia. Elementos: paredes (segmentos) e áreas (contrapiso e
 // laje, polígonos). Seleção compartilhada entre planta e 3D: chaves "p3"
 // (parede 3) e "a1" (área 1). Ferramentas: Selecionar, Parede, Contrapiso,
@@ -2985,6 +3096,9 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   // zona bioclimática (NBR 15220-3) — mínimo de ventilação dos APP (NBR 15575-4)
   const [zonaBio, setZonaBio] = useState(() => (TP_ZONAS_BIO.some((z) => z.id === projeto.zonaBio) ? projeto.zonaBio : null));
   const [etapa, setEtapa] = useState(() => (TP_ETAPAS_PROJETO.some((x) => x.id === projeto.etapa) ? projeto.etapa : null));
+  // subfase do Executivo: Arquitetura (o desenho) ou Luminotécnico (só luz e interruptores se editam)
+  const [subfase, setSubfase] = useState(() => (projeto.subfase === "luminotecnico" ? "luminotecnico" : "arquitetura"));
+  const emLum = etapa === "executivo" && subfase === "luminotecnico";
   const [ocultos, setOcultos] = useState(TP_SEM_OCULTOS);
   const [fasesAberto, setFasesAberto] = useState(false); // trilho: menu Fases aberto
   const [fasesAbertoC, setFasesAbertoC] = useState(false); // prancheta: o selo da fase aberto
@@ -3024,6 +3138,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   const [tipoEsq, setTipoEsq] = useState("porta_giro");  // tipo da próxima porta/janela
   const [novaPeca, setNovaPeca] = useState("vaso");      // próxima peça (louça, bancada…)
   const [previaPeca, setPreviaPeca] = useState(null);    // peça fantasma sob o cursor
+  const [previaLum, setPreviaLum] = useState(null);      // ponto de luz / interruptor fantasma sob o cursor
   const [dimsEsq, setDimsEsq] = useState(() => Object.fromEntries(TP_ESQ.map((t) => [t.id, { larg: t.larg, alt: t.alt, peit: t.peit, mat: t.mat }])));
   const [maoEsq, setMaoEsq] = useState(1);               // Espaço troca a ombreira da dobradiça
   const [previaEsq, setPreviaEsq] = useState(null);      // esquadria fantasma sob o cursor
@@ -3063,6 +3178,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     const terreo = lista[0] || ativoInteiro;
     const dados = { ...projeto, obraId, servicoId, sincronizar, paredes: terreo.paredes, areas: terreo.areas, escala, atualizadoEm: new Date().toISOString(), ...(varsOrc ? { orcamento: varsOrc } : {}), faseVista };
     if (etapa) dados.etapa = etapa; else delete dados.etapa;
+    if (etapa === "executivo" && subfase === "luminotecnico") dados.subfase = subfase; else delete dados.subfase;
     if (lista.length > 1) dados.pavimentos = lista; else delete dados.pavimentos;
     if (cortes.length) dados.cortes = cortes; else delete dados.cortes;
     if (estrutura.ativa) dados.estrutura = estrutura; else delete dados.estrutura;
@@ -3071,7 +3187,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     gravarPendente.current = () => { gravarPendente.current = null; onAlterar(dados); };
     const t = setTimeout(() => gravarPendente.current && gravarPendente.current(), 400);
     return () => clearTimeout(t);
-  }, [paredes, areas, obraId, servicoId, sincronizar, escala, pavimentos, dadosPav, pavAtivo, cortes, estrutura, varsOrc, ocultos, faseVista, etapa, norte, zonaBio]);
+  }, [paredes, areas, obraId, servicoId, sincronizar, escala, pavimentos, dadosPav, pavAtivo, cortes, estrutura, varsOrc, ocultos, faseVista, etapa, subfase, norte, zonaBio]);
   useEffect(() => {
     const sair = () => gravarPendente.current && gravarPendente.current();
     window.addEventListener("beforeunload", sair);
@@ -3121,7 +3237,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   const selO = sel.filter((k) => k[0] === "o").map((k) => tpAcharAbertura(paredes, k.slice(1))).filter(Boolean);
   // seleção por tipo (como o "Selecionar todas as instâncias" do Revit):
   // na vista = o que aparece na planta agora; tudo = o pavimento inteiro
-  const CATS_SEL = [["parede", "Paredes"], ["porta", "Portas"], ["janela", "Janelas"], ["vao", "Vãos"], ["contrapiso", "Contrapisos"], ["laje", "Lajes"], ["telhado", "Telhados"], ["terreno", "Terrenos"], ["ambiente", "Ambientes"], ["escada", "Escadas"], ["peca", "Peças"], ["cota", "Cotas"], ["separador", "Separadores"]];
+  const CATS_SEL = [["parede", "Paredes"], ["porta", "Portas"], ["janela", "Janelas"], ["vao", "Vãos"], ["contrapiso", "Contrapisos"], ["laje", "Lajes"], ["telhado", "Telhados"], ["terreno", "Terrenos"], ["ambiente", "Ambientes"], ["escada", "Escadas"], ["peca", "Peças"], ["luz", "Pontos de luz"], ["interruptor", "Interruptores"], ["cota", "Cotas"], ["separador", "Separadores"]];
   const todasChavesEm = (ps, ars) => [...ps.map((_, i) => "p" + i), ...ars.map((_, i) => "a" + i), ...ps.flatMap((w) => (w.ab || []).map((o) => "o" + o.id))];
   const aberturaEm = (k, ps) => { for (const w of ps) { const o = (w.ab || []).find((x) => "o" + x.id === k); if (o) return { w, o }; } return null; };
   const catDaChaveEm = (k, ps, ars) => {
@@ -3352,6 +3468,34 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   // box e bancadas "de parede a parede" acompanham as paredes (sem entrar no desfazer:
   // o desfazer já guarda paredes e peças juntas)
   useEffect(() => { const nv = tpAjustarPecasVao(areas, paredes); if (nv !== areas) setAreas(nv); }, [paredes, areas]);
+  // luminotécnico: o cômodo de um ponto e a letra que ele usa (ou a próxima livre)
+  const letraLivre = (extra = []) => { const usadas = new Set([...areas.filter(tpEhLum).map((a) => a.cmd), ...extra]); return [...TP_LETRAS_CMD].find((l) => !usadas.has(l)) || "z"; };
+  const ambienteEm = (q) => {
+    const ams = areas.filter((a) => a.tipo === "ambiente" && a.pts && a.pts.length >= 3 && tpDentroPoli(q, a.pts)).sort((x, y) => tpAreaPoli(x.pts) - tpAreaPoli(y.pts));
+    const a = ams[0]; if (!a) return null;
+    const ja = areas.find((x) => tpEhLum(x) && ((a.id && x.amb === a.id) || (!x.amb && tpDentroPoli(x, a.pts))));
+    return { a, cmdSug: ja ? ja.cmd : letraLivre() };
+  };
+  // lança o luminotécnico pela norma nos cômodos que ainda não têm luz
+  const lancarLuminotecnico = () => {
+    const novos = [], semPorta = [], usadas = [];
+    let base = areas;
+    // ambientes sem id ganham um (para o ponto saber de que cômodo é)
+    if (base.some((a) => a.tipo === "ambiente" && !a.id)) base = base.map((a) => (a.tipo === "ambiente" && !a.id ? { ...a, id: tpNovoIdAmb() } : a));
+    let feitos = 0;
+    for (const a of base) {
+      if (a.tipo !== "ambiente" || !a.pts || a.pts.length < 3 || a.aberto) continue;
+      if (base.some((x) => tpEhLum(x) && x.amb === a.id)) continue;   // já tem
+      const usadasAgora = new Set([...base.filter(tpEhLum).map((x) => x.cmd), ...usadas]);
+      const cmd = [...TP_LETRAS_CMD].find((l) => !usadasAgora.has(l)) || "z"; usadas.push(cmd);
+      const r = tpLancarLuminotecnico(a, paredes, [...base, ...novos], cmd);
+      novos.push(...r.luzes, ...r.interruptores); feitos++;
+      if (r.semPorta) semPorta.push(a.nome || "ambiente");
+    }
+    if (novos.length) mudar(null, [...base, ...novos]);
+    avisar(feitos ? `Lancei ${novos.filter((x) => x.tipo === "luz").length} pontos de luz e ${novos.filter((x) => x.tipo === "interruptor").length} interruptores em ${feitos} cômodo${feitos > 1 ? "s" : ""} (carga mínima da NBR 5410).${semPorta.length ? ` Sem porta desenhada, ponha o interruptor à mão: ${semPorta.join(", ")}.` : ""} Ctrl+Z desfaz.` : "Todos os cômodos com nome já têm luz.");
+  };
+  const trocarSubfase = (id) => { setSubfase(id); setSel([]); trocarFerramenta("selecionar"); if (id === "luminotecnico" && etapa !== "executivo") setEtapa("executivo"); };
   // sugere as peças dos cômodos (banheiro, lavabo, cozinha, lavanderia); idxs = ambientes
   const ambientesComKit = () => areas.map((a, i) => ({ a, i })).filter(({ a }) => a.tipo === "ambiente" && a.pts && a.pts.length >= 3 && TP_PECAS_POR_COMODO[tpComodoDoNome(a.nome || "")]).map(({ i }) => i);
   const sugerirPecas = (idxs) => {
@@ -3420,7 +3564,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     const mv = (q) => ({ x: r3(q.x + dx), y: r3(q.y + dy) });
     return {
       paredes: base.paredes.map((w, i) => (fp.has(i) ? { ...w, a: mv(w.a), b: mv(w.b) } : w)),
-      areas: base.areas.map((a, i) => (fa.has(i) ? (a.tipo === "escada" || a.tipo === "peca" ? { ...a, ...mv({ x: a.x, y: a.y }) } : { ...a, pts: (a.pts || []).map(mv), ...(a.ponto ? { ponto: mv(a.ponto) } : {}), ...(a.rotulo ? { rotulo: mv(a.rotulo) } : {}) }) : a)),
+      areas: base.areas.map((a, i) => (fa.has(i) ? (a.tipo === "escada" || a.tipo === "peca" || tpEhLum(a) ? { ...a, ...mv({ x: a.x, y: a.y }) } : { ...a, pts: (a.pts || []).map(mv), ...(a.ponto ? { ponto: mv(a.ponto) } : {}), ...(a.rotulo ? { rotulo: mv(a.rotulo) } : {}) }) : a)),
     };
   };
   const moverSelecao = (dx, dy) => {
@@ -3444,7 +3588,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     mudar(ps, r.areas, true);
   };
   useEffect(() => { setHover(null); }, [ferramenta]);
-  const trocarFerramenta = (f) => { setDividir(null); setFerramenta(f); setPreviaEsq(null); setPreviaPeca(null); setInicio(null); setPoli([]); setDigitado(""); setAncora(null); if (f !== "selecionar" && f !== "mover") { setSel([]); ultimaFerramenta.current = f; } };
+  const trocarFerramenta = (f) => { setDividir(null); setFerramenta(f); setPreviaEsq(null); setPreviaPeca(null); setPreviaLum(null); setInicio(null); setPoli([]); setDigitado(""); setAncora(null); if (f !== "selecionar" && f !== "mover") { setSel([]); ultimaFerramenta.current = f; } };
   // Obra ligada a este projeto (criada pelo botão "Orçamento de obra")
   // a obra só segue este desenho se apontar para ele (ou para nenhum): se outro
   // desenho foi ligado a ela depois, este deixa de mexer nela
@@ -5491,7 +5635,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     // cota livre selecionada: quadradinho nas pontas da linha (puxa a ponta até outro elemento)
     for (const i of selA) if (areas[i].tipo === "cota" && !areas[i].amb) { const cd = cotasDes.current.find((c) => c.ai === i && c.A !== c.B); if (cd) { quadradinho(cd.A); quadradinho(cd.B); } }
     // editar contorno: com uma área só selecionada, bolinhas no meio de cada lado
-    if (selA.length === 1 && !selP.length && areas[selA[0]].tipo !== "ambiente" && areas[selA[0]].tipo !== "cota" && areas[selA[0]].tipo !== "escada" && areas[selA[0]].tipo !== "peca") {
+    if (selA.length === 1 && !selP.length && areas[selA[0]].tipo !== "ambiente" && areas[selA[0]].tipo !== "cota" && areas[selA[0]].tipo !== "escada" && areas[selA[0]].tipo !== "peca" && !tpEhLum(areas[selA[0]])) {
       const pts = areas[selA[0]].pts;
       pts.forEach((q, k) => { const r = pts[(k + 1) % pts.length]; const [x, y] = T({ x: (q.x + r.x) / 2, y: (q.y + r.y) / 2 }); ctx.fillStyle = TP_AZUL; ctx.strokeStyle = "#fff"; ctx.lineWidth = 2 * dpr; ctx.beginPath(); ctx.arc(x, y, 6 * dpr, 0, 7); ctx.fill(); ctx.stroke(); });
     }
@@ -5508,6 +5652,38 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       });
       areas.forEach((a) => { if (!a.demolir || !a.pts || a.pts.length < 3) return; ctx.beginPath(); a.pts.forEach((q, k) => { const [x, y] = T(q); if (k) ctx.lineTo(x, y); else ctx.moveTo(x, y); }); ctx.closePath(); ctx.fillStyle = "rgba(220,38,38,0.12)"; ctx.fill(); ctx.stroke(); });
       ctx.restore();
+    }
+    // Luminotécnico: a arquitetura fica clara por baixo; por cima, pontos de
+    // luz (círculo com a letra do comando e a carga) e interruptores (bolinha
+    // na parede; anel = paralelo), com um tracejado ligando cada um às luzes dele
+    if (emLum) {
+      ctx.fillStyle = "rgba(255,255,255,0.62)"; ctx.fillRect(0, 0, W, H);
+      const COR_L = "#b45309", px = (m) => Math.max(3 * dpr, m * v.s);
+      const lums = areas.map((a, i) => ({ a, i })).filter(({ a }) => tpEhLum(a));
+      const prev = previaLum && (ferramenta === "luz" || ferramenta === "interruptor") ? [{ a: previaLum, i: -1, fantasma: true }] : [];
+      ctx.lineWidth = 1 * dpr; ctx.setLineDash([4 * dpr, 3 * dpr]);
+      for (const { a } of lums) if (a.tipo === "interruptor") for (const { a: l } of lums) if (l.tipo === "luz" && l.cmd === a.cmd && (!a.amb || !l.amb || a.amb === l.amb)) {
+        const [x1, y1] = T(a), [x2, y2] = T(l); ctx.strokeStyle = "rgba(180,83,9,0.45)"; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+      }
+      ctx.setLineDash([]);
+      const fT = fonteAnot(2.2, 8, 12);
+      for (const { a, i, fantasma } of [...lums, ...prev]) {
+        const marc = i >= 0 && marcadas.has("a" + i), cor = fantasma || marc ? TP_AZUL : COR_L, [x, y] = T(a);
+        ctx.font = `600 ${fT}px system-ui, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        if (a.tipo === "luz") {
+          const r = px(0.14);
+          ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fillStyle = marc ? "#eef5ff" : "#fff"; ctx.fill(); ctx.strokeStyle = cor; ctx.lineWidth = 1.6 * dpr; ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(x - r * 0.7, y - r * 0.7); ctx.lineTo(x + r * 0.7, y + r * 0.7); ctx.moveTo(x + r * 0.7, y - r * 0.7); ctx.lineTo(x - r * 0.7, y + r * 0.7); ctx.lineWidth = 0.8 * dpr; ctx.stroke();
+          ctx.fillStyle = cor; ctx.fillText(a.cmd || "", x, y - r - fT * 0.7);
+          if (a.va) { ctx.font = `500 ${fT * 0.85}px system-ui, sans-serif`; ctx.fillText(`${a.va} VA`, x, y + r + fT * 0.7); }
+        } else {
+          const r = px(0.055), ang = +a.ang || 0;
+          ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fillStyle = cor; ctx.fill();
+          if (a.paralelo) { ctx.beginPath(); ctx.arc(x, y, r * 1.8, 0, 7); ctx.strokeStyle = cor; ctx.lineWidth = 1.2 * dpr; ctx.stroke(); }
+          const d = r * 1.8 + fT * 0.8; ctx.fillStyle = cor; ctx.fillText(a.cmd || "", x + Math.cos(ang) * d, y + Math.sin(ang) * d);
+        }
+        ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
+      }
     }
     // retângulo de seleção (esq→dir: inteiro dentro; dir→esq: o que tocar)
     if (caixa) {
@@ -6260,7 +6436,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   }, []);
 
   // desenha antes da tela pintar (no mesmo quadro da mudança), não depois
-  tpUseLayoutEffect(() => { desenharPlanta(); }, [previaPeca, mostrarGrade, paredes, areas, inicio, poli, hover, espM, sel, caixa, ferramenta, ancora, modoTraco, previaEsq, editNome, escala, pavAtivo, dadosPav, cortes, estPorPav, estrutura, focoEst, preSel, vistaEf, estMadeira]);
+  tpUseLayoutEffect(() => { desenharPlanta(); }, [previaPeca, previaLum, emLum, mostrarGrade, paredes, areas, inicio, poli, hover, espM, sel, caixa, ferramenta, ancora, modoTraco, previaEsq, editNome, escala, pavAtivo, dadosPav, cortes, estPorPav, estrutura, focoEst, preSel, vistaEf, estMadeira]);
   // o círculo do aviso some sozinho
   useEffect(() => { if (!focoEst) return; const t = setTimeout(() => setFocoEst(null), 4000); return () => clearTimeout(t); }, [focoEst]);
   useEffect(() => { const t = setTimeout(() => atual.current.desenharPlanta(), 230); return () => clearTimeout(t); }, [painelOculto]); // escala gráfica acompanha o painel
@@ -6456,8 +6632,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       if (!ctrl && !e.altKey) {
         const t = tecla.toLowerCase();
         if (t === "z" || t === "f") { ajustar(); return; } // ZF no Revit / F no SketchUp
-        if (t === "d" || t === "j") { trocarFerramenta("esquadria"); setTipoEsq(t === "d" ? "porta_giro" : "janela_correr"); return; } // DR / WN no Revit
-        const f = { v: "selecionar", p: "parede", c: "contrapiso", l: "laje", t: "telhado", r: "terreno", a: "ambiente", s: "separador", k: "cota", e: "escada", m: "peca", x: "corte", h: "mover" }[t];
+        if (!emLum && (t === "d" || t === "j")) { trocarFerramenta("esquadria"); setTipoEsq(t === "d" ? "porta_giro" : "janela_correr"); return; } // DR / WN no Revit
+        const f = (emLum ? { v: "selecionar", u: "luz", i: "interruptor", k: "cota", h: "mover" } : { v: "selecionar", p: "parede", c: "contrapiso", l: "laje", t: "telhado", r: "terreno", a: "ambiente", s: "separador", k: "cota", e: "escada", m: "peca", x: "corte", h: "mover" })[t];
         if (f) trocarFerramenta(f);
       }
     };
@@ -6531,6 +6707,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     if (k[0] === "a") { const a = areas[+k.slice(1)]; if (!a) return [];
       if (a.tipo === "escada") return [tpEscadaGeo(a).contorno];
       if (a.tipo === "peca") return [tpPecaContorno(a)];
+      if (tpEhLum(a)) { const r = a.tipo === "luz" ? 0.14 : 0.08; return [[{ x: a.x - r, y: a.y - r }, { x: a.x + r, y: a.y - r }, { x: a.x + r, y: a.y + r }, { x: a.x - r, y: a.y + r }]]; }
       if (a.pts && a.pts.length === 2) return [ret(a.pts[0], a.pts[1], 0.04)];
       return a.pts && a.pts.length >= 3 ? [a.pts] : []; }
     if (k[0] === "e") { const ea = estPorPav[pavAtivo], pl = ea && ea.pilares.find((x) => "e" + x.id === k); if (pl) { const c = Math.cos(pl.ang || 0), s = Math.sin(pl.ang || 0), hx = pl.h / 2, hy = pl.b / 2;
@@ -6545,7 +6722,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     if (k[0] === "p") { const w = paredes[+k.slice(1)]; return w ? `Parede${tpSoPortao(w) ? " (linha do portão)" : ""} ${Math.round((w.t || 0) * 100)} cm · ${tpFmt(tpLen(w))} m${fz(w)}` : ""; }
     if (k[0] === "o") { const r = tpAcharAbertura(paredes, k.slice(1)); if (!r) return ""; const te = tpEsq(r.o.tipo), cod = quadro.codigoDe.get(r.o.id); return `${te.rotulo}${cod ? " " + cod : ""} · ${tpFmt(r.o.larg)} × ${tpFmt(r.o.alt)} m${fz(r.o)}`; }
     if (k[0] === "a") { const a = areas[+k.slice(1)]; if (!a) return "";
-      const nome = { ambiente: a.nome || "Ambiente", laje: "Laje", contrapiso: "Contrapiso", telhado: "Telhado", terreno: "Terreno", separador: "Linha de separação", cota: "Cota", escada: "Escada", peca: tpPecaDef(a.peca).nome }[a.tipo] || a.tipo;
+      const nome = { ambiente: a.nome || "Ambiente", laje: "Laje", contrapiso: "Contrapiso", telhado: "Telhado", terreno: "Terreno", separador: "Linha de separação", cota: "Cota", escada: "Escada", peca: tpPecaDef(a.peca).nome, luz: `Ponto de luz ${a.cmd || ""}`, interruptor: `Interruptor ${a.cmd || ""}` }[a.tipo] || a.tipo;
       const area = a.pts && a.pts.length >= 3 && a.tipo !== "escada" ? ` · ${tpFmt(tpAreaPoli(a.pts))} m²` : "";
       return `${nome}${a.tipo === "ambiente" ? "" : ""}${area}${a.tipo === "cota" || a.tipo === "separador" ? "" : fz(a)}`; }
     if (k.startsWith("eM:")) { const r = pecaTelhadoDaChave(k); return r && r.pc ? `${ROT_PECA_TELHADO[r.pc.tipo] || "Peça do telhado"} ${r.pc.sec.aco ? r.pc.sec.nome : String(r.pc.sec.nome || "").replace(/^\S+\s/, "") + " cm"} · ${tpFmt(r.pc.comp)} m` : "Estrutura do telhado"; }
@@ -6602,6 +6779,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     const ws = []; paredes.forEach((w, i) => { const dd = distSeg(p, w.a, w.b); if (dd <= Math.max(w.t / 2, tol)) ws.push([dd, "p" + i]); });
     ws.sort((a, b) => a[0] - b[0]).forEach(([, k]) => out.push(k));
     const kc = cotaNoPonto(d); if (kc) out.push(kc);
+    // luminotécnico (só na subfase dele): ponto de luz e interruptor por cima de tudo
+    if (emLum) { const lz = []; areas.forEach((a, i) => { if (tpEhLum(a)) { const dd = Math.hypot(p.x - a.x, p.y - a.y); if (dd <= (a.tipo === "luz" ? 0.16 : 0.1) + tol) lz.push([dd, "a" + i]); } }); lz.sort((a, b) => a[0] - b[0]).forEach(([, k]) => out.unshift(k)); }
     // peças (louças, bancadas) ficam por cima das linhas de separação e do piso
     areas.forEach((a, i) => { if (a.tipo === "peca" && tpDentroPoli(p, tpPecaContorno(a))) out.push("a" + i); });
     const sp = []; areas.forEach((a, i) => { if (a.tipo === "separador" && a.pts && a.pts.length === 2) { const dd = distSeg(p, a.pts[0], a.pts[1]); if (dd <= tol) sp.push([dd, "a" + i]); } });
@@ -6611,7 +6790,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     // áreas que contêm o ponto: a menor primeiro (laje e contrapiso iguais: a laje, que está por cima)
     const ar = []; areas.forEach((a, i) => { if (a.tipo !== "escada" && a.pts && a.pts.length >= 3 && tpDentroPoli(p, a.pts)) ar.push([tpAreaPoli(a.pts) - (a.tipo === "laje" ? 1e-6 : 0), "a" + i]); });
     ar.sort((a, b) => a[0] - b[0]).forEach(([, k]) => out.push(k));
-    return [...new Set(out)];
+    // na subfase Luminotécnico só luz e interruptor se pegam; fora dela, nunca
+    return [...new Set(out)].filter((k) => (k[0] === "a" && tpEhLum(areas[+k.slice(1)])) === emLum);
   };
   const elementoNoPonto = (d) => {
     const l = elementosNoPonto(d); if (!l.length) return null;
@@ -6635,7 +6815,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     const v = vista.current; if (!v) return null;
     const tol = 10 * (window.devicePixelRatio || 1);
     const perto = (q) => Math.hypot(q.x * v.s + v.ox - d.x, q.y * v.s + v.oy - d.y) <= tol;
-    if (selA.length === 1 && !selP.length && areas[selA[0]].tipo !== "ambiente" && areas[selA[0]].tipo !== "escada" && areas[selA[0]].tipo !== "peca" && !(areas[selA[0]].tipo === "cota" && areas[selA[0]].amb)) {
+    if (selA.length === 1 && !selP.length && areas[selA[0]].tipo !== "ambiente" && areas[selA[0]].tipo !== "escada" && areas[selA[0]].tipo !== "peca" && !tpEhLum(areas[selA[0]]) && !(areas[selA[0]].tipo === "cota" && areas[selA[0]].amb)) {
       const ai = selA[0], pts = areas[ai].pts;
       if (areas[ai].tipo === "cota") return pontaCotaNoPonto(d);
       for (let k = 0; k < pts.length; k++) if (perto(pts[k])) return { tipo: "vertice", ai, k };
@@ -7146,7 +7326,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         if (k && (linha || sel.includes(k))) {
           const chaves = sel.includes(k) ? sel : [k];
           const pm = paraMundoLivre(d), idx = +k.slice(1);
-          const cands = k[0] === "p" ? [paredes[idx].a, paredes[idx].b] : (areas[idx].tipo === "escada" || areas[idx].tipo === "peca" ? [{ x: areas[idx].x, y: areas[idx].y }] : (areas[idx].pts || []));
+          const cands = k[0] === "p" ? [paredes[idx].a, paredes[idx].b] : (areas[idx].tipo === "escada" || areas[idx].tipo === "peca" || tpEhLum(areas[idx]) ? [{ x: areas[idx].x, y: areas[idx].y }] : (areas[idx].pts || []));
           const ancoraPt = cands.reduce((m, q) => (Math.hypot(q.x - pm.x, q.y - pm.y) < Math.hypot(m.x - pm.x, m.y - pm.y) ? q : m), cands[0]);
           gesto.current = { x: d.x, y: d.y, x0: d.x, y0: d.y, moveu: false, grip: { tipo: "mover", chave: k, chaves, ancora: ancoraPt, off: desvioCliente(ancoraPt, e) }, orig: { paredes, areas } };
           e.currentTarget.setPointerCapture(e.pointerId); return;
@@ -7158,7 +7338,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     // Com uma ferramenta de desenho ativa e nenhum traço em andamento, apertar
     // em cima de uma parede ou linha de separação e ARRASTAR move o elemento
     // (sem precisar trocar para Selecionar). Só clicar continua desenhando.
-    if (e.button === 0 && ferramenta !== "selecionar" && ferramenta !== "mover" && ferramenta !== "ambiente" && ferramenta !== "esquadria" && ferramenta !== "cota" && ferramenta !== "escada" && ferramenta !== "peca" && ferramenta !== "corte" && !poli.length && !ancora) {
+    if (e.button === 0 && ferramenta !== "selecionar" && ferramenta !== "mover" && ferramenta !== "ambiente" && ferramenta !== "esquadria" && ferramenta !== "cota" && ferramenta !== "escada" && ferramenta !== "peca" && ferramenta !== "luz" && ferramenta !== "interruptor" && ferramenta !== "corte" && !poli.length && !ancora) {
       const k = elementoNoPonto(d);
       const idx = k ? +k.slice(1) : -1;
       if (k && (k[0] === "p" || (areas[idx] && areas[idx].tipo === "separador"))) {
@@ -7207,6 +7387,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     if (ferramenta === "estPilar" || ferramenta === "estViga" || ferramenta === "estMover") setHover(estIma(paraMundoLivre(devPx(e))));
     if (ferramenta === "esquadria") setPreviaEsq(previaEsqEm(paraMundoLivre(d)));
     if (ferramenta === "peca") setPreviaPeca({ tipo: "peca", peca: novaPeca, ...tpEncaixarPeca(paredes, paraMundoLivre(d), novaPeca) });
+    if (ferramenta === "luz") { const q = paraMundoLivre(d); setPreviaLum({ tipo: "luz", x: q.x, y: q.y, cmd: (ambienteEm(q) || {}).cmdSug || "" }); }
+    if (ferramenta === "interruptor") { const q = paraMundoLivre(d), f = tpEncaixarNaFace(paredes, q); setPreviaLum({ tipo: "interruptor", ...f, cmd: (ambienteEm(f.naParede ? { x: f.x + Math.cos(f.ang) * 0.1, y: f.y + Math.sin(f.ang) * 0.1 } : q) || {}).cmdSug || "" }); }
   };
   const planUp = (e) => {
     const g = gesto.current; gesto.current = null;
@@ -7233,13 +7415,15 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         const cruzando = caixa.x1 < caixa.x0;
         const dentro = (p) => p.x >= r.x0 && p.x <= r.x1 && p.y >= r.y0 && p.y <= r.y1;
         const achadas = [];
-        paredes.forEach((w, i) => { if (cruzando ? segCruzaRet(w.a, w.b, r) : (dentro(w.a) && dentro(w.b))) achadas.push("p" + i); });
-        paredes.forEach((w) => { const L = tpLen(w); if (L) for (const o of tpAbsVisiveis(w)) if (dentro({ x: w.a.x + (w.b.x - w.a.x) / L * o.x, y: w.a.y + (w.b.y - w.a.y) / L * o.x })) achadas.push("o" + o.id); });
+        if (!emLum) paredes.forEach((w, i) => { if (cruzando ? segCruzaRet(w.a, w.b, r) : (dentro(w.a) && dentro(w.b))) achadas.push("p" + i); });
+        if (!emLum) paredes.forEach((w) => { const L = tpLen(w); if (L) for (const o of tpAbsVisiveis(w)) if (dentro({ x: w.a.x + (w.b.x - w.a.x) / L * o.x, y: w.a.y + (w.b.y - w.a.y) / L * o.x })) achadas.push("o" + o.id); });
         areas.forEach((ar, i) => {
           const pts = ar.pts || [];
           if ((ar.tipo === "separador" || ar.tipo === "cota") && pts.length === 2) { if (cruzando ? segCruzaRet(pts[0], pts[1], r) : (dentro(pts[0]) && dentro(pts[1]))) achadas.push("a" + i); return; }
           if (ar.tipo === "escada") { if (tpEscadaGeo(ar).contorno.some(dentro)) achadas.push("a" + i); return; }
-          if (ar.tipo === "peca") { if (tpPecaContorno(ar).some(dentro)) achadas.push("a" + i); return; }
+          if (ar.tipo === "peca") { if (!emLum && tpPecaContorno(ar).some(dentro)) achadas.push("a" + i); return; }
+          if (tpEhLum(ar)) { if (emLum && dentro(ar)) achadas.push("a" + i); return; }
+          if (emLum) return;
           if (pts.length < 3) return;
           const ok = cruzando
             ? pts.some((p, k) => segCruzaRet(p, pts[(k + 1) % pts.length], r)) || tpDentroPoli({ x: r.x0, y: r.y0 }, pts)
@@ -7275,6 +7459,17 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       if (pl && !(q.pilar && q.pilar !== pl.id)) { estPilarMover(pl, q); avisar(`${pl.id} movido.`); }
       else if (q.pilar) avisar(`Já tem o ${q.pilar} aí.`);
       setEstMover(null); setFerramenta("selecionar"); return;
+    }
+    if (ferramenta === "luz" || ferramenta === "interruptor") {
+      // cada clique põe um ponto; a letra do comando vem do cômodo (a que ele já usa, ou a próxima livre)
+      const q = paraMundoLivre(devPx(e)), f = ferramenta === "interruptor" ? tpEncaixarNaFace(paredes, q) : { x: Math.round(q.x * 1000) / 1000, y: Math.round(q.y * 1000) / 1000 };
+      const am = ambienteEm(ferramenta === "interruptor" && f.naParede ? { x: f.x + Math.cos(f.ang) * 0.1, y: f.y + Math.sin(f.ang) * 0.1 } : f);
+      const cmd = (am && am.cmdSug) || letraLivre(), id = (ferramenta === "luz" ? "lz" : "it") + Date.now().toString(36);
+      const novo = ferramenta === "luz" ? { tipo: "luz", id, x: f.x, y: f.y, va: am ? Math.max(60, Math.ceil(tpVaIluminacao(tpAreaPoli(am.a.pts)) / 10) * 10) : 100, cmd, amb: am ? am.a.id || null : null }
+        : { tipo: "interruptor", id, x: f.x, y: f.y, ang: f.ang, cmd, paralelo: false, amb: am ? am.a.id || null : null };
+      mudar(null, [...areas, novo]); setPreviaLum(null);
+      avisar(`${ferramenta === "luz" ? "Ponto de luz" : "Interruptor"} "${cmd}"${am ? ` em ${am.a.nome || "ambiente"}` : ""}${ferramenta === "interruptor" && !f.naParede ? " (sem parede perto)" : ""}. Clique para pôr outro; Esc volta a selecionar.`);
+      return;
     }
     if (ferramenta === "peca") {
       // cada clique põe uma peça, encostada na parede mais próxima (a ferramenta continua ativa)
@@ -7623,9 +7818,13 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     { id: "cota", rotulo: "Cota", dica: "Cota (K): clique os dois pontos a medir e depois onde fica a linha" },
     { id: "escada", rotulo: "Escada", dica: "Escada (E): clique o pé do primeiro degrau e depois a direção em que sobe" },
     { id: "peca", rotulo: "Louças e peças", dica: "Peças (M): louças, bancadas, chuveiro e eletrodomésticos; grudam na parede mais próxima" },
+    { id: "luz", rotulo: "Ponto de luz", dica: "Ponto de luz (U): clique no teto do cômodo", lum: true },
+    { id: "interruptor", rotulo: "Interruptor", dica: "Interruptor (I): clique perto da parede", lum: true },
     { id: "corte", rotulo: "Corte", dica: "Corte (X): clique o início e o fim da linha de corte; as setas mostram para onde se olha" },
     { id: "mover", rotulo: "Mover", dica: "Mover a vista (H)" },
   ];
+  // no Luminotécnico só as ferramentas dele (e selecionar, mover, cota); fora dele, as dele somem
+  const ferrNaSubfase = (f) => (emLum ? f.lum || ["selecionar", "mover", "cota"].includes(f.id) : !f.lum);
   const MODOS = [{ id: "planta", rotulo: "Planta" }, { id: "ambos", rotulo: "Planta + 3D" }, { id: "3d", rotulo: "3D" }, { id: "corte", rotulo: "Planta + Corte" }];
   const mostraPlanta = modo !== "3d", mostra3d = modo === "ambos" || modo === "3d", mostraCorte = modo === "corte";
   // qual vista é a grande e qual é a segunda (tela dividida)
@@ -7739,6 +7938,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     : ferramenta === "estViga" ? (inicio ? "Clique o fim da viga (gruda em pilar, ponta de viga e parede). Esc cancela." : "Inserir viga: clique o início (gruda em pilar, ponta de viga e parede).")
     : ferramenta === "estMover" ? `Mover ${estMover || "pilar"}: clique a nova posição (gruda no eixo da parede). Esc cancela.`
     : ferramenta === "corte" ? (inicio ? "Clique o fim da linha de corte. Esc cancela." : "Corte: clique o início da linha que atravessa a casa (passe pela escada e pelas janelas que quer mostrar).")
+    : ferramenta === "luz" ? "Ponto de luz: clique no lugar dele no teto. A letra do comando é a do cômodo."
+    : ferramenta === "interruptor" ? "Interruptor: clique perto da parede (gruda na face do lado do clique). A letra é a do cômodo; troque no painel."
     : ferramenta === "peca" ? `${tpPecaDef(novaPeca).nome}: clique perto da parede onde ela encosta (gruda na face do lado do clique). Escolha a peça no painel.`
     : ferramenta === "escada" ? (inicio ? "Aponte para onde a escada sobe e clique. Esc cancela." : "Escada: clique o pé do primeiro degrau (no caracol, o centro). Forma e largura no painel ao lado.")
     : ferramenta === "cota" ? (ancora && ancora.cotaB ? "Clique onde fica a linha de cota. Esc cancela." : inicio ? "Clique o segundo ponto a medir. Esc cancela." : "Cota: clique o primeiro ponto a medir (gruda nas quinas e faces das paredes).")
@@ -7756,6 +7957,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         : "Retângulo: clique o primeiro canto.")
     : (desenhoAtivo && modoTraco === "arco") ? (ancora && ancora.arcoFim ? "Mova para curvar e clique um ponto da curva. Esc cancela." : ((ferramenta === "parede" ? inicio : poli.length) ? "Arco: clique o ponto final." : "Arco: clique o ponto inicial."))
     : (selA.length === 1 && !selP.length && ferramenta === "selecionar" && areas[selA[0]].tipo === "ambiente") ? "Ambiente: arraste o nome para mudar de lugar; clique no nome para editar. A área é calculada pelas paredes."
+    : (selA.length === 1 && !selP.length && ferramenta === "selecionar" && tpEhLum(areas[selA[0]])) ? "Arraste para mudar de lugar; comando (letra) e carga no painel. Delete apaga."
     : (selA.length === 1 && !selP.length && ferramenta === "selecionar" && areas[selA[0]].tipo === "peca") ? "Peça: arraste para mudar de lugar; medidas, girar e encostar na parede no painel. Delete apaga."
     : (selA.length === 1 && !selP.length && ferramenta === "selecionar" && areas[selA[0]].tipo === "escada") ? "Escada: arraste para mudar de lugar; forma, largura e desnível no painel. Delete apaga."
     : (selA.length === 1 && !selP.length && ferramenta === "selecionar" && areas[selA[0]].tipo === "cota") ? (areas[selA[0]].amb ? "Cota do ambiente: arraste o número para outro ponto ou outra parede; acompanha o ambiente. Delete apaga." : "Cota: arraste a linha para afastar; arraste os quadradinhos para mudar os pontos medidos. Delete apaga.")
@@ -8245,6 +8447,35 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
             </div>
           );
         })()}
+        {selA.length === 1 && !selP.length && tpEhLum(areas[selA[0]]) && (() => {
+          const ai = selA[0], a = areas[ai], ed = (m) => editarAreas([ai], (x) => ({ ...x, ...m })), luz = a.tipo === "luz";
+          const am = areas.find((x) => x.tipo === "ambiente" && ((a.amb && x.id === a.amb) || (!a.amb && x.pts && tpDentroPoli(a, x.pts))));
+          const letras = [...new Set([...areas.filter(tpEhLum).map((x) => x.cmd).filter(Boolean), letraLivre()])].sort();
+          const vaMin = am && am.pts ? tpVaIluminacao(tpAreaPoli(am.pts)) : null, vaSoma = am ? areas.filter((x) => x.tipo === "luz" && ((am.id && x.amb === am.id) || (!x.amb && tpDentroPoli(x, am.pts)))).reduce((t, x) => t + (+x.va || 0), 0) : 0;
+          return (
+            <div data-tp-lum-painel="1" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+              <div>
+                <label htmlFor="tp-lum-cmd" style={{ display: "block", fontSize: 12, color: "#4b5563", marginBottom: 4 }}>Comando</label>
+                <select id="tp-lum-cmd" value={a.cmd || ""} onChange={(ev) => ed({ cmd: ev.target.value })}
+                  style={{ width: "100%", padding: "7px 8px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 13.5, fontFamily: "inherit", background: "#fff" }}>
+                  {letras.map((l) => <option key={l} value={l}>{l}</option>)}
+                </select>
+              </div>
+              {luz ? <TpCampo id="tp-lum-va" rotulo="Carga (VA)" casas={0} valor={a.va || 100} onConfirmar={(x) => ed({ va: Math.max(10, Math.round(x)) })} />
+                : <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "#111827", cursor: "pointer", alignSelf: "end", paddingBottom: 6 }}>
+                    <input type="checkbox" checked={!!a.paralelo} onChange={(ev) => ed({ paralelo: ev.target.checked })} /> Paralelo
+                  </label>}
+              {!luz && <button onClick={() => ed({ ang: Math.round(((+a.ang || 0) + Math.PI) * 1e6) / 1e6 })} style={{ ...btn, minHeight: 30, fontSize: 12.5 }}>Virar a letra</button>}
+              <div style={{ gridColumn: "1 / -1", fontSize: 12, color: "#374151", background: "#fff", border: "1px solid #e5e7eb", borderRadius: 8, padding: "6px 8px", lineHeight: 1.5 }}>
+                {am ? <>
+                  <div style={{ fontWeight: 600 }}>{am.nome || "Ambiente"}: {tpFmt(tpAreaPoli(am.pts))} m²</div>
+                  <div>Mínimo da NBR 5410: {vaMin} VA · nos pontos: {vaSoma} VA{vaSoma < vaMin ? " (abaixo do mínimo)" : ""}</div>
+                </> : <div>Fora de um ambiente com nome.</div>}
+                <div style={{ color: "#6b7280", marginTop: 2 }}>{luz ? "O interruptor com a mesma letra acende este ponto." : "Acende os pontos de luz com a mesma letra. Paralelo: dois interruptores para as mesmas luzes (cômodo com duas portas, corredor, escada)."}</div>
+              </div>
+            </div>
+          );
+        })()}
         {selA.length === 1 && !selP.length && areas[selA[0]].tipo === "peca" && (() => {
           const ai = selA[0], a = areas[ai], d = tpPecaDef(a.peca), dm = tpPecaDims(a), ed = (m) => editarAreas([ai], (x) => ({ ...x, ...m })), v = d.variavel || [];
           const encostar = () => { const enc = tpEncaixarPeca(paredes, tpPecaPonto(a, 0, Math.min(0.1, dm.P / 2)), a.peca, dm); if (enc.parede < 0) { avisar("Nenhuma parede a menos de 0,8 m da peça."); return; } ed({ x: enc.x, y: enc.y, ang: enc.ang }); };
@@ -8341,7 +8572,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
             </div>
           );
         })()}
-        {selA.length > 0 && !selP.length && !(selA.length === 1 && ["telhado", "ambiente", "separador", "cota", "escada", "peca"].includes(areas[selA[0]].tipo)) && (
+        {selA.length > 0 && !selP.length && !(selA.length === 1 && ["telhado", "ambiente", "separador", "cota", "escada", "peca", "luz", "interruptor"].includes(areas[selA[0]].tipo)) && (
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
             {selA.length === 1 && <div style={{ gridColumn: "1 / -1", fontSize: 11.5, color: "#4b5563", lineHeight: 1.4, background: "#eef5ff", borderRadius: 6, padding: "6px 8px" }}>Para mudar o contorno, arraste na planta os quadrados (cantos) ou as bolinhas (lados).</div>}
             {selA.length === 1 && <TpCampo id="tp-a-area" rotulo={furadoArea(areas[selA[0]]) ? "Área sem a casa (m²)" : "Área (m²)"} valor={areaLiquida(areas[selA[0]])} somenteLeitura onConfirmar={() => {}} />}
@@ -8607,6 +8838,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       )}
       <div style={{ ...secao, margin: "12px 0 4px" }}>Fases do projeto</div>
       {linhaFases(TP_ETAPAS_PROJETO, etapa, (id) => setEtapa((e) => (e === id ? null : id)), "data-tp-etapa")}
+      {etapa === "executivo" && <div data-tp-subfases="1" style={{ paddingLeft: 22 }}>{linhaFases(TP_SUBFASES_EXEC, subfase, trocarSubfase, "data-tp-subfase")}</div>}
       <div style={{ fontSize: 11.5, color: "#6b7280", lineHeight: 1.45, margin: "0 0 2px 2px" }}>{etapaAt ? "Sai no carimbo das pranchas." : "Escolha a etapa: ela sai no carimbo das pranchas."}</div>
     </div>
   );
@@ -8699,7 +8931,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
           o estado normal: clicar de novo na ferramenta em uso (ou Esc) volta
           a selecionar. */}
       {(() => {
-        const lista = FERRAMENTAS.filter((f) => f.id !== "selecionar");
+        const lista = FERRAMENTAS.filter((f) => f.id !== "selecionar" && ferrNaSubfase(f));
         const visiveis = ferrAberto ? lista : lista.filter((f) => f.id === ferramenta);
         const pilula = (f) => {
           const ativa = ferramenta === f.id;
@@ -9529,6 +9761,13 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       {(inicio || poli.length > 0) && (
         <button style={{ ...btn, width: "100%", marginTop: 8, minHeight: 32, fontSize: 12.5, background: TP_AZUL, borderColor: TP_AZUL, color: "#fff" }} onClick={finalizar}>Finalizar traço <span style={{ opacity: 0.75 }}>(Enter)</span></button>
       )}
+      {emLum && (ferramenta === "luz" || ferramenta === "interruptor" || ferramenta === "selecionar") && (<>
+        <div style={secao}>Luminotécnico</div>
+        <div data-tp-lum-opcoes="1" style={{ display: "grid", gap: 6 }}>
+          <button data-tp-lum-lancar="1" onClick={lancarLuminotecnico} style={{ ...btn, minHeight: 32, fontSize: 12.5, background: TP_AZUL, borderColor: TP_AZUL, color: "#fff" }}>Lançar pela norma nos cômodos</button>
+          <div style={{ fontSize: 11.5, color: "#4b5563", lineHeight: 1.4 }}>NBR 5410: ponto de luz no teto de cada cômodo, com no mínimo 100 VA até 6 m² e mais 60 VA a cada 4 m². Interruptor ao lado de cada porta, do lado da fechadura; paralelo quando são duas portas. Não repete cômodo que já tem luz.</div>
+        </div>
+      </>)}
       {ferramenta === "peca" && (<>
         <div style={secao}>Nova peça</div>
         <div data-tp-pecas-lista="1" style={{ display: "grid", gap: 6 }}>
@@ -9645,7 +9884,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     <div style={{ position: "absolute", left: 12, top: 32, right: 56, display: "flex", flexWrap: "wrap", gap: 4, zIndex: 1, pointerEvents: "none" }}>
       <div ref={barraRef} style={{ display: "flex", flexWrap: "wrap", gap: 2, background: "rgba(255,255,255,0.94)", borderRadius: 10, padding: 3, border: "1px solid #e5e7eb", pointerEvents: "auto" }}>
         {/* no celular a barra fica numa linha só: as mais usadas + a ativa; "Mais" abre o resto */}
-        {(isMobile && !barraAberta ? FERRAMENTAS.filter((f) => ["selecionar", "parede", "esquadria"].includes(f.id) || f.id === ferramenta) : FERRAMENTAS).map((f) => (
+        {(isMobile && !barraAberta ? FERRAMENTAS.filter((f) => (emLum ? ["selecionar", "luz", "interruptor"] : ["selecionar", "parede", "esquadria"]).includes(f.id) || f.id === ferramenta) : FERRAMENTAS.filter(ferrNaSubfase)).map((f) => (
           <button key={f.id} title={f.dica} onClick={() => { trocarFerramenta(f.id); setBarraAberta(false); }}
             style={{ border: "none", borderRadius: 7, padding: isMobile ? "6px 7px" : "6px 10px", fontSize: isMobile ? 12 : 12.5, cursor: "pointer", fontFamily: "inherit", background: ferramenta === f.id ? TP_AZUL : "transparent", color: ferramenta === f.id ? "#fff" : "#374151", fontWeight: 600 }}>
             {isMobile && !barraAberta && f.id === "esquadria" ? "Porta" : f.rotulo}
@@ -9714,6 +9953,12 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
           marginBottom: "env(safe-area-inset-bottom, 0px)", marginRight: "env(safe-area-inset-right, 0px)" }}>
           {!isMobile && <div style={{ position: "absolute", top: 10, right: 10, zIndex: 5 }}>{grupoVistas}</div>}
           {seloFase}
+          {emLum && (
+            <div data-tp-selo-lum="1" style={{ position: "absolute", top: ehReforma ? 52 : 10, left: "50%", transform: "translateX(-50%)", zIndex: 5, display: "flex", alignItems: "center", gap: 6, padding: "4px 6px 4px 10px", background: "rgba(255,251,235,0.92)", border: "1px solid #fcd34d", borderRadius: 12, fontSize: 12.5, fontWeight: 600, color: "#92400e", whiteSpace: "nowrap" }}>
+              Executivo · Luminotécnico
+              <button data-tp-sair-lum="1" onClick={() => trocarSubfase("arquitetura")} style={{ border: "1px solid #fcd34d", background: "#fff", borderRadius: 8, padding: "2px 8px", fontSize: 12, fontFamily: "inherit", color: "#92400e", cursor: "pointer" }}>Voltar à arquitetura</button>
+            </div>
+          )}
           {ferrSolta && (
             <div style={{ position: "absolute", zIndex: 6, left: `min(${ferrSolta.x * 100}%, calc(100% - 236px))`, top: `min(${ferrSolta.y * 100}%, calc(100% - 50px))`, width: (ferramenta === "parede" || tpEhPoli(ferramenta)) ? 226 : (ferrAbertoC || ferramenta !== "selecionar") ? 154 : "auto", padding: 6, boxSizing: "border-box",
               background: "rgba(255,255,255,0.6)", backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)", border: "1px solid rgba(229,231,235,0.8)", borderRadius: 12, maxHeight: "calc(100% - 20px)", overflowY: "auto" }}>
@@ -9847,6 +10092,12 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
             )}
           </div>
         </div>
+        {isMobile && emLum && (ferramenta === "luz" || ferramenta === "interruptor") && (
+          <div data-tp-lum-barra="1" style={{ position: "absolute", left: "50%", transform: "translateX(-50%)", bottom: "calc(14px + env(safe-area-inset-bottom, 0px))", display: "flex", gap: 6, alignItems: "center", zIndex: 2, background: "#fff", border: "1px solid #e5e7eb", borderRadius: 10, padding: 6, boxShadow: "0 4px 14px rgba(0,0,0,0.12)", maxWidth: "calc(100% - 24px)" }}>
+            <button style={{ ...btn, minHeight: 32, padding: "4px 10px", fontSize: 13, whiteSpace: "nowrap" }} onClick={lancarLuminotecnico}>Lançar pela norma</button>
+            <button style={{ ...btn, minHeight: 32, padding: "4px 10px", fontSize: 13, whiteSpace: "nowrap" }} onClick={() => trocarFerramenta("selecionar")}>Pronto</button>
+          </div>
+        )}
         {isMobile && ferramenta === "peca" && (
           <div data-tp-peca-barra="1" style={{ position: "absolute", left: "50%", transform: "translateX(-50%)", bottom: "calc(14px + env(safe-area-inset-bottom, 0px))", display: "flex", gap: 6, alignItems: "center", zIndex: 2, background: "#fff", border: "1px solid #e5e7eb", borderRadius: 10, padding: 6, boxShadow: "0 4px 14px rgba(0,0,0,0.12)", maxWidth: "calc(100% - 24px)" }}>
             <select aria-label="Peça a colocar" value={novaPeca} onChange={(ev) => { setNovaPeca(ev.target.value); setPreviaPeca(null); }}
@@ -10087,7 +10338,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
               {sel.length > 0 && item(`Excluir${sel.length > 1 ? ` (${sel.length})` : ""}`, "Delete", excluirSelecao, { perigo: true })}
               {sel.length > 0 && item("Editar propriedades", null, editarPropriedades, { desativado: selP.length > 0 && selA.length > 0 })}
               {selP.length > 0 && pavsOrd.findIndex((p) => p.id === pavAtivo) < pavsOrd.length - 1 && item("Levar para o pavimento de cima", null, () => levarParaCima(selP))}
-              {selA.length === 1 && !selP.length && areas[selA[0]].tipo !== "cota" && areas[selA[0]].tipo !== "escada" && areas[selA[0]].tipo !== "peca" && item("Editar contorno", null, () => { setFerramenta("selecionar"); if (modo === "3d") setModo("ambos"); })}
+              {selA.length === 1 && !selP.length && areas[selA[0]].tipo !== "cota" && areas[selA[0]].tipo !== "escada" && areas[selA[0]].tipo !== "peca" && !tpEhLum(areas[selA[0]]) && item("Editar contorno", null, () => { setFerramenta("selecionar"); if (modo === "3d") setModo("ambos"); })}
               {selO.length > 0 && item("Inverter mão", "Espaço", () => inverterAberturas("mao"))}
               {selO.length > 0 && item("Inverter lado de abertura", "Shift+Espaço", () => inverterAberturas("lado"))}
               {sel.length > 0 && item("Limpar seleção", "Esc", () => setSel([]))}

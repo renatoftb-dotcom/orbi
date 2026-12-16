@@ -10,7 +10,7 @@ const raiz = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(raiz, "src", "modules", "teste-projeto.jsx"), "utf8");
 const corte = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); if (i < 0 || j < 0) throw new Error("Marcador não encontrado: " + (i < 0 ? a : b)); return src.slice(i, j); };
 const puro = corte("const TP_AZUL", "let _tpThreePromise") + "\n" + corte("// Geometria de polígonos", "// Editor em tela cheia.");
-const T_ = new Function("useState", "useRef", "useEffect", puro + "\nreturn { tpEsticarPeca, tpPecaVao, tpAjustarPecasVao, tpSugerirPecas, tpConvexosSobrepoem, tpEncaixarPeca, tpPecaContorno, tpPecaDims, tpPecaBlocos, tpPecaPedeTexto, TP_PECAS, tpEscadaGeo, tpAvisosEscada, tpDesempenhoAPP, tpPeDireito, tpCargaAr, tpRumo, tpAmbienteComAr, TP_AR, tpDesenhoParaObra, tpDesenhoParaObraPavs, tpMesclarProjetoObra, tpSoNova, tpMatrizReforma, tpAssinaturaDesenho, tpMemorialReforma, tpAreaBruta, tpTabelasDesenho, tpAmbientesRepetidos, tpAmbientesValidos, tpContrapisosAmbientes, tpDetectarAmbiente, tpPegadaConstruida, tpParedesUnidas, tpAtualizarCotasLivres, tpAnguloCota, tpMedidaCota, tpTelhadoGeo, tpQuadroEsquadrias, tpSoPortao, tpClassificarQtd };")(() => [], () => ({}), () => {});
+const T_ = new Function("useState", "useRef", "useEffect", puro + "\nreturn { tpLancarLuminotecnico, tpVaIluminacao, tpEncaixarNaFace, tpEsticarPeca, tpPecaVao, tpAjustarPecasVao, tpSugerirPecas, tpConvexosSobrepoem, tpEncaixarPeca, tpPecaContorno, tpPecaDims, tpPecaBlocos, tpPecaPedeTexto, TP_PECAS, tpEscadaGeo, tpAvisosEscada, tpDesempenhoAPP, tpPeDireito, tpCargaAr, tpRumo, tpAmbienteComAr, TP_AR, tpDesenhoParaObra, tpDesenhoParaObraPavs, tpMesclarProjetoObra, tpSoNova, tpMatrizReforma, tpAssinaturaDesenho, tpMemorialReforma, tpAreaBruta, tpTabelasDesenho, tpAmbientesRepetidos, tpAmbientesValidos, tpContrapisosAmbientes, tpDetectarAmbiente, tpPegadaConstruida, tpParedesUnidas, tpAtualizarCotasLivres, tpAnguloCota, tpMedidaCota, tpTelhadoGeo, tpQuadroEsquadrias, tpSoPortao, tpClassificarQtd };")(() => [], () => ({}), () => {});
 const T = T_;
 
 const testes = []; let falhas = 0; const teste = (n, f) => testes.push([n, f]);
@@ -126,6 +126,41 @@ teste("Box e bancada de parede a parede: largura entre as paredes dos lados e ac
   assert.ok(Math.abs(es.larg - 1.25) < 1e-6 && Math.abs(es.x - 0.775) < 1e-6, JSON.stringify(es));
   // sem parede de um dos lados: não ajusta
   assert.strictEqual(T.tpPecaVao([W(-t, -t, 3, -t)], { tipo: "peca", peca: "bancada", x: 1, y: 0.07, ang: Math.PI / 2 }), null);
+});
+
+teste("Luminotécnico (NBR 5410): carga mínima, pontos fora do box, interruptor do lado da fechadura, paralelo com duas portas", () => {
+  assert.strictEqual(T.tpVaIluminacao(5.9), 100); assert.strictEqual(T.tpVaIluminacao(6), 100); assert.strictEqual(T.tpVaIluminacao(9.9), 100);
+  assert.strictEqual(T.tpVaIluminacao(10), 160); assert.strictEqual(T.tpVaIluminacao(20), 280);
+  const t = 0.07;
+  // sala 4 × 5 = 20 m²: 280 VA em 2 pontos; porta de 0,80 na parede de baixo (centro x = 1), dobradiça do lado esquerdo
+  const sw = [W(-t, -t, 4 + t, -t, { ab: [{ id: "p", tipo: "porta_giro", x: 1 + t, larg: 0.8, alt: 2.1 }] }), W(4 + t, -t, 4 + t, 5 + t), W(4 + t, 5 + t, -t, 5 + t), W(-t, 5 + t, -t, -t)];
+  const sala = { tipo: "ambiente", id: "am1", nome: "Sala", pts: ret(0, 0, 4, 5) };
+  let r = T.tpLancarLuminotecnico(sala, sw, [sala], "a");
+  assert.ok(r.luzes.length === 2 && r.luzes.every((l) => l.va === 140 && l.cmd === "a") && r.va === 280, JSON.stringify(r.luzes));
+  assert.ok(r.luzes.every((l) => l.x > 0 && l.x < 4 && l.y > 0 && l.y < 5));
+  // interruptor: fechadura do lado direito do vão (x = 1,40) + 15 cm, na face interna (y = 0), simples
+  assert.ok(r.interruptores.length === 1 && Math.abs(r.interruptores[0].x - 1.55) < 1e-6 && Math.abs(r.interruptores[0].y) < 1e-6 && !r.interruptores[0].paralelo, JSON.stringify(r.interruptores));
+  // porta com a mão trocada: o interruptor vai para o outro lado (x = 0,60 − 0,15)
+  const sw2 = sw.map((w, i) => (i ? w : { ...w, ab: [{ ...w.ab[0], mao: -1 }] }));
+  r = T.tpLancarLuminotecnico(sala, sw2, [sala], "a");
+  assert.ok(Math.abs(r.interruptores[0].x - 0.45) < 1e-6, JSON.stringify(r.interruptores));
+  // corredor com duas portas: dois interruptores paralelos
+  const cw = [W(-t, -t, 1 + t, -t, { ab: [{ id: "p1", tipo: "porta_giro", x: 0.5 + t, larg: 0.7, alt: 2.1 }] }), W(1 + t, -t, 1 + t, 5 + t), W(1 + t, 5 + t, -t, 5 + t, { ab: [{ id: "p2", tipo: "vao", x: 0.5 + t, larg: 0.7, alt: 2.1 }] }), W(-t, 5 + t, -t, -t)];
+  const cor = { tipo: "ambiente", id: "am2", nome: "Circulação", pts: ret(0, 0, 1, 5) };
+  r = T.tpLancarLuminotecnico(cor, cw, [cor], "b");
+  assert.ok(r.luzes.length === 2, "corredor comprido tem 2 pontos: " + JSON.stringify(r.luzes));
+  // porta de 0,70 num corredor de 1,00: ao lado da porta só cabe à esquerda ou à direita; os dois paralelos
+  assert.ok(r.interruptores.length === 2 && r.interruptores.every((x) => x.paralelo), JSON.stringify(r.interruptores));
+  // banheiro com box de parede a parede no fundo: a luz não fica em cima do box
+  const bw = [W(-t, -t, 2 + t, -t, { ab: [{ id: "p", tipo: "porta_giro", x: 0.5, larg: 0.7, alt: 2.1 }] }), W(2 + t, -t, 2 + t, 1.2 + t), W(2 + t, 1.2 + t, -t, 1.2 + t), W(-t, 1.2 + t, -t, -t)];
+  const wc = { tipo: "ambiente", id: "am3", nome: "WC", pts: ret(0, 0, 2, 1.2) };
+  const box = { tipo: "peca", peca: "chuveiro", x: 2, y: 0.6, ang: Math.PI, larg: 1.2, vao: true };
+  r = T.tpLancarLuminotecnico(wc, bw, [wc, box], "c");
+  assert.ok(r.luzes.length === 1 && r.luzes[0].x < 1.1 && r.luzes[0].va === 100, JSON.stringify(r.luzes));
+  // cômodo sem porta desenhada: avisa
+  assert.ok(T.tpLancarLuminotecnico(sala, sw.map((w) => ({ ...w, ab: [] })), [sala], "d").semPorta);
+  // interruptor posto à mão gruda na face da parede
+  const f = T.tpEncaixarNaFace(sw, { x: 2, y: 0.3 }); assert.ok(f.naParede && Math.abs(f.y) < 1e-6 && Math.abs(f.ang - Math.PI / 2) < 1e-5, JSON.stringify(f));
 });
 
 teste("NBR 9050 (6.8.2 e 6.8.6) e NBR 9077 (9.5.9.1): degraus, largura, leque/caracol e corrimão da escada", () => {
