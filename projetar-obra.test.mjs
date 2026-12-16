@@ -10,7 +10,7 @@ const raiz = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(raiz, "src", "modules", "teste-projeto.jsx"), "utf8");
 const corte = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); if (i < 0 || j < 0) throw new Error("Marcador não encontrado: " + (i < 0 ? a : b)); return src.slice(i, j); };
 const puro = corte("const TP_AZUL", "let _tpThreePromise") + "\n" + corte("// Geometria de polígonos", "// Editor em tela cheia.");
-const T_ = new Function("useState", "useRef", "useEffect", puro + "\nreturn { tpPecaVao, tpAjustarPecasVao, tpSugerirPecas, tpConvexosSobrepoem, tpEncaixarPeca, tpPecaContorno, tpPecaDims, tpPecaBlocos, tpPecaPedeTexto, TP_PECAS, tpEscadaGeo, tpAvisosEscada, tpDesempenhoAPP, tpPeDireito, tpCargaAr, tpRumo, tpAmbienteComAr, TP_AR, tpDesenhoParaObra, tpDesenhoParaObraPavs, tpMesclarProjetoObra, tpSoNova, tpMatrizReforma, tpAssinaturaDesenho, tpMemorialReforma, tpAreaBruta, tpTabelasDesenho, tpAmbientesRepetidos, tpAmbientesValidos, tpContrapisosAmbientes, tpDetectarAmbiente, tpPegadaConstruida, tpParedesUnidas, tpAtualizarCotasLivres, tpAnguloCota, tpMedidaCota, tpTelhadoGeo, tpQuadroEsquadrias, tpSoPortao, tpClassificarQtd };")(() => [], () => ({}), () => {});
+const T_ = new Function("useState", "useRef", "useEffect", puro + "\nreturn { tpEsticarPeca, tpPecaVao, tpAjustarPecasVao, tpSugerirPecas, tpConvexosSobrepoem, tpEncaixarPeca, tpPecaContorno, tpPecaDims, tpPecaBlocos, tpPecaPedeTexto, TP_PECAS, tpEscadaGeo, tpAvisosEscada, tpDesempenhoAPP, tpPeDireito, tpCargaAr, tpRumo, tpAmbienteComAr, TP_AR, tpDesenhoParaObra, tpDesenhoParaObraPavs, tpMesclarProjetoObra, tpSoNova, tpMatrizReforma, tpAssinaturaDesenho, tpMemorialReforma, tpAreaBruta, tpTabelasDesenho, tpAmbientesRepetidos, tpAmbientesValidos, tpContrapisosAmbientes, tpDetectarAmbiente, tpPegadaConstruida, tpParedesUnidas, tpAtualizarCotasLivres, tpAnguloCota, tpMedidaCota, tpTelhadoGeo, tpQuadroEsquadrias, tpSoPortao, tpClassificarQtd };")(() => [], () => ({}), () => {});
 const T = T_;
 
 const testes = []; let falhas = 0; const teste = (n, f) => testes.push([n, f]);
@@ -92,8 +92,11 @@ teste("Sugestão de peças por cômodo: box longe da porta, vaso ao lado, lavat�
   r = T.tpSugerirPecas(est, pp, [est]);
   const bx = r.pecas.find((x) => x.peca === "chuveiro");
   assert.ok(bx && bx.vao && Math.abs(bx.larg - 1.2) < 1e-6 && Math.abs(bx.x - 2) < 1e-6, JSON.stringify(r));
-  // aqui a folha da porta aberta encosta onde iria o lavatório: fica o vaso (vale mais) e o aviso do que faltou
-  assert.ok(r.pecas.some((x) => x.peca === "vaso") && r.falta.join() === "lavatorio", JSON.stringify(r));
+  // aqui a folha da porta aberta chega a 0,80 m da parede: o lavatório (bancada de 40 cm) vai para o canto, sem bater na folha
+  assert.ok(r.pecas.length === 3 && !r.falta.length, JSON.stringify(r));
+  const lv = r.pecas.find((x) => x.peca === "lavatorio"), giroP = [{ x: 0.03, y: 0 }];
+  for (let k = 0; k <= 8; k++) { const an = k / 8 * Math.PI / 2; giroP.push({ x: 0.03 + 0.8 * Math.sin(an), y: 0.8 * Math.cos(an) }); }
+  assert.ok(lv.prof <= 0.4 + 1e-9 && !T.tpConvexosSobrepoem(T.tpPecaContorno(lv), giroP), JSON.stringify(lv));
   // com a porta abrindo para fora, cabem as três (o lavatório diminui até 0,45)
   const pf = pp.map((w, i) => (i ? w : { ...w, ab: [{ ...w.ab[0], lado: -1 }] }));
   r = T.tpSugerirPecas(est, pf, [est]);
@@ -113,6 +116,14 @@ teste("Box e bancada de parede a parede: largura entre as paredes dos lados e ac
   assert.ok(Math.abs(ars[0].x - 2.3) < 1e-6 && Math.abs(ars[0].larg - 1.2) < 1e-6, JSON.stringify(ars[0]));
   // nada mudou → devolve o mesmo array (não entra em laço)
   assert.ok(T.tpAjustarPecasVao(ars, ps(2.3)) === ars);
+  // esticar pelo quadradinho: bancada de 1,20 encostada em y = 0 (olhando +y), lado direito puxado até perto da parede x = 2 → gruda na face
+  const ws = ps(2), bc = { tipo: "peca", peca: "bancada", x: 0.8, y: 0, ang: Math.PI / 2 };   // lateral v = (−1, 0): "direita" da peça é −x
+  let es = T.tpEsticarPeca(bc, "pcLadoE", { x: 1.95, y: 0.3 }, ws, 0.05);                      // lado esquerdo (+x) puxado até 1,95 → gruda em 2,00
+  assert.ok(Math.abs(es.larg - 1.8) < 1e-6 && Math.abs(es.x - 1.1) < 1e-6 && es.vao === false, JSON.stringify(es));
+  es = T.tpEsticarPeca(bc, "pcFrente", { x: 0.8, y: 0.73 }, ws, 0.05);                         // fundo 0,75 (arredonda de 5 em 5 cm)
+  assert.ok(Math.abs(es.prof - 0.75) < 1e-6, JSON.stringify(es));
+  es = T.tpEsticarPeca(bc, "pcLadoD", { x: 0.15, y: 0.3 }, ws, 0.05);                          // lado −x puxado até 0,15 (longe da parede): 0,20 + 1,25
+  assert.ok(Math.abs(es.larg - 1.25) < 1e-6 && Math.abs(es.x - 0.775) < 1e-6, JSON.stringify(es));
   // sem parede de um dos lados: não ajusta
   assert.strictEqual(T.tpPecaVao([W(-t, -t, 3, -t)], { tipo: "peca", peca: "bancada", x: 1, y: 0.07, ang: Math.PI / 2 }), null);
 });
