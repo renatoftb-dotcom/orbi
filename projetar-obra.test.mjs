@@ -10,7 +10,7 @@ const raiz = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(raiz, "src", "modules", "teste-projeto.jsx"), "utf8");
 const corte = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); if (i < 0 || j < 0) throw new Error("Marcador não encontrado: " + (i < 0 ? a : b)); return src.slice(i, j); };
 const puro = corte("const TP_AZUL", "let _tpThreePromise") + "\n" + corte("// Geometria de polígonos", "// Editor em tela cheia.");
-const T_ = new Function("useState", "useRef", "useEffect", puro + "\nreturn { tpEscadaGeo, tpAvisosEscada, tpDesempenhoAPP, tpPeDireito, tpCargaAr, tpRumo, tpAmbienteComAr, TP_AR, tpDesenhoParaObra, tpDesenhoParaObraPavs, tpMesclarProjetoObra, tpSoNova, tpMatrizReforma, tpAssinaturaDesenho, tpMemorialReforma, tpAreaBruta, tpTabelasDesenho, tpAmbientesRepetidos, tpAmbientesValidos, tpContrapisosAmbientes, tpDetectarAmbiente, tpPegadaConstruida, tpParedesUnidas, tpAtualizarCotasLivres, tpAnguloCota, tpMedidaCota, tpTelhadoGeo, tpQuadroEsquadrias, tpSoPortao, tpClassificarQtd };")(() => [], () => ({}), () => {});
+const T_ = new Function("useState", "useRef", "useEffect", puro + "\nreturn { tpEncaixarPeca, tpPecaContorno, tpPecaDims, tpPecaBlocos, tpPecaPedeTexto, TP_PECAS, tpEscadaGeo, tpAvisosEscada, tpDesempenhoAPP, tpPeDireito, tpCargaAr, tpRumo, tpAmbienteComAr, TP_AR, tpDesenhoParaObra, tpDesenhoParaObraPavs, tpMesclarProjetoObra, tpSoNova, tpMatrizReforma, tpAssinaturaDesenho, tpMemorialReforma, tpAreaBruta, tpTabelasDesenho, tpAmbientesRepetidos, tpAmbientesValidos, tpContrapisosAmbientes, tpDetectarAmbiente, tpPegadaConstruida, tpParedesUnidas, tpAtualizarCotasLivres, tpAnguloCota, tpMedidaCota, tpTelhadoGeo, tpQuadroEsquadrias, tpSoPortao, tpClassificarQtd };")(() => [], () => ({}), () => {});
 const T = T_;
 
 const testes = []; let falhas = 0; const teste = (n, f) => testes.push([n, f]);
@@ -19,6 +19,42 @@ const ret = (x0, y0, x1, y1) => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y:
 // casa 6×4 dentro de um lote 10×20 fechado por muros
 const casa = [W(0, 0, 6, 0), W(6, 0, 6, 4), W(6, 4, 0, 4), W(0, 4, 0, 0)];
 const muros = [W(-2, -8, 8, -8, { h: 2.2 }), W(8, -8, 8, 12, { h: 2.2 }), W(8, 12, -2, 12, { h: 2.2 }), W(-2, 12, -2, -8, { h: 2.2 })];
+
+teste("Peças fixas: encostam na face da parede do lado do clique, de frente para o cômodo, sem passar da ponta", () => {
+  const w = [W(0, 0, 4, 0)];                       // parede de 4 m em y = 0, 14 cm
+  // clique em (1, 0,5): lado de y positivo; o fundo da peça fica na face (y = 0,07) e ela olha para +y
+  let e = T.tpEncaixarPeca(w, { x: 1, y: 0.5 }, "vaso");
+  assert.ok(e.parede === 0 && Math.abs(e.y - 0.07) < 1e-9 && Math.abs(e.x - 1) < 1e-9 && Math.abs(e.ang - Math.PI / 2) < 1e-3, JSON.stringify(e));
+  let c = T.tpPecaContorno({ peca: "vaso", ...e });
+  assert.ok(c.every((q) => q.y >= 0.07 - 1e-5) && Math.abs(Math.max(...c.map((q) => q.y)) - (0.07 + 0.68)) < 1e-5, JSON.stringify(c));
+  // do outro lado: fundo em y = −0,07, olhando para −y
+  e = T.tpEncaixarPeca(w, { x: 2, y: -0.4 }, "tanque");
+  assert.ok(Math.abs(e.y + 0.07) < 1e-9 && Math.abs(e.ang + Math.PI / 2) < 1e-3, JSON.stringify(e));
+  // perto da ponta: a bancada de 1,50 m não passa do fim da parede
+  e = T.tpEncaixarPeca(w, { x: 3.9, y: 0.3 }, "pia");
+  assert.ok(Math.abs(e.x - 3.25) < 1e-9, JSON.stringify(e));
+  // na frente de uma porta: vai para o trecho livre mais perto onde cabe
+  const wp = [W(0, 0, 4, 0, { ab: [{ id: "p1", tipo: "porta_giro", x: 1.5, larg: 0.8, alt: 2.1 }] })];   // porta de 1,10 a 1,90
+  e = T.tpEncaixarPeca(wp, { x: 1.6, y: 0.3 }, "tanque");                 // tanque de 0,55: vai para depois da porta
+  assert.ok(Math.abs(e.x - (1.9 + 0.275)) < 1e-9, JSON.stringify(e));
+  e = T.tpEncaixarPeca(wp, { x: 1.2, y: 0.3 }, "tanque");                 // mais perto do começo: antes da porta
+  assert.ok(Math.abs(e.x - (1.1 - 0.275)) < 1e-9, JSON.stringify(e));
+  // bancada de 1,50 m numa parede de 2 m com porta no meio: não cabe livre, avisa que cobre a porta
+  const wc = [W(0, 0, 2, 0, { ab: [{ id: "p2", tipo: "porta_giro", x: 1, larg: 0.8, alt: 2.1 }] })];
+  e = T.tpEncaixarPeca(wc, { x: 1, y: 0.3 }, "pia"); assert.ok(e.cobre === true, JSON.stringify(e));
+  assert.ok(!T.tpEncaixarPeca(wp, { x: 1.6, y: 0.3 }, "tanque").cobre);
+  // longe de parede (> 0,8 m): fica solta onde clicou
+  e = T.tpEncaixarPeca(w, { x: 2, y: 2 }, "geladeira");
+  assert.ok(e.parede === -1 && e.x === 2 && e.y === 2, JSON.stringify(e));
+  // medidas variáveis só onde o catálogo deixa (bancada sim, vaso não)
+  assert.strictEqual(T.tpPecaDims({ peca: "pia", larg: 2.1 }).L, 2.1);
+  assert.strictEqual(T.tpPecaDims({ peca: "vaso", larg: 2.1 }).L, 0.38);
+  // 3D: o box tem o piso e o vidro translúcido na frente; o que a peça pede aparece no painel
+  const bl = T.tpPecaBlocos({ peca: "chuveiro", larg: 1.2, prof: 0.8 });
+  assert.ok(bl.length === 2 && bl[0][2] - bl[0][0] === 1.2 && bl[1][7] < 1 && Math.abs(bl[1][3] - 0.8) < 1e-9, JSON.stringify(bl));
+  assert.ok(/água fria e quente/.test(T.tpPecaPedeTexto({ peca: "chuveiro" }).join(";")) && /caixa de gordura/.test(T.tpPecaPedeTexto({ peca: "pia" }).join(";")));
+  assert.ok(T.TP_PECAS.length >= 9);
+});
 
 teste("NBR 9050 (6.8.2 e 6.8.6) e NBR 9077 (9.5.9.1): degraus, largura, leque/caracol e corrimão da escada", () => {
   const ok = (g) => g.esp >= 0.16 - 1e-9 && g.esp <= 0.18 + 1e-9 && g.piso >= 0.28 - 1e-9 && g.piso <= 0.32 + 1e-9 && g.piso + 2 * g.esp >= 0.63 - 1e-9 && g.piso + 2 * g.esp <= 0.65 + 1e-9;

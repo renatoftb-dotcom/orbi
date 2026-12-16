@@ -101,6 +101,7 @@ const TP_AREA_TIPOS = {
   separador: { nome: "Separador de ambiente", esp: 0, cor3d: 0xffffff },
   cota: { nome: "Cota", esp: 0, cor3d: 0xffffff },
   escada: { nome: "Escada", esp: 0, cor3d: 0xd6d3cd },
+  peca: { nome: "Peça", esp: 0, cor3d: 0xffffff },
 };
 const tpEhPoli = (f) => f === "contrapiso" || f === "laje" || f === "telhado" || f === "terreno";
 // Área exata da união de polígonos (contorno simples): fatias verticais entre
@@ -2580,6 +2581,123 @@ function tpTabelasDesenho(paredes, areas, coberturaRef) {
   };
 }
 
+// ---- Peças fixas (louças, bancadas, chuveiro, eletrodomésticos) ----
+// Ficam em areas com tipo "peca": { tipo: "peca", id, peca, x, y, ang, larg?, prof? }.
+// (x, y) é o meio da face de trás (encostada na parede) e ang é a direção
+// para onde a peça olha (da parede para o ambiente). Medidas usuais de
+// catálogo; as de largura variável (bancadas, box) mudam no painel.
+// Desenho em coordenadas locais: a = lateral (−L/2…L/2), b = da parede para frente (0…P).
+// "pede" = os pontos que a peça precisa (base para os próximos passos:
+// tomadas, água e esgoto).
+const TP_PECA_GRUPOS = [["banheiro", "Banheiro"], ["cozinha", "Cozinha"], ["lavanderia", "Lavanderia"], ["outros", "Outros"]];
+const TP_PECAS = [
+  { id: "vaso", nome: "Vaso sanitário", grupo: "banheiro", L: 0.38, P: 0.68,
+    d2: [["ret", -0.19, 0, 0.19, 0.18], ["elipse", 0, 0.43, 0.17, 0.23]],
+    d3: [[-0.19, 0, 0.19, 0.18, 0.38, 0.78], [-0.17, 0.18, 0.17, 0.66, 0, 0.4]],
+    pede: { af: 1, esg: 100 } },
+  { id: "lavatorio", nome: "Lavatório com bancada", grupo: "banheiro", L: 0.8, P: 0.5, variavel: ["L", "P"],
+    d2: [["elipse", 0, 0.27, 0.2, 0.14], ["circ", 0, 0.07, 0.025]],
+    d3: [["L", 0, "P", 0.82, 0.85, 0xd1d5db]],
+    pede: { af: 1, esg: 40, tug: 1 } },
+  { id: "chuveiro", nome: "Chuveiro (box)", grupo: "banheiro", L: 0.9, P: 0.9, variavel: ["L", "P"],
+    d2: [["x"], ["circ", 0, "meio", 0.04]],
+    d3: [["L", 0, "P", 0, 0.02, 0xcbd5e1], ["L", "P-", "P", 0, 1.9, 0xbfdbfe, 0.35]],
+    pede: { af: 1, aq: 1, esg: 40, tue: 5500 } },
+  { id: "pia", nome: "Pia com bancada", grupo: "cozinha", L: 1.5, P: 0.6, variavel: ["L", "P"],
+    d2: [["ret", -0.25, 0.08, 0.25, 0.46], ["circ", 0, 0.05, 0.025]],
+    d3: [["L", 0, "P-5", 0.1, 0.87, 0xe5e7eb], ["L", 0, "P", 0.87, 0.9, 0x9ca3af]],
+    pede: { af: 1, aq: 1, esg: 50, gordura: 1, tug: 2 } },
+  { id: "fogao", nome: "Fogão", grupo: "cozinha", L: 0.6, P: 0.65,
+    d2: [["circ", -0.14, 0.2, 0.08], ["circ", 0.14, 0.2, 0.08], ["circ", -0.14, 0.45, 0.08], ["circ", 0.14, 0.45, 0.08]],
+    d3: [["L", 0, "P", 0, 0.85, 0xf3f4f6]],
+    pede: { gas: 1, tug: 1 } },
+  { id: "geladeira", nome: "Geladeira", grupo: "cozinha", L: 0.7, P: 0.72,
+    d2: [["diag"]],
+    d3: [["L", 0, "P", 0, 1.8, 0xf3f4f6]],
+    pede: { tug: 1 } },
+  { id: "tanque", nome: "Tanque", grupo: "lavanderia", L: 0.55, P: 0.55,
+    d2: [["ret", -0.21, 0.06, 0.21, 0.46]],
+    d3: [["L", 0, "P", 0, 0.85, 0xf9fafb]],
+    pede: { af: 1, esg: 40 } },
+  { id: "maquina", nome: "Máquina de lavar", grupo: "lavanderia", L: 0.6, P: 0.65,
+    d2: [["circ", 0, 0.36, 0.2]],
+    d3: [["L", 0, "P", 0, 0.9, 0xf3f4f6]],
+    pede: { af: 1, esg: 50, tug: 1 } },
+  { id: "bancada", nome: "Bancada", grupo: "outros", L: 1.2, P: 0.6, variavel: ["L", "P"],
+    d2: [],
+    d3: [["L", 0, "P", 0.87, 0.9, 0x9ca3af]],
+    pede: {} },
+];
+const tpPecaDef = (id) => TP_PECAS.find((p) => p.id === id) || TP_PECAS[0];
+// medidas da peça (as variáveis vêm da própria peça)
+function tpPecaDims(a) {
+  const d = tpPecaDef(a.peca), v = d.variavel || [];
+  return { L: v.includes("L") && +a.larg > 0 ? +a.larg : d.L, P: v.includes("P") && +a.prof > 0 ? +a.prof : d.P };
+}
+// ponto local (a lateral, b para frente) → planta
+function tpPecaPonto(a, la, lb) {
+  const ang = +a.ang || 0, ux = Math.cos(ang), uy = Math.sin(ang);
+  return { x: a.x - uy * la + ux * lb, y: a.y + ux * la + uy * lb };
+}
+function tpPecaContorno(a) {
+  const { L, P } = tpPecaDims(a);
+  return [tpPecaPonto(a, -L / 2, 0), tpPecaPonto(a, L / 2, 0), tpPecaPonto(a, L / 2, P), tpPecaPonto(a, -L / 2, P)];
+}
+// texto do que a peça pede (painel)
+function tpPecaPedeTexto(a) {
+  const p = tpPecaDef(a.peca).pede || {}, out = [];
+  if (p.af) out.push(p.aq ? "água fria e quente" : "água fria");
+  if (p.esg) out.push(`esgoto de ${p.esg} mm${p.gordura ? " (com caixa de gordura)" : ""}`);
+  if (p.gas) out.push("gás");
+  if (p.tue) out.push(`circuito próprio (${tpFmt(p.tue / 1000, 1)} kW, se elétrico)`);
+  if (p.tug) out.push(p.tug > 1 ? `${p.tug} tomadas` : "tomada");
+  return out;
+}
+// Encaixe na parede mais próxima (até 0,8 m do cursor): a peça encosta na
+// face da parede do lado do cursor, de frente para o ambiente, sem passar das
+// pontas. Sem parede perto, fica solta no cursor.
+function tpEncaixarPeca(paredes, p, peca, dims) {
+  const r3 = (x) => Math.round(x * 1000) / 1000, d = tpPecaDef(peca), L = (dims && dims.L) || d.L, P = (dims && dims.P) || d.P;
+  let best = null;
+  (paredes || []).forEach((w, i) => {
+    const Lw = tpLen(w); if (!Lw) return;
+    const ux = (w.b.x - w.a.x) / Lw, uy = (w.b.y - w.a.y) / Lw, s = (p.x - w.a.x) * ux + (p.y - w.a.y) * uy;
+    const sc = Math.max(0, Math.min(Lw, s)), qx = w.a.x + ux * sc, qy = w.a.y + uy * sc, dist = Math.hypot(p.x - qx, p.y - qy);
+    if (dist > 0.8 || (best && dist >= best.dist)) return;
+    best = { dist, w, i, Lw, ux, uy, s };
+  });
+  if (!best) return { x: r3(p.x), y: r3(p.y), ang: 0, parede: -1 };
+  const { w, i, Lw, ux, uy } = best, nx = -uy, ny = ux, t = (w.t || 0.14) / 2;
+  const lado = (p.x - w.a.x) * nx + (p.y - w.a.y) * ny >= 0 ? 1 : -1;
+  // centro ao longo da parede: o cursor fica no meio da peça, sem sair da
+  // parede e sem ficar na frente de porta, janela ou vão (vai para o trecho
+  // livre mais perto onde ela cabe)
+  const sMin = Math.min(L / 2, Lw / 2); let s = Math.max(sMin, Math.min(Lw - sMin, best.s)), cobre = false;
+  const abs = (w.ab || []).map((o) => [o.x - (o.larg || 0) / 2, o.x + (o.larg || 0) / 2]).sort((x, y) => x[0] - y[0]);
+  if (abs.length) {
+    const livres = []; let ini = 0;
+    for (const [x0, x1] of abs) { if (x0 > ini) livres.push([ini, x0]); ini = Math.max(ini, x1); }
+    if (ini < Lw) livres.push([ini, Lw]);
+    let melhor = null;
+    for (const [x0, x1] of livres) {
+      if (x1 - x0 < L - 1e-6) continue;
+      const sc = Math.max(x0 + L / 2, Math.min(x1 - L / 2, best.s)), dd = Math.abs(sc - best.s);
+      if (!melhor || dd < melhor.dd) melhor = { sc, dd };
+    }
+    if (melhor) s = melhor.sc;
+    else cobre = abs.some(([x0, x1]) => x0 < s + L / 2 - 1e-6 && x1 > s - L / 2 + 1e-6);
+  }
+  const fx = nx * lado, fy = ny * lado;
+  return { x: r3(w.a.x + ux * s + fx * t), y: r3(w.a.y + uy * s + fy * t), ang: Math.round(Math.atan2(fy, fx) * 1e6) / 1e6, parede: i, ...(cobre ? { cobre: true } : {}) };
+}
+// blocos do 3D em medidas reais: [a0, b0, a1, b1, z0, z1, cor, opacidade]
+function tpPecaBlocos(a) {
+  const { L, P } = tpPecaDims(a), bb = (v) => (v === "P" ? P : v === "P-" ? P - 0.01 : v === "P-5" ? P - 0.05 : v);
+  return (tpPecaDef(a.peca).d3 || []).map((q) => (q[0] === "L"
+    ? [-L / 2, bb(q[1]), L / 2, bb(q[2]), q[3], q[4], q[5] != null ? q[5] : 0xffffff, q[6] != null ? q[6] : 1]
+    : [q[0], q[1], q[2], q[3], q[4], q[5], q[6] != null ? q[6] : 0xffffff, q[7] != null ? q[7] : 1]));
+}
+
 // Editor em tela cheia. Elementos: paredes (segmentos) e áreas (contrapiso e
 // laje, polígonos). Seleção compartilhada entre planta e 3D: chaves "p3"
 // (parede 3) e "a1" (área 1). Ferramentas: Selecionar, Parede, Contrapiso,
@@ -2704,6 +2822,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   const corteVista = useRef({ ct: null, z: 1, dx: 0, dy: 0 }), [vistaCorteN, setVistaCorteN] = useState(0), arrasteCorte = useRef(null);  // 3D: todos os pavimentos, até o ativo, ou só o ativo
   const [novaEscada, setNovaEscada] = useState({ forma: "reta", largura: 0.9, giro: 1 }); // opções da próxima escada // id do pavimento a excluir (confirmação)
   const [tipoEsq, setTipoEsq] = useState("porta_giro");  // tipo da próxima porta/janela
+  const [novaPeca, setNovaPeca] = useState("vaso");      // próxima peça (louça, bancada…)
+  const [previaPeca, setPreviaPeca] = useState(null);    // peça fantasma sob o cursor
   const [dimsEsq, setDimsEsq] = useState(() => Object.fromEntries(TP_ESQ.map((t) => [t.id, { larg: t.larg, alt: t.alt, peit: t.peit, mat: t.mat }])));
   const [maoEsq, setMaoEsq] = useState(1);               // Espaço troca a ombreira da dobradiça
   const [previaEsq, setPreviaEsq] = useState(null);      // esquadria fantasma sob o cursor
@@ -2801,7 +2921,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   const selO = sel.filter((k) => k[0] === "o").map((k) => tpAcharAbertura(paredes, k.slice(1))).filter(Boolean);
   // seleção por tipo (como o "Selecionar todas as instâncias" do Revit):
   // na vista = o que aparece na planta agora; tudo = o pavimento inteiro
-  const CATS_SEL = [["parede", "Paredes"], ["porta", "Portas"], ["janela", "Janelas"], ["vao", "Vãos"], ["contrapiso", "Contrapisos"], ["laje", "Lajes"], ["telhado", "Telhados"], ["terreno", "Terrenos"], ["ambiente", "Ambientes"], ["escada", "Escadas"], ["cota", "Cotas"], ["separador", "Separadores"]];
+  const CATS_SEL = [["parede", "Paredes"], ["porta", "Portas"], ["janela", "Janelas"], ["vao", "Vãos"], ["contrapiso", "Contrapisos"], ["laje", "Lajes"], ["telhado", "Telhados"], ["terreno", "Terrenos"], ["ambiente", "Ambientes"], ["escada", "Escadas"], ["peca", "Peças"], ["cota", "Cotas"], ["separador", "Separadores"]];
   const todasChavesEm = (ps, ars) => [...ps.map((_, i) => "p" + i), ...ars.map((_, i) => "a" + i), ...ps.flatMap((w) => (w.ab || []).map((o) => "o" + o.id))];
   const aberturaEm = (k, ps) => { for (const w of ps) { const o = (w.ab || []).find((x) => "o" + x.id === k); if (o) return { w, o }; } return null; };
   const catDaChaveEm = (k, ps, ars) => {
@@ -3084,7 +3204,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     const mv = (q) => ({ x: r3(q.x + dx), y: r3(q.y + dy) });
     return {
       paredes: base.paredes.map((w, i) => (fp.has(i) ? { ...w, a: mv(w.a), b: mv(w.b) } : w)),
-      areas: base.areas.map((a, i) => (fa.has(i) ? (a.tipo === "escada" ? { ...a, ...mv({ x: a.x, y: a.y }) } : { ...a, pts: (a.pts || []).map(mv), ...(a.ponto ? { ponto: mv(a.ponto) } : {}), ...(a.rotulo ? { rotulo: mv(a.rotulo) } : {}) }) : a)),
+      areas: base.areas.map((a, i) => (fa.has(i) ? (a.tipo === "escada" || a.tipo === "peca" ? { ...a, ...mv({ x: a.x, y: a.y }) } : { ...a, pts: (a.pts || []).map(mv), ...(a.ponto ? { ponto: mv(a.ponto) } : {}), ...(a.rotulo ? { rotulo: mv(a.rotulo) } : {}) }) : a)),
     };
   };
   const moverSelecao = (dx, dy) => {
@@ -3108,7 +3228,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     mudar(ps, r.areas, true);
   };
   useEffect(() => { setHover(null); }, [ferramenta]);
-  const trocarFerramenta = (f) => { setDividir(null); setFerramenta(f); setPreviaEsq(null); setInicio(null); setPoli([]); setDigitado(""); setAncora(null); if (f !== "selecionar" && f !== "mover") { setSel([]); ultimaFerramenta.current = f; } };
+  const trocarFerramenta = (f) => { setDividir(null); setFerramenta(f); setPreviaEsq(null); setPreviaPeca(null); setInicio(null); setPoli([]); setDigitado(""); setAncora(null); if (f !== "selecionar" && f !== "mover") { setSel([]); ultimaFerramenta.current = f; } };
   // Obra ligada a este projeto (criada pelo botão "Orçamento de obra")
   // a obra só segue este desenho se apontar para ele (ou para nenhum): se outro
   // desenho foi ligado a ela depois, este deixa de mexer nela
@@ -3567,7 +3687,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
 
   // ---------- vista da planta ----------
   const limites = () => {
-    const pts = [...paredes.flatMap((w) => [w.a, w.b]), ...areas.flatMap((a) => a.pts || (a.tipo === "escada" ? tpEscadaGeo(a).contorno : []))];
+    const pts = [...paredes.flatMap((w) => [w.a, w.b]), ...areas.flatMap((a) => a.pts || (a.tipo === "escada" ? tpEscadaGeo(a).contorno : a.tipo === "peca" ? tpPecaContorno(a) : []))];
     if (!pts.length) return { x0: 0, y0: 0, x1: 12, y1: 9 };
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const p of pts) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); }
@@ -4233,6 +4353,24 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     };
     if (pavAbaixo) for (const e of ((visDe(dadosPav[pavAbaixo.id]) || {}).areas || [])) if (e.tipo === "escada") desenharEscada(e, false, true);
     areas.forEach((e, i) => { if (e.tipo === "escada") desenharEscada(e, marcadas.has("a" + i), false); });
+    // peças fixas (louças, bancadas, chuveiro…): contorno e símbolo em planta
+    const desenharPeca = (a, marc, fantasma) => {
+      const cor = fantasma || marc ? TP_AZUL : "#374151", P0 = (la, lb) => tpPecaPonto(a, la, lb), { L, P } = tpPecaDims(a);
+      const reta = (q1, q2) => { const [x1, y1] = T(q1), [x2, y2] = T(q2); ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); };
+      caminho(tpPecaContorno(a)); ctx.fillStyle = marc ? "rgba(4,116,244,0.08)" : fantasma ? "rgba(4,116,244,0.06)" : "rgba(255,255,255,0.95)"; ctx.fill();
+      ctx.strokeStyle = cor; ctx.lineWidth = 1.2 * dpr; ctx.stroke(); ctx.lineWidth = 0.9 * dpr;
+      for (const q of tpPecaDef(a.peca).d2 || []) {
+        if (q[0] === "ret") { caminho([P0(q[1], q[2]), P0(q[3], q[2]), P0(q[3], q[4]), P0(q[1], q[4])]); ctx.stroke(); }
+        else if (q[0] === "elipse" || q[0] === "circ") {
+          const ra = q[3], rb = q[0] === "circ" ? q[3] : q[4], cb = q[2] === "meio" ? P / 2 : q[2], pts = [];
+          for (let k = 0; k < 24; k++) { const t = k / 24 * 2 * Math.PI; pts.push(P0(q[1] + Math.cos(t) * ra, cb + Math.sin(t) * rb)); }
+          caminho(pts); ctx.stroke();
+        } else if (q[0] === "x") { reta(P0(-L / 2, 0), P0(L / 2, P)); reta(P0(L / 2, 0), P0(-L / 2, P)); }
+        else if (q[0] === "diag") reta(P0(-L / 2, P), P0(L / 2, 0));
+      }
+    };
+    areas.forEach((a, i) => { if (a.tipo === "peca") desenharPeca(a, marcadas.has("a" + i), false); });
+    if (ferramenta === "peca" && previaPeca) desenharPeca(previaPeca, false, true);
     // escada selecionada sozinha: quadradinho no lado (largura) e bolinha atrás do pé (girar)
     if (sel.length === 1 && selA.length === 1 && areas[selA[0]] && areas[selA[0]].tipo === "escada" && ferramenta === "selecionar") {
       const ai = selA[0], e = areas[ai], g = tpEscadaGeo(e), u = { x: Math.cos(e.ang || 0), y: Math.sin(e.ang || 0) }, L = +e.largura || 0.9, gs = (e.giro || 1) >= 0 ? 1 : -1;
@@ -5128,7 +5266,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     // cota livre selecionada: quadradinho nas pontas da linha (puxa a ponta até outro elemento)
     for (const i of selA) if (areas[i].tipo === "cota" && !areas[i].amb) { const cd = cotasDes.current.find((c) => c.ai === i && c.A !== c.B); if (cd) { quadradinho(cd.A); quadradinho(cd.B); } }
     // editar contorno: com uma área só selecionada, bolinhas no meio de cada lado
-    if (selA.length === 1 && !selP.length && areas[selA[0]].tipo !== "ambiente" && areas[selA[0]].tipo !== "cota" && areas[selA[0]].tipo !== "escada") {
+    if (selA.length === 1 && !selP.length && areas[selA[0]].tipo !== "ambiente" && areas[selA[0]].tipo !== "cota" && areas[selA[0]].tipo !== "escada" && areas[selA[0]].tipo !== "peca") {
       const pts = areas[selA[0]].pts;
       pts.forEach((q, k) => { const r = pts[(k + 1) % pts.length]; const [x, y] = T({ x: (q.x + r.x) / 2, y: (q.y + r.y) / 2 }); ctx.fillStyle = TP_AZUL; ctx.strokeStyle = "#fff"; ctx.lineWidth = 2 * dpr; ctx.beginPath(); ctx.arc(x, y, 6 * dpr, 0, 7); ctx.fill(); ctx.stroke(); });
     }
@@ -5221,6 +5359,18 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         for (let k = 1; k < r.length; k++) tubo({ ...r[k - 1], z: r[k - 1].z + 0.9 }, { ...r[k], z: r[k].z + 0.9 }, 0.022, cor);
         let acum = 1e9;
         r.forEach((q, k) => { if (k) acum += Math.hypot(q.x - r[k - 1].x, q.y - r[k - 1].y); if (acum >= 1 || k === r.length - 1) { acum = 0; tubo(q, { ...q, z: q.z + 0.9 }, 0.015, cor); } });
+      }
+    });
+    // peças fixas: blocos simples (louças, bancadas, box com vidro)
+    areas.forEach((a, i) => {
+      if (a.tipo !== "peca") return;
+      const marc = marcadas.has("a" + i);
+      for (const [a0, b0, a1, b1, z0, z1, cor, op] of tpPecaBlocos(a)) {
+        const pts = [tpPecaPonto(a, a0, b0), tpPecaPonto(a, a1, b0), tpPecaPonto(a, a1, b1), tpPecaPonto(a, a0, b1)];
+        const gg = new THREE.ExtrudeGeometry(new THREE.Shape(pts.map((p) => new THREE.Vector2(p.x - cx, -(p.y - cz)))), { depth: Math.max(0.01, z1 - z0), bevelEnabled: false });
+        const m = new THREE.Mesh(gg, new THREE.MeshLambertMaterial({ color: marc ? 0x8dbbff : cor, transparent: op < 1, opacity: op }));
+        m.rotation.x = -Math.PI / 2; m.position.y = z0; m.userData.chave = "a" + i; G.add(m);
+        if (op >= 1) contorno(gg, m, marc ? 0x0474f4 : 0x9ca3af);
       }
     });
     areas.forEach((a, i) => {
@@ -5885,7 +6035,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   }, []);
 
   // desenha antes da tela pintar (no mesmo quadro da mudança), não depois
-  tpUseLayoutEffect(() => { desenharPlanta(); }, [mostrarGrade, paredes, areas, inicio, poli, hover, espM, sel, caixa, ferramenta, ancora, modoTraco, previaEsq, editNome, escala, pavAtivo, dadosPav, cortes, estPorPav, estrutura, focoEst, preSel, vistaEf, estMadeira]);
+  tpUseLayoutEffect(() => { desenharPlanta(); }, [previaPeca, mostrarGrade, paredes, areas, inicio, poli, hover, espM, sel, caixa, ferramenta, ancora, modoTraco, previaEsq, editNome, escala, pavAtivo, dadosPav, cortes, estPorPav, estrutura, focoEst, preSel, vistaEf, estMadeira]);
   // o círculo do aviso some sozinho
   useEffect(() => { if (!focoEst) return; const t = setTimeout(() => setFocoEst(null), 4000); return () => clearTimeout(t); }, [focoEst]);
   useEffect(() => { const t = setTimeout(() => atual.current.desenharPlanta(), 230); return () => clearTimeout(t); }, [painelOculto]); // escala gráfica acompanha o painel
@@ -6082,7 +6232,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         const t = tecla.toLowerCase();
         if (t === "z" || t === "f") { ajustar(); return; } // ZF no Revit / F no SketchUp
         if (t === "d" || t === "j") { trocarFerramenta("esquadria"); setTipoEsq(t === "d" ? "porta_giro" : "janela_correr"); return; } // DR / WN no Revit
-        const f = { v: "selecionar", p: "parede", c: "contrapiso", l: "laje", t: "telhado", r: "terreno", a: "ambiente", s: "separador", k: "cota", e: "escada", x: "corte", h: "mover" }[t];
+        const f = { v: "selecionar", p: "parede", c: "contrapiso", l: "laje", t: "telhado", r: "terreno", a: "ambiente", s: "separador", k: "cota", e: "escada", m: "peca", x: "corte", h: "mover" }[t];
         if (f) trocarFerramenta(f);
       }
     };
@@ -6155,6 +6305,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       return [ret(P(r.o.x - r.o.larg / 2), P(r.o.x + r.o.larg / 2), Math.max(0.04, (w.t || 0) / 2 + 0.03))]; }
     if (k[0] === "a") { const a = areas[+k.slice(1)]; if (!a) return [];
       if (a.tipo === "escada") return [tpEscadaGeo(a).contorno];
+      if (a.tipo === "peca") return [tpPecaContorno(a)];
       if (a.pts && a.pts.length === 2) return [ret(a.pts[0], a.pts[1], 0.04)];
       return a.pts && a.pts.length >= 3 ? [a.pts] : []; }
     if (k[0] === "e") { const ea = estPorPav[pavAtivo], pl = ea && ea.pilares.find((x) => "e" + x.id === k); if (pl) { const c = Math.cos(pl.ang || 0), s = Math.sin(pl.ang || 0), hx = pl.h / 2, hy = pl.b / 2;
@@ -6169,7 +6320,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     if (k[0] === "p") { const w = paredes[+k.slice(1)]; return w ? `Parede${tpSoPortao(w) ? " (linha do portão)" : ""} ${Math.round((w.t || 0) * 100)} cm · ${tpFmt(tpLen(w))} m${fz(w)}` : ""; }
     if (k[0] === "o") { const r = tpAcharAbertura(paredes, k.slice(1)); if (!r) return ""; const te = tpEsq(r.o.tipo), cod = quadro.codigoDe.get(r.o.id); return `${te.rotulo}${cod ? " " + cod : ""} · ${tpFmt(r.o.larg)} × ${tpFmt(r.o.alt)} m${fz(r.o)}`; }
     if (k[0] === "a") { const a = areas[+k.slice(1)]; if (!a) return "";
-      const nome = { ambiente: a.nome || "Ambiente", laje: "Laje", contrapiso: "Contrapiso", telhado: "Telhado", terreno: "Terreno", separador: "Linha de separação", cota: "Cota", escada: "Escada" }[a.tipo] || a.tipo;
+      const nome = { ambiente: a.nome || "Ambiente", laje: "Laje", contrapiso: "Contrapiso", telhado: "Telhado", terreno: "Terreno", separador: "Linha de separação", cota: "Cota", escada: "Escada", peca: tpPecaDef(a.peca).nome }[a.tipo] || a.tipo;
       const area = a.pts && a.pts.length >= 3 && a.tipo !== "escada" ? ` · ${tpFmt(tpAreaPoli(a.pts))} m²` : "";
       return `${nome}${a.tipo === "ambiente" ? "" : ""}${area}${a.tipo === "cota" || a.tipo === "separador" ? "" : fz(a)}`; }
     if (k.startsWith("eM:")) { const r = pecaTelhadoDaChave(k); return r && r.pc ? `${ROT_PECA_TELHADO[r.pc.tipo] || "Peça do telhado"} ${r.pc.sec.aco ? r.pc.sec.nome : String(r.pc.sec.nome || "").replace(/^\S+\s/, "") + " cm"} · ${tpFmt(r.pc.comp)} m` : "Estrutura do telhado"; }
@@ -6226,6 +6377,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     const ws = []; paredes.forEach((w, i) => { const dd = distSeg(p, w.a, w.b); if (dd <= Math.max(w.t / 2, tol)) ws.push([dd, "p" + i]); });
     ws.sort((a, b) => a[0] - b[0]).forEach(([, k]) => out.push(k));
     const kc = cotaNoPonto(d); if (kc) out.push(kc);
+    // peças (louças, bancadas) ficam por cima das linhas de separação e do piso
+    areas.forEach((a, i) => { if (a.tipo === "peca" && tpDentroPoli(p, tpPecaContorno(a))) out.push("a" + i); });
     const sp = []; areas.forEach((a, i) => { if (a.tipo === "separador" && a.pts && a.pts.length === 2) { const dd = distSeg(p, a.pts[0], a.pts[1]); if (dd <= tol) sp.push([dd, "a" + i]); } });
     sp.sort((a, b) => a[0] - b[0]).forEach(([, k]) => out.push(k));
     // escada (está por cima do piso e do ambiente)
@@ -6257,7 +6410,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     const v = vista.current; if (!v) return null;
     const tol = 10 * (window.devicePixelRatio || 1);
     const perto = (q) => Math.hypot(q.x * v.s + v.ox - d.x, q.y * v.s + v.oy - d.y) <= tol;
-    if (selA.length === 1 && !selP.length && areas[selA[0]].tipo !== "ambiente" && areas[selA[0]].tipo !== "escada" && !(areas[selA[0]].tipo === "cota" && areas[selA[0]].amb)) {
+    if (selA.length === 1 && !selP.length && areas[selA[0]].tipo !== "ambiente" && areas[selA[0]].tipo !== "escada" && areas[selA[0]].tipo !== "peca" && !(areas[selA[0]].tipo === "cota" && areas[selA[0]].amb)) {
       const ai = selA[0], pts = areas[ai].pts;
       if (areas[ai].tipo === "cota") return pontaCotaNoPonto(d);
       for (let k = 0; k < pts.length; k++) if (perto(pts[k])) return { tipo: "vertice", ai, k };
@@ -6763,7 +6916,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         if (k && (linha || sel.includes(k))) {
           const chaves = sel.includes(k) ? sel : [k];
           const pm = paraMundoLivre(d), idx = +k.slice(1);
-          const cands = k[0] === "p" ? [paredes[idx].a, paredes[idx].b] : (areas[idx].tipo === "escada" ? [{ x: areas[idx].x, y: areas[idx].y }] : (areas[idx].pts || []));
+          const cands = k[0] === "p" ? [paredes[idx].a, paredes[idx].b] : (areas[idx].tipo === "escada" || areas[idx].tipo === "peca" ? [{ x: areas[idx].x, y: areas[idx].y }] : (areas[idx].pts || []));
           const ancoraPt = cands.reduce((m, q) => (Math.hypot(q.x - pm.x, q.y - pm.y) < Math.hypot(m.x - pm.x, m.y - pm.y) ? q : m), cands[0]);
           gesto.current = { x: d.x, y: d.y, x0: d.x, y0: d.y, moveu: false, grip: { tipo: "mover", chave: k, chaves, ancora: ancoraPt, off: desvioCliente(ancoraPt, e) }, orig: { paredes, areas } };
           e.currentTarget.setPointerCapture(e.pointerId); return;
@@ -6775,7 +6928,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     // Com uma ferramenta de desenho ativa e nenhum traço em andamento, apertar
     // em cima de uma parede ou linha de separação e ARRASTAR move o elemento
     // (sem precisar trocar para Selecionar). Só clicar continua desenhando.
-    if (e.button === 0 && ferramenta !== "selecionar" && ferramenta !== "mover" && ferramenta !== "ambiente" && ferramenta !== "esquadria" && ferramenta !== "cota" && ferramenta !== "escada" && ferramenta !== "corte" && !poli.length && !ancora) {
+    if (e.button === 0 && ferramenta !== "selecionar" && ferramenta !== "mover" && ferramenta !== "ambiente" && ferramenta !== "esquadria" && ferramenta !== "cota" && ferramenta !== "escada" && ferramenta !== "peca" && ferramenta !== "corte" && !poli.length && !ancora) {
       const k = elementoNoPonto(d);
       const idx = k ? +k.slice(1) : -1;
       if (k && (k[0] === "p" || (areas[idx] && areas[idx].tipo === "separador"))) {
@@ -6823,6 +6976,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     if (ferramenta === "parede" || ferramenta === "separador" || ferramenta === "cota" || ferramenta === "escada" || ferramenta === "corte" || tpEhPoli(ferramenta)) setHover(pontoDoCursor(e));
     if (ferramenta === "estPilar" || ferramenta === "estViga" || ferramenta === "estMover") setHover(estIma(paraMundoLivre(devPx(e))));
     if (ferramenta === "esquadria") setPreviaEsq(previaEsqEm(paraMundoLivre(d)));
+    if (ferramenta === "peca") setPreviaPeca({ tipo: "peca", peca: novaPeca, ...tpEncaixarPeca(paredes, paraMundoLivre(d), novaPeca) });
   };
   const planUp = (e) => {
     const g = gesto.current; gesto.current = null;
@@ -6855,6 +7009,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
           const pts = ar.pts || [];
           if ((ar.tipo === "separador" || ar.tipo === "cota") && pts.length === 2) { if (cruzando ? segCruzaRet(pts[0], pts[1], r) : (dentro(pts[0]) && dentro(pts[1]))) achadas.push("a" + i); return; }
           if (ar.tipo === "escada") { if (tpEscadaGeo(ar).contorno.some(dentro)) achadas.push("a" + i); return; }
+          if (ar.tipo === "peca") { if (tpPecaContorno(ar).some(dentro)) achadas.push("a" + i); return; }
           if (pts.length < 3) return;
           const ok = cruzando
             ? pts.some((p, k) => segCruzaRet(p, pts[(k + 1) % pts.length], r)) || tpDentroPoli({ x: r.x0, y: r.y0 }, pts)
@@ -6890,6 +7045,14 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       if (pl && !(q.pilar && q.pilar !== pl.id)) { estPilarMover(pl, q); avisar(`${pl.id} movido.`); }
       else if (q.pilar) avisar(`Já tem o ${q.pilar} aí.`);
       setEstMover(null); setFerramenta("selecionar"); return;
+    }
+    if (ferramenta === "peca") {
+      // cada clique põe uma peça, encostada na parede mais próxima (a ferramenta continua ativa)
+      const enc = tpEncaixarPeca(paredes, paraMundoLivre(devPx(e)), novaPeca);
+      const nova = { tipo: "peca", id: "pc" + Date.now().toString(36), peca: novaPeca, x: enc.x, y: enc.y, ang: enc.ang };
+      mudar(null, [...areas, nova]); setPreviaPeca(null);
+      avisar(`${tpPecaDef(novaPeca).nome}: ${enc.parede < 0 ? "sem parede perto, ficou onde clicou" : enc.cobre ? "encostou na parede, mas fica na frente de porta ou janela (não há trecho livre onde caiba)" : "encostou na parede"}. Clique para pôr outra; Esc volta a selecionar.`);
+      return;
     }
     if (ferramenta === "escada") {
       // 1º clique: pé do primeiro degrau (no caracol, o centro); 2º: direção em que sobe
@@ -7228,6 +7391,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     { id: "esquadria", rotulo: "Porta/Janela", dica: "Porta (D), janela (J) e vão: passe o cursor na parede e clique. Espaço inverte a mão" },
     { id: "cota", rotulo: "Cota", dica: "Cota (K): clique os dois pontos a medir e depois onde fica a linha" },
     { id: "escada", rotulo: "Escada", dica: "Escada (E): clique o pé do primeiro degrau e depois a direção em que sobe" },
+    { id: "peca", rotulo: "Louças e peças", dica: "Peças (M): louças, bancadas, chuveiro e eletrodomésticos; grudam na parede mais próxima" },
     { id: "corte", rotulo: "Corte", dica: "Corte (X): clique o início e o fim da linha de corte; as setas mostram para onde se olha" },
     { id: "mover", rotulo: "Mover", dica: "Mover a vista (H)" },
   ];
@@ -7344,6 +7508,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     : ferramenta === "estViga" ? (inicio ? "Clique o fim da viga (gruda em pilar, ponta de viga e parede). Esc cancela." : "Inserir viga: clique o início (gruda em pilar, ponta de viga e parede).")
     : ferramenta === "estMover" ? `Mover ${estMover || "pilar"}: clique a nova posição (gruda no eixo da parede). Esc cancela.`
     : ferramenta === "corte" ? (inicio ? "Clique o fim da linha de corte. Esc cancela." : "Corte: clique o início da linha que atravessa a casa (passe pela escada e pelas janelas que quer mostrar).")
+    : ferramenta === "peca" ? `${tpPecaDef(novaPeca).nome}: clique perto da parede onde ela encosta (gruda na face do lado do clique). Escolha a peça no painel.`
     : ferramenta === "escada" ? (inicio ? "Aponte para onde a escada sobe e clique. Esc cancela." : "Escada: clique o pé do primeiro degrau (no caracol, o centro). Forma e largura no painel ao lado.")
     : ferramenta === "cota" ? (ancora && ancora.cotaB ? "Clique onde fica a linha de cota. Esc cancela." : inicio ? "Clique o segundo ponto a medir. Esc cancela." : "Cota: clique o primeiro ponto a medir (gruda nas quinas e faces das paredes).")
     : ferramenta === "ambiente" ? "Clique dentro de um cômodo fechado por paredes para criar o ambiente (nome e área)."
@@ -7360,6 +7525,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         : "Retângulo: clique o primeiro canto.")
     : (desenhoAtivo && modoTraco === "arco") ? (ancora && ancora.arcoFim ? "Mova para curvar e clique um ponto da curva. Esc cancela." : ((ferramenta === "parede" ? inicio : poli.length) ? "Arco: clique o ponto final." : "Arco: clique o ponto inicial."))
     : (selA.length === 1 && !selP.length && ferramenta === "selecionar" && areas[selA[0]].tipo === "ambiente") ? "Ambiente: arraste o nome para mudar de lugar; clique no nome para editar. A área é calculada pelas paredes."
+    : (selA.length === 1 && !selP.length && ferramenta === "selecionar" && areas[selA[0]].tipo === "peca") ? "Peça: arraste para mudar de lugar; medidas, girar e encostar na parede no painel. Delete apaga."
     : (selA.length === 1 && !selP.length && ferramenta === "selecionar" && areas[selA[0]].tipo === "escada") ? "Escada: arraste para mudar de lugar; forma, largura e desnível no painel. Delete apaga."
     : (selA.length === 1 && !selP.length && ferramenta === "selecionar" && areas[selA[0]].tipo === "cota") ? (areas[selA[0]].amb ? "Cota do ambiente: arraste o número para outro ponto ou outra parede; acompanha o ambiente. Delete apaga." : "Cota: arraste a linha para afastar; arraste os quadradinhos para mudar os pontos medidos. Delete apaga.")
     : (selA.length === 1 && !selP.length && ferramenta === "selecionar") ? "Editar contorno: arraste os quadrados (cantos) ou as bolinhas (lados). O cursor gruda nas quinas das paredes (quadrado verde)."
@@ -7379,7 +7545,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         <div style={{ fontSize: 13, fontWeight: 600, color: "#111827", marginBottom: 8 }}>
           {selO.length && sel.length === selO.length ? (selO.length === 1 ? `${tpEsq(selO[0].o.tipo).rotulo} · ${quadro.codigoDe.get(selO[0].o.id) || ""}` : `${selO.length} esquadrias`)
             : selP.length && !selA.length && sel.length === selP.length ? (selP.length === 1 ? "Parede" : `${selP.length} paredes`)
-            : selA.length && !selP.length ? (selA.length === 1 ? TP_AREA_TIPOS[areas[selA[0]].tipo].nome : `${selA.length} áreas`)
+            : selA.length && !selP.length ? (selA.length === 1 ? (areas[selA[0]].tipo === "peca" ? tpPecaDef(areas[selA[0]].peca).nome : TP_AREA_TIPOS[areas[selA[0]].tipo].nome) : `${selA.length} áreas`)
             : sel.every((k) => k[0] === "x") ? (sel.length === 1 && cortes[+sel[0].slice(1)] ? `Corte ${tpNomeCorte(cortes[+sel[0].slice(1)])}` : `${sel.length} cortes`)
             : sel.every((k) => k[0] === "l") ? (sel.length === 1 ? "Comprimento da parede" : `${sel.length} comprimentos`)
             : sel.every((k) => k[0] === "e") ? (sel.length === 1 ? (() => { const id = sel[0].slice(1); if (id.startsWith("M:")) { const x = pecaTelhadoDaChave(sel[0]); return x && x.pc ? (x.pc.tipo === "espigao" && x.pc.rincao ? "Rincão" : ROT_PECA_TELHADO[x.pc.tipo] || "Peça do telhado") : "Peça do telhado"; } if (id.startsWith("BL:")) { const f = ((estDescida || {}).fundacao || []).find((x) => x.id === id.slice(3)); return f && f.soBroca ? `Broca ${id.slice(3)} (mureta)` : `${f && f.sapata ? "Sapata" : "Bloco"} do ${id.slice(3)}`; }
@@ -7843,6 +8009,33 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
             </div>
           );
         })()}
+        {selA.length === 1 && !selP.length && areas[selA[0]].tipo === "peca" && (() => {
+          const ai = selA[0], a = areas[ai], d = tpPecaDef(a.peca), dm = tpPecaDims(a), ed = (m) => editarAreas([ai], (x) => ({ ...x, ...m })), v = d.variavel || [];
+          const encostar = () => { const enc = tpEncaixarPeca(paredes, tpPecaPonto(a, 0, Math.min(0.1, dm.P / 2)), a.peca, dm); if (enc.parede < 0) { avisar("Nenhuma parede a menos de 0,8 m da peça."); return; } ed({ x: enc.x, y: enc.y, ang: enc.ang }); };
+          const pede = tpPecaPedeTexto(a);
+          return (
+            <div data-tp-peca-painel="1" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+              <div style={{ gridColumn: "1 / -1" }}>
+                <label htmlFor="tp-peca-tipo" style={{ display: "block", fontSize: 12, color: "#4b5563", marginBottom: 4 }}>Peça</label>
+                <select id="tp-peca-tipo" value={d.id} onChange={(ev) => ed({ peca: ev.target.value })}
+                  style={{ width: "100%", padding: "7px 8px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 13.5, fontFamily: "inherit", background: "#fff" }}>
+                  {TP_PECA_GRUPOS.map(([g, gr]) => <optgroup key={g} label={gr}>{TP_PECAS.filter((x) => x.grupo === g).map((x) => <option key={x.id} value={x.id}>{x.nome}</option>)}</optgroup>)}
+                </select>
+              </div>
+              <TpCampo id="tp-peca-larg" rotulo="Largura (m)" valor={dm.L} somenteLeitura={!v.includes("L")} onConfirmar={(x) => ed({ larg: Math.max(0.3, x) })} />
+              <TpCampo id="tp-peca-prof" rotulo="Profundidade (m)" valor={dm.P} somenteLeitura={!v.includes("P")} onConfirmar={(x) => ed({ prof: Math.max(0.3, x) })} />
+              <button onClick={() => ed({ ang: r3((+a.ang || 0) + Math.PI / 2) })} style={{ ...btn, minHeight: 30, fontSize: 12.5 }}>Girar 90°</button>
+              <button onClick={encostar} style={{ ...btn, minHeight: 30, fontSize: 12.5 }}>Encostar na parede</button>
+              {pede.length > 0 && (
+                <div data-tp-peca-pede="1" style={{ gridColumn: "1 / -1", fontSize: 12, color: "#374151", background: "#fff", border: "1px solid #e5e7eb", borderRadius: 8, padding: "6px 8px", lineHeight: 1.5 }}>
+                  <div style={{ fontWeight: 600, marginBottom: 2 }}>Pontos que esta peça pede</div>
+                  <div>{pede.join("; ")}.</div>
+                  <div style={{ color: "#6b7280", marginTop: 2 }}>Vão entrar sozinhos no lançamento elétrico e hidrossanitário.</div>
+                </div>
+              )}
+            </div>
+          );
+        })()}
         {selA.length === 1 && !selP.length && areas[selA[0]].tipo === "escada" && (() => {
           const ai = selA[0], e = areas[ai], g = tpEscadaGeo(e), ed = (m) => editarAreas([ai], (x) => ({ ...x, ...m }));
           return (
@@ -7901,7 +8094,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
             </div>
           );
         })()}
-        {selA.length > 0 && !selP.length && !(selA.length === 1 && ["telhado", "ambiente", "separador", "cota", "escada"].includes(areas[selA[0]].tipo)) && (
+        {selA.length > 0 && !selP.length && !(selA.length === 1 && ["telhado", "ambiente", "separador", "cota", "escada", "peca"].includes(areas[selA[0]].tipo)) && (
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
             {selA.length === 1 && <div style={{ gridColumn: "1 / -1", fontSize: 11.5, color: "#4b5563", lineHeight: 1.4, background: "#eef5ff", borderRadius: 6, padding: "6px 8px" }}>Para mudar o contorno, arraste na planta os quadrados (cantos) ou as bolinhas (lados).</div>}
             {selA.length === 1 && <TpCampo id="tp-a-area" rotulo={furadoArea(areas[selA[0]]) ? "Área sem a casa (m²)" : "Área (m²)"} valor={areaLiquida(areas[selA[0]])} somenteLeitura onConfirmar={() => {}} />}
@@ -9089,6 +9282,23 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       {(inicio || poli.length > 0) && (
         <button style={{ ...btn, width: "100%", marginTop: 8, minHeight: 32, fontSize: 12.5, background: TP_AZUL, borderColor: TP_AZUL, color: "#fff" }} onClick={finalizar}>Finalizar traço <span style={{ opacity: 0.75 }}>(Enter)</span></button>
       )}
+      {ferramenta === "peca" && (<>
+        <div style={secao}>Nova peça</div>
+        <div data-tp-pecas-lista="1" style={{ display: "grid", gap: 6 }}>
+          {TP_PECA_GRUPOS.map(([g, gr]) => (
+            <div key={g}>
+              <div style={{ fontSize: 11, fontWeight: 600, color: "#6b7280", textTransform: "uppercase", letterSpacing: 0.3, marginBottom: 3 }}>{gr}</div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+                {TP_PECAS.filter((x) => x.grupo === g).map((x) => (
+                  <button key={x.id} data-tp-peca-op={x.id} onClick={() => { setNovaPeca(x.id); setPreviaPeca(null); }}
+                    style={{ ...btn, minHeight: 32, fontSize: 12.5, borderColor: novaPeca === x.id ? TP_AZUL : "#e5e7eb", background: novaPeca === x.id ? "#eef5ff" : "#fff", color: novaPeca === x.id ? TP_AZUL : "#111827" }}>{x.nome}</button>
+                ))}
+              </div>
+            </div>
+          ))}
+          <div style={{ fontSize: 11.5, color: "#4b5563", lineHeight: 1.4 }}>Clique perto da parede: a peça encosta na face do lado do clique, de frente para o cômodo. Medidas de bancada e box mudam depois, na peça selecionada.</div>
+        </div>
+      </>)}
       {ferramenta === "escada" && (<>
         <div style={secao}>Nova escada</div>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
@@ -9388,6 +9598,15 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
             )}
           </div>
         </div>
+        {isMobile && ferramenta === "peca" && (
+          <div data-tp-peca-barra="1" style={{ position: "absolute", left: "50%", transform: "translateX(-50%)", bottom: "calc(14px + env(safe-area-inset-bottom, 0px))", display: "flex", gap: 6, alignItems: "center", zIndex: 2, background: "#fff", border: "1px solid #e5e7eb", borderRadius: 10, padding: 6, boxShadow: "0 4px 14px rgba(0,0,0,0.12)", maxWidth: "calc(100% - 24px)" }}>
+            <select aria-label="Peça a colocar" value={novaPeca} onChange={(ev) => { setNovaPeca(ev.target.value); setPreviaPeca(null); }}
+              style={{ minWidth: 0, padding: "6px 8px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 14, fontFamily: "inherit", background: "#fff" }}>
+              {TP_PECA_GRUPOS.map(([g, gr]) => <optgroup key={g} label={gr}>{TP_PECAS.filter((x) => x.grupo === g).map((x) => <option key={x.id} value={x.id}>{x.nome}</option>)}</optgroup>)}
+            </select>
+            <button style={{ ...btn, minHeight: 32, padding: "4px 10px", fontSize: 13, whiteSpace: "nowrap" }} onClick={() => trocarFerramenta("selecionar")}>Pronto</button>
+          </div>
+        )}
         {(sel.length > 0 || Object.keys(selOutros).length > 0) && (
           <div style={{ position: "absolute", left: "50%", transform: "translateX(-50%)", bottom: "calc(14px + env(safe-area-inset-bottom, 0px))", display: "flex", gap: 6, zIndex: 2, background: "#fff", border: "1px solid #e5e7eb", borderRadius: 10, padding: 6, boxShadow: "0 4px 14px rgba(0,0,0,0.12)", alignItems: "center", whiteSpace: "nowrap" }}>
             {(() => {
@@ -9618,7 +9837,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
               {sel.length > 0 && item(`Excluir${sel.length > 1 ? ` (${sel.length})` : ""}`, "Delete", excluirSelecao, { perigo: true })}
               {sel.length > 0 && item("Editar propriedades", null, editarPropriedades, { desativado: selP.length > 0 && selA.length > 0 })}
               {selP.length > 0 && pavsOrd.findIndex((p) => p.id === pavAtivo) < pavsOrd.length - 1 && item("Levar para o pavimento de cima", null, () => levarParaCima(selP))}
-              {selA.length === 1 && !selP.length && areas[selA[0]].tipo !== "cota" && areas[selA[0]].tipo !== "escada" && item("Editar contorno", null, () => { setFerramenta("selecionar"); if (modo === "3d") setModo("ambos"); })}
+              {selA.length === 1 && !selP.length && areas[selA[0]].tipo !== "cota" && areas[selA[0]].tipo !== "escada" && areas[selA[0]].tipo !== "peca" && item("Editar contorno", null, () => { setFerramenta("selecionar"); if (modo === "3d") setModo("ambos"); })}
               {selO.length > 0 && item("Inverter mão", "Espaço", () => inverterAberturas("mao"))}
               {selO.length > 0 && item("Inverter lado de abertura", "Shift+Espaço", () => inverterAberturas("lado"))}
               {sel.length > 0 && item("Limpar seleção", "Esc", () => setSel([]))}
