@@ -20248,7 +20248,10 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
     const cnpjDe = (a) => digitos(a && a.cnpj);
     const mesmoFornecedor = !partesAntes.length || !digitos(pa.cnpj) || partesAntes.every((a) => !cnpjDe(a) || cnpjDe(a) === digitos(pa.cnpj));
     const tolSoma = Math.max(1, valorDaLinha * 0.01);
-    const parteDaSoma = deOutraLinha && valorLido < valorDaLinha && tipoPapel === "nota" && mesmoFornecedor
+    // (o CNPJ lido de uma nota às vezes é o do comprador: fornecedor diferente
+    // não barra a soma, só vira aviso — quem decide é a soma bater com a linha)
+    const ehNotaLida = tipoPapel === "nota" || /nota/i.test(rotulo || "") || !!pa.ehNota;
+    const parteDaSoma = deOutraLinha && valorLido < valorDaLinha && ehNotaLida
       && somaAntes + valorLido <= valorDaLinha + tolSoma;
     if (valorLido > 0 && tipoPapel === "nota" && !deOutraLinha) notasLidasRef.current = notasLidasRef.current.concat([{ valor: valorLido, cnpj: pa.cnpj || "", numero: pa.numeroNota || "", xml: origem === "xml" }]);
     if (parteDaSoma) {
@@ -20270,7 +20273,7 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
         return comAnexos(novo, marcada);
       });
       setLida(null); setDivergencia(null); setPapelRecusado(null);
-      setSomaNotas({ soma, linha: valorDaLinha, n });
+      setSomaNotas({ soma, linha: valorDaLinha, n, outroFornecedor: !mesmoFornecedor });
       return;
     }
     // TRAVA: papel de outra linha não fica anexado. Sai da lista, nada é
@@ -21468,6 +21471,7 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
               borderRadius: 10, padding: "9px 11px", marginTop: 6, lineHeight: 1.5 }}>
               <b>{somaNotas.n} nota{somaNotas.n > 1 ? "s" : ""} somando {efDinheiro(somaNotas.soma)}</b> de {efDinheiro(somaNotas.linha)} desta linha.{" "}
               {fechou ? (Math.abs(falta) >= 0.01 ? `Fechou (diferença de ${efDinheiro(Math.abs(falta))}, juros ou desconto).` : "Fechou certinho.") : <>Faltam <b>{efDinheiro(falta)}</b> — anexe as outras notas deste pagamento.</>}
+              {somaNotas.outroFornecedor && <div style={{ marginTop: 4, color: "#92400e" }}>A última nota tem outro CNPJ de emitente — confira se é deste pagamento.</div>}
             </div>
           );
         })()}
