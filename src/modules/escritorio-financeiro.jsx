@@ -4558,6 +4558,55 @@ function custoDoLancamento(valorPago, itens) {
   };
 }
 
+// ── Unidade do item: só as que existem no catálogo ──────────────
+// A nota escreve "SC", "CX", "GL"… e isso não pode virar uma unidade nova
+// na lista. Embalagem que se conta (saco, caixa, pacote, galão, lata…) é
+// "Unidades" — é o que se comprou, um por um. O que não é nem catálogo nem
+// embalagem fica em branco para a pessoa escolher (milheiro e cento NÃO são
+// unidade: mil tijolos não são um). Sem catálogo, não há com o que comparar.
+const EF_EMBALAGENS_QUE_SE_CONTAM = ["sc", "scs", "saco", "sacos", "cx", "cxs", "caixa", "caixas", "pct", "pcts", "pt", "pacote", "pacotes",
+  "fd", "fdo", "fardo", "fardos", "gl", "gal", "galao", "galoes", "lata", "latas", "tb", "tubo", "tubos", "bd", "balde", "baldes",
+  "fr", "frasco", "frascos", "bisnaga", "bisnagas", "ct", "cartela", "cartelas", "emb", "embalagem", "embalagens", "kit", "kits", "kt",
+  "un", "und", "unid", "unidade", "unidades", "pc", "pcs", "peca", "pecas", "vb", "verba", "sv", "serv", "servico", "servicos",
+  "jg", "jogo", "jogos", "cj", "conj", "conjunto", "conjuntos", "par", "pares", "rl", "rolo", "rolos", "br", "barra", "barras", "tambor", "bombona"];
+function efChaveUnidade(t) {
+  return String(t == null ? "" : t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[.\s]/g, "").trim();
+}
+// As unidades que o item pode ter: as do catálogo da empresa; catálogo
+// vazio, a lista padrão do VICKE.
+function efUnidadesDoItem(insumos) {
+  const doCat = typeof unidadesDoCatalogo === "function" ? unidadesDoCatalogo(insumos || []) : [];
+  if (doCat.length) return doCat;
+  return typeof INSUMO_UNIDADES !== "undefined" ? INSUMO_UNIDADES.slice() : [];
+}
+function efUnidadeDaLista(texto, lista) {
+  const v = String(texto == null ? "" : texto).trim();
+  if (!v) return "";
+  const l = (lista || []).filter(Boolean);
+  if (!l.length) return v;
+  if (l.indexOf(v) >= 0) return v;
+  const p = typeof unidadeNoPadrao === "function" ? unidadeNoPadrao(v, l) : v;
+  if (l.indexOf(p) >= 0) return p;
+  const k = efChaveUnidade(v);
+  const mesma = l.find((u) => efChaveUnidade(u) === k);
+  if (mesma) return mesma;
+  if (EF_EMBALAGENS_QUE_SE_CONTAM.indexOf(k) >= 0) return l.find((u) => efChaveUnidade(u) === "unidades") || "";
+  return "";
+}
+
+// Notas que somam MAIS do que saiu do banco: a pessoa pode dizer que a
+// diferença é desconto. Fica no lançamento (descontoNotas) e na descrição,
+// para aparecer na base de dados; sem desconto, o texto antigo sai.
+function descontoDasNotas(soma, linha) {
+  const d = Math.round(((Number(soma) || 0) - (Number(linha) || 0)) * 100) / 100;
+  return d >= 0.01 ? d : 0;
+}
+function descricaoComDescontoDasNotas(descricao, desconto) {
+  const base = String(descricao || "").replace(/\s*·\s*desconto de R\$\s*[\d.,]+\s*$/i, "").trim();
+  if (!(Number(desconto) >= 0.01)) return base;
+  return (base ? base + " · " : "") + "desconto de " + efDinheiroPuro(desconto);
+}
+
 // O que falta para o custo poder ser gravado. A etapa é erro e não aviso —
 // é o que impede a linha "Sem etapa" de crescer no quadro da obra.
 function validarCustoEmItens(valorPago, itens, obraId) {
@@ -7644,7 +7693,7 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
   const notasLidasRef = useRef([]);
   // "Contabilizar mesmo assim": o papel que a trava tirou entra anexado E
   // conta na soma das notas (a pessoa viu o aviso e decidiu)
-  function contabilizarRecusadoMesmoAssim() {
+  function contabilizarRecusadoMesmoAssim(comoDesconto) {
     const a0 = recusadoRef.current; if (!a0) return;
     const { lidos: itensLidos, ...a } = a0;
     const marcado = { ...a, tipo: "nota", parteDaSoma: true, contabilizadoMesmoAssim: true };
@@ -7652,7 +7701,12 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
     if (!(a.public_id || a.url)) notasLidasRef.current = notasLidasRef.current.concat([{ valor: a.valor, cnpj: a.cnpj || "", numero: a.numero || "", parteDaSoma: true, xml: true }]);
     setF((p) => {
       const novo = comAnexos({ ...p }, anexosDaTransacao(p).concat(a.public_id || a.url ? [marcado] : []));
-      if (a.numero) { const nums = String(p.documento || "").split(/[,;/]\s*/).map((x) => x.trim()).filter((x) => /\d/.test(x)); if (!nums.includes(String(a.numero))) novo.documento = nums.concat([String(a.numero)]).join(", "); }
+      if (comoDesconto === true) novo.descontoDasNotas = true;
+      if (a.numero) { const nums = String(p.documento || "").split(/[,;/]\s*/).map((x) => x.trim()).filter((x) => /\d/.test(x)); if (!nums.includes(String(a.numero))) {
+        novo.documento = nums.concat([String(a.numero)]).join(", ");
+        // a descrição "fornecedor — notas 1, 2" acompanha a nota que entrou
+        if (/ — notas? [\d,\s]+$/.test(String(p.descricao || ""))) novo.descricao = String(p.descricao).replace(/ — notas? [\d,\s]+$/, " — notas " + novo.documento);
+      } }
       const comItensDaNota = itensDasNotas(p.itens, itensLidos || [], a.numero);
       if (comItensDaNota) novo.itens = comItensDaNota;
       return novo;
@@ -7719,9 +7773,16 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
     const textoDosItens = comItens.map((x) => x.descricao).join(" ");
     const rotulo = rotuloDoPapelLido(pa, entrada, textoDosItens);
     const ehDeItens = !entrada && rotulo !== "Cheque" && comItens.length && ["nota", "pedido", "lista"].indexOf(pa.tipo) >= 0;
+    const uLista = efUnidadesDoItem(insumos);
     const lidos = ehDeItens && typeof itensDaEntrada === "function"
-      ? itensDaEntrada({ itens: comItens }, "orcamento", insumos || []).map((x) => {
-          const ins = x.insumoCodigo ? (insumos || []).find((m) => m && (m.codigo === x.insumoCodigo || m.id === x.insumoCodigo)) : null;
+      ? itensDaEntrada({ itens: comItens }, "orcamento", insumos || []).map((x0) => {
+          const ins = x0.insumoCodigo ? (insumos || []).find((m) => m && (m.codigo === x0.insumoCodigo || m.id === x0.insumoCodigo)) : null;
+          // a conversão já respondida antes (pela unidade da loja) vale primeiro;
+          // depois, a unidade tem que ser uma do catálogo
+          const conv = ins ? efConversaoAprendida(x0, ins) : null;
+          const x1 = conv ? { ...x0, ...conv } : x0;
+          const unNota = String(x1.unidade || "").trim(), un = efUnidadeDaLista(unNota, uLista);
+          const x = { ...x1, unidade: un, ...(unNota && un !== unNota ? { unidadeDaNota: unNota } : {}) };
           return { ...x, textoLido: x.descricao,
             etapa: x.etapa || (typeof etapaFixaDoInsumo === "function" ? etapaFixaDoInsumo(ins) : (ins && ins.etapaPadrao)) || "",
             contaId: (ins && ins.contaPadrao) || x.contaId || "material",
@@ -7953,6 +8014,9 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
       etapaUnicaEfetiva && etapaUnicaEfetiva === padraoConta.etapa ? padraoConta.grupoMaterial : "")
     : itensDoCusto;
   const resumoCusto = naObra ? custoDoLancamento(efValorDoCampo(f.valor), itensDoCusto) : null;
+  const unidadesLista = efUnidadesDoItem(insumos);
+  const itensSemUnidade = naObra && unidadesLista.length
+    ? itensDoCusto.filter((i) => i && efBrutoDoItem(i) > 0 && !efUnidadeDaLista(i.unidade, unidadesLista)).length : 0;
   const etapasDaObra = typeof ETAPAS_OBRA !== "undefined" ? ETAPAS_OBRA : [];
   const opcoesInsumo = (insumos || [])
     .filter((i) => i && i.ativo !== false)
@@ -8070,6 +8134,7 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
         .concat(validarCustoEmItens(efValorDoCampo(f.valor), itensEfetivos, f.obraIdAlvo).erros
           .filter((e) => !/Escolha a obra|Informe o valor pago/.test(e))
           .map((e) => (custoUnico && /sem etapa/.test(e) ? "Escolha a etapa da obra." : e)))
+        .concat(itensSemUnidade ? [itensSemUnidade === 1 ? "1 item está sem unidade — escolha uma da lista." : itensSemUnidade + " itens estão sem unidade — escolha uma da lista."] : [])
     : validarLancamentoEscritorio({ ...f, valor: efValorDoCampo(f.valor), obraEncerrada: obraAntiga,
         // parcelado sem extrato: nada entra agora — o mês é o do 1º vencimento
         ...(f.formaPagamento === "parcelado" && !naObra && !f.extratoId ? { competencia: String(f.primeiroVencimento || "").slice(0, 7) } : {}),
@@ -8180,8 +8245,16 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
   function salvar() {
     setTentou(true);
     if (todosErros.length) return;
-    const limpos = (f.itens || []).map((x) => { const y = { ...x }; delete y.sugestao; delete y.textoLido; return y; });
+    const limpos = (f.itens || []).map((x) => { const y = { ...x }; delete y.sugestao; delete y.textoLido;
+      if (unidadesLista.length && y.unidade) y.unidade = efUnidadeDaLista(y.unidade, unidadesLista);
+      return y; });
     const g = { ...f, itens: entradaNoForm ? [] : limpos };
+    // desconto das notas: o valor do momento de gravar (se entrou ou saiu nota depois do clique)
+    if (somaNotas) {
+      const dn = f.descontoDasNotas ? descontoDasNotas(somaNotas.soma, somaNotas.linha) : 0;
+      g.descontoNotas = dn; g.descontoDasNotas = !!dn;
+      g.descricao = descricaoComDescontoDasNotas(f.descricao, dn);
+    }
     if (naObra) {
       const { etapaUnica: _e, etapaUnicaAprendida: _ea, ...semEtapaUnica } = g;
       aoSalvar(comCartao({ ...semEtapaUnica, naObra: true, valor: efValorDoCampo(g.valor), estornoNaObra,
@@ -8762,14 +8835,21 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
                   </div>
                   <div style={{ minWidth: 0 }}>
                     <div style={S.rot}>Unidade</div>
-                    <CampoUnidadeDoItem valor={it.unidade || ""} estilo={S.input}
-                      unidades={typeof unidadesDoCatalogo === "function" ? unidadesDoCatalogo(insumos || []) : []}
+                    <CampoUnidadeDoItem valor={efUnidadeDaLista(it.unidade, unidadesLista)} estilo={S.input}
+                      unidades={unidadesLista}
                       insumo={it.insumoCodigo ? (insumos || []).find((m) => m && m.codigo === it.insumoCodigo) : null}
                       quantidade={it.quantidade} unitario={it.unitario}
                       aoConverter={(c, info) => { mexerItem(i, { unidade: c.unidade, quantidade: c.quantidade, unitario: c.unitario, convertido: null });
                         if (info && info.fator > 0) lembrarConversao(i, info.daLoja, info.fator); }}
                       aoTrocarNome={(div) => { mexerItem(i, { unidade: div.doCatalogo, convertido: null }); lembrarConversao(i, div.daLoja, 1); }}
                       aoMudar={(v) => mexerItem(i, { unidade: v, convertido: null })} />
+                    {(() => {
+                      const naLista = efUnidadeDaLista(it.unidade, unidadesLista), daNota = String(it.unidadeDaNota || it.unidade || "").trim();
+                      if (!daNota || naLista === daNota || it.convertido) return null;
+                      return naLista
+                        ? <div data-vk-unidade-da-nota="1" style={{ fontSize: 11, color: "#6b7280", marginTop: 3 }}>na nota: {daNota}</div>
+                        : <div data-vk-unidade-fora="1" style={{ fontSize: 11, color: "#b45309", marginTop: 3, lineHeight: 1.35 }}>na nota: <b>{daNota}</b> — não existe no catálogo; escolha uma unidade da lista</div>;
+                    })()}
                     {it.convertido && (
                       <div data-vk-unidade-aprendida="1" style={{ fontSize: 11, color: "#166534", marginTop: 4, lineHeight: 1.45,
                         background: "#f0fdf4", border: "1px solid rgba(21,128,61,0.25)", borderRadius: 8, padding: "6px 8px" }}>
@@ -8973,10 +9053,16 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
               : papelRecusado.motivo === "papel" ? "Não parece uma nota fiscal." : "O valor é maior que o da linha."}
             {" "}Pode ser de outro pagamento — confira.
             <div style={{ marginTop: 8, display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <button type="button" data-vk-contabilizar-mesmo-assim="1" onClick={contabilizarRecusadoMesmoAssim}
+              <button type="button" data-vk-contabilizar-mesmo-assim="1" onClick={() => contabilizarRecusadoMesmoAssim(false)}
                 style={{ background: "#fff", border: "1px solid rgba(185,28,28,0.4)", borderRadius: 8, padding: "5px 10px", fontSize: 12.5, color: "#991b1b", cursor: "pointer", fontFamily: "inherit", fontWeight: 600 }}>
                 Contabilizar mesmo assim
               </button>
+              {papelRecusado.motivo !== "papel" && (
+                <button type="button" data-vk-contabilizar-com-desconto="1" onClick={() => contabilizarRecusadoMesmoAssim(true)}
+                  style={{ background: "#fff", border: "1px solid rgba(185,28,28,0.4)", borderRadius: 8, padding: "5px 10px", fontSize: 12.5, color: "#991b1b", cursor: "pointer", fontFamily: "inherit", fontWeight: 600 }}>
+                  Contabilizar e lançar a diferença como desconto
+                </button>
+              )}
               <button type="button" data-vk-anexar-mesmo-assim="1" onClick={anexarRecusadoMesmoAssim}
                 style={{ background: "none", border: "none", padding: "5px 2px", fontSize: 12, color: "#6b7280", cursor: "pointer", textDecoration: "underline", fontFamily: "inherit" }}>
                 Só anexar, sem contar na soma (nota paga em parcelas)
@@ -8986,9 +9072,28 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
         )}
         {somaNotas && (() => {
           const falta = Math.round((somaNotas.linha - somaNotas.soma) * 100) / 100, fechou = Math.abs(falta) <= Math.max(1, somaNotas.linha * 0.01);
+          const desc = descontoDasNotas(somaNotas.soma, somaNotas.linha);
+          const botaoDesc = { background: "#fff", border: "1px solid currentColor", borderRadius: 8, padding: "4px 10px", fontSize: 12.5, color: "inherit", cursor: "pointer", fontFamily: "inherit", fontWeight: 600, marginTop: 6 };
+          if (desc && f.descontoDasNotas) return (
+            <div data-vk-soma-notas="1" data-vk-desconto-notas="1" style={{ fontSize: 12.5, color: "#047857", background: "#ecfdf5", border: "1px solid #a7f3d0", borderRadius: 10, padding: "9px 11px", marginTop: 6, lineHeight: 1.5 }}>
+              <b>{somaNotas.n} nota{somaNotas.n > 1 ? "s" : ""} somando {efDinheiro(somaNotas.soma)}</b>; o pago foi {efDinheiro(somaNotas.linha)}.{" "}
+              Fechou: a diferença de <b>{efDinheiro(desc)}</b> entra como desconto{naObra ? ", espalhado nos itens na proporção de cada um" : ""}.
+              {somaNotas.outroFornecedor && <div style={{ marginTop: 4, color: "#92400e" }}>A última nota tem outro CNPJ de emitente — confira se é deste pagamento.</div>}
+              <div><button type="button" data-vk-tirar-desconto="1" onClick={() => set("descontoDasNotas", false)}
+                style={{ background: "none", border: "none", padding: "4px 0 0", fontSize: 12, color: "#6b7280", cursor: "pointer", textDecoration: "underline", fontFamily: "inherit" }}>
+                Não é desconto — desfazer
+              </button></div>
+            </div>
+          );
+          const pedeDesc = desc ? (
+            <div><button type="button" data-vk-lancar-desconto="1" style={botaoDesc} onClick={() => set("descontoDasNotas", true)}>
+              Lançar a diferença ({efDinheiro(desc)}) como desconto
+            </button></div>
+          ) : null;
           if (!fechou && falta < 0) return (
             <div data-vk-soma-notas="1" style={{ fontSize: 12.5, color: "#92400e", background: "#fffbeb", border: "1px solid #fde68a", borderRadius: 10, padding: "9px 11px", marginTop: 6, lineHeight: 1.5 }}>
               <b>{somaNotas.n} notas somando {efDinheiro(somaNotas.soma)}</b> — passa {efDinheiro(-falta)} do valor da linha ({efDinheiro(somaNotas.linha)}). Contabilizado como você pediu; confira se todas são deste pagamento.
+              {pedeDesc}
             </div>
           );
           return (
@@ -8997,6 +9102,7 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
               <b>{somaNotas.n} nota{somaNotas.n > 1 ? "s" : ""} somando {efDinheiro(somaNotas.soma)}</b> de {efDinheiro(somaNotas.linha)} desta linha.{" "}
               {fechou ? (Math.abs(falta) >= 0.01 ? `Fechou (diferença de ${efDinheiro(Math.abs(falta))}, juros ou desconto).` : "Fechou certinho.") : <>Faltam <b>{efDinheiro(falta)}</b> — anexe as outras notas deste pagamento.</>}
               {somaNotas.outroFornecedor && <div style={{ marginTop: 4, color: "#92400e" }}>A última nota tem outro CNPJ de emitente — confira se é deste pagamento.</div>}
+              {pedeDesc}
             </div>
           );
         })()}

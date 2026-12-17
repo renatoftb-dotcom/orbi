@@ -37,7 +37,7 @@ const M = new Function(src + `
            obrasDoLancamento, validarLancamentoNaObra, destinoVisivelDoCusto,
            efValorDoCampo, anexosDaTransacao, comAnexos, efConversaoAprendida, efCatalogoComConversoes, parcelaDaObraParaALinha, efEtapaAprendidaDoInsumo, efEtapaAprendidaDoFornecedor, efContaDoFornecedor,
            efNomeDoFornecedor, EF_FORNECEDOR_OUTROS, receitasDaPermuta, errosDaPermuta, permutaServicosNormalizados, fechamentosComLiberacao, mesFechadoQueTrava,
-           custoDoLancamento, validarCustoEmItens, itemUnicoDoCusto, itensDoCustoOuUnico, padraoDaContaDaObra,
+           custoDoLancamento, validarCustoEmItens, descontoDasNotas, descricaoComDescontoDasNotas, efUnidadeDaLista, itemUnicoDoCusto, itensDoCustoOuUnico, padraoDaContaDaObra,
            comIdsDosMovimentos, efMesmaLinhaDoBanco, extratoParaGuardar, saldoDoExtratoNoMes, documentoDoHistorico, chaveDoHistorico,
            sugestaoDoExtrato, palpiteDoExtrato, sugestaoCompletaDoExtrato, lancamentoDaLinhaDoExtrato, lancamentoRapidoDoExtrato, pareceEntreContas, ehEstornoNaConta, comSinalDeEstorno, contaBancoPelaRegra, obrasDaGestao, fornecedorPadraoDaConta, contaDeEntradaNoEscritorio, semFornecedorNaEntrada, clienteRapidoDoLancamento, ehLigacaoDaGestao, gestaoSemContratoVaiParaObra,
            ehReceitaDaGestao, contaEhEntradaEscritorio, rotuloDoPapelLido, refDaParcela, gestaoNaObra, desfazerGestaoNaObra, parcelaDoLancamento, parcelaDoMesNaGestao, recalibrarGestao, previaDaGestao, contasDaGestao,
@@ -4513,6 +4513,36 @@ teste("boleto da obra no banco: a linha é a parcela A PAGAR da obra (somadas as
   // duas parcelas iguais na mesma data sem nada que separe: não escolhe sozinho
   const dup = { ...obra, contasPagar: [k("a", 1, "2026-11-03", 500, { pedidoId: "q1" }), k("b", 1, "2026-11-03", 500, { pedidoId: "q2" })] };
   assert.strictEqual(M.parcelaDaObraParaALinha({ ...m, valor: -500, historico: "DEB" }, { ...ctx, obras: [dup] }), null);
+});
+
+teste("notas acima do pago: a diferença vira desconto e vai para a descrição", () => {
+  assert.strictEqual(M.descontoDasNotas(2953.7, 2800), 153.7);
+  assert.strictEqual(M.descontoDasNotas(2800.93, 2800), 0.93);
+  assert.strictEqual(M.descontoDasNotas(2700, 2800), 0);
+  const d = M.descricaoComDescontoDasNotas("Jpx — notas 1, 2", 153.7);
+  assert.strictEqual(d, "Jpx — notas 1, 2 · desconto de R$ 153,70");
+  // regravar troca o valor, não empilha; sem desconto, o texto sai
+  assert.strictEqual(M.descricaoComDescontoDasNotas(d, 0.93), "Jpx — notas 1, 2 · desconto de R$ 0,93");
+  assert.strictEqual(M.descricaoComDescontoDasNotas(d, 0), "Jpx — notas 1, 2");
+  assert.strictEqual(M.descricaoComDescontoDasNotas("", 10), "desconto de R$ 10,00");
+});
+
+teste("unidade da nota só entra se existir no catálogo", () => {
+  const L = ["Unidades", "m2", "m3", "Mts", "Kg", "Baldes 18L"];
+  for (const u of ["SC", "sc", "Saco", "SACOS", "CX", "Caixa", "PCT", "GL", "Galão", "LATA", "FD", "UN", "pç", "vb"])
+    assert.strictEqual(M.efUnidadeDaLista(u, L), "Unidades", u);
+  assert.strictEqual(M.efUnidadeDaLista("KG", L), "Kg");
+  assert.strictEqual(M.efUnidadeDaLista("m3", L), "m3");
+  assert.strictEqual(M.efUnidadeDaLista("Baldes 18L", L), "Baldes 18L");
+  // nem catálogo nem embalagem: em branco, a pessoa escolhe
+  assert.strictEqual(M.efUnidadeDaLista("MIL", L), "");
+  assert.strictEqual(M.efUnidadeDaLista("cento", L), "");
+  assert.strictEqual(M.efUnidadeDaLista("XYZ", L), "");
+  // catálogo sem "Unidades": embalagem também fica em branco
+  assert.strictEqual(M.efUnidadeDaLista("SC", ["Kg", "m3"]), "");
+  // sem catálogo, não há com o que comparar
+  assert.strictEqual(M.efUnidadeDaLista("SC", []), "SC");
+  assert.strictEqual(M.efUnidadeDaLista("", L), "");
 });
 
 for (const [nome, fn] of testes) {
