@@ -30,7 +30,7 @@ const M = new Function(src + `
            fontesDasContasPagas, arquivoDoColar, saldoAplicacaoDoMes, comSaldoAplicacao, saldoBancoDoMes, comSaldoBanco, receitaFinanceiraDoMes, lancamentoDoRendimento, rendimentoLancadoNoMes, checagemDebitoCredito, rendimentoPelaAplicacao, ehLinhaDeEstorno, originalDoEstorno, sugestaoDeEstorno, lancamentoDoEstornoDoExtrato, contasDaObraSemLigacao, obrasDoDonoDoLancamento, contasIguaisNaObra, contaDaObraParaALinha, lancamentoDaLigacaoComObra, parcelaDoLancamento, investidoDoEmpreendimento, parcelasDosProjetos, parcelaDeProjetoParaALinha, rotuloDaParcelaDeProjeto, lancamentosDoRecebimento, lancamentosSemOrcamento, avisoDoOrcamentoQueVolta, projetosDosGanhos, lancamentosSemObra, lancamentosDoGanhoRecebido, lancamentosDaParcelaRecebida, lancamentosComGanhoRecebido, saldoDaReservaEngenharia, comoPagamentoDaReserva, lancamentoRapidoDoExtrato, valorBRDigitado, valorBRDeFora, valorBRNaTela, valorBRCompleto,
            cartaoVazio, cartaoPorId, faturaDaCompra, somarCompetencia, parcelasDoCartao,
            pagamentoNoCartao, linhasDaFatura, totalDaFatura, idDaFatura, lancamentoDaFatura,
-           competenciasDoCartao, composicaoDoExtrato, efCabecalhoDeCartao, efParcelaDoTexto, movimentosDoCartao, comCompetenciaDaFatura, comIdsDoCartao, faturasGuardadasDoCartao, faturasComArquivo, financeiroComFaturas, faturasComIgnorado, mesDoPagamentoDaFatura, cartaoDoArquivo, conferenciaDaFatura, contasDaObraParaACompraDoCartao, contasNoCartao, checagemSemTransferencias, somarChecagens, conferenciaUnificada, efQuandoTrazido, faturaParaALinhaDoBanco, faturaPagaPeloLancamento, avisoDaFaturaEmDobro, lancamentoAntigoDaFatura, faturaNoLugarDoAntigo, parcelasAPagarDoCartao, aPagarDoEscritorio, efSomarMeses, planoParceladoNaConta, itensAPagarDoLancamento, parcelaAPagarParaALinha, lancamentoDaParcelaAPagar, aPagarComParcelaPaga, linhasDaBaseDoAPagar, aPagarDasObrasNaBase, aPagarSemParcela, resumoDoAPagar, contasParaReclassificar, travaDaReclassificacao, reclassificarLancamento, contaDeCostume, contaPeloBancoDoArquivo, obrasComCartaoEmParcelas, compraDoGrupoDoCartao, contaEmParcelasDoCartao, ehParcelaDoCartao, planoAPartirDa, efNomeDoBancoPeloCodigo, arquivoPareceDeOutraConta, parDaTransferencia, lancamentosDaTransferenciaComPar, contaDoArquivoPeloConteudo, CONTA_BANCARIA_PRINCIPAL, contasBancariasDoEscritorio, contaBancariaDoLancamento, lancamentosDaContaBancaria, extratosDaContaBancaria, financeiroComExtratos, comIdsDaContaBancaria, saldoBancoDaContaNoMes, comSaldoBancoDaConta, saldoPeloExtratoDaConta, lancamentosDaTransferencia, pareceEntreContas, contasDoLancamento,
+           competenciasDoCartao, composicaoDoExtrato, efCabecalhoDeCartao, efParcelaDoTexto, movimentosDoCartao, comCompetenciaDaFatura, comIdsDoCartao, faturasGuardadasDoCartao, faturasComArquivo, financeiroComFaturas, faturasComIgnorado, mesDoPagamentoDaFatura, cartaoDoArquivo, conferenciaDaFatura, lancamentoComParcelaAjustada, lancamentoSemParcela, contasDaObraParaACompraDoCartao, contasNoCartao, checagemSemTransferencias, somarChecagens, conferenciaUnificada, efQuandoTrazido, faturaParaALinhaDoBanco, faturaPagaPeloLancamento, avisoDaFaturaEmDobro, lancamentoAntigoDaFatura, faturaNoLugarDoAntigo, parcelasAPagarDoCartao, aPagarDoEscritorio, efSomarMeses, planoParceladoNaConta, itensAPagarDoLancamento, parcelaAPagarParaALinha, lancamentoDaParcelaAPagar, aPagarComParcelaPaga, linhasDaBaseDoAPagar, aPagarDasObrasNaBase, aPagarSemParcela, resumoDoAPagar, contasParaReclassificar, travaDaReclassificacao, reclassificarLancamento, contaDeCostume, contaPeloBancoDoArquivo, obrasComCartaoEmParcelas, compraDoGrupoDoCartao, contaEmParcelasDoCartao, ehParcelaDoCartao, planoAPartirDa, efNomeDoBancoPeloCodigo, arquivoPareceDeOutraConta, parDaTransferencia, lancamentosDaTransferenciaComPar, contaDoArquivoPeloConteudo, CONTA_BANCARIA_PRINCIPAL, contasBancariasDoEscritorio, contaBancariaDoLancamento, lancamentosDaContaBancaria, extratosDaContaBancaria, financeiroComExtratos, comIdsDaContaBancaria, saldoBancoDaContaNoMes, comSaldoBancoDaConta, saldoPeloExtratoDaConta, lancamentosDaTransferencia, pareceEntreContas, contasDoLancamento,
            faturasFechadas, faturaParaFechar, lancamentosParaResultado, mesAnoPorExtenso, efDiaBR, fechadasDaCompra, compraEditada, compraMexeuNoDinheiro, faturaAjustada,
            lancamentosDaBaixa, ponteAutomaticaNaBaixa, semLancamentosDasContas, ligaContaAoLancamento, lancamentosLigadosAsContas, contasLigadasAoLancamento,
            unidadePedeObra, contasDoLancamento, valorDaConta, contaEscolhida,
@@ -4543,6 +4543,54 @@ teste("unidade da nota só entra se existir no catálogo", () => {
   // sem catálogo, não há com o que comparar
   assert.strictEqual(M.efUnidadeDaLista("SC", []), "SC");
   assert.strictEqual(M.efUnidadeDaLista("", L), "");
+});
+
+// ── A última parcela com o arredondamento (caso real do Sicoob) ──
+const SIC = { id: "sic", nome: "Sicoob Mastercard", ativo: true, diaFechamento: 12, diaVencimento: 22 };
+const pc = (de, valor, parcela, competencia) => ({ de, valor, parcela, competencia });
+const AMZ = { id: "amz", tipo: "escritorio", cartaoId: "sic", formaPagamento: "cartao", lancadoEm: "2026-02-03", descricao: "AMAZON MARKETPLACE",
+  contaId: "material_escritorio", valor: 751.9, parcelasCartao: [pc(10, 75.19, 10, "2026-11")] };
+const PROT = { id: "pr", tipo: "escritorio", cartaoId: "sic", formaPagamento: "cartao", lancadoEm: "2026-10-22", descricao: "PROTEÇÃO",
+  contaId: "tarifas", valor: 3.2, parcelasCartao: [pc(1, 3.2, 1, "2026-11")] };
+const ARQ_NOV = { movimentos: [
+  { id: "m1", data: "2026-02-03", valor: -75.22, parcela: 10, de: 10, historico: "AMAZON MARKETPLACE 10/10", competencia: "2026-11" },
+  { id: "m2", data: "2026-10-22", valor: -3.2, historico: "PROTEÇÃO PERDA OU ROUBO", competencia: "2026-11" }] };
+
+teste("fatura: última parcela com centavos de diferença casa com a parcela, não pede para lançar de novo", () => {
+  const f = M.conferenciaDaFatura(SIC, ARQ_NOV, [], [AMZ, PROT], "2026-11", {});
+  assert.strictEqual(f.faltam.length, 0);
+  assert.strictEqual(f.soNoVicke.length, 0);
+  assert.strictEqual(f.ajustes.length, 1);
+  assert.strictEqual(f.ajustes[0].de, 75.19);
+  assert.strictEqual(f.ajustes[0].para, 75.22);
+  assert.strictEqual(f.pronta, false, "só fecha depois de ajustar");
+  // ajustada, fecha
+  const amz2 = M.lancamentoComParcelaAjustada(AMZ, "2026-11", 10, 75.22);
+  assert.strictEqual(amz2.valor, 751.93);
+  assert.strictEqual(amz2.parcelasCartao[0].valor, 75.22);
+  const duas = M.lancamentoComParcelaAjustada({ ...AMZ, parcelasCartao: [pc(10, 75.19, 9, "2026-10"), pc(10, 75.19, 10, "2026-11")] }, "2026-11", 10, 75.22);
+  assert.deepStrictEqual(duas.parcelasCartao.map((p) => p.valor), [75.19, 75.22], "só a parcela daquela fatura muda");
+  const f2 = M.conferenciaDaFatura(SIC, ARQ_NOV, [], [amz2, PROT], "2026-11", {});
+  assert.strictEqual(f2.ajustes.length, 0);
+  assert.strictEqual(f2.pronta, true);
+});
+
+teste("fatura: a parcela lançada de novo aparece como duplicada, e corrigir deixa uma só", () => {
+  const DUP = { id: "dup", tipo: "escritorio", cartaoId: "sic", formaPagamento: "cartao", lancadoEm: "2026-02-03", descricao: "AMAZON MARKETPLACE",
+    contaId: "material_escritorio", valor: 752.2, parcelasCartao: [pc(10, 75.22, 10, "2026-11")] };
+  const f = M.conferenciaDaFatura(SIC, ARQ_NOV, [], [AMZ, PROT, DUP], "2026-11", {});
+  assert.strictEqual(f.soNoVicke.length, 1);
+  assert.strictEqual(f.duplicadas.length, 1);
+  assert.strictEqual(f.duplicadas[0].linha.refId, "amz");
+  assert.strictEqual(f.duplicadas[0].lancadaDeNovo.refId, "dup");
+  assert.strictEqual(M.lancamentoSemParcela(DUP, "2026-11", 10), null, "só tinha esta parcela: sai");
+  const amz2 = M.lancamentoComParcelaAjustada(AMZ, "2026-11", 10, 75.22);
+  const f2 = M.conferenciaDaFatura(SIC, ARQ_NOV, [], [amz2, PROT], "2026-11", {});
+  assert.strictEqual(f2.pronta, true);
+  // tirar uma parcela de uma compra com outras: o total acompanha
+  const sem = M.lancamentoSemParcela({ ...AMZ, parcelasCartao: [pc(10, 75.19, 9, "2026-10"), pc(10, 75.19, 10, "2026-11")] }, "2026-11", 10);
+  assert.strictEqual(sem.parcelasCartao.length, 1);
+  assert.strictEqual(sem.valor, 676.71);
 });
 
 for (const [nome, fn] of testes) {

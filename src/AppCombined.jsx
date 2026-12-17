@@ -18900,6 +18900,33 @@ function cartaoDoArquivo(cartoes, final, dica) {
   return notas[0].n > 0 && (notas.length < 2 || notas[0].n > notas[1].n) ? notas[0].c : null;
 }
 
+// Corrigir uma parcela do cartão num lançamento do escritório: o valor da
+// parcela daquela fatura passa a ser o do banco, e o total da compra
+// acompanha a diferença. Tirar a parcela: se era a única, o lançamento sai
+// (devolve null).
+function lancamentoComParcelaAjustada(l, competencia, parcela, valor) {
+  if (!l) return l;
+  let dif = 0;
+  const parcelasCartao = (l.parcelasCartao || []).map((p) => {
+    if (!p || p.competencia !== competencia || Number(p.parcela) !== Number(parcela)) return p;
+    dif = efCentavos(Number(valor) - (Number(p.valor) || 0));
+    return { ...p, valor: efCentavos(Number(valor)) };
+  });
+  if (!dif) return l;
+  const v = Number(l.valor) || 0;
+  return { ...l, parcelasCartao, valor: efCentavos(v + (v < 0 ? -dif : dif)) };
+}
+function lancamentoSemParcela(l, competencia, parcela) {
+  if (!l) return l;
+  const fora = (l.parcelasCartao || []).filter((p) => p && p.competencia === competencia && Number(p.parcela) === Number(parcela));
+  if (!fora.length) return l;
+  const resto = (l.parcelasCartao || []).filter((p) => !fora.includes(p));
+  if (!resto.length) return null;
+  const tira = efCentavos(fora.reduce((t, p) => t + (Number(p.valor) || 0), 0));
+  const v = Number(l.valor) || 0;
+  return { ...l, parcelasCartao: resto, valor: efCentavos(v + (v < 0 ? tira : -tira)) };
+}
+
 // A fatura do arquivo contra a do VICKE (as parcelas das obras e do
 // escritório nesse cartão). Casa pelo valor; havendo mais de um igual, pela
 // parcela (2/6) e pela data da compra. O que está no arquivo e não no VICKE
@@ -18945,16 +18972,45 @@ function conferenciaDaFatura(cartao, guardada, obras, lancamentos, competencia, 
     cands[0].usado = true;
     casadas.push({ movimento: m, linha: cands[0].l });
   }
+  // Mesma parcela, centavos de diferença: a última parcela vem com o
+  // arredondamento (9 × 75,19 e a 10ª de 75,22). É a mesma compra — não é
+  // para lançar de novo (lançar duplicava a parcela); o VICKE ajusta a
+  // parcela ao valor do banco antes de fechar.
+  const ajustes = [];
+  const teto = (de) => Math.min(1, 0.01 * Math.max(1, Number(de) || 1) + 0.011);
+  for (const m of faltam.slice()) {
+    if (!(Number(m.valor) < 0) || !m.parcela || !m.de) continue;
+    const v = efCentavos(Math.abs(Number(m.valor)));
+    const x = linhas.find((y) => !y.usado && Number(y.l.parcela) === Number(m.parcela) && Number(y.l.de) === Number(m.de)
+      && Number(y.l.valor) > 0 && efDias(y.l.compraEm, m.data) <= 3 && Math.abs(Number(y.l.valor) - v) <= teto(m.de));
+    if (!x) continue;
+    x.usado = true;
+    faltam.splice(faltam.indexOf(m), 1);
+    const a = { movimento: m, linha: x.l, de: x.l.valor, para: v };
+    casadas.push({ ...a, ajuste: true });
+    ajustes.push(a);
+  }
+  // A mesma parcela no VICKE duas vezes: a compra já estava (9/10 e 10/10
+  // previstas) e a 10/10 foi lançada de novo. A que sobra não veio no
+  // arquivo porque o banco a cobrou na outra.
+  const duplicadas = [];
+  for (const x of linhas) {
+    if (x.usado || Number(x.l.de) < 2) continue;
+    const par = casadas.find((c) => c.linha && c.linha.refId !== x.l.refId && c.linha.origem === x.l.origem
+      && Number(c.linha.parcela) === Number(x.l.parcela) && Number(c.linha.de) === Number(x.l.de)
+      && efDias(c.linha.compraEm, x.l.compraEm) <= 3 && Math.abs(Number(c.linha.valor) - Number(x.l.valor)) <= teto(x.l.de));
+    if (par) duplicadas.push({ linha: x.l, lancadaDeNovo: par.linha });
+  }
   const soNoVicke = linhas.filter((x) => !x.usado).map((x) => x.l);
   const totalArquivo = efCentavos(doArquivo.filter((m) => !ign[m.id]).reduce((s, m) => s - (Number(m.valor) || 0), 0));
   const lancFatura = (lancamentos || []).find((l) => l && l.id === idDaFatura((cartao || {}).id, competencia)) || null;
   return {
     cartao, competencia, temArquivo: doArquivo.length > 0,
-    casadas, faltam, naoLancar, soNoVicke,
+    casadas, faltam, naoLancar, soNoVicke, ajustes, duplicadas,
     totalArquivo, totalVicke: fatura.total, linhasVicke: fatura.linhas,
     jaFechada: fatura.jaFechada, lancamentoDaFatura: lancFatura,
     trazidoEm: (doArquivo.length && guardada && guardada.atualizadoEm) || "",
-    pronta: doArquivo.length > 0 && !fatura.jaFechada && !faltam.length && !soNoVicke.length
+    pronta: doArquivo.length > 0 && !fatura.jaFechada && !faltam.length && !soNoVicke.length && !ajustes.length
       && Math.abs(totalArquivo - fatura.total) < 0.01 && fatura.total > 0,
   };
 }
@@ -22838,7 +22894,7 @@ function ConferenciaComExtrato({ resultado, mapa, aoCorrigir, aoLancar, aoMarcar
 // VICKE, o débito no extrato) e uma ação só: fechar a fatura. Fechar liga o
 // débito do banco às compras — não cria despesa nova. O débito que paga a
 // fatura não aparece de novo na lista do banco.
-function FaturasDoMes({ faturas, linhas, fila, lancs, aoFecharFatura, ocupado, fechado }) {
+function FaturasDoMes({ faturas, linhas, fila, lancs, aoFecharFatura, aoAjustarParcela, ocupado, fechado }) {
   const S = EF_ESTILO;
   const [aberta, setAberta] = useState("");
   const dia = (d) => String(d || "").slice(0, 10).split("-").reverse().join("/");
@@ -22878,12 +22934,54 @@ function FaturasDoMes({ faturas, linhas, fila, lancs, aoFecharFatura, ocupado, f
                 {!f.temArquivo ? (deb ? ok(`Sem o arquivo da fatura, mas o débito do banco é igual ao VICKE (${nCompras === 1 ? "1 compra" : nCompras + " compras"})`)
                     : falta("Falta o arquivo da fatura (etapa 1) para conferir as compras."))
                   : f.faltam.length ? falta(`Faltam lançar ${f.faltam.length === 1 ? "1 compra" : f.faltam.length + " compras"} do arquivo — estão abaixo, nas linhas do cartão.`)
+                  : (f.duplicadas || []).length ? falta(`${f.duplicadas.length === 1 ? "1 parcela está" : f.duplicadas.length + " parcelas estão"} duas vezes no VICKE — a compra foi lançada de novo. Corrija abaixo.`)
+                  : (f.ajustes || []).length ? falta(`${f.ajustes.length === 1 ? "1 parcela tem" : f.ajustes.length + " parcelas têm"} centavos de diferença do banco (arredondamento da parcela). Ajuste abaixo.`)
                   : f.soNoVicke.length ? falta(`${f.soNoVicke.length === 1 ? "1 compra está" : f.soNoVicke.length + " compras estão"} no VICKE e não ${f.soNoVicke.length === 1 ? "veio" : "vieram"} no arquivo.`)
                   : Math.abs(f.totalArquivo - f.totalVicke) >= 0.01 ? falta(`Arquivo ${efDinheiro(f.totalArquivo)} × VICKE ${efDinheiro(f.totalVicke)}: diferença de ${efDinheiro(efCentavos(f.totalArquivo - f.totalVicke))}.`)
                   : ok(`Arquivo do banco = VICKE (${nCompras === 1 ? "1 compra" : nCompras + " compras"})`)}
                 {deb ? ok(`Débito no banco em ${dia(deb.data)}, mesmo valor`)
                   : antigo ? ok(`O débito de ${dia(antigo.lancadoEm)} já estava lançado em Cartão de crédito: ao fechar, a fatura entra no lugar dele — a despesa não conta duas vezes`)
                   : f.pronta ? falta("O débito desta fatura ainda não apareceu no extrato do banco.") : null}
+              </div>
+            )}
+            {!f.jaFechada && ((f.duplicadas || []).length > 0 || (f.ajustes || []).length > 0) && (
+              <div data-vk-correcoes-fatura="1" style={{ ...S.quadro, fontSize: 12.5 }}>
+                {(f.duplicadas || []).map((d, i) => {
+                  const nome = d.linha.descricao || d.linha.fornecedor || "compra";
+                  const daObra = d.linha.origem !== "escritorio";
+                  return (
+                    <div key={"d" + i} data-vk-parcela-duplicada="1" style={{ display: "flex", gap: "6px 12px", flexWrap: "wrap", alignItems: "center", padding: "8px 10px", borderTop: i ? "1px solid rgba(38,36,33,0.06)" : "none" }}>
+                      <span style={{ flex: "1 1 280px", minWidth: 0, lineHeight: 1.45 }}>
+                        <b>{nome} · {d.linha.parcela}/{d.linha.de}</b> está duas vezes: {efDinheiro(d.linha.valor)} (da compra de {dia(d.linha.compraEm)})
+                        e {efDinheiro(d.lancadaDeNovo.valor)} (lançada de novo — é o valor do banco).
+                      </span>
+                      {daObra ? <span style={{ color: "#6b7280" }}>corrija na conta da obra {d.linha.obra}</span> : (
+                        <button type="button" data-vk-corrigir-duplicada="1" style={S.btnSec} disabled={!aoAjustarParcela || !!ocupado || fechado}
+                          onClick={() => aoAjustarParcela({ refId: d.linha.refId, competencia: f.competencia, parcela: d.linha.parcela, de: d.linha.de, para: d.lancadaDeNovo.valor,
+                            tirarRefId: d.lancadaDeNovo.refId, nome, cartao: f.cartao })}>
+                          Deixar uma só, com {efDinheiro(d.lancadaDeNovo.valor)}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+                {(f.ajustes || []).map((a, i) => {
+                  const nome = a.linha.descricao || a.linha.fornecedor || "compra";
+                  const daObra = a.linha.origem !== "escritorio";
+                  return (
+                    <div key={"a" + i} data-vk-parcela-centavos="1" style={{ display: "flex", gap: "6px 12px", flexWrap: "wrap", alignItems: "center", padding: "8px 10px", borderTop: i || (f.duplicadas || []).length ? "1px solid rgba(38,36,33,0.06)" : "none" }}>
+                      <span style={{ flex: "1 1 280px", minWidth: 0, lineHeight: 1.45 }}>
+                        <b>{nome} · {a.linha.parcela}/{a.linha.de}</b>: VICKE {efDinheiro(a.de)}, banco {efDinheiro(a.para)}.
+                      </span>
+                      {daObra ? <span style={{ color: "#6b7280" }}>corrija na conta da obra {a.linha.obra}</span> : (
+                        <button type="button" data-vk-ajustar-centavos="1" style={S.btnSec} disabled={!aoAjustarParcela || !!ocupado || fechado}
+                          onClick={() => aoAjustarParcela({ refId: a.linha.refId, competencia: f.competencia, parcela: a.linha.parcela, de: a.linha.de, para: a.para, nome, cartao: f.cartao })}>
+                          Usar o valor do banco
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
             {f.temArquivo && f.soNoVicke.length > 0 && !f.jaFechada && (
@@ -23934,7 +24032,7 @@ function FechamentoEscritorioTela({ lancs, linhas, fechamentos, mes, aoTrocarMes
       )}
       {etapaAtual === "pendencias" && modoTodas && faturasDoMes.length > 0 && (
         <FaturasDoMes faturas={faturasDoMes} linhas={(res && res.noBancoSemPar) || []} fila={fila} lancs={lancs}
-          aoFecharFatura={unificado && unificado.aoFecharFatura} ocupado={ocupado} fechado={fechado} />
+          aoFecharFatura={unificado && unificado.aoFecharFatura} aoAjustarParcela={unificado && unificado.aoAjustarParcela} ocupado={ocupado} fechado={fechado} />
       )}
       {etapaAtual === "pendencias" && res && (
         <ConferenciaComExtrato
@@ -26185,6 +26283,32 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
     setAviso(`Fatura de ${mesAnoPorExtenso(f.competencia)} do ${cartao.nome} fechada: ${efDinheiro(fat.total)}.`);
   }
 
+  // Corrigir a parcela que não bate com a fatura do banco: o valor passa a
+  // ser o do banco; se a compra tinha sido lançada de novo, a parcela
+  // repetida sai (e o lançamento repetido, se só tinha ela).
+  async function ajustarParcelaDaFatura(x) {
+    const alvo = lancs.find((l) => l && l.id === x.refId);
+    if (!alvo) return;
+    const trava = bloqueioPorMesFechado(x.competencia, fechamentos);
+    if (trava) { dialogo.alertar({ titulo: "Não dá para corrigir a parcela", mensagem: trava, tipo: "aviso" }); return; }
+    const dup = x.tirarRefId ? lancs.find((l) => l && l.id === x.tirarRefId) : null;
+    const semDup = dup ? lancamentoSemParcela(dup, x.competencia, x.parcela) : undefined;
+    const de = ((alvo.parcelasCartao || []).find((p) => p && p.competencia === x.competencia && Number(p.parcela) === Number(x.parcela)) || {}).valor;
+    const ok = await dialogo.confirmar({
+      titulo: `Corrigir ${x.nome} ${x.parcela}/${x.de}?`,
+      mensagem: `A parcela ${x.parcela}/${x.de} da fatura de ${mesAnoPorExtenso(x.competencia)} passa de ${efDinheiro(de)} para ${efDinheiro(x.para)}, o valor do banco.`
+        + (dup ? (semDup === null
+          ? ` O lançamento repetido (“${dup.descricao || "compra"}”, ${efDinheiro(Math.abs(Number(dup.valor) || 0))}) sai — ele só tinha esta parcela.`
+          : ` A parcela repetida sai do lançamento “${dup.descricao || "compra"}”.`) : ""),
+      confirmar: "Corrigir",
+    });
+    if (!ok) return;
+    let lista = lancs.map((l) => (l && l.id === alvo.id ? lancamentoComParcelaAjustada(l, x.competencia, x.parcela, x.para) : l));
+    if (dup) lista = semDup === null ? lista.filter((l) => !(l && l.id === dup.id)) : lista.map((l) => (l && l.id === dup.id ? semDup : l));
+    gravar(lista);
+    setAviso(`${x.nome} ${x.parcela}/${x.de} corrigida: ${efDinheiro(x.para)}${dup ? ", sem a parcela repetida" : ""}.`);
+  }
+
   // A linha do banco que paga a fatura: a fatura fecha ali, já ligada a essa
   // linha (sai da fila e conta como conferida), no dia do débito.
   function fecharFaturaPelaLinha(x) {
@@ -26713,7 +26837,7 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
             outras: variasContas ? situacaoDasOutrasContas(mesEmConferencia) : [] }}
           unificado={modoTodas && meiosDoMes ? {
             ...meiosDoMes, faturas: unificada.faturas, pendentes,
-            nomeDoMeio, aoGuardarSaldo: guardarSaldoDaConta, aoFecharFatura: perm.podeEditar ? fecharFaturaDoMes : null,
+            nomeDoMeio, aoGuardarSaldo: guardarSaldoDaConta, aoFecharFatura: perm.podeEditar ? fecharFaturaDoMes : null, aoAjustarParcela: perm.podeEditar ? ajustarParcelaDaFatura : null,
             aoDestinar: destinarPendente, aoDescartar: descartarPendente,
             cartoes: cartoesAtivos,
             aoAbrirChecklist: () => { setAviso(""); setEntradaDoMes(true); },
