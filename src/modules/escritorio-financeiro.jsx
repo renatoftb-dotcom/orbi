@@ -7632,6 +7632,25 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
   const [somaNotas, setSomaNotas] = useState(null);   // { soma, linha, n }
   // as notas lidas neste lançamento (o XML não fica anexado: o valor dele fica aqui)
   const notasLidasRef = useRef([]);
+  // "Contabilizar mesmo assim": o papel que a trava tirou entra anexado E
+  // conta na soma das notas (a pessoa viu o aviso e decidiu)
+  function contabilizarRecusadoMesmoAssim() {
+    const a = recusadoRef.current; if (!a) return;
+    const marcado = { ...a, tipo: "nota", parteDaSoma: true, contabilizadoMesmoAssim: true };
+    const lista = anexosDaTransacao(f).concat(a.public_id || a.url ? [marcado] : []);
+    if (!(a.public_id || a.url)) notasLidasRef.current = notasLidasRef.current.concat([{ valor: a.valor, cnpj: a.cnpj || "", numero: a.numero || "", parteDaSoma: true, xml: true }]);
+    setF((p) => {
+      const novo = comAnexos({ ...p }, anexosDaTransacao(p).concat(a.public_id || a.url ? [marcado] : []));
+      if (a.numero) { const nums = String(p.documento || "").split(/[,;/]\s*/).map((x) => x.trim()).filter((x) => /\d/.test(x)); if (!nums.includes(String(a.numero))) novo.documento = nums.concat([String(a.numero)]).join(", "); }
+      return novo;
+    });
+    // as notas que entraram sozinhas passam a contar na soma junto com esta
+    const partes = lista.filter((x) => x && Number(x.valor) > 0 && (x.parteDaSoma || x.tipo === "nota")).concat(notasLidasRef.current.filter((n) => n.xml && n.parteDaSoma));
+    const linha = efValorDoCampo(f.valor);
+    setSomaNotas({ soma: Math.round(partes.reduce((t, x) => t + Number(x.valor), 0) * 100) / 100, linha, n: partes.length, mesmoAssim: true });
+    recusadoRef.current = null;
+    setPapelRecusado(null);
+  }
   function anexarRecusadoMesmoAssim() {
     const a = recusadoRef.current;
     if (a) setF((p) => comAnexos({ ...p }, anexosDaTransacao(p).concat([{ ...a, conferidoForaDoValor: true }])));
@@ -7725,6 +7744,7 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
     const ehNotaLida = tipoPapel === "nota" || /nota/i.test(rotulo || "") || !!pa.ehNota;
     const parteDaSoma = deOutraLinha && valorLido < valorDaLinha && ehNotaLida
       && somaAntes + valorLido <= valorDaLinha + tolSoma;
+    const motivoRecusa = !deOutraLinha ? "" : !ehNotaLida ? "papel" : valorLido >= valorDaLinha ? "maior" : "estoura";
     if (valorLido > 0 && tipoPapel === "nota" && !deOutraLinha) notasLidasRef.current = notasLidasRef.current.concat([{ valor: valorLido, cnpj: pa.cnpj || "", numero: pa.numeroNota || "", xml: origem === "xml" }]);
     if (parteDaSoma) {
       deOutraLinha = false;
@@ -7754,17 +7774,20 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
     // várias notas) — aí fica, mas ainda sem preencher nada.
     if (deOutraLinha) {
       const quando0 = pa.pagoEm || pa.emitido || "";
+      // (o XML não vira anexo: guarda só o que foi lido, para o "contabilizar mesmo assim")
+      const lido0 = { tipo: tipoPapel, valor: valorLido, cnpj: pa.cnpj || "", numero: pa.numeroNota || pa.numeroPedido || "" };
+      recusadoRef.current = lido0;
       setF((p) => {
         const lista0 = anexosDaTransacao(p);
         let k0 = -1;
         for (let x = lista0.length - 1; x >= 0; x--) if (lista0[x] && !lista0[x].tipo) { k0 = x; break; }
         if (k0 < 0) return p;
-        recusadoRef.current = { ...lista0[k0], tipo: tipoPapel, valor: valorLido, cnpj: pa.cnpj || "", numero: pa.numeroNota || pa.numeroPedido || "" };
+        recusadoRef.current = { ...lista0[k0], ...lido0 };
         return comAnexos({ ...p }, lista0.filter((_, x) => x !== k0));
       });
       setLida(null);
       setDivergencia(null);
-      setPapelRecusado({ valor: valorLido, valorDaLinha, favorecido: emitente || "", data: quando0, rotulo });
+      setPapelRecusado({ valor: valorLido, valorDaLinha, favorecido: emitente || "", data: quando0, rotulo, motivo: motivoRecusa, somaAntes });
       return;
     }
     setF((p) => {
@@ -8923,21 +8946,34 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
         {papelRecusado && (
           <div data-vk-papel-recusado="1" style={{ fontSize: 12.5, color: "#991b1b", background: "#fef2f2", border: "1px solid rgba(185,28,28,0.3)",
             borderRadius: 10, padding: "9px 11px", marginTop: 6, lineHeight: 1.5 }}>
-            <b>Não anexei: este papel não é desta linha.</b>{" "}
+            <b>Este papel não bate com a linha — ainda não anexei.</b>{" "}
             {papelRecusado.rotulo ? papelRecusado.rotulo + " de " : "Ele é de "}<b>{efDinheiro(papelRecusado.valor)}</b>
             {papelRecusado.favorecido ? <> para <b>{papelRecusado.favorecido}</b></> : ""}
             {papelRecusado.data ? ` (${typeof dataDoDiaBR === "function" ? dataDoDiaBR(papelRecusado.data) : papelRecusado.data})` : ""}
-            ; a linha é de <b>{efDinheiro(papelRecusado.valorDaLinha)}</b>. Procure o papel certo — este é de outro pagamento.
-            <div style={{ marginTop: 6 }}>
+            ; a linha é de <b>{efDinheiro(papelRecusado.valorDaLinha)}</b>.{" "}
+            {papelRecusado.motivo === "estoura" && papelRecusado.somaAntes > 0
+              ? <>Com as notas já anexadas ({efDinheiro(papelRecusado.somaAntes)}) a soma passaria a {efDinheiro(papelRecusado.somaAntes + papelRecusado.valor)}, acima da linha.</>
+              : papelRecusado.motivo === "papel" ? "Não parece uma nota fiscal." : "O valor é maior que o da linha."}
+            {" "}Pode ser de outro pagamento — confira.
+            <div style={{ marginTop: 8, display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button type="button" data-vk-contabilizar-mesmo-assim="1" onClick={contabilizarRecusadoMesmoAssim}
+                style={{ background: "#fff", border: "1px solid rgba(185,28,28,0.4)", borderRadius: 8, padding: "5px 10px", fontSize: 12.5, color: "#991b1b", cursor: "pointer", fontFamily: "inherit", fontWeight: 600 }}>
+                Contabilizar mesmo assim
+              </button>
               <button type="button" data-vk-anexar-mesmo-assim="1" onClick={anexarRecusadoMesmoAssim}
-                style={{ background: "none", border: "none", padding: 0, fontSize: 12, color: "#6b7280", cursor: "pointer", textDecoration: "underline", fontFamily: "inherit" }}>
-                É deste lançamento (nota paga em parcelas, boleto de várias notas) — anexar mesmo assim
+                style={{ background: "none", border: "none", padding: "5px 2px", fontSize: 12, color: "#6b7280", cursor: "pointer", textDecoration: "underline", fontFamily: "inherit" }}>
+                Só anexar, sem contar na soma (nota paga em parcelas)
               </button>
             </div>
           </div>
         )}
         {somaNotas && (() => {
           const falta = Math.round((somaNotas.linha - somaNotas.soma) * 100) / 100, fechou = Math.abs(falta) <= Math.max(1, somaNotas.linha * 0.01);
+          if (!fechou && falta < 0) return (
+            <div data-vk-soma-notas="1" style={{ fontSize: 12.5, color: "#92400e", background: "#fffbeb", border: "1px solid #fde68a", borderRadius: 10, padding: "9px 11px", marginTop: 6, lineHeight: 1.5 }}>
+              <b>{somaNotas.n} notas somando {efDinheiro(somaNotas.soma)}</b> — passa {efDinheiro(-falta)} do valor da linha ({efDinheiro(somaNotas.linha)}). Contabilizado como você pediu; confira se todas são deste pagamento.
+            </div>
+          );
           return (
             <div data-vk-soma-notas="1" style={{ fontSize: 12.5, color: fechou ? "#047857" : "#92400e", background: fechou ? "#ecfdf5" : "#fffbeb", border: `1px solid ${fechou ? "#a7f3d0" : "#fde68a"}`,
               borderRadius: 10, padding: "9px 11px", marginTop: 6, lineHeight: 1.5 }}>
