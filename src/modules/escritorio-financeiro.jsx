@@ -2527,9 +2527,11 @@ function lancamentoDoRendimento(mes, valor, existente) {
   const ultimo = new Date(Date.UTC(a, m, 0)).getUTCDate();
   const nome = efMesPorExtenso(mes);
   if (existente) return { ...existente, valor: efCentavos((Number(existente.valor) || 0) + (Number(valor) || 0)) };
+  // negativo: a aplicação terminou o mês abaixo do que entrou e saiu dela —
+  // o IR e o IOF retidos no resgate passaram o rendimento do mês
   return { contaId: "rec_financeira", unidadeId: "escritorio", competencia: mes,
     lancadoEm: `${mes}-${String(ultimo).padStart(2, "0")}`, valor: efCentavos(valor),
-    descricao: `Receita de aplicação financeira — rendimento de ${nome}`, fornecedor: "Aplicação financeira",
+    descricao: Number(valor) < 0 ? `Receita de aplicação financeira — ajuste negativo de ${nome} (IR/IOF retidos no resgate)` : `Receita de aplicação financeira — rendimento de ${nome}`, fornecedor: "Aplicação financeira",
     contaBanco: "nao", conferido: true, conferidoPor: "aplicacao", origem: { tipo: "rendimento", mes } };
 }
 function rendimentoLancadoNoMes(lancamentos, mes) {
@@ -11387,7 +11389,7 @@ function FechamentoEscritorioTela({ lancs, linhas, fechamentos, mes, aoTrocarMes
                 {diferenca == null ? "informe o saldo" : efDinheiro(diferenca)}
               </div>
             ), comAplicacao && diferenca != null
-              ? (diferenca > 0 ? "banco + aplicação − calculado" : diferenca < 0 ? "calculado maior: confira os lançamentos" : rendimentoDoMes ? "rendimento lançado" : "")
+              ? (diferenca > 0 ? "banco + aplicação − calculado" : diferenca < 0 ? "aplicação abaixo do esperado (IR/IOF no resgate?)" : rendimentoDoMes ? "rendimento lançado" : "")
               : "")}
             {/* A aplicação não entra na conferência com o banco: é outro saldo,
                 informado à mão, e grava ao sair do campo — sem fechar o mês. */}
@@ -11404,13 +11406,13 @@ function FechamentoEscritorioTela({ lancs, linhas, fechamentos, mes, aoTrocarMes
             {aoGuardarAplicacao && aplicacaoGravada != null && bloco("total", "Conta + aplicação", (
               <div data-vk-total-disponivel="1" style={numero}>{totalComBanco == null ? <span style={{ fontSize: 13, fontWeight: 500, color: "#6b7280" }}>informe o saldo do banco</span> : efDinheiro(totalComBanco)}</div>
             ))}
-            {!fechado && comAplicacao && diferenca > 0 && aoLancarRendimento && bloco("acao", "", (
+            {!fechado && comAplicacao && diferenca != null && diferenca !== 0 && aoLancarRendimento && bloco("acao", "", (
               <div style={{ ...caixa, display: "flex", gap: 8, alignItems: "center" }}>
                 {/* O rendimento apurado vira lançamento em Receita Financeira:
                     com ele, o calculado chega em banco + aplicação e o mês fecha. */}
                 <button data-vk-lancar-rendimento="1" style={{ ...S.btn, ...caixa, background: "#047857", borderColor: "#047857" }}
                   disabled={!!ocupado} onClick={() => aoLancarRendimento(mes, diferenca)}>
-                  Lançar receita financeira
+                  {diferenca > 0 ? "Lançar receita financeira" : `Lançar ajuste da aplicação (${efDinheiro(diferenca)})`}
                 </button>
               </div>
             ), "", { marginLeft: "auto" })}
@@ -12931,12 +12933,15 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
   // Receita financeira do mês (rendimento da aplicação): um lançamento por
   // mês, ajustado se já existir. Pergunta antes, com o valor e o mês.
   async function lancarRendimento(mes, valor) {
-    if (!(valor > 0)) return;
+    if (!valor) return;
     const existente = rendimentoLancadoNoMes(lancs, mes);
     const ok = await dialogo.confirmar({
-      titulo: `Lançar a receita financeira de ${efMesPorExtenso(mes)}?`,
+      titulo: valor > 0 ? `Lançar a receita financeira de ${efMesPorExtenso(mes)}?` : `Lançar o ajuste da aplicação de ${efMesPorExtenso(mes)}?`,
       mensagem: existente
         ? `O rendimento já lançado no mês (${efDinheiro(existente.valor)}) passa a ${efDinheiro(efCentavos(Number(existente.valor) + valor))}.`
+        : valor < 0
+        ? `A aplicação terminou o mês ${efDinheiro(-valor)} abaixo do esperado (saldo anterior + aplicado − resgatado). Em geral é o IR e o IOF retidos no resgate, maiores que o rendimento do mês. `
+          + `Entra ${efDinheiro(valor)} em Receita Financeira (Escritório), no último dia do mês, fora da conta corrente. Com ele, o calculado chega em banco + aplicação.`
         : `Entra ${efDinheiro(valor)} em Receita Financeira (Escritório), no último dia do mês, fora da conta corrente — o rendimento nasce dentro da aplicação. Com ele, o calculado chega em banco + aplicação.`,
       confirmar: "Lançar",
     });

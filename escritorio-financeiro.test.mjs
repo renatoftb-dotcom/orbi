@@ -4656,6 +4656,16 @@ teste("Cartão de crédito como uma despesa só é recusado; a fatura e a compra
   assert.strictEqual(M.cartaoComoDespesaUnica({ contaId: "material_escritorio" }), "");
 });
 
+teste("aplicação abaixo do esperado: ajuste negativo em Receita Financeira, fora da conta e aceito no fechamento", () => {
+  const l = M.lancamentoDoRendimento("2026-11", -396.1, null);
+  assert.strictEqual(l.valor, -396.1);
+  assert.strictEqual(l.contaId, "rec_financeira");
+  assert.strictEqual(l.lancadoEm, "2026-11-30");
+  assert.ok(/ajuste negativo de novembro/i.test(l.descricao));
+  assert.strictEqual(M.lancamentosSemContrapartida([{ ...l, id: "r", tipo: "escritorio" }], "2026-11").length, 0);
+  assert.ok(/rendimento de novembro/i.test(M.lancamentoDoRendimento("2026-11", 100, null).descricao));
+});
+
 for (const [nome, fn] of testes) {
   try { await fn(); console.log("  ok   " + nome); }
   catch (e) { falhas++; console.log("  FALHOU " + nome + "\n         " + e.message); }
