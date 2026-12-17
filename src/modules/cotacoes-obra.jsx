@@ -13042,6 +13042,10 @@ function CadastroRapidoDePrestador({ form, aoMudar, erro, aoSalvar, aoCancelar, 
 // anexar: anexar já tinha dono.
 function CampoDocumentos({ anexos, aoMudar, onErro, categoria, aoLerPdf, lendo, progresso, leFoto, aoLerOutro, aceita, rotuloLendo }) {
   const lista = (anexos || []).filter(Boolean);
+  // várias notas de uma vez: cada arquivo entra no fim da lista mais nova
+  // (sem isto o segundo arquivo substituía o primeiro)
+  const listaRef = useRef(lista);
+  listaRef.current = lista;
   const trocar = (i, novo) => {
     const nova = lista.slice();
     if (novo) nova[i] = novo; else nova.splice(i, 1);
@@ -13060,17 +13064,18 @@ function CampoDocumentos({ anexos, aoMudar, onErro, categoria, aoLerPdf, lendo, 
         aoLerPdf={aoLerPdf} leFoto={leFoto} aoLerOutro={aoLerOutro} aceita={aceita} rotuloLendo={rotuloLendo}
         chamada={lista.length ? "Arraste mais um documento" : "Arraste a nota ou o comprovante aqui"}
         apoio={lista.length
-          ? "nota fiscal, comprovante, boleto — tudo que sustenta este lançamento"
-          : "cole o print com Ctrl+V, arraste o arquivo ou clique para escolher — do PDF eu leio valor, data e quem recebeu"}
+          ? "nota fiscal, comprovante, boleto — pode arrastar várias de uma vez"
+          : "cole o print com Ctrl+V, arraste um ou vários arquivos ou clique para escolher — do PDF eu leio valor, data e quem recebeu"}
         chamadaToque={lista.length ? "Toque para anexar mais um" : "Toque para anexar a nota ou o comprovante"}
         apoioToque="tire a foto do papel, escolha da galeria ou pegue o PDF do banco"
-        onTrocar={(novo) => { if (novo) aoMudar(lista.concat([novo])); }}
+        onTrocar={(novo) => { if (novo) { const nova = listaRef.current.concat([novo]); listaRef.current = nova; aoMudar(nova); } }}
+        varios
         onErro={onErro} />
     </div>
   );
 }
 
-function CampoAnexoProposta({ anexo, onTrocar, onErro, categoria, chamada, chamadaToque, apoio, apoioToque, aoLerPdf, lendo, leFoto, progresso, aoLerOutro, aceita, rotuloLendo }) {
+function CampoAnexoProposta({ anexo, onTrocar, onErro, categoria, chamada, chamadaToque, apoio, apoioToque, aoLerPdf, lendo, leFoto, progresso, aoLerOutro, aceita, rotuloLendo, varios }) {
   const [sobre, setSobre] = useState(false);
   const [enviando, setEnviando] = useState(false);
   // "Abrir" aqui era um link direto para a URL do storage. Como o arquivo
@@ -13178,12 +13183,18 @@ function CampoAnexoProposta({ anexo, onTrocar, onErro, categoria, chamada, chama
     );
   }
 
+  // vários arquivos de uma vez (só onde a lista aceita mais de um): um por vez, na ordem
+  async function receberVarios(arquivos) {
+    const fs = Array.from(arquivos || []).filter(Boolean);
+    if (!varios) { receber(fs[0]); return; }
+    for (const a of fs) await receber(a);
+  }
   const toque = ehPonteiroDeToque();
   return (
     <div
       onDragOver={e => { e.preventDefault(); setSobre(true); }}
       onDragLeave={() => setSobre(false)}
-      onDrop={e => { e.preventDefault(); setSobre(false); receber(e.dataTransfer.files && e.dataTransfer.files[0]); }}
+      onDrop={e => { e.preventDefault(); setSobre(false); receberVarios(e.dataTransfer.files); }}
       onClick={() => refInput.current && refInput.current.click()}
       onPaste={e => { const f = arquivoColado(e.clipboardData, typeof aoLerOutro === "function"); if (f) { e.preventDefault(); receber(f); } }}
       tabIndex={0}
@@ -13193,8 +13204,8 @@ function CampoAnexoProposta({ anexo, onTrocar, onErro, categoria, chamada, chama
         borderRadius: 12, padding: "18px 14px", textAlign: "center", cursor: "pointer",
         background: sobre ? "#f0f7ff" : "#fafafa", transition: "all .15s ease",
       }}>
-      <input ref={refInput} type="file" accept={aceita || "application/pdf,image/*"} style={{ display: "none" }}
-        onChange={e => { receber(e.target.files && e.target.files[0]); e.target.value = ""; }} />
+      <input ref={refInput} type="file" accept={aceita || "application/pdf,image/*"} style={{ display: "none" }} multiple={!!varios}
+        onChange={e => { const fs = Array.from(e.target.files || []); e.target.value = ""; receberVarios(fs); }} />
       <div style={{ fontSize: 12.5, color: "#111827", fontWeight: 600 }}>
         {enviando
           ? (lendo ? (rotuloLendo || "Lendo os preços…") : "Enviando…")
