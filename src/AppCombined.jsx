@@ -12647,6 +12647,9 @@ const PLANO_CONTAS_ESCRITORIO = [
   { id: "taxas_impostos",   nome: "Taxas e impostos",         grupo: "despesas", unidades: ["escritorio", "projetos"], apelidos: ["Taxas e impostos"] },
   { id: "rrt_impressoes",   nome: "RRTs e Impressões",        grupo: "despesas", unidades: ["escritorio", "projetos"], apelidos: ["RRTs e Impressões"] },
   { id: "desp_outros",      nome: "Outros",                   grupo: "despesas", unidades: ["escritorio"], apelidos: ["Outros"] },
+  // juros e multa de boleto pago com atraso: custo financeiro do escritório,
+  // não do item comprado (o item entra na obra pelo valor da nota)
+  { id: "juros_multas",     nome: "Juros e multas por atraso", grupo: "despesas", unidades: ["escritorio"], apelidos: ["Juros e multas"] },
   // a remuneração paga ao investidor no resgate do mútuo: custo financeiro
   // do escritório, não do empreendimento
   { id: "juros_mutuo",      nome: "Juros de mútuo (investidores)", grupo: "despesas", unidades: ["escritorio"], apelidos: [] },
@@ -19348,6 +19351,45 @@ function planoParceladoNaConta(dados) {
   }
   return plano;
 }
+// ── Boleto pago com atraso: o que passa da parcela é juros ──────
+// A linha do banco paga a parcela MAIS os juros; a parcela é a parte da
+// nota. Até 10% (ou R$ 1) acima ainda é a mesma parcela — além disso não é.
+function tetoDeJuros(valorDevido) { return Math.max(1, efCentavos((Number(valorDevido) || 0) * 0.1)); }
+function jurosDaLinha(valorLinha, valorDevido) {
+  const j = efCentavos((Number(valorLinha) || 0) - (Number(valorDevido) || 0));
+  return j >= 0.01 && j <= tetoDeJuros(valorDevido) ? j : 0;
+}
+// O lançamento dos juros, no escritório, ligado à mesma linha do banco.
+function lancamentoDeJuros(valor, base, opcoes) {
+  const b = base || {}, o = opcoes || {};
+  return { tipo: "escritorio", contaId: "juros_multas", unidadeId: "escritorio", valor: efCentavos(valor),
+    competencia: b.competencia || String(b.lancadoEm || "").slice(0, 7), lancadoEm: b.lancadoEm || "",
+    descricao: ["Juros por atraso", o.sobre].filter(Boolean).join(" — "), fornecedor: b.fornecedor || "Outros",
+    ...(b.fornecedorId ? { fornecedorId: b.fornecedorId } : {}), documento: b.documento || "", contaBanco: "sim",
+    origem: { tipo: "juros", ...(o.origem || {}) } };
+}
+// A nota inteira, paga em parcelas: cada parcela leva a sua parte de CADA
+// item (os itens entram inteiros na obra, somando a nota), cortada no
+// centavo — a sobra vai no maior item, e cada parcela soma o valor dela.
+function contasEmParcelas(contas, plano) {
+  const cs = (contas || []).filter(Boolean);
+  const total = efCentavos(cs.reduce((t, c) => t + (Number(c.valor) || 0), 0));
+  if (!(total > 0) || !(plano || []).length) return [];
+  const maior = cs.reduce((k, c, i) => (Number(c.valor) > Number(cs[k].valor) ? i : k), 0);
+  return plano.map((p) => {
+    const f = (Number(p.valor) || 0) / total;
+    const partes = cs.map((c) => {
+      const q = Number(c.quantidade);
+      return { ...c, valor: efCentavos((Number(c.valor) || 0) * f),
+        ...(Number.isFinite(q) && q ? { quantidade: Math.round(q * f * 10000) / 10000 } : {}),
+        ...(Number(c.valorTabela) > 0 ? { valorTabela: efCentavos(Number(c.valorTabela) * f) } : {}) };
+    });
+    const sobra = efCentavos(Number(p.valor) - partes.reduce((t, c) => t + c.valor, 0));
+    if (sobra) partes[maior] = { ...partes[maior], valor: efCentavos(partes[maior].valor + sobra) };
+    return { parcela: p.parcela, de: p.de, vencimento: p.vencimento, valor: efCentavos(p.valor), contas: partes };
+  });
+}
+
 // As parcelas viram itens a pagar, com o que o lançamento vai precisar.
 function itensAPagarDoLancamento(l, plano, opcoes) {
   const o = opcoes || {};
@@ -19370,12 +19412,17 @@ function parcelaAPagarParaALinha(m, contaDaLinha, aPagar) {
   for (const it of aPagar || []) {
     if (!it || it.pago) continue;
     if ((it.contaBancariaId || CONTA_BANCARIA_PRINCIPAL) !== conta) continue;
-    if (Math.abs(efCentavos(it.valor) - v) > 0.01) continue;
+    const exato = Math.abs(efCentavos(it.valor) - v) <= 0.01;
+    const juros = exato ? 0 : jurosDaLinha(v, it.valor);
+    if (!exato && !juros) continue;
     const dias = efDias(it.vencimento, m.data);
-    if (!(dias <= 20)) continue;
-    if (!melhor || dias < melhor.dias) melhor = { item: it, dias };
+    // com juros, só pago DEPOIS do vencimento (atraso): até 60 dias
+    if (!exato && String(m.data || "").slice(0, 10) <= String(it.vencimento || "").slice(0, 10)) continue;
+    if (!(dias <= (exato ? 20 : 60))) continue;
+    const nota = (exato ? 0 : 1000) + dias;
+    if (!melhor || nota < melhor.nota) melhor = { item: it, dias, nota, juros };
   }
-  return melhor ? melhor.item : null;
+  return melhor ? (melhor.juros ? { ...melhor.item, _juros: melhor.juros } : melhor.item) : null;
 }
 // A linha de crédito que é uma parcela de venda do empreendimento a receber
 // (conta da obra com vendaId, em aberto): o mesmo valor; com várias iguais,
@@ -19403,8 +19450,11 @@ function lancamentoDaParcelaAPagar(it, m, mes, opcoes) {
   const o = opcoes || {};
   const agora = o.agora || new Date().toISOString();
   const { id: _i, grupoId, parcela, de, vencimento: _v, pago: _p, criadoEm: _c, ...campos } = it || {};
-  return { ...campos, tipo: "escritorio", unidadeId: campos.unidadeId || "escritorio",
-    valor: efCentavos(Math.abs(Number((m || {}).valor) || it.valor)), competencia: String(mes || mesDoMovimento(m)),
+  const { _juros: _j, ...semJuros } = campos;
+  const pagoNaLinha = efCentavos(Math.abs(Number((m || {}).valor) || it.valor));
+  return { ...semJuros, tipo: "escritorio", unidadeId: campos.unidadeId || "escritorio",
+    // com juros, a parcela fica no valor dela; os juros são outro lançamento
+    valor: jurosDaLinha(pagoNaLinha, it.valor) ? efCentavos(it.valor) : pagoNaLinha, competencia: String(mes || mesDoMovimento(m)),
     lancadoEm: String((m || {}).data || "").slice(0, 10), contaBanco: "sim",
     descricao: [campos.descricao, `parcela ${parcela}/${de}`].filter(Boolean).join(" · "),
     extratoId: (m || {}).id || "", historicoBanco: (m || {}).historico || "",
@@ -19765,23 +19815,28 @@ function parcelaDaObraParaALinha(movimento, ctx) {
     }
     for (const contas of grupos.values()) {
       const total = efCentavos(contas.reduce((t, k) => t + (Number(k.valor) || 0), 0));
-      if (Math.abs(total - v) >= 0.01) continue;
+      const exato = Math.abs(total - v) < 0.01;
+      const juros = exato ? 0 : jurosDaLinha(v, total);
+      if (!exato && !juros) continue;
       const vencimento = String(contas[0].vencimento).slice(0, 10);
       const dias = efDias(vencimento, m.data);
-      if (!(dias <= 15)) continue;
+      // juros só no pago depois do vencimento
+      if (!exato && String(m.data || "").slice(0, 10) <= vencimento) continue;
+      if (!(dias <= (exato ? 15 : 60))) continue;
       const destino = destinoNoEscritorio(contas[0].contaId, modo, c);
       if (!destino || !contas.every((k) => destinoNoEscritorio(k.contaId, modo, c))) continue;
       let texto = 0;
       for (const w of efPalavrasDaLinha([contas[0].favorecido, contas[0].descricao, ob.nome].join(" "))) if (hist.has(w)) texto++;
-      cands.push({ obra: ob, cliente: cli, contas, total, vencimento, dias, texto, destino,
+      cands.push({ obra: ob, cliente: cli, contas, total, vencimento, dias, texto, destino, juros,
         parcela: Number(contas[0].parcela) || 0, de: Number(contas[0].parcelasTotal) || 0 });
     }
   }
   if (!cands.length) return null;
-  cands.sort((a, b) => (b.texto - a.texto) || (a.dias - b.dias));
+  // o valor exato vem antes da parcela com juros
+  cands.sort((a, b) => (Number(!!a.juros) - Number(!!b.juros)) || (b.texto - a.texto) || (a.dias - b.dias));
   const [a, b] = cands;
   // dois iguais sem nada que os separe: não escolhe sozinho
-  if (b && b.texto === a.texto && b.dias === a.dias) return null;
+  if (b && !!b.juros === !!a.juros && b.texto === a.texto && b.dias === a.dias) return null;
   return a;
 }
 
@@ -20406,6 +20461,33 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
     recusadoRef.current = null;
     setPapelRecusado(null);
   }
+  // A nota inteira, paga em parcelas (boleto 2x): a linha do banco é uma
+  // parcela dela. A nota entra anexada, com os itens inteiros, e o
+  // lançamento passa a parcelado — a parcela é a nota dividida, e o que a
+  // linha passou disso é juros.
+  function notaPagaEmParcelas() {
+    const a0 = recusadoRef.current; if (!a0) return;
+    const { lidos: itensLidos, ...a } = a0;
+    const linha = efValorDoCampo(f.valor);
+    const total = efCentavos(Number(a.valor) || 0);
+    if (!(linha > 0) || !(total > linha)) return;
+    const n = Math.max(2, Math.min(48, Math.round(total / linha)));
+    const marcado = { ...a, tipo: "nota", notaParcelada: true, parcelas: n };
+    const emitente = (papelRecusado && papelRecusado.favorecido) || "";
+    setF((p) => {
+      const novo = comAnexos({ ...p }, anexosDaTransacao(p).concat(a.public_id || a.url ? [marcado] : []));
+      const comItens = itensDasNotas(p.itens, itensLidos || [], a.numero);
+      return { ...novo, formaPagamento: "parcelado", contaBanco: "sim", cartaoId: "",
+        parcelas: String(n), parcelaAtual: p.parcelaAtual || 1, totalDaNota: total,
+        documento: a.numero ? String(a.numero) : p.documento,
+        descricao: String(p.descricao || "").trim() && !/^D[ÉE]B|^PIX|^TED|^PAG/i.test(String(p.descricao || "").trim()) ? p.descricao
+          : [emitente, a.numero ? "nota " + a.numero : ""].filter(Boolean).join(" — ") || p.descricao,
+        ...(comItens ? { itens: comItens } : {}) };
+    });
+    recusadoRef.current = null;
+    setPapelRecusado(null);
+    setSomaNotas(null);
+  }
   function anexarRecusadoMesmoAssim() {
     const a = recusadoRef.current;
     if (a) { const { lidos: _l, ...semItens } = a; if (semItens.public_id || semItens.url) setF((p) => comAnexos({ ...p }, anexosDaTransacao(p).concat([{ ...semItens, conferidoForaDoValor: true }]))); }
@@ -20532,6 +20614,32 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
         lidos: ((x && x.lidos) || []).concat(lidos), cadastro: entrada ? null : (doCadastro || null) }));
       setDivergencia(null); setPapelRecusado(null);
       setSomaNotas({ soma, linha: valorDaLinha, n, outroFornecedor: !mesmoFornecedor });
+      return;
+    }
+    // JÁ PARCELADO: a nota inteira cabe nas N parcelas desta linha (a linha
+    // é uma parcela, com ou sem juros de atraso) → entra como a nota do
+    // parcelamento, com os itens inteiros. Não é "papel de outra linha".
+    const nParc = Math.max(1, Math.floor(Number(f.parcelas) || 0));
+    const parcelaDaNota = nParc >= 2 ? efCentavos(valorLido / nParc) : 0;
+    const ehNotaParcelada = deOutraLinha && ehNotaLida && f.formaPagamento === "parcelado" && !!f.extratoId && nParc >= 2 && valorLido > valorDaLinha
+      && (Math.abs(valorDaLinha - parcelaDaNota) <= 0.01 * nParc || !!jurosDaLinha(valorDaLinha, parcelaDaNota));
+    if (ehNotaParcelada) {
+      setF((p) => {
+        const lista = anexosDaTransacao(p);
+        let k = -1;
+        for (let x = lista.length - 1; x >= 0; x--) if (lista[x] && !lista[x].tipo) { k = x; break; }
+        const marcada = lista.map((a, x) => (x === k ? { ...a, tipo: "nota", valor: valorLido, cnpj: pa.cnpj || "", numero: pa.numeroNota || "", notaParcelada: true, parcelas: nParc } : a));
+        const novo = { ...p, totalDaNota: efCentavos(valorLido) };
+        const semFornecedor = !p.fornecedorId && (!String(p.fornecedor || "").trim() || p.fornecedor === EF_FORNECEDOR_OUTROS);
+        if (semFornecedor && doCadastro) { novo.fornecedorId = doCadastro.id; novo.fornecedor = doCadastro.nome || ""; }
+        if (pa.numeroNota) novo.documento = String(pa.numeroNota);
+        if (!String(p.descricao || "").trim() || p.descricao === p.historicoBanco) novo.descricao = [emitente, pa.numeroNota ? "nota " + pa.numeroNota : ""].filter(Boolean).join(" — ") || p.descricao;
+        const comItensDaNota = itensDasNotas(p.itens, lidos, pa.numeroNota);
+        if (comItensDaNota) novo.itens = comItensDaNota;
+        return comAnexos(novo, marcada);
+      });
+      setLida({ origem: origem || "", papel: pa, rotulo, itens: lidos.length, casados: lidos.filter((y) => y.insumoCodigo).length, lidos, cadastro: entrada ? null : (doCadastro || null) });
+      setDivergencia(null); setPapelRecusado(null); setSomaNotas(null);
       return;
     }
     // TRAVA: papel de outra linha não fica anexado. Sai da lista, nada é
@@ -20697,11 +20805,19 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
   // conta de mão de obra: etapa e grupo "Prestadores de serviços" já vêm
   const padraoConta = naObra ? padraoDaContaDaObra(f.contaId) : { etapa: "", grupoMaterial: "" };
   const etapaUnicaEfetiva = f.etapaUnica != null ? f.etapaUnica : padraoConta.etapa;
+  // Parcelado na obra (a linha do banco é UMA parcela da nota): os itens
+  // entram inteiros — a régua deles é a nota (ou a parcela × o número de
+  // parcelas), não o que saiu hoje do banco.
+  const parceladoNaObra = naObra && f.formaPagamento === "parcelado" && !!f.extratoId;
+  const totalDaNotaParcelada = Number(f.totalDaNota) > 0 ? efCentavos(Number(f.totalDaNota)) : 0;
+  const valorDosItens = parceladoNaObra
+    ? (totalDaNotaParcelada || efCentavos(efValorDoCampo(f.valor) * Math.max(1, Math.floor(Number(f.parcelas) || 1))))
+    : efValorDoCampo(f.valor);
   const itensEfetivos = naObra
-    ? itensDoCustoOuUnico(itensDoCusto, efValorDoCampo(f.valor), etapaUnicaEfetiva, f.contaId, f.descricao || nomeContaObra,
+    ? itensDoCustoOuUnico(itensDoCusto, valorDosItens, etapaUnicaEfetiva, f.contaId, f.descricao || nomeContaObra,
       etapaUnicaEfetiva && etapaUnicaEfetiva === padraoConta.etapa ? padraoConta.grupoMaterial : "")
     : itensDoCusto;
-  const resumoCusto = naObra ? custoDoLancamento(efValorDoCampo(f.valor), itensDoCusto) : null;
+  const resumoCusto = naObra ? custoDoLancamento(valorDosItens, itensDoCusto) : null;
   const unidadesLista = efUnidadesDoItem(insumos);
   const itensSemUnidade = naObra && unidadesLista.length
     ? itensDoCusto.filter((i) => i && efBrutoDoItem(i) > 0 && !efUnidadeDaLista(i.unidade, unidadesLista)).length : 0;
@@ -20819,7 +20935,7 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
   const doCadastro = (clientes || []).filter((c) => c && (ehEmp ? ehEmpreendimento(c) : true));
   const erros = naObra
     ? validarLancamentoNaObra({ ...f, valor: efValorDoCampo(f.valor) }, { fechamentos: fechamentosDoForm })
-        .concat(validarCustoEmItens(efValorDoCampo(f.valor), itensEfetivos, f.obraIdAlvo).erros
+        .concat(validarCustoEmItens(valorDosItens, itensEfetivos, f.obraIdAlvo).erros
           .filter((e) => !/Escolha a obra|Informe o valor pago/.test(e))
           .map((e) => (custoUnico && /sem etapa/.test(e) ? "Escolha a etapa da obra." : e)))
         .concat(itensSemUnidade ? [itensSemUnidade === 1 ? "1 item está sem unidade — escolha uma da lista." : itensSemUnidade + " itens estão sem unidade — escolha uma da lista."] : [])
@@ -20840,16 +20956,24 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
   const noCartao = f.formaPagamento === "cartao";
   // Parcelado na conta (boleto, carnê): a parcela de hoje (a linha do banco,
   // quando vem do extrato) e as seguintes ficam a pagar, com vencimento.
-  const noParcelado = f.formaPagamento === "parcelado" && !naObra;
+  const noParcelado = f.formaPagamento === "parcelado" && (!naObra || !!f.extratoId);
   const hojeIso = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  // com a nota inteira anexada, a parcela é a nota dividida — e o que a
+  // linha do banco passou disso é juros (boleto pago com atraso)
   const planoParcelado = noParcelado ? planoParceladoNaConta(f.extratoId
-    ? { valorParcela: efValorDoCampo(f.valor), parcelas: f.parcelas, parcelaAtual: f.parcelaAtual, primeiroVencimento: f.lancadoEm }
+    ? (totalDaNotaParcelada ? { total: totalDaNotaParcelada, parcelas: f.parcelas, parcelaAtual: f.parcelaAtual, primeiroVencimento: f.lancadoEm }
+      : { valorParcela: efValorDoCampo(f.valor), parcelas: f.parcelas, parcelaAtual: f.parcelaAtual, primeiroVencimento: f.lancadoEm })
     : { total: efValorDoCampo(f.valor), parcelas: f.parcelas, primeiroVencimento: f.primeiroVencimento || f.lancadoEm }) : [];
+  const difParcela = noParcelado && f.extratoId && planoParcelado.length ? efCentavos(efValorDoCampo(f.valor) - planoParcelado[0].valor) : 0;
+  const jurosParcela = difParcela >= 0.01 ? jurosDaLinha(efValorDoCampo(f.valor), planoParcelado[0].valor) : 0;
   const errosParcelado = !noParcelado ? []
     : [Number(f.parcelas) >= 2 ? "" : "Parcelado: informe 2 parcelas ou mais.",
       f.extratoId && (Number(f.parcelaAtual) < 1 || Number(f.parcelaAtual) > Number(f.parcelas)) ? "A parcela de hoje tem que estar entre 1 e o total." : "",
       !f.extratoId && !(f.primeiroVencimento || f.lancadoEm) ? "Informe o 1º vencimento." : "",
-      Number(f.parcelas) >= 2 && !planoParcelado.length ? "Informe o valor." : ""].filter(Boolean);
+      Number(f.parcelas) >= 2 && !planoParcelado.length ? "Informe o valor." : "",
+      naObra && Number(f.parcelaAtual || 1) !== 1 ? "Na obra, o parcelado começa pela parcela 1: os itens entram inteiros com ela." : "",
+      difParcela < -0.009 ? `O que saiu do banco (${efDinheiro(efValorDoCampo(f.valor))}) é menor que a parcela da nota (${efDinheiro(planoParcelado[0].valor)}) — confira o número de parcelas.` : "",
+      difParcela >= 0.01 && !jurosParcela ? `A linha passa a parcela da nota em ${efDinheiro(difParcela)} — é demais para juros; confira o número de parcelas.` : ""].filter(Boolean);
   // Lançamento novo: por onde o dinheiro passou sai da regra (unidade, conta
   // e cadastro da obra) — e linha do banco passou pelo banco, sempre. O
   // antigo, ao editar, fica como foi gravado.
@@ -20888,7 +21012,7 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
   const planoCartao = cartaoEscolhido
     ? parcelasDoCartao(cartaoEscolhido, f.lancadoEm, efValorDoCampo(f.valor), f.parcelas) : [];
   const naPermuta = naObra && f.formaPagamento === "permuta";
-  const comoFoiPago = noCartao ? "cartao" : naPermuta ? "permuta" : (f.contaBanco === "nao" ? "nao" : "sim");
+  const comoFoiPago = noCartao ? "cartao" : naPermuta ? "permuta" : noParcelado ? "parcelado" : (f.contaBanco === "nao" ? "nao" : "sim");
   const errosCartao = !noCartao ? []
     : [!cartaoEscolhido ? "Escolha o cartão." : "", !f.lancadoEm ? "Informe a data da compra." : ""].filter(Boolean);
   // Regra das duas pontas: cliente/empreendimento com obra no VICKE não
@@ -20946,7 +21070,8 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
     if (naObra) {
       const { etapaUnica: _e, etapaUnicaAprendida: _ea, ...semEtapaUnica } = g;
       aoSalvar(comCartao({ ...semEtapaUnica, naObra: true, valor: efValorDoCampo(g.valor), estornoNaObra,
-        itens: custoUnico ? itensEfetivos : limpos }));
+        itens: custoUnico ? itensEfetivos : limpos,
+        ...(noParcelado ? { parceladoNaConta: { plano: planoParcelado, juros: jurosParcela, total: valorDosItens } } : {}) }));
       return;
     }
     // O contrato de gestão só é mexido quando a tela o mostrou; o lançamento
@@ -20963,7 +21088,7 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
       tipo: "escritorio", valor: efValorComSinalDoEstorno(g.valor, inicial) }));
     // parcelado na conta: vai o plano; quem chama grava a parcela de hoje (se
     // veio do extrato) e põe as outras no Contas a pagar
-    const pronto = noParcelado ? { ...pronto0, contaBanco: "sim", formaPagamento: "parcelado", parceladoNaConta: { plano: planoParcelado },
+    const pronto = noParcelado ? { ...pronto0, contaBanco: "sim", formaPagamento: "parcelado", parceladoNaConta: { plano: planoParcelado, juros: jurosParcela },
       ...(f.extratoId ? {} : { competencia: String(f.primeiroVencimento || "").slice(0, 7), lancadoEm: f.primeiroVencimento }) } : pronto0;
     aoSalvar(((usaReserva || saidaNaReserva) && comoPagamentoDaReserva(pronto, lancamentos || [])) || pronto);
   }
@@ -21063,7 +21188,7 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
           </Selecao>
         ), "conta")}
         {campo(noCartao && Number(f.parcelas) > 1 ? "Valor da compra (todas as parcelas)"
-          : noParcelado ? (f.extratoId ? "Valor da parcela" : "Valor total (todas as parcelas)") : "Valor", <CampoValorBR style={S.input} valor={f.valor} placeholder="0,00"
+          : noParcelado ? (f.extratoId ? (totalDaNotaParcelada ? "Valor pago nesta linha" : "Valor da parcela") : "Valor total (todas as parcelas)") : "Valor", <CampoValorBR style={S.input} valor={f.valor} placeholder="0,00"
           negativo={efSinalFixoDoEstorno(inicial)} aoMudar={(v) => set("valor", v)} />)}
         {/* No fechamento, a competência é o mês que se está fechando: não
             é uma escolha, e um mês errado aqui sumiria da conferência. */}
@@ -21107,11 +21232,15 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
                 cartaoId: p.cartaoId || (cartoesAtivos[0] ? cartoesAtivos[0].id : ""), parcelas: p.parcelas || 1 }));
             } else if (v === "permuta") {
               setF((p) => ({ ...p, formaPagamento: "permuta", contaBanco: "nao", cartaoId: "" }));
+            } else if (v === "parcelado") {
+              setF((p) => ({ ...p, formaPagamento: "parcelado", contaBanco: "sim", cartaoId: "",
+                parcelas: Number(p.parcelas) > 1 ? p.parcelas : 2, parcelaAtual: 1 }));
             } else {
               setF((p) => ({ ...p, formaPagamento: "", contaBanco: v, cartaoId: "" }));
             }
           }}>
             <option value="sim">Conta do escritório</option>
+            {naObra && f.extratoId && <option value="parcelado">Conta do escritório — parcelado (boleto)</option>}
             {(cartoesAtivos.length > 0 || noCartao) && <option value="cartao">Cartão do escritório</option>}
             <option value="nao">Fora da conta do escritório</option>
             {naObra && !f.extratoId && <option value="permuta">Permuta (sem dinheiro)</option>}
@@ -21155,6 +21284,15 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
                 </span>
               ))}
             </div>
+            {f.extratoId && totalDaNotaParcelada > 0 && (
+              <div data-vk-parcela-da-nota="1" style={{ fontSize: 12, color: "#374151", lineHeight: 1.45 }}>
+                Nota de <b>{efDinheiro(totalDaNotaParcelada)}</b> em {planoParcelado[0].de} parcelas.
+                {jurosParcela
+                  ? <> Esta linha: parcela de {efDinheiro(planoParcelado[0].valor)} + <b data-vk-juros-parcela="1">juros de {efDinheiro(jurosParcela)}</b> = {efDinheiro(efValorDoCampo(f.valor))}. Os juros entram em <b>Juros e multas por atraso</b> (Escritório), na mesma linha do banco.</>
+                  : null}
+                {naObra ? <> Os itens entram <b>inteiros</b> na obra ({efDinheiro(valorDosItens)}); cada parcela leva a sua parte deles, e a de {efDiaBR((planoParcelado[1] || planoParcelado[0]).vencimento)} fica no Contas a pagar da obra.</> : null}
+              </div>
+            )}
           </div>
         )}
         {noCartao && campo("Cartão", (
@@ -21715,6 +21853,8 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
             rotuloLendo="Lendo o papel…"
             aceita="application/pdf,image/*,.xml,text/xml,application/xml,.txt,text/plain,.eml,.html"
             aoMudar={(lista) => setF((p) => { const novo = comAnexos(p, lista);
+              // tirou a nota do parcelamento: a parcela volta a ser o valor da linha
+              if (p.totalDaNota && anexosDaTransacao(p).some((a) => a && a.notaParcelada) && !lista.some((a) => a && a.notaParcelada)) novo.totalDaNota = 0;
               if (!lista.length) { setDivergencia(null); setErroAnexo(""); setPapelRecusado(null); recusadoRef.current = null; }
               // tirou uma das notas da soma: refaz a conta com as que ficaram
               // (a nota que veio por XML não fica na lista de anexos e continua valendo)
@@ -21745,6 +21885,12 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
                 style={{ background: "#fff", border: "1px solid rgba(185,28,28,0.4)", borderRadius: 8, padding: "5px 10px", fontSize: 12.5, color: "#991b1b", cursor: "pointer", fontFamily: "inherit", fontWeight: 600 }}>
                 Contabilizar mesmo assim
               </button>
+              {papelRecusado.motivo === "maior" && f.extratoId && (
+                <button type="button" data-vk-nota-em-parcelas="1" onClick={notaPagaEmParcelas}
+                  style={{ background: "#0474f4", border: "1px solid #0474f4", borderRadius: 8, padding: "5px 10px", fontSize: 12.5, color: "#fff", cursor: "pointer", fontFamily: "inherit", fontWeight: 600 }}>
+                  É a nota inteira, paga em {Math.max(2, Math.round((Number(papelRecusado.valor) || 0) / (Number(papelRecusado.valorDaLinha) || 1)))} parcelas
+                </button>
+              )}
               {papelRecusado.motivo !== "papel" && (
                 <button type="button" data-vk-contabilizar-com-desconto="1" onClick={() => contabilizarRecusadoMesmoAssim(true)}
                   style={{ background: "#fff", border: "1px solid rgba(185,28,28,0.4)", borderRadius: 8, padding: "5px 10px", fontSize: 12.5, color: "#991b1b", cursor: "pointer", fontFamily: "inherit", fontWeight: 600 }}>
@@ -25361,7 +25507,9 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
     // `grupoMaterial` de cada conta. O `pedidoId` costura tudo de volta, e o
     // desconto (a diferença entre a soma dos itens e o que saiu do banco) se
     // espalha proporcionalmente pelo mesmo `itensRateados` do pedido da loja.
-    const resumo = custoDoLancamento(valor, l.itens || []);
+    // parcelado: a régua dos itens é a nota inteira (o total das parcelas)
+    const pc = l.parceladoNaConta && (l.parceladoNaConta.plano || []).length ? l.parceladoNaConta : null;
+    const resumo = custoDoLancamento(pc ? Number(pc.total) || valor : valor, l.itens || []);
     const papel = { ...pedidoVazio(""),
       numeroNota: l.documento || "",
       data: l.lancadoEm, vencimento: l.lancadoEm,
@@ -25391,6 +25539,47 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
       valor: -Math.abs(Number(c.valor) || 0),
       ...(c.quantidade != null && c.quantidade !== "" ? { quantidade: -Math.abs(Number(c.quantidade) || 0) } : {}),
       descricao: /^estorno/i.test(String(c.descricao || "")) ? c.descricao : ("Estorno — " + (c.descricao || "")).trim() })) : contasDoPapel;
+    if (pc) {
+      // cada parcela leva a sua parte de cada item; a desta linha nasce paga
+      // (a ponte leva ao escritório, ligada à linha), as outras ficam a pagar
+      // na obra, no vencimento — e casam com o banco quando ele debitar
+      const partes = contasEmParcelas(contasDoPapel, pc.plano);
+      if (!partes.length) return;
+      const contas = [];
+      partes.forEach((pt, k) => {
+        for (const c of pt.contas) {
+          const base = registrarAto({ ...c, id: typeof uid === "function" ? uid() : c.id + "_" + pt.parcela, numeroDoc,
+            parcela: pt.parcela, parcelasTotal: pt.de, vencimento: k === 0 ? l.lancadoEm : pt.vencimento,
+            descricao: c.descricao }, "criada", quem);
+          contas.push(comAnexos(k === 0 ? contaPaga(base, { pagoEm: l.lancadoEm, valorPago: Number(c.valor) || 0 }, quem) : base, papeis));
+        }
+      });
+      const numeradas = typeof numerarPapeisDasPagas === "function" && typeof proximoNumeroDePapel === "function"
+        ? numerarPapeisDasPagas(contas, proximoNumeroDePapel(todas, lancamentosDoEscritorio(data)), (c) => !!c.pago).contas : contas;
+      const pagas = numeradas.filter((c) => c.pago);
+      const obraNova = { ...obra, contasPagar: (obra.contasPagar || []).concat(numeradas) };
+      const ponte = lancamentosDaBaixa(obraNova, cliente, pagas, { fechamentos: fechamentosDoEscritorio(data), lancamentos: lancamentosDoEscritorio(data) });
+      if (!ponte.lancamentos.length) {
+        const motivo = ((ponte.bloqueados || [])[0] || (ponte.ignorados || [])[0] || {}).motivo || "A conta não atravessa para o escritório.";
+        dialogo.alertar({ titulo: "Não deu para lançar", mensagem: motivo, tipo: "aviso" });
+        return;
+      }
+      const marca = l.extratoId ? { extratoId: l.extratoId, historicoBanco: l.historicoBanco || "", conferido: true,
+        conferidoEm: l.conferidoEm || new Date().toISOString(), ...(l.contaBancariaId ? { contaBancariaId: l.contaBancariaId } : {}) } : {};
+      const daPonte = ponte.lancamentos.map((x) => ({ ...x, ...marca }));
+      const p0 = pc.plano[0];
+      const doJuros = Number(pc.juros) > 0 ? [{ ...lancamentoDeJuros(pc.juros, { competencia: (daPonte[0] || {}).competencia || String(l.lancadoEm || "").slice(0, 7),
+          lancadoEm: l.lancadoEm, fornecedor: efNomeDoFornecedor(l), fornecedorId: l.fornecedorId || "", documento: l.documento || "" },
+          { sobre: [String(l.descricao || "").trim() || (l.documento ? "nota " + l.documento : ""), `parcela ${p0.parcela}/${p0.de}`, obra.nome].filter(Boolean).join(" · "), origem: { obraId: obra.id } }),
+        ...marca, id: typeof uid === "function" ? uid() : "j" + Date.now(), numeroDoc, criadoEm: new Date().toISOString() }] : [];
+      const substituido = l.id ? l.id : "";
+      save({ ...data, ...catalogoQueAprendeu(l),
+        obras: todas.map((o) => (o && o.id === obra.id ? obraNova : o)),
+        lancamentos: [...outrosLancamentos, ...lancs.filter((x) => !(substituido && x && x.id === substituido)), ...daPonte, ...doJuros],
+      }).catch(console.error);
+      setForm(null);
+      return;
+    }
     const novas = contasDoLancamento.map((c) => {
       let paga = contaPaga(registrarAto({ ...c, numeroDoc: numeroDoc }, "criada", quem),
         { pagoEm: l.lancadoEm, valorPago: Number(c.valor) || 0 }, quem);
@@ -26339,11 +26528,13 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
       if (po) {
         const k0 = po.contas[0];
         return { campos: { contaFonte: "obra", contaId: k0.contaId, obraIdAlvo: po.obra.id, projeto: po.obra.nome || "" }, parcelaDaObra: po,
-          motivos: [`${k0.descricao || "conta a pagar"}${k0.favorecido ? " · " + k0.favorecido : ""}${po.de > 1 ? ` · parcela ${po.parcela}/${po.de}` : ""}, vence ${efDiaBR(po.vencimento)}`] };
+          motivos: [`${k0.descricao || "conta a pagar"}${k0.favorecido ? " · " + k0.favorecido : ""}${po.de > 1 ? ` · parcela ${po.parcela}/${po.de}` : ""}, vence ${efDiaBR(po.vencimento)}`
+            + (po.juros ? ` — ${efDinheiro(po.total)} + juros de ${efDinheiro(po.juros)} (pago com atraso)` : "")] };
       }
       const ap = parcelaAPagarParaALinha(m, contaDaLinha(m), aPagarDoEscritorio(cfgFin));
       if (ap) return { campos: { contaId: ap.contaId, unidadeId: ap.unidadeId }, parcelaAPagar: ap,
-        motivos: [`parcela ${ap.parcela}/${ap.de}${ap.descricao ? " de " + ap.descricao : ""}, a pagar em ${efDiaBR(ap.vencimento)}`] };
+        motivos: [`parcela ${ap.parcela}/${ap.de}${ap.descricao ? " de " + ap.descricao : ""}, a pagar em ${efDiaBR(ap.vencimento)}`
+          + (ap._juros ? ` — ${efDinheiro(ap.valor)} + juros de ${efDinheiro(ap._juros)} (pago com atraso)` : "")] };
       const s0 = sugestaoCompletaDoExtrato(m, lancs, ctxDoPalpite);
       return fat ? { ...(s0 || { campos: {} }), faturaDoCartao: fat } : s0;
     }
@@ -26564,6 +26755,9 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
         numeroDoc: base.numeroDoc || proximaReferencia((data || {}).obras || [], lancs), criadoEm: agora, tipo: "escritorio",
         valor: p.valor, descricao: [base.descricao, `parcela ${p.parcela}/${p.de}`].filter(Boolean).join(" · "),
         origem: { tipo: "aPagar", grupoId, parcela: p.parcela, de: p.de } });
+      const juros = Number(((l && l.parceladoNaConta) || {}).juros) || 0;
+      if (juros > 0) novos.push({ ...lancamentoDeJuros(juros, { ...base, competencia: base.competencia }, { sobre: [base.descricao, `parcela ${p.parcela}/${p.de}`].filter(Boolean).join(" · "), origem: { grupoId } }),
+        ...marca, contaBanco: "sim", id: (typeof uid === "function" ? uid() : "j" + Date.now()), numeroDoc: novos[0].numeroDoc, criadoEm: agora });
     }
     const itens = itensAPagarDoLancamento(base, resto, { grupoId, agora });
     const esc = (data || {}).escritorio || {};
@@ -26588,7 +26782,11 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
     const id = typeof uid === "function" ? uid() : String(Date.now());
     const l = { ...l0, ...marcaDaLinha(x.m), id, numeroDoc: proximaReferencia((data || {}).obras || [], lancs), criadoEm: agora };
     const esc = (data || {}).escritorio || {};
-    gravar([...lancs, l], { escritorio: { ...esc, financeiro: { ...cfgFin,
+    const juros = jurosDaLinha(Math.abs(Number(x.m.valor) || 0), it.valor);
+    const doJuros = juros ? [{ ...lancamentoDeJuros(juros, l, { sobre: [it.descricao, `parcela ${it.parcela}/${it.de}`].filter(Boolean).join(" · "), origem: { itemId: it.id } }),
+      extratoId: l.extratoId, historicoBanco: l.historicoBanco, conferido: true, conferidoEm: agora, conferidoPor: "extrato", ...marcaDaLinha(x.m),
+      id: (typeof uid === "function" ? uid() : "j" + Date.now()), numeroDoc: l.numeroDoc, criadoEm: agora }] : [];
+    gravar([...lancs, l, ...doJuros], { escritorio: { ...esc, financeiro: { ...cfgFin,
       aPagar: aPagarComParcelaPaga(lista, it.id, { pagoEm: l.lancadoEm, lancamentoId: id }) } } });
     setAviso(`Parcela ${it.parcela}/${it.de}${it.descricao ? " de " + it.descricao : ""} paga: ${efDinheiro(l.valor)}.`);
     return true;
@@ -26624,9 +26822,16 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
       return false;
     }
     const marca = { extratoId: x.m.id || "", historicoBanco: x.m.historico || "", conferido: true, conferidoEm: agora, contaBanco: "sim", ...marcaDaLinha(x.m) };
+    // pago com atraso: o que passou da parcela é juros, no escritório
+    const devido = efCentavos(contas.reduce((t, k) => t + (Number(k.valor) || 0), 0));
+    const juros = jurosDaLinha(Math.abs(Number(x.m.valor) || 0), devido);
+    const k0 = contas[0];
+    const doJuros = juros ? [{ ...lancamentoDeJuros(juros, { competencia: String(mesEmConferencia), lancadoEm: dia, fornecedor: k0.favorecido || "", documento: k0.numeroNota || "" },
+      { sobre: [k0.descricao, Number(k0.parcelasTotal) > 1 ? `parcela ${k0.parcela}/${k0.parcelasTotal}` : "", obra.nome].filter(Boolean).join(" · "), origem: { obraId: obra.id, contaIds: contas.map((k) => k.id) } }),
+      ...marca, id: typeof uid === "function" ? uid() : "j" + Date.now(), numeroDoc: (ponte.lancamentos[0] || {}).numeroDoc || "", criadoEm: agora }] : [];
     save({ ...data, obras: obras.map((o) => (o && o.id === obra.id ? obraNova : o)),
-      lancamentos: [...outrosLancamentos, ...lancs, ...ponte.lancamentos.map((l) => ({ ...l, ...marca, competencia: String(mesEmConferencia) }))] }).catch(console.error);
-    setAviso(`${contas.length === 1 ? "Conta paga" : contas.length + " contas pagas"} na obra ${obra.nome || ""}: ${efDinheiro(Math.abs(Number(x.m.valor) || 0))}.`);
+      lancamentos: [...outrosLancamentos, ...lancs, ...ponte.lancamentos.map((l) => ({ ...l, ...marca, competencia: String(mesEmConferencia) })), ...doJuros] }).catch(console.error);
+    setAviso(`${contas.length === 1 ? "Conta paga" : contas.length + " contas pagas"} na obra ${obra.nome || ""}: ${efDinheiro(Math.abs(Number(x.m.valor) || 0))}${juros ? ` (${efDinheiro(devido)} + juros de ${efDinheiro(juros)})` : ""}.`);
     return true;
   }
   function receberParcelaDaVenda(x) {
@@ -26694,8 +26899,9 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
         valor: efValorDoCampo(l.valor) > 0 ? efValorDoCampo(l.valor) : x.m.valor } } : x);
     }
     if (l && l.receberVenda) { const { receberVenda: _rv, ...semVenda } = l; l = semVenda; }
-    if (l && l.parceladoNaConta) return lancarParceladoNaConta(l, marca);
+    // parcelado com custo na obra: as parcelas nascem na obra (os itens inteiros)
     if (l && l.naObra) { const { sinalDoBanco, ...semSinal } = l; lancarCustoNaObra({ ...semSinal, ...marca }); return true; }
+    if (l && l.parceladoNaConta) return lancarParceladoNaConta(l, marca);
     if (l && l.gestaoAvulsaNaObra && lancarGestaoAvulsaNaObra(l, marca)) return true;
     // Parcela de projeto recebida: a linha inteira em Receita Projetos e,
     // havendo engenharia, o custo do parceiro e a reserva que vai pagá-lo.

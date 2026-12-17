@@ -30,7 +30,7 @@ const M = new Function(src + `
            fontesDasContasPagas, arquivoDoColar, saldoAplicacaoDoMes, comSaldoAplicacao, saldoBancoDoMes, comSaldoBanco, receitaFinanceiraDoMes, lancamentoDoRendimento, rendimentoLancadoNoMes, checagemDebitoCredito, rendimentoPelaAplicacao, ehLinhaDeEstorno, originalDoEstorno, sugestaoDeEstorno, lancamentoDoEstornoDoExtrato, contasDaObraSemLigacao, obrasDoDonoDoLancamento, contasIguaisNaObra, contaDaObraParaALinha, lancamentoDaLigacaoComObra, parcelaDoLancamento, investidoDoEmpreendimento, parcelasDosProjetos, parcelaDeProjetoParaALinha, rotuloDaParcelaDeProjeto, lancamentosDoRecebimento, lancamentosSemOrcamento, avisoDoOrcamentoQueVolta, projetosDosGanhos, lancamentosSemObra, lancamentosDoGanhoRecebido, lancamentosDaParcelaRecebida, lancamentosComGanhoRecebido, saldoDaReservaEngenharia, comoPagamentoDaReserva, lancamentoRapidoDoExtrato, valorBRDigitado, valorBRDeFora, valorBRNaTela, valorBRCompleto,
            cartaoVazio, cartaoPorId, faturaDaCompra, somarCompetencia, parcelasDoCartao,
            pagamentoNoCartao, linhasDaFatura, totalDaFatura, idDaFatura, lancamentoDaFatura,
-           competenciasDoCartao, composicaoDoExtrato, efCabecalhoDeCartao, efParcelaDoTexto, movimentosDoCartao, comCompetenciaDaFatura, comIdsDoCartao, faturasGuardadasDoCartao, faturasComArquivo, financeiroComFaturas, faturasComIgnorado, mesDoPagamentoDaFatura, cartaoDoArquivo, conferenciaDaFatura, lancamentoComParcelaAjustada, lancamentoSemParcela, motivoParaNaoFecharFatura, lancamentosSemContrapartida, efForaDoBancoPermitido, cartaoComoDespesaUnica, faturaParaALinhaDoBanco, analiseDaAplicacao, lancamentoDoIrDaAplicacao, irDaAplicacaoNoMes, contasDaObraParaACompraDoCartao, contasNoCartao, checagemSemTransferencias, somarChecagens, conferenciaUnificada, efQuandoTrazido, faturaParaALinhaDoBanco, faturaPagaPeloLancamento, avisoDaFaturaEmDobro, lancamentoAntigoDaFatura, faturaNoLugarDoAntigo, parcelasAPagarDoCartao, aPagarDoEscritorio, efSomarMeses, planoParceladoNaConta, itensAPagarDoLancamento, parcelaAPagarParaALinha, lancamentoDaParcelaAPagar, aPagarComParcelaPaga, linhasDaBaseDoAPagar, aPagarDasObrasNaBase, aPagarSemParcela, resumoDoAPagar, contasParaReclassificar, travaDaReclassificacao, reclassificarLancamento, contaDeCostume, contaPeloBancoDoArquivo, obrasComCartaoEmParcelas, compraDoGrupoDoCartao, contaEmParcelasDoCartao, ehParcelaDoCartao, planoAPartirDa, efNomeDoBancoPeloCodigo, arquivoPareceDeOutraConta, parDaTransferencia, lancamentosDaTransferenciaComPar, contaDoArquivoPeloConteudo, CONTA_BANCARIA_PRINCIPAL, contasBancariasDoEscritorio, contaBancariaDoLancamento, lancamentosDaContaBancaria, extratosDaContaBancaria, financeiroComExtratos, comIdsDaContaBancaria, saldoBancoDaContaNoMes, comSaldoBancoDaConta, saldoPeloExtratoDaConta, lancamentosDaTransferencia, pareceEntreContas, contasDoLancamento,
+           competenciasDoCartao, composicaoDoExtrato, efCabecalhoDeCartao, efParcelaDoTexto, movimentosDoCartao, comCompetenciaDaFatura, comIdsDoCartao, faturasGuardadasDoCartao, faturasComArquivo, financeiroComFaturas, faturasComIgnorado, mesDoPagamentoDaFatura, cartaoDoArquivo, conferenciaDaFatura, lancamentoComParcelaAjustada, lancamentoSemParcela, motivoParaNaoFecharFatura, lancamentosSemContrapartida, efForaDoBancoPermitido, cartaoComoDespesaUnica, faturaParaALinhaDoBanco, jurosDaLinha, contasEmParcelas, lancamentoDeJuros, parcelaAPagarParaALinha, lancamentoDaParcelaAPagar, parcelaDaObraParaALinha, planoParceladoNaConta, analiseDaAplicacao, lancamentoDoIrDaAplicacao, irDaAplicacaoNoMes, contasDaObraParaACompraDoCartao, contasNoCartao, checagemSemTransferencias, somarChecagens, conferenciaUnificada, efQuandoTrazido, faturaParaALinhaDoBanco, faturaPagaPeloLancamento, avisoDaFaturaEmDobro, lancamentoAntigoDaFatura, faturaNoLugarDoAntigo, parcelasAPagarDoCartao, aPagarDoEscritorio, efSomarMeses, planoParceladoNaConta, itensAPagarDoLancamento, parcelaAPagarParaALinha, lancamentoDaParcelaAPagar, aPagarComParcelaPaga, linhasDaBaseDoAPagar, aPagarDasObrasNaBase, aPagarSemParcela, resumoDoAPagar, contasParaReclassificar, travaDaReclassificacao, reclassificarLancamento, contaDeCostume, contaPeloBancoDoArquivo, obrasComCartaoEmParcelas, compraDoGrupoDoCartao, contaEmParcelasDoCartao, ehParcelaDoCartao, planoAPartirDa, efNomeDoBancoPeloCodigo, arquivoPareceDeOutraConta, parDaTransferencia, lancamentosDaTransferenciaComPar, contaDoArquivoPeloConteudo, CONTA_BANCARIA_PRINCIPAL, contasBancariasDoEscritorio, contaBancariaDoLancamento, lancamentosDaContaBancaria, extratosDaContaBancaria, financeiroComExtratos, comIdsDaContaBancaria, saldoBancoDaContaNoMes, comSaldoBancoDaConta, saldoPeloExtratoDaConta, lancamentosDaTransferencia, pareceEntreContas, contasDoLancamento,
            faturasFechadas, faturaParaFechar, lancamentosParaResultado, mesAnoPorExtenso, efDiaBR, fechadasDaCompra, compraEditada, compraMexeuNoDinheiro, faturaAjustada,
            lancamentosDaBaixa, ponteAutomaticaNaBaixa, semLancamentosDasContas, ligaContaAoLancamento, lancamentosLigadosAsContas, contasLigadasAoLancamento,
            unidadePedeObra, contasDoLancamento, valorDaConta, contaEscolhida,
@@ -4693,6 +4693,58 @@ teste("resgate total com a aplicação voltando menor: conclui IR e IOF e lança
   const ch = M.checagemDebitoCredito([], [lr], "2026-11");
   assert.strictEqual(ch.base.irAplicacao, 396.1);
   assert.strictEqual(ch.base.saidas, 0);
+});
+
+// ── Nota inteira paga em 2 boletos, o 1º com atraso (caso real dez/26) ──
+teste("nota de R$ 1.338,80 em 2x: parcela de R$ 669,40, a linha de R$ 689,44 leva R$ 20,04 de juros", () => {
+  const plano = M.planoParceladoNaConta({ total: 1338.8, parcelas: 2, parcelaAtual: 1, primeiroVencimento: "2026-12-07" });
+  assert.deepStrictEqual(plano.map((p) => [p.parcela, p.valor, p.vencimento]), [[1, 669.4, "2026-12-07"], [2, 669.4, "2027-01-07"]]);
+  assert.strictEqual(M.jurosDaLinha(689.44, plano[0].valor), 20.04);
+  assert.strictEqual(M.jurosDaLinha(669.4, 669.4), 0, "em dia: sem juros");
+  assert.strictEqual(M.jurosDaLinha(900, 669.4), 0, "acima de 10%: não é juros, é outro valor");
+  const j = M.lancamentoDeJuros(20.04, { competencia: "2026-12", lancadoEm: "2026-12-07", fornecedor: "R. J. Ferreira Ltda", documento: "2374017" }, { sobre: "nota 2374017 · parcela 1/2" });
+  assert.strictEqual(j.contaId, "juros_multas");
+  assert.strictEqual(j.contaBanco, "sim");
+  assert.ok(/Juros por atraso — nota 2374017 · parcela 1\/2/.test(j.descricao));
+});
+
+teste("itens inteiros na obra: cada parcela leva a sua parte de cada item e soma o valor dela", () => {
+  const contas = [{ id: "a", descricao: "Cimento", valor: 474, quantidade: 12 }, { id: "b", descricao: "Areia", valor: 864.8, quantidade: 4 }];
+  const plano = M.planoParceladoNaConta({ total: 1338.8, parcelas: 2, parcelaAtual: 1, primeiroVencimento: "2026-12-07" });
+  const partes = M.contasEmParcelas(contas, plano);
+  assert.strictEqual(partes.length, 2);
+  for (const pt of partes) assert.strictEqual(Math.round(pt.contas.reduce((t, c) => t + c.valor, 0) * 100) / 100, 669.4);
+  // somando as parcelas, cada item volta inteiro (valor e quantidade)
+  const soma = (id, k) => Math.round(partes.reduce((t, pt) => t + pt.contas.find((c) => c.id === id)[k], 0) * 100) / 100;
+  assert.strictEqual(soma("a", "valor"), 474); assert.strictEqual(soma("b", "valor"), 864.8);
+  assert.strictEqual(soma("a", "quantidade"), 12); assert.strictEqual(soma("b", "quantidade"), 4);
+  // 3 parcelas com sobra de centavo: cada uma soma o seu valor
+  const p3 = M.planoParceladoNaConta({ total: 100, parcelas: 3, parcelaAtual: 1, primeiroVencimento: "2026-12-07" });
+  const pt3 = M.contasEmParcelas([{ id: "x", valor: 33.33 }, { id: "y", valor: 66.67 }], p3);
+  assert.deepStrictEqual(pt3.map((pt) => Math.round(pt.contas.reduce((t, c) => t + c.valor, 0) * 100) / 100), p3.map((p) => p.valor));
+});
+
+teste("a parcela de janeiro casa com o extrato — em dia ou com juros", () => {
+  const ap = [{ id: "ap1_2", grupoId: "ap1", parcela: 2, de: 2, vencimento: "2027-01-07", valor: 669.4, contaId: "utensilios", descricao: "R. J. Ferreira" }];
+  const emDia = M.parcelaAPagarParaALinha({ id: "j1", data: "2027-01-07", valor: -669.4 }, "", ap);
+  assert.strictEqual(emDia.id, "ap1_2"); assert.ok(!emDia._juros);
+  const atraso = M.parcelaAPagarParaALinha({ id: "j2", data: "2027-01-20", valor: -684.5 }, "", ap);
+  assert.strictEqual(atraso._juros, 15.1);
+  const l = M.lancamentoDaParcelaAPagar(atraso, { id: "j2", data: "2027-01-20", valor: -684.5 }, "2027-01");
+  assert.strictEqual(l.valor, 669.4, "a parcela no valor dela; os juros são outro lançamento");
+  assert.strictEqual(M.parcelaAPagarParaALinha({ id: "j3", data: "2027-01-07", valor: -900 }, "", ap), null);
+  // valor com "juros" ANTES do vencimento não é esta parcela (o pagamento de dezembro não casa com a de janeiro)
+  assert.strictEqual(M.parcelaAPagarParaALinha({ id: "d1", data: "2026-12-07", valor: -689.44 }, "", ap), null);
+  // conta a pagar da obra (as partes dos itens da parcela 2): soma 669,40
+  const obra = { id: "o1", nome: "Módulo 1", clienteId: "c1", tipoPonte: "empreendimento", contasPagar: [
+    { id: "k1", contaId: "material", valor: 237, vencimento: "2027-01-07", parcela: 2, parcelasTotal: 2, numeroNota: "2374017", favorecido: "R. J. Ferreira" },
+    { id: "k2", contaId: "material", valor: 432.4, vencimento: "2027-01-07", parcela: 2, parcelasTotal: 2, numeroNota: "2374017", favorecido: "R. J. Ferreira" }] };
+  const ctx = { obras: [obra], clientes: [{ id: "c1", nome: "Emp", servicos: { empreendimento: true } }], planoObra: [{ id: "material", nome: "Material", grupo: "materiais" }] };
+  const po = M.parcelaDaObraParaALinha({ id: "j1", data: "2027-01-07", valor: -669.4, historico: "DEB.TIT.COMPE" }, ctx);
+  assert.ok(po, "acha a parcela da obra"); { assert.strictEqual(po.contas.length, 2); assert.strictEqual(po.juros, 0);
+    const po2 = M.parcelaDaObraParaALinha({ id: "j2", data: "2027-01-22", valor: -690, historico: "DEB.TIT.COMPE" }, ctx);
+    assert.strictEqual(po2.juros, 20.6);
+    assert.strictEqual(M.parcelaDaObraParaALinha({ id: "d1", data: "2026-12-07", valor: -689.44, historico: "DEB.TIT.COMPE" }, ctx), null); }
 });
 
 for (const [nome, fn] of testes) {
