@@ -17162,6 +17162,16 @@ function semFornecedorNaEntrada(l) {
 }
 
 // Item do custo que ninguém preencheu: sem descrição, sem catálogo, sem preço.
+// Itens de mais uma nota do mesmo pagamento: entram depois dos itens das notas
+// anteriores (marcados com o número da nota, para não repetir a mesma nota).
+// Se a pessoa já escreveu itens à mão, não mexe (o "Trazer os itens" fica lá).
+function itensDasNotas(itensAtuais, lidos, numeroNota) {
+  if (!lidos || !lidos.length) return null;
+  const atuais = (itensAtuais || []).filter((x) => !itemDoCustoEmBranco(x)), num = String(numeroNota || "");
+  if (atuais.length && !atuais.every((x) => x && (x.textoLido || x.notaNumero))) return null;
+  if (num && atuais.some((x) => x && x.notaNumero === num)) return null;
+  return atuais.concat(lidos.map((x) => ({ ...x, ...(num ? { notaNumero: num } : {}) })));
+}
 function itemDoCustoEmBranco(x) {
   if (!x) return true;
   return !String(x.descricao || "").trim() && !x.insumoCodigo && !(Number(String(x.bruto || "").replace(/\./g, "").replace(",", ".")) > 0)
@@ -20163,13 +20173,16 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
   // "Contabilizar mesmo assim": o papel que a trava tirou entra anexado E
   // conta na soma das notas (a pessoa viu o aviso e decidiu)
   function contabilizarRecusadoMesmoAssim() {
-    const a = recusadoRef.current; if (!a) return;
+    const a0 = recusadoRef.current; if (!a0) return;
+    const { lidos: itensLidos, ...a } = a0;
     const marcado = { ...a, tipo: "nota", parteDaSoma: true, contabilizadoMesmoAssim: true };
     const lista = anexosDaTransacao(f).concat(a.public_id || a.url ? [marcado] : []);
     if (!(a.public_id || a.url)) notasLidasRef.current = notasLidasRef.current.concat([{ valor: a.valor, cnpj: a.cnpj || "", numero: a.numero || "", parteDaSoma: true, xml: true }]);
     setF((p) => {
       const novo = comAnexos({ ...p }, anexosDaTransacao(p).concat(a.public_id || a.url ? [marcado] : []));
       if (a.numero) { const nums = String(p.documento || "").split(/[,;/]\s*/).map((x) => x.trim()).filter((x) => /\d/.test(x)); if (!nums.includes(String(a.numero))) novo.documento = nums.concat([String(a.numero)]).join(", "); }
+      const comItensDaNota = itensDasNotas(p.itens, itensLidos || [], a.numero);
+      if (comItensDaNota) novo.itens = comItensDaNota;
       return novo;
     });
     // as notas que entraram sozinhas passam a contar na soma junto com esta
@@ -20181,7 +20194,7 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
   }
   function anexarRecusadoMesmoAssim() {
     const a = recusadoRef.current;
-    if (a) setF((p) => comAnexos({ ...p }, anexosDaTransacao(p).concat([{ ...a, conferidoForaDoValor: true }])));
+    if (a) { const { lidos: _l, ...semItens } = a; if (semItens.public_id || semItens.url) setF((p) => comAnexos({ ...p }, anexosDaTransacao(p).concat([{ ...semItens, conferidoForaDoValor: true }]))); }
     recusadoRef.current = null;
     setPapelRecusado(null);
   }
@@ -20290,9 +20303,13 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
         if (semFornecedor && doCadastro) { novo.fornecedorId = doCadastro.id; novo.fornecedor = doCadastro.nome || ""; }
         if (pa.numeroNota) { const nums = String(p.documento || "").split(/[,;/]\s*/).map((x) => x.trim()).filter((x) => /\d/.test(x)); if (!nums.includes(String(pa.numeroNota))) novo.documento = nums.concat([String(pa.numeroNota)]).join(", "); }
         if (!String(p.descricao || "").trim() || p.descricao === p.historicoBanco || / — notas [\d, ]+$/.test(p.descricao || "")) novo.descricao = [emitente, "notas " + (novo.documento || p.documento || pa.numeroNota || "")].filter(Boolean).join(" — ");
+        const comItensDaNota = itensDasNotas(p.itens, lidos, pa.numeroNota);
+        if (comItensDaNota) novo.itens = comItensDaNota;
         return comAnexos(novo, marcada);
       });
-      setLida(null); setDivergencia(null); setPapelRecusado(null);
+      setLida((x) => ({ origem: origem || "", papel: pa, rotulo, itens: ((x && x.lidos) || []).length + lidos.length, casados: ((x && x.lidos) || []).concat(lidos).filter((y) => y.insumoCodigo).length,
+        lidos: ((x && x.lidos) || []).concat(lidos), cadastro: entrada ? null : (doCadastro || null) }));
+      setDivergencia(null); setPapelRecusado(null);
       setSomaNotas({ soma, linha: valorDaLinha, n, outroFornecedor: !mesmoFornecedor });
       return;
     }
@@ -20303,7 +20320,7 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
     if (deOutraLinha) {
       const quando0 = pa.pagoEm || pa.emitido || "";
       // (o XML não vira anexo: guarda só o que foi lido, para o "contabilizar mesmo assim")
-      const lido0 = { tipo: tipoPapel, valor: valorLido, cnpj: pa.cnpj || "", numero: pa.numeroNota || pa.numeroPedido || "" };
+      const lido0 = { tipo: tipoPapel, valor: valorLido, cnpj: pa.cnpj || "", numero: pa.numeroNota || pa.numeroPedido || "", lidos };
       recusadoRef.current = lido0;
       setF((p) => {
         const lista0 = anexosDaTransacao(p);
@@ -20341,7 +20358,7 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
       }
       // a linha em branco (aberta no "+ item" e não preenchida) não segura
       // os itens do papel: só o que a pessoa já escreveu é que fica
-      if (lidos.length && (p.itens || []).every(itemDoCustoEmBranco)) novo.itens = lidos;
+      if (lidos.length && (p.itens || []).every(itemDoCustoEmBranco)) novo.itens = pa.numeroNota ? lidos.map((x) => ({ ...x, notaNumero: String(pa.numeroNota) })) : lidos;
       novo.notaLida = { tipo: pa.tipo || "", numero: pa.numeroNota || pa.numeroPedido || "", chave: pa.chave || "",
         emitido: pa.emitido || "", emitente: pa.lidoComo || "", cnpj: pa.cnpj || "", valor: valorLido,
         desconto: Number(pa.desconto) || 0, origem: origem || "" };
@@ -21524,6 +21541,14 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
       {lida && (
         <div style={{ fontSize: 12, lineHeight: 1.5, padding: "8px 10px", borderRadius: 10, background: "#fff",
           border: "1px solid rgba(38,36,33,0.12)", color: "#374151" }}>
+          {somaNotas && somaNotas.n > 1 && (
+            <div data-vk-lida-varias style={{ marginBottom: 2 }}>
+              <b style={{ color: "#111827" }}>{somaNotas.n} notas somadas{f.documento ? " (" + f.documento + ")" : ""}</b>
+              {" · " + efDinheiro(somaNotas.soma)}
+              {lida.itens ? ` · ${lida.itens} ${lida.itens === 1 ? "item" : "itens"} no total, ${lida.casados} no catálogo` : ""}
+              <span style={{ color: "#9ca3af" }}> — última lida:</span>
+            </div>
+          )}
           <b style={{ color: "#111827" }}>
             {lida.rotulo || rotuloDoPapelLido(lida.papel, entradaNoForm)}{lida.papel.numeroNota || lida.papel.numeroPedido ? " " + (lida.papel.numeroNota || lida.papel.numeroPedido) : ""}
           </b>
@@ -21532,7 +21557,7 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
           {lida.papel.emitido ? (lida.rotulo === "Cheque" || /^Comprovante/.test(lida.rotulo || "") ? " · de " : " · emitida ") + lida.papel.emitido.split("-").reverse().join("/") : ""}
           {lida.papel.valor ? " · " + efDinheiro(lida.papel.valor) : ""}
           {Number(lida.papel.desconto) > 0 ? ` (desconto ${efDinheiro(lida.papel.desconto)})` : ""}
-          {lida.itens ? ` · ${lida.itens} ${lida.itens === 1 ? "item" : "itens"}, ${lida.casados} no catálogo` : ""}
+          {lida.itens && !(somaNotas && somaNotas.n > 1) ? ` · ${lida.itens} ${lida.itens === 1 ? "item" : "itens"}, ${lida.casados} no catálogo` : ""}
           <span style={{ color: "#9ca3af" }}> — lido {lida.origem === "xml" ? "do XML" : lida.origem === "ia" ? "pela IA" : "pelo leitor do VICKE"}</span>
           {lida.cadastro ? <span style={{ color: "#0474f4" }}> · fornecedor {lida.cadastro.nome}</span>
             : (lida.papel.lidoComo && !entradaNoForm && !f.fornecedorId && !novoPrest && (<>
