@@ -17277,6 +17277,66 @@ function efNomeDoFornecedor(l) {
   return String((l || {}).fornecedor || "").trim() || EF_FORNECEDOR_OUTROS;
 }
 
+// ── Fornecedor só do cadastro, com o nome do cadastro ───────────
+// "Ourifer", "OURIFER" e "ourifer" são o mesmo fornecedor: o lançamento
+// guarda o id do cadastro e o nome escrito como está lá. Fora do cadastro
+// não se contabiliza — ou se escolhe um, ou se cadastra, ou é "Outros"
+// (ou o próprio escritório, nas entradas da gestão).
+function efChaveDoFornecedor(s) { return efSemAcento(s).replace(/[^a-z0-9]+/g, " ").trim(); }
+function fornecedorDoCadastroPeloNome(nome, fornecedores) {
+  const k = efChaveDoFornecedor(nome);
+  if (!k) return null;
+  return (fornecedores || []).find((f) => f && [f.nome, f.razaoSocial, f.fantasia, f.nomeFantasia].some((x) => x && efChaveDoFornecedor(x) === k)) || null;
+}
+// { fornecedorId, fornecedor } no padrão; { fora: nome } quando não está no
+// cadastro; null quando não se aplica (entrada não tem fornecedor).
+function fornecedorPadronizado(l, fornecedores, opcoes) {
+  const x = l || {}, o = opcoes || {};
+  if (contaDeEntradaNoEscritorio(x.contaId) && !String(x.fornecedor || "").trim() && !x.fornecedorId) return null;
+  const nome = String(x.fornecedor || "").trim();
+  if (x.fornecedorId) {
+    const f = (fornecedores || []).find((y) => y && y.id === x.fornecedorId);
+    if (f) return { fornecedorId: f.id, fornecedor: f.nome };
+  }
+  if (!nome || efChaveDoFornecedor(nome) === efChaveDoFornecedor(EF_FORNECEDOR_OUTROS)) return { fornecedorId: "", fornecedor: EF_FORNECEDOR_OUTROS };
+  if (o.nomeEscritorio && efChaveDoFornecedor(nome) === efChaveDoFornecedor(o.nomeEscritorio)) return { fornecedorId: "", fornecedor: o.nomeEscritorio };
+  const f = fornecedorDoCadastroPeloNome(nome, fornecedores);
+  if (f) return { fornecedorId: f.id, fornecedor: f.nome };
+  return { fora: nome };
+}
+function comFornecedorDoCadastro(l, fornecedores, opcoes) {
+  const p = fornecedorPadronizado(l, fornecedores, opcoes);
+  if (!p || p.fora) return l;
+  return (p.fornecedorId === (l.fornecedorId || "") && p.fornecedor === l.fornecedor) ? l : { ...l, ...p };
+}
+// Os lançamentos fora do padrão, agrupados pelo nome (sem caixa e acento):
+// cada grupo com o que o VICKE sugere — o fornecedor do cadastro com o
+// mesmo nome, ou um parecido (todas as palavras do cadastro no texto).
+function gruposDeFornecedoresForaDoPadrao(lancamentos, fornecedores, opcoes) {
+  const grupos = new Map();
+  for (const l of lancamentos || []) {
+    if (!l || l.tipo !== "escritorio") continue;
+    const p = fornecedorPadronizado(l, fornecedores, opcoes);
+    if (!p) continue;
+    if (!p.fora && p.fornecedorId === (l.fornecedorId || "") && p.fornecedor === String(l.fornecedor || "")) continue;
+    const nome = String(l.fornecedor || "").trim();
+    const k = p.fora ? "fora:" + efChaveDoFornecedor(nome) : "cad:" + (p.fornecedorId || efChaveDoFornecedor(p.fornecedor));
+    if (!grupos.has(k)) grupos.set(k, { chave: k, ids: [], variantes: {}, sugestao: null, exato: false });
+    const g = grupos.get(k);
+    g.ids.push(l.id);
+    g.variantes[nome || "(vazio)"] = (g.variantes[nome || "(vazio)"] || 0) + 1;
+    if (!p.fora) { g.exato = true; g.sugestao = p.fornecedorId ? (fornecedores || []).find((f) => f && f.id === p.fornecedorId) || null : null; g.alvo = p; }
+  }
+  const out = [];
+  for (const g of grupos.values()) {
+    const vs = Object.entries(g.variantes).sort((a, b) => b[1] - a[1]);
+    const nome = vs[0][0];
+    if (!g.exato) g.sugestao = (fornecedores || []).find((f) => f && f.nome && typeof efMesmoFornecedor === "function" && efMesmoFornecedor(f.nome, nome)) || null;
+    out.push({ ...g, nome, n: g.ids.length, variantes: vs.map(([t, n]) => ({ texto: t, n })) });
+  }
+  return out.sort((a, b) => (Number(b.exato) - Number(a.exato)) || (b.n - a.n));
+}
+
 // ── Os papéis da transação ──────────────────────────────────────
 // Nota fiscal, comprovante, boleto: numa lista só. O campo único de
 // `comprovante` veio antes e continua valendo — ele é lido como o primeiro
@@ -21159,7 +21219,11 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
   const excedeReserva = usaReserva ? efCentavos(Math.max(0, efValorDoCampo(f.valor) - saldoReservaCli)) : 0;
   const servicosDaPermuta = naPermuta ? permutaServicosNormalizados((f.permutaServicos || []).map((x) => ({ ...x, valor: efValorDoCampo(x.valor) })), efValorDoCampo(f.valor)) : [];
   const errosPermuta = naPermuta ? errosDaPermuta(servicosDaPermuta, efValorDoCampo(f.valor)) : [];
-  const todosErros = erros.concat(errosCartao).concat(errosGestao).concat(errosDuasPontas).concat(errosDobro).concat(errosParcelado).concat(errosPermuta);
+  // fornecedor só do cadastro (ou Outros / o próprio escritório)
+  const fornForm = !entradaSemFornecedor && !entradaNoForm ? fornecedorPadronizado(f, prestadores, { nomeEscritorio }) : null;
+  const errosFornecedor = fornForm && fornForm.fora
+    ? [`Fornecedor “${fornForm.fora}” fora do cadastro — escolha um do cadastro, cadastre (+ fornecedor) ou use “Outros”.`] : [];
+  const todosErros = errosFornecedor.concat(erros).concat(errosCartao).concat(errosGestao).concat(errosDuasPontas).concat(errosDobro).concat(errosParcelado).concat(errosPermuta);
   const comCartao = (x) => {
     if (!noCartao) return { ...x, formaPagamento: naObra ? (naPermuta ? "permuta" : "avista") : (x.formaPagamento === "cartao" ? "" : x.formaPagamento),
       permutaServicos: naPermuta ? servicosDaPermuta : undefined,
@@ -21175,7 +21239,7 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
     const limpos = (f.itens || []).map((x) => { const y = { ...x }; delete y.sugestao; delete y.textoLido;
       if (unidadesLista.length && y.unidade) y.unidade = efUnidadeDaLista(y.unidade, unidadesLista);
       return y; });
-    const g = { ...f, itens: entradaNoForm ? [] : limpos };
+    const g = { ...f, itens: entradaNoForm ? [] : limpos, ...(fornForm && !fornForm.fora ? fornForm : {}) };
     // desconto das notas: o valor do momento de gravar (se entrou ou saiu nota depois do clique)
     if (somaNotas) {
       const dn = f.descontoDasNotas ? descontoDasNotas(somaNotas.soma, somaNotas.linha) : 0;
@@ -23271,6 +23335,78 @@ function ConferenciaComExtrato({ resultado, mapa, aoCorrigir, aoLancar, aoMarcar
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+// ── Padronizar fornecedores (o que já está gravado) ─────────────
+// Os lançamentos com fornecedor fora do padrão, agrupados pelo nome. O que
+// tem o mesmo nome no cadastro já vem ligado; o resto, quem confere decide:
+// ligar a um do cadastro, cadastrar como novo ou "Outros". Só grava no
+// "Aplicar", depois de confirmar o que muda.
+function PadronizarFornecedores({ lancamentos, fornecedores, nomeEscritorio, aoAplicar, aoFechar, ocupado }) {
+  const S = EF_ESTILO;
+  const grupos = useMemo(() => gruposDeFornecedoresForaDoPadrao(lancamentos, fornecedores, { nomeEscritorio }), [lancamentos, fornecedores, nomeEscritorio]);
+  const [decisoes, setDecisoes] = useState({});
+  const [busca, setBusca] = useState("");
+  const cad = (fornecedores || []).filter((f) => f && f.ativo !== false).slice().sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR"));
+  const decisaoDe = (g) => decisoes[g.chave] || (g.exato ? { acao: "alvo" } : { acao: "" });
+  const mudar = (g, d) => setDecisoes((x) => ({ ...x, [g.chave]: { ...decisaoDe(g), ...d } }));
+  const k = efChaveDoFornecedor(busca);
+  const visiveis = grupos.filter((g) => !k || g.variantes.some((v) => efChaveDoFornecedor(v.texto).includes(k)));
+  const prontos = grupos.filter((g) => { const d = decisaoDe(g); return d.acao === "alvo" || d.acao === "outros" || (d.acao === "ligar" && d.fornecedorId) || (d.acao === "cadastrar" && String(d.nome != null ? d.nome : g.nome).trim()); });
+  const nLanc = prontos.reduce((t, g) => t + g.n, 0);
+  return (
+    <div data-vk-padronizar-fornecedores="1" style={{ ...S.card, display: "grid", gap: 10, border: "1px solid rgba(4,116,244,0.3)", background: "#f7fbff", marginBottom: 14 }}>
+      <div style={{ display: "flex", gap: 10, alignItems: "baseline", flexWrap: "wrap" }}>
+        <div style={{ fontSize: 14, fontWeight: 700 }}>Padronizar fornecedores</div>
+        <div style={{ fontSize: 12, color: "#4b5563" }}>{grupos.length} nomes fora do padrão · {grupos.reduce((t, g) => t + g.n, 0)} lançamentos</div>
+        <button type="button" onClick={aoFechar} style={{ ...S.btnSec, marginLeft: "auto" }}>Fechar</button>
+      </div>
+      <div style={{ fontSize: 12, color: "#374151", lineHeight: 1.45 }}>
+        Cada lançamento passa a ter o fornecedor do cadastro, com o nome escrito como está lá. Os que têm o mesmo nome no cadastro já vêm ligados;
+        para os outros, escolha: ligar a um do cadastro, cadastrar como novo ou “Outros”. O que ficar em “decidir depois” não muda.
+      </div>
+      <input style={{ ...S.input, maxWidth: 360 }} value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Procurar nome" />
+      <div style={{ ...S.quadro, maxHeight: 520, overflowY: "auto" }}>
+        {visiveis.map((g, i) => {
+          const d = decisaoDe(g);
+          return (
+            <div key={g.chave} data-vk-grupo-fornecedor={g.chave} style={{ display: "flex", flexWrap: "wrap", gap: "6px 12px", alignItems: "center", padding: "8px 12px", borderTop: i ? "1px solid rgba(38,36,33,0.06)" : "none", fontSize: 12.5 }}>
+              <div style={{ flex: "1 1 240px", minWidth: 0 }}>
+                <b>{g.variantes.map((v) => `“${v.texto}”`).join(", ")}</b> <span style={{ color: "#6b7280" }}>· {g.n} {g.n === 1 ? "lançamento" : "lançamentos"}</span>
+                {g.exato
+                  ? <div style={{ fontSize: 11.5, color: "#047857" }}>mesmo nome no cadastro: {g.alvo && g.alvo.fornecedor}{g.alvo && !g.alvo.fornecedorId ? " (o próprio escritório / Outros)" : ""}</div>
+                  : g.sugestao ? <div style={{ fontSize: 11.5, color: "#1e40af" }}>parecido no cadastro: {g.sugestao.nome}</div>
+                  : <div style={{ fontSize: 11.5, color: "#b45309" }}>não está no cadastro</div>}
+              </div>
+              <select data-vk-acao-fornecedor value={d.acao} style={{ ...S.input, width: 190, fontSize: 12.5, padding: "6px 8px" }}
+                onChange={(e) => mudar(g, { acao: e.target.value, ...(e.target.value === "ligar" && !d.fornecedorId && g.sugestao ? { fornecedorId: g.sugestao.id } : {}) })}>
+                {g.exato && <option value="alvo">Usar o do cadastro</option>}
+                <option value="">Decidir depois</option>
+                <option value="ligar">Ligar a um do cadastro</option>
+                <option value="cadastrar">Cadastrar como novo</option>
+                <option value="outros">Outros</option>
+              </select>
+              {d.acao === "ligar" && (
+                <select data-vk-ligar-a value={d.fornecedorId || ""} style={{ ...S.input, width: 220, fontSize: 12.5, padding: "6px 8px" }} onChange={(e) => mudar(g, { fornecedorId: e.target.value })}>
+                  <option value="">Escolha o fornecedor</option>
+                  {cad.map((f) => <option key={f.id} value={f.id}>{f.nome}</option>)}
+                </select>
+              )}
+              {d.acao === "cadastrar" && (
+                <input data-vk-nome-novo style={{ ...S.input, width: 220, fontSize: 12.5, padding: "6px 8px" }} value={d.nome != null ? d.nome : g.nome}
+                  onChange={(e) => mudar(g, { nome: e.target.value })} placeholder="Nome do fornecedor" />
+              )}
+            </div>
+          );
+        })}
+        {!visiveis.length && <div style={{ padding: 12, fontSize: 12.5, color: "#6b7280" }}>{grupos.length ? "Nada com esse nome." : "Todos os fornecedores estão no padrão."}</div>}
+      </div>
+      <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}>
+        <span style={{ fontSize: 12, color: "#4b5563", marginRight: "auto" }}>{prontos.length} {prontos.length === 1 ? "nome decidido" : "nomes decididos"} · {nLanc} lançamentos mudam</span>
+        <button data-vk-aplicar-padronizacao style={S.btn} disabled={!prontos.length || !!ocupado} onClick={() => aoAplicar(prontos.map((g) => ({ grupo: g, decisao: decisaoDe(g) })))}>Aplicar</button>
+      </div>
     </div>
   );
 }
@@ -25522,6 +25658,7 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
   const [aba, setAbaCrua] = useState(["resumo", "fechamento"].includes(vista) ? "extrato" : (abaDaVista(vista) || "extrato"));
   const setAba = (v) => setAbaCrua(abaDaVista(v));
   useEffect(() => { if (vista && !["resumo", "fechamento"].includes(vista)) setAbaCrua(abaDaVista(vista)); }, [vista]);
+  const [padronizando, setPadronizando] = useState(false);
   const [form, setForm] = useState(null);
   const [texto, setTexto] = useState("");
   const [lido, setLido] = useState(null);
@@ -25758,7 +25895,7 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
       }
       const marca = l.extratoId ? { extratoId: l.extratoId, historicoBanco: l.historicoBanco || "", conferido: true,
         conferidoEm: l.conferidoEm || new Date().toISOString(), ...(l.contaBancariaId ? { contaBancariaId: l.contaBancariaId } : {}) } : {};
-      const daPonte = ponte.lancamentos.map((x) => ({ ...x, ...marca }));
+      const daPonte = ponte.lancamentos.map((x) => padronizarForn({ ...x, ...marca }));
       const p0 = pc.plano[0];
       const doJuros = Number(pc.juros) > 0 ? [{ ...lancamentoDeJuros(pc.juros, { competencia: (daPonte[0] || {}).competencia || String(l.lancadoEm || "").slice(0, 7),
           lancadoEm: l.lancadoEm, fornecedor: efNomeDoFornecedor(l), fornecedorId: l.fornecedorId || "", documento: l.documento || "" },
@@ -25802,7 +25939,7 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
     const marca = l.extratoId ? { extratoId: l.extratoId, historicoBanco: l.historicoBanco || "",
       conferido: true, conferidoEm: l.conferidoEm || new Date().toISOString(),
       ...(l.contaBancariaId ? { contaBancariaId: l.contaBancariaId } : {}) } : null;
-    const daPonte = (marca ? ponte.lancamentos.map((x) => ({ ...x, ...marca })) : ponte.lancamentos)
+    const daPonte = (marca ? ponte.lancamentos.map((x) => ({ ...x, ...marca })) : ponte.lancamentos).map(padronizarForn)
       .map((x) => (est ? { ...x, estorno: true, ...(l.estornoDe ? { estornoDe: l.estornoDe } : {}) } : x))
       // gestão avulsa: o lançamento leva a descrição que a pessoa escreveu e
       // a marca de que a conta da obra não é parcela de contrato
@@ -25838,6 +25975,43 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
     if (!novo) return null;
     save({ ...data, clientes: todos.concat([novo]) }).catch(console.error);
     return novo;
+  }
+
+  // Padronizar fornecedores: liga cada grupo ao cadastro (ou cadastra, ou
+  // "Outros"), mostra o que muda e grava numa vez só — lançamentos e
+  // fornecedores novos juntos. O fornecedor não mexe no dinheiro: mês
+  // fechado não trava.
+  async function aplicarPadronizacaoDeFornecedores(escolhas) {
+    const cadastro = (data || {}).fornecedores || [];
+    const novos = [];
+    const mapa = new Map();
+    const resumo = [];
+    for (const { grupo: g, decisao: d } of escolhas || []) {
+      let alvo = null;
+      if (d.acao === "alvo" && g.alvo) alvo = { fornecedorId: g.alvo.fornecedorId || "", fornecedor: g.alvo.fornecedor };
+      else if (d.acao === "outros") alvo = { fornecedorId: "", fornecedor: EF_FORNECEDOR_OUTROS };
+      else if (d.acao === "ligar") { const f = cadastro.find((x) => x && x.id === d.fornecedorId); if (f) alvo = { fornecedorId: f.id, fornecedor: f.nome }; }
+      else if (d.acao === "cadastrar") {
+        const nome = String(d.nome != null ? d.nome : g.nome).trim();
+        if (!nome) continue;
+        let f = fornecedorDoCadastroPeloNome(nome, cadastro.concat(novos));
+        if (!f && typeof criarPrestadorRapido === "function") { f = criarPrestadorRapido({ nome, categoria: "Loja / Comércio" }, typeof uid === "function" ? uid() : "f" + Date.now() + novos.length); if (f) novos.push(f); }
+        if (f) alvo = { fornecedorId: f.id, fornecedor: f.nome };
+      }
+      if (!alvo) continue;
+      for (const id of g.ids) mapa.set(id, alvo);
+      resumo.push(`${g.variantes.map((v) => v.texto).join(" / ")} → ${alvo.fornecedor} (${g.n})`);
+    }
+    if (!mapa.size) return;
+    const ok = await dialogo.confirmar({
+      titulo: `Padronizar ${mapa.size} ${mapa.size === 1 ? "lançamento" : "lançamentos"}?`,
+      mensagem: resumo.slice(0, 12).join(" · ") + (resumo.length > 12 ? ` · e mais ${resumo.length - 12}` : "")
+        + (novos.length ? `. Entram no cadastro: ${novos.map((f) => f.nome).join(", ")}.` : ".") + " Só o fornecedor muda — valor, conta e mês ficam como estão.",
+      confirmar: "Padronizar",
+    });
+    if (!ok) return;
+    gravar(lancs.map((l) => (l && mapa.has(l.id) ? { ...l, ...mapa.get(l.id) } : l)), novos.length ? { fornecedores: cadastro.concat(novos) } : undefined);
+    setAviso(`${mapa.size} lançamentos padronizados${novos.length ? `; ${novos.length} fornecedor(es) novo(s) no cadastro` : ""}.`);
   }
 
   function criarPrestadorDoLancamento(campos) {
@@ -25931,7 +26105,26 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
     salvarLancamento(lancamentoDoIrDaAplicacao(mes, valor, existente));
   }
 
+  // Fornecedor do lançamento: o id e o nome do cadastro. Fora do cadastro,
+  // não grava (só quando o fornecedor é novo ou mudou — o antigo, editado
+  // em outra coisa, segue; a Base de dados tem o "Padronizar fornecedores").
+  function fornecedorParaGravar(l, antes) {
+    if (!l || !l.contaId) return { l };
+    const mexeu = !antes || String(antes.fornecedor || "") !== String(l.fornecedor || "") || String(antes.fornecedorId || "") !== String(l.fornecedorId || "");
+    if (!mexeu) return { l };
+    const p = fornecedorPadronizado(l, (data || {}).fornecedores || [], { nomeEscritorio: (((data || {}).escritorio || {}).nome || "").trim() });
+    if (!p) return { l };
+    if (p.fora) return { erro: `O fornecedor “${p.fora}” não está no cadastro. Escolha um fornecedor do cadastro, cadastre-o ou use “Outros”.` };
+    return { l: { ...l, ...p } };
+  }
+  const padronizarForn = (x) => comFornecedorDoCadastro(x, (data || {}).fornecedores || [], { nomeEscritorio: (((data || {}).escritorio || {}).nome || "").trim() });
+
   function salvarLancamento(l) {
+    {
+      const fp = fornecedorParaGravar(l, l && l.id ? lancs.find((x) => x && x.id === l.id) : null);
+      if (fp.erro) { dialogo.alertar({ titulo: "Fornecedor fora do cadastro", mensagem: fp.erro, tipo: "aviso" }); return; }
+      l = fp.l;
+    }
     // Editar não tira nem põe dinheiro em mês fechado: o mês de ANTES também
     // conta (mudar a competência de agosto, fechado, para setembro mudava o
     // saldo conferido de agosto).
@@ -27091,7 +27284,7 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
       { sobre: [k0.descricao, Number(k0.parcelasTotal) > 1 ? `parcela ${k0.parcela}/${k0.parcelasTotal}` : "", obra.nome].filter(Boolean).join(" · "), origem: { obraId: obra.id, contaIds: contas.map((k) => k.id) } }),
       ...marca, id: typeof uid === "function" ? uid() : "j" + Date.now(), numeroDoc: (ponte.lancamentos[0] || {}).numeroDoc || "", criadoEm: agora }] : [];
     save({ ...data, obras: obras.map((o) => (o && o.id === obra.id ? obraNova : o)),
-      lancamentos: [...outrosLancamentos, ...lancs, ...ponte.lancamentos.map((l) => ({ ...l, ...marca, competencia: String(mesEmConferencia) })), ...doJuros] }).catch(console.error);
+      lancamentos: [...outrosLancamentos, ...lancs, ...ponte.lancamentos.map((l) => padronizarForn({ ...l, ...marca, competencia: String(mesEmConferencia) })), ...doJuros] }).catch(console.error);
     setAviso(`${contas.length === 1 ? "Conta paga" : contas.length + " contas pagas"} na obra ${obra.nome || ""}: ${efDinheiro(Math.abs(Number(x.m.valor) || 0))}${juros ? ` (${efDinheiro(devido)} + juros de ${efDinheiro(juros)})` : ""}.`);
     return true;
   }
@@ -27132,6 +27325,11 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
   // sendo fechado, conferido, ligado à linha (extratoId) e com o histórico do
   // banco guardado — é ele que ensina a próxima linha igual.
   function lancarLinhaDoExtrato(l) {
+    if (l && !l.id) {
+      const fp = fornecedorParaGravar(l, null);
+      if (fp.erro) { dialogo.alertar({ titulo: "Fornecedor fora do cadastro", mensagem: fp.erro, tipo: "aviso" }); return false; }
+      l = fp.l;
+    }
     const agora = new Date().toISOString();
     const emDobro = l && !l.id ? faturaPagaPeloLancamento({ ...l, contaBancariaId: l.contaBancariaId || (marcaDaContaBancaria() || {}).contaBancariaId },
       cartoesAtivos, (data || {}).obras || [], lancs, { clientes: (data || {}).clientes || [] }) : null;
@@ -27215,6 +27413,8 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
         if (emDobro) return { erro: avisoDaFaturaEmDobro(emDobro) };
         const unica = cartaoComoDespesaUnica(l0);
         if (unica) return { erro: unica };
+        const fp0 = fornecedorParaGravar(l0, null);
+        if (fp0.erro) return { erro: fp0.erro };
       }
       if (m && m._cartao && (!cartaoDela || Number(m.valor) > 0)) return { erro: "Crédito na fatura: lance uma linha por vez." };
       const l = cartaoDela ? compraNoCartaoDaLinha(l0, m, cartaoDela) : l0;
@@ -27224,9 +27424,9 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
       if (ehSaidaDiretaNaReserva(l)) return { erro: "Pagamento da reserva da engenharia: lance uma linha por vez." };
       ref = proximaReferencia((data || {}).obras || [], lancs.concat(novos));
       const { sinalDoBanco: _sb, ...semSinal } = l;
-      novos.push({ ...semSinal, id: (typeof uid === "function" ? uid() : String(Date.now())) + "_" + novos.length,
+      novos.push(padronizarForn({ ...semSinal, id: (typeof uid === "function" ? uid() : String(Date.now())) + "_" + novos.length,
         numeroDoc: ref, criadoEm: agora, conferido: true, conferidoEm: agora,
-        fornecedor: efNomeDoFornecedor(l), tipo: "escritorio" });
+        fornecedor: efNomeDoFornecedor(l), tipo: "escritorio" }));
     }
     if (!novos.length) return { erro: "Nenhuma linha escolhida." };
     gravar([...lancs, ...novos]);
@@ -27616,10 +27816,21 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
           <div style={{ fontSize: 15, fontWeight: 700, color: "#111827" }}>Base de dados</div>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap", marginTop: 2, marginBottom: 14 }}>
             <div style={{ fontSize: 12, color: "#4b5563" }}>Todos os lançamentos do escritório, uma linha por transação · o item a item das notas fica na base de cada obra</div>
-            {perm.podeEditar && !form && (
-              <button style={S.btn} onClick={() => setForm({})}>+ Novo lançamento</button>
-            )}
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {perm.podeEditar && !form && !padronizando && (() => {
+                const n = gruposDeFornecedoresForaDoPadrao(lancs, (data || {}).fornecedores || [], { nomeEscritorio: (((data || {}).escritorio || {}).nome || "").trim() }).length;
+                return n > 0 ? <button data-vk-abrir-padronizar style={S.btnSec} onClick={() => setPadronizando(true)}>Padronizar fornecedores ({n})</button> : null;
+              })()}
+              {perm.podeEditar && !form && (
+                <button style={S.btn} onClick={() => setForm({})}>+ Novo lançamento</button>
+              )}
+            </div>
           </div>
+          {padronizando && perm.podeEditar && (
+            <PadronizarFornecedores lancamentos={lancs} fornecedores={(data || {}).fornecedores || []} ocupado={ocupado}
+              nomeEscritorio={(((data || {}).escritorio || {}).nome || "").trim()}
+              aoAplicar={aplicarPadronizacaoDeFornecedores} aoFechar={() => setPadronizando(false)} />
+          )}
           {form && desenharForm()}
           {vendoComprovante && typeof VisorProposta === "function" && (
             <VisorProposta anexo={vendoComprovante} aoFechar={() => setVendoComprovante(null)} />
