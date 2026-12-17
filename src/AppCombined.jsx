@@ -15063,7 +15063,45 @@ function lancamentoDoRendimento(mes, valor, existente) {
     contaBanco: "nao", conferido: true, conferidoPor: "aplicacao", origem: { tipo: "rendimento", mes } };
 }
 function rendimentoLancadoNoMes(lancamentos, mes) {
-  return (lancamentos || []).find((l) => l && l.origem && l.origem.tipo === "rendimento" && String(l.competencia) === String(mes)) || null;
+  return (lancamentos || []).find((l) => l && l.origem && l.origem.tipo === "rendimento" && l.origem.parte !== "ir-iof" && String(l.competencia) === String(mes)) || null;
+}
+
+// ── A aplicação que voltou menor: IR e IOF do resgate ───────────
+// No resgate o banco retém o IR (e o IOF, se for antes de 30 dias) sobre o
+// rendimento acumulado. Resgatando tudo, esse imposto sai de uma vez e
+// costuma passar o rendimento do próprio mês: banco + aplicação fica ABAIXO
+// do calculado. Com o resgate de (quase) todo o saldo anterior e uma
+// diferença pequena perto dele, a conclusão é imposto — Taxas e impostos,
+// no escritório. Sem resgate total, não se conclui: pede para conferir.
+function analiseDaAplicacao(saldoAnterior, aplicacoes, resgates, saldoAtual, diferenca) {
+  if (diferenca == null || !(Number(diferenca) <= -0.01)) return null;
+  const ant = Number(saldoAnterior) || 0, res = Number(resgates) || 0, falta = efCentavos(-Number(diferenca));
+  const parte = ant > 0 ? res / ant : 0;
+  if (ant > 0 && parte >= 0.95 && falta <= ant * 0.05) {
+    return { tipo: "ir_iof", valor: falta, resgatado: efCentavos(res), saldoAnterior: efCentavos(ant),
+      parte: Math.min(1, parte),
+      texto: `Resgate total da aplicação: saíram ${efDinheiroPuro(res)} de ${efDinheiroPuro(ant)} (${(Math.min(1, parte) * 100).toFixed(1).replace(".", ",")}%). `
+        + `No resgate o banco retém o IR e o IOF sobre o rendimento acumulado, e eles passaram o rendimento do mês — a diferença de ${efDinheiroPuro(falta)} é imposto: entra em Taxas e impostos (Escritório).` };
+  }
+  return { tipo: "confira", valor: falta,
+    texto: ant > 0
+      ? `A aplicação ficou ${efDinheiroPuro(falta)} abaixo do esperado sem resgate total (resgatado ${efDinheiroPuro(res)} de ${efDinheiroPuro(ant)}). Confira o saldo da aplicação informado neste mês e no anterior antes de lançar.`
+      : `A aplicação ficou ${efDinheiroPuro(falta)} abaixo do esperado. Informe o saldo da aplicação do mês anterior para o VICKE analisar.` };
+}
+// O lançamento do imposto: Taxas e impostos (Escritório), último dia do
+// mês, fora da conta corrente (sai dentro da aplicação), já conferido —
+// é a mesma régua do rendimento (banco + aplicação). Um por mês: ajusta.
+function lancamentoDoIrDaAplicacao(mes, valor, existente) {
+  const [a, m] = String(mes).split("-").map(Number);
+  const ultimo = new Date(Date.UTC(a, m, 0)).getUTCDate();
+  if (existente) return { ...existente, valor: efCentavos((Number(existente.valor) || 0) + (Number(valor) || 0)) };
+  return { contaId: "taxas_impostos", unidadeId: "escritorio", competencia: mes,
+    lancadoEm: `${mes}-${String(ultimo).padStart(2, "0")}`, valor: efCentavos(valor),
+    descricao: `IR e IOF retidos no resgate da aplicação — ${efMesPorExtenso(mes)}`, fornecedor: "Aplicação financeira",
+    contaBanco: "nao", conferido: true, conferidoPor: "aplicacao", origem: { tipo: "rendimento", parte: "ir-iof", mes } };
+}
+function irDaAplicacaoNoMes(lancamentos, mes) {
+  return (lancamentos || []).find((l) => l && l.origem && l.origem.tipo === "rendimento" && l.origem.parte === "ir-iof" && String(l.competencia) === String(mes)) || null;
 }
 
 // O saldo do banco informado no mês (gravado ao sair do campo ou no fecho).
@@ -16284,7 +16322,7 @@ function checagemDebitoCredito(movimentos, lancamentos, mes) {
     ext.linhas++;
     if (v < 0) ext.debitos -= v; else ext.creditos += v;
   }
-  const base = { saidas: 0, entradas: 0, rendimento: 0, linhas: 0 };
+  const base = { saidas: 0, entradas: 0, rendimento: 0, irAplicacao: 0, linhas: 0 };
   const lista = [];
   for (const l of lancamentos || []) {
     if (!l || String(l.competencia) !== String(mes)) continue;
@@ -16292,6 +16330,7 @@ function checagemDebitoCredito(movimentos, lancamentos, mes) {
     const v = Number(l.valor) || 0;
     if (!v) continue;
     if (ehRendimentoDaAplicacao(l)) { base.rendimento += v; continue; }
+    if ((l.origem || {}).tipo === "rendimento" && (l.origem || {}).parte === "ir-iof") { base.irAplicacao += v; continue; }
     if (!efPassouPeloBanco(l)) continue;                   // não passou pelo banco (custo e reserva da engenharia)
     const conta = contaEscritorio(l.contaId);
     const g = conta && grupoEscritorio(conta.grupo);
@@ -19486,7 +19525,7 @@ function checagemSemTransferencias(movimentos, lancamentos, mes, conciliacao) {
 function somarChecagens(lista) {
   const c = (v) => efCentavos(v);
   const ext = { debitos: 0, creditos: 0, aplicacoes: 0, resgates: 0, linhas: 0 };
-  const base = { saidas: 0, entradas: 0, rendimento: 0, linhas: 0 };
+  const base = { saidas: 0, entradas: 0, rendimento: 0, irAplicacao: 0, linhas: 0 };
   const transferencias = { debitos: 0, creditos: 0 };
   let suspeitos = [];
   for (const ch of lista || []) {
@@ -23585,7 +23624,7 @@ function ArquivosEsperando({ unificado, contas }) {
   );
 }
 
-function FechamentoEscritorioTela({ lancs, linhas, fechamentos, mes, aoTrocarMes, aoMarcar, aoMarcarTodos, aoFechar, aoReabrir, ocupado, extrato, aoGuardarAplicacao, aoGuardarBanco, aoLancarRendimento, contas, unificado }) {
+function FechamentoEscritorioTela({ lancs, linhas, fechamentos, mes, aoTrocarMes, aoMarcar, aoMarcarTodos, aoFechar, aoReabrir, ocupado, extrato, aoGuardarAplicacao, aoGuardarBanco, aoLancarIrAplicacao, aoLancarRendimento, contas, unificado }) {
   const S = EF_ESTILO;
   const contaId = (contas && contas.atual && contas.atual.id) || CONTA_BANCARIA_PRINCIPAL;
   const naPrincipal = contaId === CONTA_BANCARIA_PRINCIPAL;
@@ -23643,11 +23682,15 @@ function FechamentoEscritorioTela({ lancs, linhas, fechamentos, mes, aoTrocarMes
   // Com a aplicação informada, a régua é banco + aplicação: a diferença
   // para o calculado é a receita financeira do mês.
   const aplicacaoAtual = efNumero(aplicacao);
+  const mesAntApl = (() => { const [a, m] = String(mes).split("-").map(Number); return new Date(Date.UTC(a, m - 2, 1)).toISOString().slice(0, 7); })();
   const rendimentoDoMes = rendimentoLancadoNoMes(lancs, mes);
   const comAplicacao = aplicacaoAtual != null;
   const diferenca = comAplicacao
     ? receitaFinanceiraDoMes(calculado, saldoBanco, aplicacaoAtual)
     : diferencaDeFechamento(calculado, saldoBanco == null ? "" : saldoBanco);
+  // a aplicação voltou menor: o VICKE diz se é o IR/IOF do resgate total
+  const extAplic = extrato && extrato.checagem ? extrato.checagem.extrato || {} : {};
+  const analiseApl = comAplicacao ? analiseDaAplicacao(saldoAplicacaoDoMes(fechamentos, mesAntApl), extAplic.aplicacoes, extAplic.resgates, aplicacaoAtual, diferenca) : null;
   // o mês fecha pela conta principal (que confere as outras junto)
   const podeFechar = !fechado && diferenca === 0 && !ocupado && (modoTodas || (naPrincipal && !(contas && contas.todas)));
   useEffect(() => {
@@ -23917,7 +23960,7 @@ function FechamentoEscritorioTela({ lancs, linhas, fechamentos, mes, aoTrocarMes
                 {diferenca == null ? "informe o saldo" : efDinheiro(diferenca)}
               </div>
             ), comAplicacao && diferenca != null
-              ? (diferenca > 0 ? "banco + aplicação − calculado" : diferenca < 0 ? "aplicação abaixo do esperado (IR/IOF no resgate?)" : rendimentoDoMes ? "rendimento lançado" : "")
+              ? (diferenca > 0 ? "banco + aplicação − calculado" : diferenca < 0 ? (analiseApl && analiseApl.tipo === "ir_iof" ? "IR e IOF do resgate total" : "aplicação abaixo do esperado") : rendimentoDoMes ? "rendimento lançado" : "")
               : "")}
             {/* A aplicação não entra na conferência com o banco: é outro saldo,
                 informado à mão, e grava ao sair do campo — sem fechar o mês. */}
@@ -23934,7 +23977,21 @@ function FechamentoEscritorioTela({ lancs, linhas, fechamentos, mes, aoTrocarMes
             {aoGuardarAplicacao && aplicacaoGravada != null && bloco("total", "Conta + aplicação", (
               <div data-vk-total-disponivel="1" style={numero}>{totalComBanco == null ? <span style={{ fontSize: 13, fontWeight: 500, color: "#6b7280" }}>informe o saldo do banco</span> : efDinheiro(totalComBanco)}</div>
             ))}
-            {!fechado && comAplicacao && diferenca != null && diferenca !== 0 && aoLancarRendimento && bloco("acao", "", (
+            {!fechado && analiseApl && (
+              <div data-vk-analise-aplicacao={analiseApl.tipo} style={{ flexBasis: "100%", fontSize: 12.5, lineHeight: 1.5, borderRadius: 10, padding: "9px 11px",
+                color: analiseApl.tipo === "ir_iof" ? "#1e3a5f" : "#92400e", background: analiseApl.tipo === "ir_iof" ? "#eef5ff" : "#fffbeb",
+                border: `1px solid ${analiseApl.tipo === "ir_iof" ? "rgba(4,116,244,0.3)" : "#fde68a"}`,
+                display: "flex", gap: "8px 14px", flexWrap: "wrap", alignItems: "center" }}>
+                <span style={{ flex: "1 1 320px", minWidth: 0 }}>{analiseApl.texto}</span>
+                {analiseApl.tipo === "ir_iof" && aoLancarIrAplicacao && (
+                  <button data-vk-lancar-ir-aplicacao="1" style={{ ...S.btn, background: "#0474f4", borderColor: "#0474f4", whiteSpace: "nowrap" }}
+                    disabled={!!ocupado} onClick={() => aoLancarIrAplicacao(mes, analiseApl.valor)}>
+                    Lançar {efDinheiro(analiseApl.valor)} em Taxas e impostos
+                  </button>
+                )}
+              </div>
+            )}
+            {!fechado && comAplicacao && diferenca != null && diferenca !== 0 && aoLancarRendimento && !(analiseApl && analiseApl.tipo === "ir_iof") && bloco("acao", "", (
               <div style={{ ...caixa, display: "flex", gap: 8, alignItems: "center" }}>
                 {/* O rendimento apurado vira lançamento em Receita Financeira:
                     com ele, o calculado chega em banco + aplicação e o mês fecha. */}
@@ -24083,10 +24140,11 @@ function FechamentoEscritorioTela({ lancs, linhas, fechamentos, mes, aoTrocarMes
               {pelaAplicacao
                 ? <> · {efMesPorExtenso(ant, true)} {efDinheiro(aplAnterior)} + aplicado − resgatado = <b>{efDinheiro(pelaAplicacao.principal)}</b>;
                     informado {efDinheiro(aplicacaoAtual)} → rendimento <b style={{ color: "#047857" }}>{efDinheiro(pelaAplicacao.rendimento)}</b>
-                    {diferenca != null && comAplicacao && Math.abs(pelaAplicacao.rendimento - (diferenca + (ch.base.rendimento || 0))) >= 0.01
+                    {diferenca != null && comAplicacao && Math.abs(pelaAplicacao.rendimento - (diferenca + (ch.base.rendimento || 0) - (ch.base.irAplicacao || 0))) >= 0.01
                       ? <span style={{ color: "#b45309" }}> (não bate com banco + aplicação − calculado: confira)</span> : null}</>
                 : aplicacaoAtual == null ? " · informe o saldo da aplicação do mês" : ` · informe a aplicação de ${efMesPorExtenso(ant)} para conferir o rendimento por ela`}
               {ch.base.rendimento ? <> · receita financeira lançada no mês: {efDinheiro(ch.base.rendimento)}</> : null}
+              {ch.base.irAplicacao ? <> · IR e IOF do resgate lançados: {efDinheiro(ch.base.irAplicacao)}</> : null}
             </div>
           </div>
         );
@@ -25475,6 +25533,21 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
     });
     if (!ok) return;
     salvarLancamento(lancamentoDoRendimento(mes, valor, existente));
+  }
+
+  // IR e IOF retidos no resgate total da aplicação: Taxas e impostos.
+  async function lancarIrDaAplicacao(mes, valor) {
+    if (!(valor > 0)) return;
+    const existente = irDaAplicacaoNoMes(lancs, mes);
+    const ok = await dialogo.confirmar({
+      titulo: `Lançar o IR e o IOF do resgate de ${efMesPorExtenso(mes)}?`,
+      mensagem: existente
+        ? `O IR e IOF já lançados no mês (${efDinheiro(existente.valor)}) passam a ${efDinheiro(efCentavos(Number(existente.valor) + valor))}.`
+        : `Entra ${efDinheiro(valor)} em Taxas e impostos (Escritório), no último dia do mês, fora da conta corrente — o imposto foi retido dentro da aplicação, no resgate. Com ele, o calculado chega em banco + aplicação.`,
+      confirmar: "Lançar",
+    });
+    if (!ok) return;
+    salvarLancamento(lancamentoDoIrDaAplicacao(mes, valor, existente));
   }
 
   function salvarLancamento(l) {
@@ -26982,6 +27055,7 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
           aoGuardarAplicacao={ehPrincipal || modoTodas ? (mes, v) => guardarFechamentos(comSaldoAplicacao(fechamentos, mes, v)).catch(console.error) : null}
           aoGuardarBanco={(mes, v) => guardarFechamentos(comSaldoBancoDaConta(fechamentos, mes, contaAtual.id, v)).catch(console.error)}
           aoLancarRendimento={ehPrincipal || modoTodas ? lancarRendimento : null}
+          aoLancarIrAplicacao={ehPrincipal || modoTodas ? lancarIrDaAplicacao : null}
           extrato={{
             arrastando: arrastandoExtrato, setArrastando: setArrastandoExtrato,
             origem: modoTodas ? "" : origemExtrato, entrada: entradaExtrato,

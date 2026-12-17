@@ -30,7 +30,7 @@ const M = new Function(src + `
            fontesDasContasPagas, arquivoDoColar, saldoAplicacaoDoMes, comSaldoAplicacao, saldoBancoDoMes, comSaldoBanco, receitaFinanceiraDoMes, lancamentoDoRendimento, rendimentoLancadoNoMes, checagemDebitoCredito, rendimentoPelaAplicacao, ehLinhaDeEstorno, originalDoEstorno, sugestaoDeEstorno, lancamentoDoEstornoDoExtrato, contasDaObraSemLigacao, obrasDoDonoDoLancamento, contasIguaisNaObra, contaDaObraParaALinha, lancamentoDaLigacaoComObra, parcelaDoLancamento, investidoDoEmpreendimento, parcelasDosProjetos, parcelaDeProjetoParaALinha, rotuloDaParcelaDeProjeto, lancamentosDoRecebimento, lancamentosSemOrcamento, avisoDoOrcamentoQueVolta, projetosDosGanhos, lancamentosSemObra, lancamentosDoGanhoRecebido, lancamentosDaParcelaRecebida, lancamentosComGanhoRecebido, saldoDaReservaEngenharia, comoPagamentoDaReserva, lancamentoRapidoDoExtrato, valorBRDigitado, valorBRDeFora, valorBRNaTela, valorBRCompleto,
            cartaoVazio, cartaoPorId, faturaDaCompra, somarCompetencia, parcelasDoCartao,
            pagamentoNoCartao, linhasDaFatura, totalDaFatura, idDaFatura, lancamentoDaFatura,
-           competenciasDoCartao, composicaoDoExtrato, efCabecalhoDeCartao, efParcelaDoTexto, movimentosDoCartao, comCompetenciaDaFatura, comIdsDoCartao, faturasGuardadasDoCartao, faturasComArquivo, financeiroComFaturas, faturasComIgnorado, mesDoPagamentoDaFatura, cartaoDoArquivo, conferenciaDaFatura, lancamentoComParcelaAjustada, lancamentoSemParcela, motivoParaNaoFecharFatura, lancamentosSemContrapartida, efForaDoBancoPermitido, cartaoComoDespesaUnica, faturaParaALinhaDoBanco, contasDaObraParaACompraDoCartao, contasNoCartao, checagemSemTransferencias, somarChecagens, conferenciaUnificada, efQuandoTrazido, faturaParaALinhaDoBanco, faturaPagaPeloLancamento, avisoDaFaturaEmDobro, lancamentoAntigoDaFatura, faturaNoLugarDoAntigo, parcelasAPagarDoCartao, aPagarDoEscritorio, efSomarMeses, planoParceladoNaConta, itensAPagarDoLancamento, parcelaAPagarParaALinha, lancamentoDaParcelaAPagar, aPagarComParcelaPaga, linhasDaBaseDoAPagar, aPagarDasObrasNaBase, aPagarSemParcela, resumoDoAPagar, contasParaReclassificar, travaDaReclassificacao, reclassificarLancamento, contaDeCostume, contaPeloBancoDoArquivo, obrasComCartaoEmParcelas, compraDoGrupoDoCartao, contaEmParcelasDoCartao, ehParcelaDoCartao, planoAPartirDa, efNomeDoBancoPeloCodigo, arquivoPareceDeOutraConta, parDaTransferencia, lancamentosDaTransferenciaComPar, contaDoArquivoPeloConteudo, CONTA_BANCARIA_PRINCIPAL, contasBancariasDoEscritorio, contaBancariaDoLancamento, lancamentosDaContaBancaria, extratosDaContaBancaria, financeiroComExtratos, comIdsDaContaBancaria, saldoBancoDaContaNoMes, comSaldoBancoDaConta, saldoPeloExtratoDaConta, lancamentosDaTransferencia, pareceEntreContas, contasDoLancamento,
+           competenciasDoCartao, composicaoDoExtrato, efCabecalhoDeCartao, efParcelaDoTexto, movimentosDoCartao, comCompetenciaDaFatura, comIdsDoCartao, faturasGuardadasDoCartao, faturasComArquivo, financeiroComFaturas, faturasComIgnorado, mesDoPagamentoDaFatura, cartaoDoArquivo, conferenciaDaFatura, lancamentoComParcelaAjustada, lancamentoSemParcela, motivoParaNaoFecharFatura, lancamentosSemContrapartida, efForaDoBancoPermitido, cartaoComoDespesaUnica, faturaParaALinhaDoBanco, analiseDaAplicacao, lancamentoDoIrDaAplicacao, irDaAplicacaoNoMes, contasDaObraParaACompraDoCartao, contasNoCartao, checagemSemTransferencias, somarChecagens, conferenciaUnificada, efQuandoTrazido, faturaParaALinhaDoBanco, faturaPagaPeloLancamento, avisoDaFaturaEmDobro, lancamentoAntigoDaFatura, faturaNoLugarDoAntigo, parcelasAPagarDoCartao, aPagarDoEscritorio, efSomarMeses, planoParceladoNaConta, itensAPagarDoLancamento, parcelaAPagarParaALinha, lancamentoDaParcelaAPagar, aPagarComParcelaPaga, linhasDaBaseDoAPagar, aPagarDasObrasNaBase, aPagarSemParcela, resumoDoAPagar, contasParaReclassificar, travaDaReclassificacao, reclassificarLancamento, contaDeCostume, contaPeloBancoDoArquivo, obrasComCartaoEmParcelas, compraDoGrupoDoCartao, contaEmParcelasDoCartao, ehParcelaDoCartao, planoAPartirDa, efNomeDoBancoPeloCodigo, arquivoPareceDeOutraConta, parDaTransferencia, lancamentosDaTransferenciaComPar, contaDoArquivoPeloConteudo, CONTA_BANCARIA_PRINCIPAL, contasBancariasDoEscritorio, contaBancariaDoLancamento, lancamentosDaContaBancaria, extratosDaContaBancaria, financeiroComExtratos, comIdsDaContaBancaria, saldoBancoDaContaNoMes, comSaldoBancoDaConta, saldoPeloExtratoDaConta, lancamentosDaTransferencia, pareceEntreContas, contasDoLancamento,
            faturasFechadas, faturaParaFechar, lancamentosParaResultado, mesAnoPorExtenso, efDiaBR, fechadasDaCompra, compraEditada, compraMexeuNoDinheiro, faturaAjustada,
            lancamentosDaBaixa, ponteAutomaticaNaBaixa, semLancamentosDasContas, ligaContaAoLancamento, lancamentosLigadosAsContas, contasLigadasAoLancamento,
            unidadePedeObra, contasDoLancamento, valorDaConta, contaEscolhida,
@@ -4664,6 +4664,35 @@ teste("aplicação abaixo do esperado: ajuste negativo em Receita Financeira, fo
   assert.ok(/ajuste negativo de novembro/i.test(l.descricao));
   assert.strictEqual(M.lancamentosSemContrapartida([{ ...l, id: "r", tipo: "escritorio" }], "2026-11").length, 0);
   assert.ok(/rendimento de novembro/i.test(M.lancamentoDoRendimento("2026-11", 100, null).descricao));
+});
+
+teste("resgate total com a aplicação voltando menor: conclui IR e IOF e lança em Taxas e impostos", () => {
+  // caso real de novembro: out 127.765,37, resgatado 127.369,27, aplicado 6.000, informado 6.000
+  const a = M.analiseDaAplicacao(127765.37, 6000, 127369.27, 6000, -396.1);
+  assert.strictEqual(a.tipo, "ir_iof");
+  assert.strictEqual(a.valor, 396.1);
+  assert.ok(/99,7%/.test(a.texto) && /Taxas e impostos/.test(a.texto));
+  // sem resgate total: não conclui
+  assert.strictEqual(M.analiseDaAplicacao(127765.37, 0, 20000, 107300, -465.37).tipo, "confira");
+  // diferença grande demais para ser imposto: confere
+  assert.strictEqual(M.analiseDaAplicacao(10000, 0, 9990, 0, -900).tipo, "confira");
+  // positiva ou zero: nada
+  assert.strictEqual(M.analiseDaAplicacao(127765.37, 0, 127369.27, 0, 50), null);
+  assert.strictEqual(M.analiseDaAplicacao(127765.37, 0, 127369.27, 0, 0), null);
+  const l = M.lancamentoDoIrDaAplicacao("2026-11", 396.1, null);
+  assert.strictEqual(l.contaId, "taxas_impostos");
+  assert.strictEqual(l.valor, 396.1);
+  assert.strictEqual(l.contaBanco, "nao");
+  assert.strictEqual(l.lancadoEm, "2026-11-30");
+  // aceito no fechamento (o VICKE confere pela aplicação) e separado do rendimento
+  const lr = { ...l, id: "ir", tipo: "escritorio" };
+  assert.strictEqual(M.lancamentosSemContrapartida([lr], "2026-11").length, 0);
+  assert.strictEqual(M.rendimentoLancadoNoMes([lr], "2026-11"), null);
+  assert.strictEqual(M.irDaAplicacaoNoMes([lr], "2026-11").id, "ir");
+  // fora do débito × crédito do extrato, na régua da aplicação
+  const ch = M.checagemDebitoCredito([], [lr], "2026-11");
+  assert.strictEqual(ch.base.irAplicacao, 396.1);
+  assert.strictEqual(ch.base.saidas, 0);
 });
 
 for (const [nome, fn] of testes) {
