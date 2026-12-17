@@ -7627,6 +7627,11 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
   // "é deste lançamento, anexar mesmo assim".
   const [papelRecusado, setPapelRecusado] = useState(null);
   const recusadoRef = useRef(null);
+  // Várias notas pagas num pagamento só (um boleto, um Pix): cada nota menor
+  // que a linha entra como parte, e a soma aparece até bater com o valor.
+  const [somaNotas, setSomaNotas] = useState(null);   // { soma, linha, n }
+  // as notas lidas neste lançamento (o XML não fica anexado: o valor dele fica aqui)
+  const notasLidasRef = useRef([]);
   function anexarRecusadoMesmoAssim() {
     const a = recusadoRef.current;
     if (a) setF((p) => comAnexos({ ...p }, anexosDaTransacao(p).concat([{ ...a, conferidoForaDoValor: true }])));
@@ -7648,7 +7653,7 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
   const [progresso, setProgresso] = useState(null);
   async function lerPapel(arquivo) {
     setLendoComprov(true); setErroAnexo(""); setDivergencia(null); setAvisosLidos([]); setProgresso(null);
-    setPapelRecusado(null); recusadoRef.current = null;
+    setPapelRecusado(null); recusadoRef.current = null; setSomaNotas(null);
     try {
       const r = typeof lerPapelDoLancamento === "function"
         ? await lerPapelDoLancamento(arquivo, { iaDisponivel, aoProgresso: (pr) => setProgresso(pr) })
@@ -7700,8 +7705,46 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
     const valorDaLinha = efValorDoCampo(f.valor);
     // (diferença pequena — juros do boleto, desconto da nota — é o mesmo
     // pagamento: aí preenche, e o aviso de divergência continua aparecendo)
-    const deOutraLinha = valorLido > 0 && valorDaLinha > 0
+    let deOutraLinha = valorLido > 0 && valorDaLinha > 0
       && Math.abs(valorLido - valorDaLinha) > Math.max(1, valorDaLinha * 0.05);
+    // SOMA DE NOTAS: a nota é menor que a linha e, somada às notas já
+    // anexadas (do mesmo fornecedor), não passa dela → é uma das notas que
+    // este pagamento quita. Fica anexada como parte, e a soma aparece.
+    const anexosAgora = anexosDaTransacao(f);
+    const doAnexo = anexosAgora.filter((a) => a && a.tipo && Number(a.valor) > 0 && (a.parteDaSoma || a.tipo === "nota"));
+    const chaveNota = (a) => (a.numero ? "n" + a.numero : "v" + a.valor + "|" + digitos(a.cnpj));
+    const vistas = new Set(doAnexo.map(chaveNota));
+    // a mesma nota lida de novo não conta duas vezes
+    const partesAntes = doAnexo.concat(notasLidasRef.current.filter((a) => !vistas.has(chaveNota(a)))).filter((a) => chaveNota(a) !== chaveNota({ numero: pa.numeroNota || "", valor: valorLido, cnpj: pa.cnpj }));
+    const somaAntes = Math.round(partesAntes.reduce((t, a) => t + Number(a.valor), 0) * 100) / 100;
+    const cnpjDe = (a) => digitos(a && a.cnpj);
+    const mesmoFornecedor = !partesAntes.length || !digitos(pa.cnpj) || partesAntes.every((a) => !cnpjDe(a) || cnpjDe(a) === digitos(pa.cnpj));
+    const tolSoma = Math.max(1, valorDaLinha * 0.01);
+    const parteDaSoma = deOutraLinha && valorLido < valorDaLinha && tipoPapel === "nota" && mesmoFornecedor
+      && somaAntes + valorLido <= valorDaLinha + tolSoma;
+    if (valorLido > 0 && tipoPapel === "nota" && !deOutraLinha) notasLidasRef.current = notasLidasRef.current.concat([{ valor: valorLido, cnpj: pa.cnpj || "", numero: pa.numeroNota || "", xml: origem === "xml" }]);
+    if (parteDaSoma) {
+      deOutraLinha = false;
+      notasLidasRef.current = notasLidasRef.current.concat([{ valor: valorLido, cnpj: pa.cnpj || "", numero: pa.numeroNota || "", parteDaSoma: true, xml: origem === "xml" }]);
+      const soma = Math.round((somaAntes + valorLido) * 100) / 100, n = partesAntes.length + 1;
+      setF((p) => {
+        const novo = { ...p }, lista = anexosDaTransacao(p);
+        let k = -1;
+        for (let x = lista.length - 1; x >= 0; x--) if (lista[x] && !lista[x].tipo) { k = x; break; }
+        // as notas anteriores, que entraram sozinhas, passam a ser parte da soma também
+        const marcada = lista.map((a, x) => (x === k ? { ...a, tipo: "nota", valor: valorLido, cnpj: pa.cnpj || "", numero: pa.numeroNota || "", parteDaSoma: true }
+          : a && a.tipo === "nota" && Number(a.valor) > 0 ? { ...a, parteDaSoma: true } : a));
+        // fornecedor e descrição do primeiro papel; o documento junta os números das notas
+        const semFornecedor = !p.fornecedorId && (!String(p.fornecedor || "").trim() || p.fornecedor === EF_FORNECEDOR_OUTROS);
+        if (semFornecedor && doCadastro) { novo.fornecedorId = doCadastro.id; novo.fornecedor = doCadastro.nome || ""; }
+        if (pa.numeroNota) { const nums = String(p.documento || "").split(/[,;/]\s*/).map((x) => x.trim()).filter((x) => /\d/.test(x)); if (!nums.includes(String(pa.numeroNota))) novo.documento = nums.concat([String(pa.numeroNota)]).join(", "); }
+        if (!String(p.descricao || "").trim() || p.descricao === p.historicoBanco || / — notas [\d, ]+$/.test(p.descricao || "")) novo.descricao = [emitente, "notas " + (novo.documento || p.documento || pa.numeroNota || "")].filter(Boolean).join(" — ");
+        return comAnexos(novo, marcada);
+      });
+      setLida(null); setDivergencia(null); setPapelRecusado(null);
+      setSomaNotas({ soma, linha: valorDaLinha, n });
+      return;
+    }
     // TRAVA: papel de outra linha não fica anexado. Sai da lista, nada é
     // preenchido, e o aviso diz o que o papel é. Só volta se a pessoa disser
     // que é deste lançamento mesmo (nota paga em parcelas, um boleto que paga
@@ -7713,7 +7756,7 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
         let k0 = -1;
         for (let x = lista0.length - 1; x >= 0; x--) if (lista0[x] && !lista0[x].tipo) { k0 = x; break; }
         if (k0 < 0) return p;
-        recusadoRef.current = { ...lista0[k0], tipo: tipoPapel };
+        recusadoRef.current = { ...lista0[k0], tipo: tipoPapel, valor: valorLido, cnpj: pa.cnpj || "", numero: pa.numeroNota || pa.numeroPedido || "" };
         return comAnexos({ ...p }, lista0.filter((_, x) => x !== k0));
       });
       setLida(null);
@@ -7752,7 +7795,7 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
       const lista = anexosDaTransacao(p);
       let k = -1;
       for (let x = lista.length - 1; x >= 0; x--) if (lista[x] && !lista[x].tipo) { k = x; break; }
-      if (k >= 0) return comAnexos(novo, lista.map((a, x) => (x === k ? { ...a, tipo: tipoPapel } : a)));
+      if (k >= 0) return comAnexos(novo, lista.map((a, x) => (x === k ? { ...a, tipo: tipoPapel, ...(valorLido > 0 ? { valor: valorLido, cnpj: pa.cnpj || "", numero: pa.numeroNota || pa.numeroPedido || "" } : {}) } : a)));
       return novo;
     });
     setLida({ origem: origem || "", papel: pa, rotulo, itens: lidos.length, casados: lidos.filter((x) => x.insumoCodigo).length, lidos,
@@ -8862,6 +8905,13 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
             aceita="application/pdf,image/*,.xml,text/xml,application/xml,.txt,text/plain,.eml,.html"
             aoMudar={(lista) => setF((p) => { const novo = comAnexos(p, lista);
               if (!lista.length) { setDivergencia(null); setErroAnexo(""); setPapelRecusado(null); recusadoRef.current = null; }
+              // tirou uma das notas da soma: refaz a conta com as que ficaram
+              // (a nota que veio por XML não fica na lista de anexos e continua valendo)
+              const igual = (a, b) => (a.numero && b.numero ? String(a.numero) === String(b.numero) : Number(a.valor) === Number(b.valor));
+              notasLidasRef.current = notasLidasRef.current.filter((n) => n.xml || lista.some((a) => a && igual(a, n)));
+              const partes = lista.filter((a) => a && a.parteDaSoma && Number(a.valor) > 0).concat(notasLidasRef.current.filter((n) => n.xml && n.parteDaSoma));
+              const linhaS = efValorDoCampo(p.valor);
+              setSomaNotas(partes.length && linhaS > 0 ? { soma: Math.round(partes.reduce((t, a) => t + Number(a.valor), 0) * 100) / 100, linha: linhaS, n: partes.length } : null);
               return novo; })}
             onErro={setErroAnexo} />
         ) : null}
@@ -8883,6 +8933,16 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
             </div>
           </div>
         )}
+        {somaNotas && (() => {
+          const falta = Math.round((somaNotas.linha - somaNotas.soma) * 100) / 100, fechou = Math.abs(falta) <= Math.max(1, somaNotas.linha * 0.01);
+          return (
+            <div data-vk-soma-notas="1" style={{ fontSize: 12.5, color: fechou ? "#047857" : "#92400e", background: fechou ? "#ecfdf5" : "#fffbeb", border: `1px solid ${fechou ? "#a7f3d0" : "#fde68a"}`,
+              borderRadius: 10, padding: "9px 11px", marginTop: 6, lineHeight: 1.5 }}>
+              <b>{somaNotas.n} nota{somaNotas.n > 1 ? "s" : ""} somando {efDinheiro(somaNotas.soma)}</b> de {efDinheiro(somaNotas.linha)} desta linha.{" "}
+              {fechou ? (Math.abs(falta) >= 0.01 ? `Fechou (diferença de ${efDinheiro(Math.abs(falta))}, juros ou desconto).` : "Fechou certinho.") : <>Faltam <b>{efDinheiro(falta)}</b> — anexe as outras notas deste pagamento.</>}
+            </div>
+          );
+        })()}
         {divergencia && (
           <div style={{ fontSize: 12, color: "#b45309", marginTop: 6, lineHeight: 1.45 }}>
             O papel não bate com esta linha:
