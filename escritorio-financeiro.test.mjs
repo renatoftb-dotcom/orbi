@@ -30,7 +30,7 @@ const M = new Function(src + `
            fontesDasContasPagas, arquivoDoColar, saldoAplicacaoDoMes, comSaldoAplicacao, saldoBancoDoMes, comSaldoBanco, receitaFinanceiraDoMes, lancamentoDoRendimento, rendimentoLancadoNoMes, checagemDebitoCredito, rendimentoPelaAplicacao, ehLinhaDeEstorno, originalDoEstorno, sugestaoDeEstorno, lancamentoDoEstornoDoExtrato, contasDaObraSemLigacao, obrasDoDonoDoLancamento, contasIguaisNaObra, contaDaObraParaALinha, lancamentoDaLigacaoComObra, parcelaDoLancamento, investidoDoEmpreendimento, parcelasDosProjetos, parcelaDeProjetoParaALinha, rotuloDaParcelaDeProjeto, lancamentosDoRecebimento, lancamentosSemOrcamento, avisoDoOrcamentoQueVolta, projetosDosGanhos, lancamentosSemObra, lancamentosDoGanhoRecebido, lancamentosDaParcelaRecebida, lancamentosComGanhoRecebido, saldoDaReservaEngenharia, comoPagamentoDaReserva, lancamentoRapidoDoExtrato, valorBRDigitado, valorBRDeFora, valorBRNaTela, valorBRCompleto,
            cartaoVazio, cartaoPorId, faturaDaCompra, somarCompetencia, parcelasDoCartao,
            pagamentoNoCartao, linhasDaFatura, totalDaFatura, idDaFatura, lancamentoDaFatura,
-           competenciasDoCartao, composicaoDoExtrato, efCabecalhoDeCartao, efParcelaDoTexto, movimentosDoCartao, comCompetenciaDaFatura, comIdsDoCartao, faturasGuardadasDoCartao, faturasComArquivo, financeiroComFaturas, faturasComIgnorado, mesDoPagamentoDaFatura, cartaoDoArquivo, conferenciaDaFatura, lancamentoComParcelaAjustada, lancamentoSemParcela, contasDaObraParaACompraDoCartao, contasNoCartao, checagemSemTransferencias, somarChecagens, conferenciaUnificada, efQuandoTrazido, faturaParaALinhaDoBanco, faturaPagaPeloLancamento, avisoDaFaturaEmDobro, lancamentoAntigoDaFatura, faturaNoLugarDoAntigo, parcelasAPagarDoCartao, aPagarDoEscritorio, efSomarMeses, planoParceladoNaConta, itensAPagarDoLancamento, parcelaAPagarParaALinha, lancamentoDaParcelaAPagar, aPagarComParcelaPaga, linhasDaBaseDoAPagar, aPagarDasObrasNaBase, aPagarSemParcela, resumoDoAPagar, contasParaReclassificar, travaDaReclassificacao, reclassificarLancamento, contaDeCostume, contaPeloBancoDoArquivo, obrasComCartaoEmParcelas, compraDoGrupoDoCartao, contaEmParcelasDoCartao, ehParcelaDoCartao, planoAPartirDa, efNomeDoBancoPeloCodigo, arquivoPareceDeOutraConta, parDaTransferencia, lancamentosDaTransferenciaComPar, contaDoArquivoPeloConteudo, CONTA_BANCARIA_PRINCIPAL, contasBancariasDoEscritorio, contaBancariaDoLancamento, lancamentosDaContaBancaria, extratosDaContaBancaria, financeiroComExtratos, comIdsDaContaBancaria, saldoBancoDaContaNoMes, comSaldoBancoDaConta, saldoPeloExtratoDaConta, lancamentosDaTransferencia, pareceEntreContas, contasDoLancamento,
+           competenciasDoCartao, composicaoDoExtrato, efCabecalhoDeCartao, efParcelaDoTexto, movimentosDoCartao, comCompetenciaDaFatura, comIdsDoCartao, faturasGuardadasDoCartao, faturasComArquivo, financeiroComFaturas, faturasComIgnorado, mesDoPagamentoDaFatura, cartaoDoArquivo, conferenciaDaFatura, lancamentoComParcelaAjustada, lancamentoSemParcela, motivoParaNaoFecharFatura, lancamentosSemContrapartida, efForaDoBancoPermitido, cartaoComoDespesaUnica, faturaParaALinhaDoBanco, contasDaObraParaACompraDoCartao, contasNoCartao, checagemSemTransferencias, somarChecagens, conferenciaUnificada, efQuandoTrazido, faturaParaALinhaDoBanco, faturaPagaPeloLancamento, avisoDaFaturaEmDobro, lancamentoAntigoDaFatura, faturaNoLugarDoAntigo, parcelasAPagarDoCartao, aPagarDoEscritorio, efSomarMeses, planoParceladoNaConta, itensAPagarDoLancamento, parcelaAPagarParaALinha, lancamentoDaParcelaAPagar, aPagarComParcelaPaga, linhasDaBaseDoAPagar, aPagarDasObrasNaBase, aPagarSemParcela, resumoDoAPagar, contasParaReclassificar, travaDaReclassificacao, reclassificarLancamento, contaDeCostume, contaPeloBancoDoArquivo, obrasComCartaoEmParcelas, compraDoGrupoDoCartao, contaEmParcelasDoCartao, ehParcelaDoCartao, planoAPartirDa, efNomeDoBancoPeloCodigo, arquivoPareceDeOutraConta, parDaTransferencia, lancamentosDaTransferenciaComPar, contaDoArquivoPeloConteudo, CONTA_BANCARIA_PRINCIPAL, contasBancariasDoEscritorio, contaBancariaDoLancamento, lancamentosDaContaBancaria, extratosDaContaBancaria, financeiroComExtratos, comIdsDaContaBancaria, saldoBancoDaContaNoMes, comSaldoBancoDaConta, saldoPeloExtratoDaConta, lancamentosDaTransferencia, pareceEntreContas, contasDoLancamento,
            faturasFechadas, faturaParaFechar, lancamentosParaResultado, mesAnoPorExtenso, efDiaBR, fechadasDaCompra, compraEditada, compraMexeuNoDinheiro, faturaAjustada,
            lancamentosDaBaixa, ponteAutomaticaNaBaixa, semLancamentosDasContas, ligaContaAoLancamento, lancamentosLigadosAsContas, contasLigadasAoLancamento,
            unidadePedeObra, contasDoLancamento, valorDaConta, contaEscolhida,
@@ -3576,7 +3576,11 @@ teste("fatura: a nota cobrada numa linha só casa com os itens dela na obra (con
 
 teste("débito do banco que paga a fatura: acha a fatura aberta do cartão pago pela conta", () => {
   const m = { id: "x", data: "2026-09-15", valor: -634.48, historico: "Pagamento da fatura · Cora SCFI" };
-  const f = M.faturaParaALinhaDoBanco(m, "cora", [CORA], [OBRA_JAC], [], {});
+  // sem o arquivo da fatura: reconhece, mas não fecha (as compras não foram conferidas uma a uma)
+  const f0 = M.faturaParaALinhaDoBanco(m, "cora", [CORA], [OBRA_JAC], [], {});
+  assert.ok(f0 && !f0.exata && /Falta o arquivo/.test(f0.motivo));
+  const finOk = { faturasArquivo: { kc: { "2026-09": { movimentos: [{ id: "o1", data: "2026-08-28", valor: -634.48, historico: "LOJA OBRA", competencia: "2026-09" }] } } } };
+  const f = M.faturaParaALinhaDoBanco(m, "cora", [CORA], [OBRA_JAC], [], { fin: finOk });
   assert.ok(f && f.exata);
   assert.strictEqual(f.cartao.id, "kc"); assert.strictEqual(f.competencia, "2026-09"); assert.strictEqual(f.compras, 1);
   // outra conta: não é dela
@@ -4591,6 +4595,65 @@ teste("fatura: a parcela lançada de novo aparece como duplicada, e corrigir dei
   const sem = M.lancamentoSemParcela({ ...AMZ, parcelasCartao: [pc(10, 75.19, 9, "2026-10"), pc(10, 75.19, 10, "2026-11")] }, "2026-11", 10);
   assert.strictEqual(sem.parcelasCartao.length, 1);
   assert.strictEqual(sem.valor, 676.71);
+});
+
+// ── Controles do fechamento: nada sem contrapartida ──
+teste("fatura só fecha conferida com o arquivo do banco — débito igual não basta", () => {
+  // sem arquivo
+  const semArq = M.conferenciaDaFatura(SIC, null, [], [PROT], "2026-11", {});
+  assert.ok(/Falta o arquivo/.test(M.motivoParaNaoFecharFatura(semArq)));
+  // arquivo com uma compra trocada por outra de mesmo valor: totais iguais, composição diferente
+  const ARQ = { movimentos: [{ id: "x1", data: "2026-10-05", valor: -50, historico: "LOJA A", competencia: "2026-11" }] };
+  const B = { ...PROT, id: "b", lancadoEm: "2026-10-20", descricao: "LOJA B", valor: 50, parcelasCartao: [pc(1, 50, 1, "2026-11")] };
+  const c = M.conferenciaDaFatura(SIC, ARQ, [], [B], "2026-11", {});
+  assert.strictEqual(c.pronta, true, "mesmo valor casa — a composição por valor é a regra da conferência");
+  // compra do arquivo marcada "não é lançamento" sem estorno: não fecha
+  const ARQ2 = { movimentos: [
+    { id: "y1", data: "2026-10-22", valor: -3.2, historico: "PROTEÇÃO", competencia: "2026-11" },
+    { id: "y2", data: "2026-10-25", valor: -80, historico: "COMPRA TIRADA", competencia: "2026-11" }], ignorados: { y2: { motivo: "x" } } };
+  const c2 = M.conferenciaDaFatura(SIC, ARQ2, [], [PROT], "2026-11", {});
+  assert.strictEqual(c2.ignoradasNaoAnulam, true);
+  assert.strictEqual(c2.pronta, false);
+  assert.ok(/não é lançamento/.test(M.motivoParaNaoFecharFatura(c2)));
+  // compra + estorno ignorados juntos: se anulam, fecha
+  const ARQ3 = { movimentos: ARQ2.movimentos.concat([{ id: "y3", data: "2026-10-26", valor: 80, historico: "ESTORNO", competencia: "2026-11" }]),
+    ignorados: { y2: { motivo: "x" }, y3: { motivo: "x" } } };
+  assert.strictEqual(M.conferenciaDaFatura(SIC, ARQ3, [], [PROT], "2026-11", {}).pronta, true);
+});
+
+teste("débito do banco igual à fatura do VICKE mas sem o arquivo: não fecha pela linha", () => {
+  const C2 = { ...SIC, contaBancariaId: "" };
+  const m = { id: "d1", data: "2026-11-23", valor: -3.2, historico: "DEB.CONV.DEMAIS EMPRESAS" };
+  const r = M.faturaParaALinhaDoBanco(m, "", [C2], [], [PROT], { fin: {} });
+  assert.ok(r, "reconhece a fatura");
+  assert.strictEqual(r.exata, false, "sem o arquivo, não é exata");
+  assert.ok(/Falta o arquivo/.test(r.motivo));
+  const fin = { faturasArquivo: { sic: { "2026-11": { movimentos: [{ id: "p", data: "2026-10-22", valor: -3.2, historico: "PROTEÇÃO", competencia: "2026-11" }] } } } };
+  const r2 = M.faturaParaALinhaDoBanco(m, "", [C2], [], [PROT], { fin });
+  assert.strictEqual(r2.exata, true, "com o arquivo conferido, fecha");
+});
+
+teste("lançamento fora do banco e sem cartão é pendência, salvo o que o VICKE confere por outro caminho", () => {
+  const L = (x) => ({ id: x.id, tipo: "escritorio", competencia: "2026-11", contaBanco: "nao", valor: 100, contaId: "material_escritorio", ...x });
+  const lista = [
+    L({ id: "manual" }),
+    L({ id: "rend", contaId: "rec_financeira", origem: { tipo: "rendimento" } }),
+    L({ id: "prov", origem: { tipo: "provisao", parte: "venda" } }),
+    L({ id: "eng", origem: { tipo: "projeto", parte: "eng-reserva" } }),
+    L({ id: "perm", formaPagamento: "permuta" }),
+    L({ id: "ligado", extratoId: "e1" }),
+    L({ id: "banco", contaBanco: "sim" }),
+    L({ id: "cartao", cartaoId: "sic", parcelasCartao: [pc(1, 100, 1, "2026-11")] }),
+    L({ id: "outroMes", competencia: "2026-10" }),
+  ];
+  assert.deepStrictEqual(M.lancamentosSemContrapartida(lista, "2026-11").map((l) => l.id), ["manual"]);
+});
+
+teste("Cartão de crédito como uma despesa só é recusado; a fatura e a compra no cartão passam", () => {
+  assert.ok(M.cartaoComoDespesaUnica({ contaId: "cartao_credito", valor: 247.61 }));
+  assert.strictEqual(M.cartaoComoDespesaUnica({ contaId: "cartao_credito", origem: { tipo: "fatura" } }), "");
+  assert.strictEqual(M.cartaoComoDespesaUnica({ contaId: "cartao_credito", cartaoId: "sic", formaPagamento: "cartao" }), "");
+  assert.strictEqual(M.cartaoComoDespesaUnica({ contaId: "material_escritorio" }), "");
 });
 
 for (const [nome, fn] of testes) {

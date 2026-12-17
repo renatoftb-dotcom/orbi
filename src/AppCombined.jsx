@@ -19003,6 +19003,10 @@ function conferenciaDaFatura(cartao, guardada, obras, lancamentos, competencia, 
   }
   const soNoVicke = linhas.filter((x) => !x.usado).map((x) => x.l);
   const totalArquivo = efCentavos(doArquivo.filter((m) => !ign[m.id]).reduce((s, m) => s - (Number(m.valor) || 0), 0));
+  // "Não é lançamento" numa linha da fatura só vale para o que se anula
+  // (a compra e o estorno dela): sobrando valor, é compra tirada da conta.
+  const somaIgnoradas = efCentavos(doArquivo.filter((m) => ign[m.id]).reduce((s, m) => s + (Number(m.valor) || 0), 0));
+  const ignoradasNaoAnulam = Math.abs(somaIgnoradas) >= 0.01;
   const lancFatura = (lancamentos || []).find((l) => l && l.id === idDaFatura((cartao || {}).id, competencia)) || null;
   return {
     cartao, competencia, temArquivo: doArquivo.length > 0,
@@ -19010,9 +19014,52 @@ function conferenciaDaFatura(cartao, guardada, obras, lancamentos, competencia, 
     totalArquivo, totalVicke: fatura.total, linhasVicke: fatura.linhas,
     jaFechada: fatura.jaFechada, lancamentoDaFatura: lancFatura,
     trazidoEm: (doArquivo.length && guardada && guardada.atualizadoEm) || "",
-    pronta: doArquivo.length > 0 && !fatura.jaFechada && !faltam.length && !soNoVicke.length && !ajustes.length
+    somaIgnoradas, ignoradasNaoAnulam,
+    pronta: doArquivo.length > 0 && !fatura.jaFechada && !faltam.length && !soNoVicke.length && !ajustes.length && !ignoradasNaoAnulam
       && Math.abs(totalArquivo - fatura.total) < 0.01 && fatura.total > 0,
   };
+}
+
+// Por que a fatura ainda não pode fechar — em uma frase. Vazio: pode.
+// Toda compra do cartão tem que ter a linha dela na fatura do banco: sem o
+// arquivo, ou com qualquer diferença entre ele e o VICKE, não fecha — nem
+// quando o débito do banco por acaso soma igual.
+function motivoParaNaoFecharFatura(conf) {
+  const c = conf || {};
+  if (c.jaFechada) return "A fatura já está fechada.";
+  if (!c.temArquivo) return "Falta o arquivo da fatura do banco: sem ele as compras não são conferidas uma a uma.";
+  const n = (x, um, varios) => (x === 1 ? um : x + " " + varios);
+  if ((c.faltam || []).length) return `Faltam lançar ${n(c.faltam.length, "1 compra", "compras")} do arquivo do banco.`;
+  if ((c.duplicadas || []).length) return `${n(c.duplicadas.length, "1 parcela está", "parcelas estão")} duas vezes no VICKE.`;
+  if ((c.ajustes || []).length) return `${n(c.ajustes.length, "1 parcela tem", "parcelas têm")} centavos de diferença do banco.`;
+  if ((c.soNoVicke || []).length) return `${n(c.soNoVicke.length, "1 compra está", "compras estão")} no VICKE e não ${c.soNoVicke.length === 1 ? "veio" : "vieram"} no arquivo do banco.`;
+  if (c.ignoradasNaoAnulam) return `As linhas marcadas "não é lançamento" somam ${efDinheiroPuro(Math.abs(c.somaIgnoradas))} — só vale para compra e estorno que se anulam.`;
+  if (Math.abs((Number(c.totalArquivo) || 0) - (Number(c.totalVicke) || 0)) >= 0.01) return `Arquivo do banco ${efDinheiroPuro(c.totalArquivo)} × VICKE ${efDinheiroPuro(c.totalVicke)}.`;
+  if (!(Number(c.totalVicke) > 0)) return "A fatura não tem compras.";
+  return c.pronta ? "" : "A fatura ainda não confere com o arquivo do banco.";
+}
+// A conferência da fatura a partir do que está guardado no financeiro.
+function conferenciaDaFaturaGuardada(fin, cartao, obras, lancamentos, competencia, opcoes) {
+  const g = faturasGuardadasDoCartao(fin || {}, (cartao || {}).id)[competencia] || null;
+  return conferenciaDaFatura(cartao, g, obras, lancamentos, competencia, opcoes);
+}
+
+// ── Todo lançamento tem contrapartida: o extrato do banco ou o do cartão ──
+// "Fora da conta" (contaBanco "nao", sem linha do banco e sem cartão) só é
+// aceito no que o próprio VICKE gera e confere por outro caminho: o
+// rendimento da aplicação (saldo da aplicação), as provisões da venda e da
+// documentação, a parte da engenharia que fica na reserva e a permuta. O
+// resto — marcado à mão como "não passou pela conta" — é pendência: não
+// tem par em extrato nenhum.
+function efForaDoBancoPermitido(l) {
+  const o = (l && l.origem) || {};
+  return o.tipo === "rendimento" || o.tipo === "provisao" || o.tipo === "fatura"
+    || (o.tipo === "projeto" && /^eng-/.test(String(o.parte || "")))
+    || (l && l.formaPagamento === "permuta") || o.parte === "permuta";
+}
+function lancamentosSemContrapartida(lancamentos, mes) {
+  return (lancamentos || []).filter((l) => l && String(l.competencia || "") === String(mes)
+    && !compraNoCartaoDoEscritorio(l) && !efPassouPeloBanco(l) && !efForaDoBancoPermitido(l));
 }
 
 // Compra do cartão que a obra já tem como conta paga, mas à vista: a nota
@@ -19104,8 +19151,11 @@ function faturaParaALinhaDoBanco(movimento, contaDaLinha, cartoes, obras, lancam
         bateComODebito: Math.abs(conf.totalArquivo - v) < 0.01 } : null;
       if (!f.linhas.length && !arquivo) continue;
       const dif = efCentavos(v - f.total);
-      const achada = { cartao: c, competencia: comp, total: f.total, compras: f.linhas.length, diferenca: dif, ...(arquivo ? { arquivo } : {}) };
-      if (f.linhas.length && Math.abs(dif) < 0.01) { if (!exata || comp > exata.competencia) exata = achada; }
+      const motivo = motivoParaNaoFecharFatura(conf || { temArquivo: false });
+      const achada = { cartao: c, competencia: comp, total: f.total, compras: f.linhas.length, diferenca: dif, motivo, ...(arquivo ? { arquivo } : {}) };
+      // igual ao VICKE E conferida com o arquivo do banco: só aí este débito fecha a fatura
+      if (f.linhas.length && Math.abs(dif) < 0.01 && !motivo) { if (!exata || comp > exata.competencia) exata = achada; }
+      else if (f.linhas.length && Math.abs(dif) < 0.01) { if (!peloArquivo || comp > peloArquivo.competencia) peloArquivo = achada; }
       else {
         if (arquivo && arquivo.bateComODebito && (!peloArquivo || comp > peloArquivo.competencia)) peloArquivo = achada;
         if (!perto || Math.abs(dif) < Math.abs(perto.diferenca)) perto = achada;
@@ -19140,6 +19190,19 @@ function faturaPagaPeloLancamento(l, cartoes, obras, lancamentos, opcoes) {
     }
   }
   return null;
+}
+// Cartão de crédito não entra como UMA despesa: cada compra entra pela
+// fatura (conferida com o arquivo do banco) e o débito do banco fecha a
+// fatura. Lançado inteiro em "Cartão de crédito", o que foi comprado não
+// tem contrapartida no extrato do cartão. A fatura fechada (origem
+// "fatura") e a compra no cartão não caem aqui.
+function cartaoComoDespesaUnica(l) {
+  const x = l || {};
+  if (!efDaFamilia(x.contaId, "cartao_credito") || x.cartaoId || x.formaPagamento === "cartao") return "";
+  const o = x.origem || {};
+  if (o.tipo === "fatura" || o.tipo === "faturaLinha") return "";
+  return "Cartão de crédito não se lança como uma despesa só: cada compra entra pela fatura do cartão (com o arquivo do banco), "
+    + "e o débito do banco fecha a fatura — sem despesa nova. Se o cartão ainda não está cadastrado, cadastre em Cartões e traga a fatura.";
 }
 function avisoDaFaturaEmDobro(f) {
   if (!f) return "";
@@ -22469,6 +22532,8 @@ function FilaDoExtrato({ linhas, naoLancar, fila, ocupado }) {
                               + (sug.faturaDoCartao.arquivo.faltam ? ` — falta lançar ${sug.faturaDoCartao.arquivo.faltam === 1 ? "1 compra" : sug.faturaDoCartao.arquivo.faltam + " compras"} do arquivo (${efDinheiro(sug.faturaDoCartao.arquivo.valorFaltam)}), na fila abaixo` : "")
                               + (sug.faturaDoCartao.arquivo.soNoVicke ? ` — ${sug.faturaDoCartao.arquivo.soNoVicke} no VICKE não ${sug.faturaDoCartao.arquivo.soNoVicke === 1 ? "veio" : "vieram"} no arquivo (veja em Contas e cartões no mês)` : "")
                               + `; depois disso, este débito fecha a fatura`
+                            : Math.abs(sug.faturaDoCartao.diferenca) < 0.01
+                            ? `fatura de ${mesAnoPorExtenso(sug.faturaDoCartao.competencia)} do ${sug.faturaDoCartao.cartao.nome}: o VICKE soma igual a este débito, mas ainda não fecha — ${sug.faturaDoCartao.motivo || "falta conferir com o arquivo do banco"}`
                             : `parece a fatura de ${mesAnoPorExtenso(sug.faturaDoCartao.competencia)} do ${sug.faturaDoCartao.cartao.nome}, mas no VICKE ela soma ${efDinheiro(sug.faturaDoCartao.total)} (${sug.faturaDoCartao.diferenca > 0 ? "faltam" : "sobram"} ${efDinheiro(Math.abs(sug.faturaDoCartao.diferenca))}) — traga o arquivo da fatura para ver o que falta`}
                       </div>
                     )}
@@ -22632,14 +22697,17 @@ function FilaDoExtrato({ linhas, naoLancar, fila, ocupado }) {
                     {sug && sug.faturaDoCartao && !sug.faturaDoCartao.exata && !formMesmoAssim[m.id] ? (
                       <div data-vk-fatura-incompleta="1" style={{ border: "1px solid rgba(180,83,9,0.35)", background: "#fffbf5", borderRadius: 12,
                         padding: "12px 14px", display: "grid", gap: 10, fontSize: 12.5, color: "#1f2937", lineHeight: 1.45 }}>
-                        <div>💳 <b>Este débito parece a fatura de {mesAnoPorExtenso(sug.faturaDoCartao.competencia)} do {sug.faturaDoCartao.cartao.nome}</b>, mas no VICKE ela ainda soma {efDinheiro(sug.faturaDoCartao.total)}.</div>
+                        <div>💳 <b>Este débito parece a fatura de {mesAnoPorExtenso(sug.faturaDoCartao.competencia)} do {sug.faturaDoCartao.cartao.nome}</b>{Math.abs(sug.faturaDoCartao.diferenca) < 0.01 ? ", e o VICKE soma o mesmo valor — mas ela ainda não confere com o arquivo do banco." : `, mas no VICKE ela ainda soma ${efDinheiro(sug.faturaDoCartao.total)}.`}</div>
+                        {sug.faturaDoCartao.motivo && <div data-vk-motivo-fatura="1" style={{ color: "#92400e" }}>{sug.faturaDoCartao.motivo}</div>}
                         <div style={{ color: "#4b5563" }}>
                           Lance antes as compras que faltam (na fila, nas linhas do cartão). Quando a fatura bater, este débito fecha a fatura — sem despesa nova.
                           Lançar o débito como despesa somaria duas vezes as compras que já estão no VICKE.
                         </div>
                         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end", alignItems: "center" }}>
-                          <button style={{ background: "none", border: "none", padding: "5px 2px", fontSize: 11.5, color: "#6b7280", cursor: "pointer", textDecoration: "underline", fontFamily: "inherit" }}
-                            onClick={() => setFormMesmoAssim((x) => ({ ...x, [m.id]: true }))}>Não é esta fatura — lançar pelo formulário</button>
+                          {!(sug.faturaDoCartao.arquivo && sug.faturaDoCartao.arquivo.bateComODebito) && Math.abs(sug.faturaDoCartao.diferenca) >= 0.01 && (
+                            <button style={{ background: "none", border: "none", padding: "5px 2px", fontSize: 11.5, color: "#6b7280", cursor: "pointer", textDecoration: "underline", fontFamily: "inherit" }}
+                              onClick={() => setFormMesmoAssim((x) => ({ ...x, [m.id]: true }))}>Não é esta fatura — lançar pelo formulário</button>
+                          )}
                           <button style={{ ...S.btnSec, padding: "7px 14px", fontSize: 12.5 }} onClick={() => setAberto("")}>Fechar</button>
                         </div>
                       </div>
@@ -22868,7 +22936,9 @@ function ConferenciaComExtrato({ resultado, mapa, aoCorrigir, aoLancar, aoMarcar
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 6, marginLeft: "auto", flexWrap: "wrap", justifyContent: "flex-end" }}>
                   <span style={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", marginRight: 6 }}>{efValorDoLancamento(l)}</span>
-                  <button style={S.btnSec} onClick={() => aoDescartar(l)}>Não passou pela conta</button>
+                  {/* Sem a saída "não passou pela conta": todo lançamento tem par no
+                      extrato do banco ou no do cartão. Pago no cartão ou em outra
+                      conta: edite o lançamento; lançado por engano: exclua. */}
                   {/* Lançado por engano: sai da base ali mesmo. A exclusão é a
                       mesma da Base de dados — trava de mês fechado, a conta da
                       obra que é a mesma transação sai junto, e pede confirmação. */}
@@ -22881,7 +22951,8 @@ function ConferenciaComExtrato({ resultado, mapa, aoCorrigir, aoLancar, aoMarcar
             ))}
           </div>
           <div style={{ fontSize: 11.5, color: "#6b7280" }}>
-            Pode ser compra parcelada a vencer, pagamento agendado ou algo que não passa pela conta do escritório.
+            Todo lançamento precisa da linha dele no extrato do banco ou na fatura do cartão. Se foi pago no cartão ou por outra conta,
+            corrija o lançamento na Base de dados; se foi lançado por engano, exclua.
           </div>
         </div>
       )}
@@ -22918,9 +22989,11 @@ function FaturasDoMes({ faturas, linhas, fila, lancs, aoFecharFatura, aoAjustarP
         const chave = (f.cartao || {}).id + f.competencia;
         const deb = !f.jaFechada ? debitoDa(f) : null;
         const antigo = !f.jaFechada && !deb ? lancamentoAntigoDaFatura(lancs, f.cartao, f.competencia, f.totalVicke) : null;
-        const pelaLinha = !!deb;
+        // fecha SÓ conferida com o arquivo do banco — o débito igual não basta
+        const pelaLinha = !!deb && f.pronta;
         const pelaConferencia = !deb && f.pronta && !!aoFecharFatura;
         const pode = !fechado && !f.jaFechada && (pelaLinha || pelaConferencia);
+        const porque = !f.jaFechada ? motivoParaNaoFecharFatura(f) : "";
         const nCompras = (f.linhasVicke || []).length;
         return (
           <div key={chave} data-vk-fatura-do-mes={chave} style={{ border: "1px solid rgba(38,36,33,0.12)", borderRadius: 12, padding: "12px 14px", display: "grid", gap: 8 }}>
@@ -22931,12 +23004,12 @@ function FaturasDoMes({ faturas, linhas, fila, lancs, aoFecharFatura, aoAjustarP
             </div>
             {f.jaFechada ? ok("Fatura fechada") : (
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", gap: 8 }}>
-                {!f.temArquivo ? (deb ? ok(`Sem o arquivo da fatura, mas o débito do banco é igual ao VICKE (${nCompras === 1 ? "1 compra" : nCompras + " compras"})`)
-                    : falta("Falta o arquivo da fatura (etapa 1) para conferir as compras."))
+                {!f.temArquivo ? falta("Falta o arquivo da fatura (etapa 1): sem ele as compras não são conferidas uma a uma — mesmo com o débito do banco igual ao VICKE, ela não fecha.")
                   : f.faltam.length ? falta(`Faltam lançar ${f.faltam.length === 1 ? "1 compra" : f.faltam.length + " compras"} do arquivo — estão abaixo, nas linhas do cartão.`)
                   : (f.duplicadas || []).length ? falta(`${f.duplicadas.length === 1 ? "1 parcela está" : f.duplicadas.length + " parcelas estão"} duas vezes no VICKE — a compra foi lançada de novo. Corrija abaixo.`)
                   : (f.ajustes || []).length ? falta(`${f.ajustes.length === 1 ? "1 parcela tem" : f.ajustes.length + " parcelas têm"} centavos de diferença do banco (arredondamento da parcela). Ajuste abaixo.`)
                   : f.soNoVicke.length ? falta(`${f.soNoVicke.length === 1 ? "1 compra está" : f.soNoVicke.length + " compras estão"} no VICKE e não ${f.soNoVicke.length === 1 ? "veio" : "vieram"} no arquivo.`)
+                  : f.ignoradasNaoAnulam ? falta(porque)
                   : Math.abs(f.totalArquivo - f.totalVicke) >= 0.01 ? falta(`Arquivo ${efDinheiro(f.totalArquivo)} × VICKE ${efDinheiro(f.totalVicke)}: diferença de ${efDinheiro(efCentavos(f.totalArquivo - f.totalVicke))}.`)
                   : ok(`Arquivo do banco = VICKE (${nCompras === 1 ? "1 compra" : nCompras + " compras"})`)}
                 {deb ? ok(`Débito no banco em ${dia(deb.data)}, mesmo valor`)
@@ -23004,7 +23077,7 @@ function FaturasDoMes({ faturas, linhas, fila, lancs, aoFecharFatura, aoAjustarP
               <div style={{ display: "flex", gap: "6px 12px", alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}>
                 <span style={{ fontSize: 12, color: "#4b5563", marginRight: "auto" }}>
                   {pode ? "Fechar liga o débito do banco às compras. Não cria despesa nova."
-                    : "Fecha quando o arquivo e o VICKE baterem."}</span>
+                    : "Fecha quando o arquivo do banco e o VICKE baterem, compra a compra."}</span>
                 <button data-vk-fechar-fatura-mes={chave} style={{ ...S.btn, opacity: pode && !ocupado ? 1 : .45 }} disabled={!pode || !!ocupado}
                   onClick={() => { if (pelaLinha) fecharPelaLinha(deb); else if (pelaConferencia) aoFecharFatura(f); }}>Fechar a fatura</button>
               </div>
@@ -23574,7 +23647,7 @@ function FechamentoEscritorioTela({ lancs, linhas, fechamentos, mes, aoTrocarMes
     ? receitaFinanceiraDoMes(calculado, saldoBanco, aplicacaoAtual)
     : diferencaDeFechamento(calculado, saldoBanco == null ? "" : saldoBanco);
   // o mês fecha pela conta principal (que confere as outras junto)
-  const podeFechar = !fechado && diferenca === 0 && !ocupado && (naPrincipal || modoTodas);
+  const podeFechar = !fechado && diferenca === 0 && !ocupado && (modoTodas || (naPrincipal && !(contas && contas.todas)));
   useEffect(() => {
     setAplicacao(aplicacaoGravada == null ? "" : aplicacaoGravada.toFixed(2).replace(".", ","));
   }, [mes, aplicacaoGravada]);
@@ -23632,14 +23705,18 @@ function FechamentoEscritorioTela({ lancs, linhas, fechamentos, mes, aoTrocarMes
   const duvidasN = res ? (res.casados || []).filter((c) => c && c.lancamento && !casamentoCerto(c) && !c.lancamento.conferido
     && !((c.lancamento.origem || {}).parte === "recebido-eng")).length : 0;
   const semBancoN = res ? (res.contabilizadoSemPar || []).length : 0;
-  const pendenciasN = linhasBanco.length + faturasAbertas.length + duvidasN + semBancoN;
+  // marcados "fora da conta" à mão: sem par no banco nem no cartão
+  const semContrapartida = lancamentosSemContrapartida(lancs, mes);
+  const pendenciasN = linhasBanco.length + faturasAbertas.length + duvidasN + semBancoN + semContrapartida.length;
   const pendenciasOk = !!res && pendenciasN === 0;
   const checagemOk = !(extrato && extrato.checagem) || !!extrato.checagem.bate;
   const temAplicacaoNoMes = !!(extrato && extrato.checagem && ((extrato.checagem.extrato || {}).aplicacoes || (extrato.checagem.extrato || {}).resgates));
   const aplicacaoOk = !temAplicacaoNoMes || aplicacaoGravada != null;
   const saldoOk = diferenca === 0;
   const saldosOk = saldoOk && checagemOk && aplicacaoOk;
-  const lugarOk = naPrincipal || modoTodas;
+  // com cartão ou outra conta, o mês fecha SÓ em "Tudo": na aba de uma
+  // conta as faturas dos cartões não entram na conferência
+  const lugarOk = modoTodas || (naPrincipal && !(contas && contas.todas));
   const verificacoes = [
     { id: "arquivos", ok: arquivosOk, texto: modoTodas ? `Extratos e faturas do mês trazidos (${itensArq.filter((x) => x.feito).length} de ${itensArq.length})` : "Extrato do mês trazido" },
     { id: "pendencias", ok: pendenciasOk, texto: !res ? "Pendências: traga o extrato para conferir" : pendenciasN ? `Pendências resolvidas — ${pendenciasN === 1 ? "falta 1" : "faltam " + pendenciasN}` : "Pendências resolvidas" },
@@ -24034,6 +24111,34 @@ function FechamentoEscritorioTela({ lancs, linhas, fechamentos, mes, aoTrocarMes
         <FaturasDoMes faturas={faturasDoMes} linhas={(res && res.noBancoSemPar) || []} fila={fila} lancs={lancs}
           aoFecharFatura={unificado && unificado.aoFecharFatura} aoAjustarParcela={unificado && unificado.aoAjustarParcela} ocupado={ocupado} fechado={fechado} />
       )}
+      {etapaAtual === "pendencias" && semContrapartida.length > 0 && (
+        <div data-vk-sem-contrapartida="1" style={{ ...EF_ESTILO.card, display: "grid", gap: 8 }}>
+          <div style={{ fontSize: 13, fontWeight: 700 }}>Sem contrapartida no banco nem no cartão</div>
+          <div style={{ fontSize: 12, color: "#4b5563", lineHeight: 1.45 }}>
+            Marcados como "não passou pela conta": não têm linha no extrato do banco nem na fatura do cartão, e o mês não fecha assim.
+            Se passou pelo banco, devolva para a conferência; se foi no cartão, edite o lançamento na Base de dados; se não aconteceu, exclua.
+          </div>
+          <div style={{ ...EF_ESTILO.quadro, overflow: "visible" }}>
+            {semContrapartida.map((l, i) => (
+              <div key={l.id} data-vk-sem-contrapartida-linha style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px 12px",
+                padding: "8px 12px", borderTop: i ? "1px solid rgba(38,36,33,0.06)" : "none", fontSize: 12.5 }}>
+                <span style={{ color: "#6b7280", minWidth: 80 }}>{String(l.lancadoEm || "").slice(0, 10).split("-").reverse().join("/")}</span>
+                <span style={{ color: "#6b7280", minWidth: 130 }}>{(contaEscritorio(l.contaId) || {}).nome || "—"}</span>
+                <span style={{ flex: "1 1 160px", minWidth: 0 }}>{l.descricao || l.fornecedor || "—"}</span>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, marginLeft: "auto", flexWrap: "wrap" }}>
+                  <span style={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", marginRight: 6 }}>{efDinheiro(l.valor)}</span>
+                  {extrato && extrato.voltarAoBanco && (
+                    <button data-vk-voltar-ao-banco style={EF_ESTILO.btnSec} disabled={!!ocupado || fechado} onClick={() => extrato.voltarAoBanco(l)}>Passou pelo banco</button>
+                  )}
+                  {extrato && extrato.excluir && (
+                    <button data-vk-excluir-sem-contrapartida style={{ ...EF_ESTILO.btnSec, color: "#b91c1c" }} disabled={!!ocupado || fechado} onClick={() => extrato.excluir(l)}>Excluir</button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       {etapaAtual === "pendencias" && res && (
         <ConferenciaComExtrato
           resultado={res} mapa={extrato.mapa} aoCorrigir={extrato.corrigir}
@@ -24075,7 +24180,8 @@ function FechamentoEscritorioTela({ lancs, linhas, fechamentos, mes, aoTrocarMes
             ))}
             {!lugarOk && (
               <div style={{ display: "flex", gap: 10, alignItems: "center", padding: "10px 12px", borderTop: "1px solid rgba(38,36,33,0.06)", fontSize: 13, color: "#9a3412" }}>
-                ✕ O mês fecha na {nomePrincipal} (ou em “Tudo”), conferindo as outras contas junto.
+                {contas && contas.todas ? "✕ O mês fecha em “Tudo”, conferindo as contas e as faturas dos cartões juntas."
+                  : <>✕ O mês fecha na {nomePrincipal} (ou em “Tudo”), conferindo as outras contas junto.</>}
               </div>
             )}
           </div>
@@ -24331,6 +24437,10 @@ function CartoesEscritorio({ data, save, isMobile, podeEditar, dialogo, quem }) 
 
   async function fecharFatura() {
     if (!fatura || !fatura.linhas.length || fechando || fatura.jaFechada) return;
+    // a mesma trava do Fechamento: só conferida, compra a compra, com o arquivo do banco
+    const finC = ((data || {}).escritorio || {}).financeiro || {};
+    const porqueNao = motivoParaNaoFecharFatura(conferenciaDaFaturaGuardada(finC, cartao, obras, lancs, compAtual, { clientes: (data && data.clientes) || [] }));
+    if (porqueNao) { dialogo.alertar({ titulo: "A fatura ainda não confere", mensagem: porqueNao + " Traga o arquivo e confira no Fechamento.", tipo: "aviso" }); return; }
     const ok = await dialogo.confirmar({
       titulo: `Fechar a fatura de ${mesAnoPorExtenso(compAtual)}?`,
       mensagem: `${efDinheiro(fatura.total)} entram no extrato do escritório como UMA linha, na conta Cartão de crédito`
@@ -25371,6 +25481,8 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
     if (!antesDaEdicao || antesDaEdicao.contaId !== (l || {}).contaId) {
       const emDobro = faturaPagaPeloLancamento(l, cartoesAtivos, (data || {}).obras || [], lancs, { clientes: (data || {}).clientes || [] });
       if (emDobro) { dialogo.alertar({ titulo: "Isso é o pagamento da fatura", tipo: "aviso", mensagem: avisoDaFaturaEmDobro(emDobro) }); return; }
+      const unica = cartaoComoDespesaUnica(l);
+      if (unica) { dialogo.alertar({ titulo: "Cartão de crédito entra compra a compra", tipo: "aviso", mensagem: unica }); return; }
     }
     if (antesDaEdicao && lancamentoMexeuNoDinheiro(antesDaEdicao, l)) {
       const travaAntes = bloqueioPorMesFechado(antesDaEdicao.competencia, fechamentos);
@@ -26174,6 +26286,9 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
         return { lancamento: { fecharFaturaDaLinha: { cartaoId: f.cartao.id, competencia: f.competencia, extratoId: m.id || "",
           historicoBanco: m.historico || "", data: String(m.data || "").slice(0, 10), ...marcaDaLinha(m) } } };
       }
+      // parece a fatura, mas ela ainda não confere: não vira despesa nenhuma
+      if (sf && sf.faturaDoCartao && !sf.faturaDoCartao.exata && (sf.faturaDoCartao.arquivo || Math.abs(sf.faturaDoCartao.diferenca) < 0.01))
+        return { erro: `este débito é a fatura de ${mesAnoPorExtenso(sf.faturaDoCartao.competencia)} do ${sf.faturaDoCartao.cartao.nome} — ${sf.faturaDoCartao.motivo || "ela ainda não confere com o arquivo do banco"} Resolva em "Faturas dos cartões"; aí este débito fecha a fatura.` };
       if (sf && sf.parcelaAPagar) return { lancamento: { baixarParcela: { itemId: sf.parcelaAPagar.id, m } } };
       if (sf && sf.parcelaDaVenda) return { lancamento: { receberVenda: { obraId: sf.parcelaDaVenda.obra.id, contaId: sf.parcelaDaVenda.conta.id, m } } };
       if (sf && sf.parcelaDaObra) return { lancamento: { baixarNaObra: { obraId: sf.parcelaDaObra.obra.id, contaIds: sf.parcelaDaObra.contas.map((k) => k.id), m } } };
@@ -26260,6 +26375,8 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
     const obras = (data || {}).obras || [];
     const fat = faturaParaFechar(cartao, obras, lancs, f.competencia, { clientes: (data || {}).clientes || [] });
     if (!fat.linhas.length || fat.jaFechada) return;
+    const porqueNao = motivoParaNaoFecharFatura(conferenciaDaFaturaGuardada(cfgFin, cartao, obras, lancs, f.competencia, { clientes: (data || {}).clientes || [] }));
+    if (porqueNao) { dialogo.alertar({ titulo: "A fatura ainda não confere", mensagem: porqueNao, tipo: "aviso" }); return; }
     const pagadora = cartao.contaBancariaId || CONTA_BANCARIA_PRINCIPAL;
     const debito = movimentosGuardadosDoMes(extratosDaContaBancaria(cfgFin, pagadora), mesDoPagamentoDaFatura(cartao, f.competencia))
       .find((m) => Number(m.valor) < 0 && Math.abs(Math.abs(Number(m.valor)) - fat.total) < 0.01);
@@ -26317,6 +26434,8 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
     const obras = (data || {}).obras || [];
     const fat = faturaParaFechar(cartao, obras, lancs, x.competencia, { clientes: (data || {}).clientes || [] });
     if (!fat.linhas.length || fat.jaFechada) return false;
+    const porqueNao = motivoParaNaoFecharFatura(conferenciaDaFaturaGuardada(cfgFin, cartao, obras, lancs, x.competencia, { clientes: (data || {}).clientes || [] }));
+    if (porqueNao) { dialogo.alertar({ titulo: "A fatura ainda não confere", mensagem: porqueNao, tipo: "aviso" }); return false; }
     const l = lancamentoDaFatura(cartao, x.competencia, fat.linhas, { pagoEm: x.data,
       numeroDoc: typeof proximaReferencia === "function" ? proximaReferencia(obras, lancs) : "" });
     if (!l) return false;
@@ -26473,6 +26592,8 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
     const emDobro = l && !l.id ? faturaPagaPeloLancamento({ ...l, contaBancariaId: l.contaBancariaId || (marcaDaContaBancaria() || {}).contaBancariaId },
       cartoesAtivos, (data || {}).obras || [], lancs, { clientes: (data || {}).clientes || [] }) : null;
     if (emDobro) { dialogo.alertar({ titulo: "Isso é o pagamento da fatura", tipo: "aviso", mensagem: avisoDaFaturaEmDobro(emDobro) }); return false; }
+    const unica = l && !l.id ? cartaoComoDespesaUnica(l) : "";
+    if (unica) { dialogo.alertar({ titulo: "Cartão de crédito entra compra a compra", tipo: "aviso", mensagem: unica }); return false; }
     // a conta bancária vem na linha (o "Tudo" sabe de qual extrato ela é);
     // a compra no cartão não tem conta: quem passa pelo banco é a fatura
     const marca = { extratoId: l.extratoId || "", historicoBanco: l.historicoBanco || "",
@@ -26547,6 +26668,8 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
       if (!cartaoDela) {
         const emDobro = faturaPagaPeloLancamento(l0, cartoesAtivos, (data || {}).obras || [], lancs, { clientes: (data || {}).clientes || [] });
         if (emDobro) return { erro: avisoDaFaturaEmDobro(emDobro) };
+        const unica = cartaoComoDespesaUnica(l0);
+        if (unica) return { erro: unica };
       }
       if (m && m._cartao && (!cartaoDela || Number(m.valor) > 0)) return { erro: "Crédito na fatura: lance uma linha por vez." };
       const l = cartaoDela ? compraNoCartaoDaLinha(l0, m, cartaoDela) : l0;
@@ -26627,6 +26750,12 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
     // fora da conta não tem linha do banco: a ligação com a linha sai junto
     // (senão a linha volta a casar com ele quando o extrato for lido de novo)
     gravar(lancs.map((x) => x.id === l.id ? { ...x, contaBanco: "nao", conferido: true, conferidoEm: new Date().toISOString(), extratoId: "" } : x));
+  }
+
+  // O lançamento marcado "fora da conta" que passou pelo banco: volta para
+  // a conferência — e só sai dela casando com a linha do extrato.
+  function voltarParaOBanco(l) {
+    gravar(lancs.map((x) => (x.id === l.id ? { ...x, contaBanco: "sim", conferido: false, conferidoEm: "" } : x)));
   }
 
   // Conferência: marca um lançamento como visto no extrato do banco. É o
@@ -26854,7 +26983,7 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
             receber: modoTodas ? (f) => receberArquivosTodos([f]) : receberExtrato,
             receberVarios: modoTodas ? receberArquivosTodos : null,
             mapa: mapaExtrato, corrigir: corrigirColuna, resultado: conciliacao,
-            lancar: lancarDoExtrato, marcarCasados: marcarCasadosDoExtrato, confirmarPar: confirmarParDoExtrato, descartar: marcarForaDoBanco, excluir: perm.podeExcluir ? excluirLancamento : null,
+            lancar: lancarDoExtrato, marcarCasados: marcarCasadosDoExtrato, confirmarPar: confirmarParDoExtrato, descartar: marcarForaDoBanco, voltarAoBanco: voltarParaOBanco, excluir: perm.podeExcluir ? excluirLancamento : null,
             guardado: !modoTodas && !arquivoServe && guardadoDoMes ? guardadoDoMes : null,
             saldoLido: modoTodas ? null : saldoLidoDoExtrato,
             checagem: modoTodas ? (unificada ? unificada.checagem : null)
