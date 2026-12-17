@@ -19840,6 +19840,84 @@ function parcelaDaObraParaALinha(movimento, ctx) {
   return a;
 }
 
+// ── Contas a pagar e a receber no Fechamento ────────────────────
+// Tudo o que vence até o fim do mês e ainda está em aberto precisa de um
+// par no extrato: casando sozinho (a sugestão da linha do banco), some
+// daqui; sem par, é pendência — com a opção de associar a uma linha do
+// banco ou dizer que fica para o mês seguinte. Fontes: as contas a pagar
+// das obras que passam pelo banco do escritório (e as parcelas de venda a
+// receber), o A pagar do escritório e as parcelas de projeto a receber.
+// A chave é a mesma que a sugestão da linha usa, para saber o que já casou.
+function chaveDaContaDoMes(origem, dados) {
+  const d = dados || {};
+  if (origem === "obra") return "obra:" + d.obraId + ":" + (d.contaIds || []).slice().sort().join(",");
+  if (origem === "venda") return "venda:" + d.obraId + ":" + d.contaId;
+  if (origem === "aPagar") return "ap:" + d.itemId;
+  if (origem === "projeto") return "proj:" + d.orcId + "|" + d.numero;
+  return "";
+}
+function contasAPagarEReceberDoMes(opcoes) {
+  const o = opcoes || {};
+  const mes = String(o.mes || "");
+  if (!/^\d{4}-\d{2}$/.test(mes)) return [];
+  const [a, m] = mes.split("-").map(Number);
+  const fim = `${mes}-${String(new Date(Date.UTC(a, m, 0)).getUTCDate()).padStart(2, "0")}`;
+  const adiados = o.adiados || {};
+  const out = [];
+  const vence = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d || "").slice(0, 10)) && String(d).slice(0, 10) <= fim;
+  const push = (x) => { if (!adiados[x.chave]) out.push({ ...x, atrasada: x.vencimento < mes + "-01" }); };
+  for (const ob of o.obras || []) {
+    if (!ob) continue;
+    const cli = (o.clientes || []).find((c) => c && c.id === ob.clienteId) || null;
+    const modo = modoDaPonte(ob, cli);
+    if (modo === "clientePaga") continue;          // o cliente paga direto: não passa pelo banco do escritório
+    const grupos = new Map();
+    for (const k of ob.contasPagar || []) {
+      if (!k || k.pago || k.estorno || k.formaPagamento === "cartao" || k.cartaoId || Array.isArray(k.movimentos)) continue;
+      if (!(Number(k.valor) > 0) || !vence(k.vencimento)) continue;
+      if (k.vendaId) {
+        push({ chave: chaveDaContaDoMes("venda", { obraId: ob.id, contaId: k.id }), tipo: "receber", origem: "venda", obraId: ob.id, obra: ob.nome || "",
+          contaId: k.id, descricao: k.descricao || "Parcela da venda", quem: k.favorecido || "", vencimento: String(k.vencimento).slice(0, 10), valor: efCentavos(k.valor) });
+        continue;
+      }
+      if (!destinoNoEscritorio(k.contaId, modo, o)) continue;
+      const chave = [k.pedidoId || k.contratoId || k.numeroNota || k.id, k.parcela || 0, String(k.vencimento).slice(0, 10)].join("|");
+      if (!grupos.has(chave)) grupos.set(chave, []);
+      grupos.get(chave).push(k);
+    }
+    for (const contas of grupos.values()) {
+      const k0 = contas[0], ids = contas.map((k) => k.id);
+      // a taxa de gestão da obra é conta da obra, mas para o escritório é entrada
+      const destino = destinoNoEscritorio(k0.contaId, modo, o);
+      const tipo = destino && !contaQueSaiDoBanco(destino) ? "receber" : "pagar";
+      push({ chave: chaveDaContaDoMes("obra", { obraId: ob.id, contaIds: ids }), tipo, origem: "obra", obraId: ob.id, obra: ob.nome || "", contaIds: ids,
+        descricao: contas.length > 1 ? `${String(k0.descricao || "").replace(/\s*\(parcela \d+\/\d+\)\s*$/, "")} e mais ${contas.length - 1}` : (k0.descricao || "Conta a pagar"),
+        quem: k0.favorecido || "", numeroNota: k0.numeroNota || "", parcela: Number(k0.parcela) || 0, de: Number(k0.parcelasTotal) || 0,
+        vencimento: String(k0.vencimento).slice(0, 10), valor: efCentavos(contas.reduce((t, k) => t + (Number(k.valor) || 0), 0)) });
+    }
+  }
+  for (const it of o.aPagar || []) {
+    if (!it || it.pago || !(Number(it.valor) > 0) || !vence(it.vencimento)) continue;
+    push({ chave: chaveDaContaDoMes("aPagar", { itemId: it.id }), tipo: "pagar", origem: "aPagar", itemId: it.id, descricao: it.descricao || "A pagar",
+      quem: it.fornecedor || "", parcela: it.parcela || 0, de: it.de || 0, vencimento: String(it.vencimento).slice(0, 10), valor: efCentavos(it.valor) });
+  }
+  for (const pp of parcelasDosProjetos(o.orcamentos, o.clientes, o.lancamentos)) {
+    if (pp.recebida || !vence(pp.data)) continue;
+    push({ chave: chaveDaContaDoMes("projeto", { orcId: pp.orcId, numero: pp.numero }), tipo: "receber", origem: "projeto", orcId: pp.orcId, numero: pp.numero,
+      descricao: `Projeto ${pp.referencia || ""} — ${pp.rotulo}`.trim(), quem: pp.cliente || "", parcela: pp.numero, de: pp.totalParcelas,
+      vencimento: pp.data, valor: efCentavos(pp.valor) });
+  }
+  return out.sort((x, y) => String(x.vencimento).localeCompare(String(y.vencimento)));
+}
+// As linhas do banco que podem ser o pagamento (ou o recebimento) de uma
+// conta: a direção certa, a mais perto do valor e da data primeiro.
+function linhasParaAssociar(item, linhas) {
+  const sinal = item && item.tipo === "receber" ? 1 : -1;
+  return (linhas || []).filter((m) => m && !m._cartao && Math.sign(Number(m.valor) || 0) === sinal)
+    .map((m) => ({ m, dv: Math.abs(Math.abs(Number(m.valor)) - Number(item.valor)), dd: efDias(m.data, item.vencimento) }))
+    .sort((x, y) => (x.dv - y.dv) || (x.dd - y.dd)).map((x) => x.m);
+}
+
 // UI — daqui para baixo é tela (JSX). Os testes cortam neste marcador.
 
 // Os papéis da transação, cada um abrindo numa aba. É o mesmo componente
@@ -23197,6 +23275,66 @@ function ConferenciaComExtrato({ resultado, mapa, aoCorrigir, aoLancar, aoMarcar
   );
 }
 
+// ── Contas a pagar e a receber sem par no extrato ───────────────
+// Uma linha por conta vencida no mês e ainda em aberto. Associar: escolhe a
+// linha do banco (a direção certa, a mais parecida primeiro) e dá a baixa.
+function ContasDoMesSemPar({ contas, ocupado, fechado }) {
+  const S = EF_ESTILO;
+  const [escolha, setEscolha] = useState({});
+  const itens = (contas && contas.itens) || [];
+  const dia = (d) => String(d || "").slice(0, 10).split("-").reverse().join("/");
+  return (
+    <div data-vk-contas-do-mes="1" style={{ ...S.card, display: "grid", gap: 8 }}>
+      <div style={{ fontSize: 13, fontWeight: 700 }}>Contas a pagar e a receber sem pagamento no extrato</div>
+      <div style={{ fontSize: 12, color: "#4b5563", lineHeight: 1.45 }}>
+        Venceram até o fim do mês e ainda estão em aberto. Se o pagamento está numa linha do banco que não casou sozinha, associe as duas;
+        se não foi pago neste mês, deixe para o mês seguinte.{contas && contas.casadas ? ` (${contas.casadas === 1 ? "1 outra casou" : contas.casadas + " outras casaram"} sozinha com uma linha do banco — está na lista do banco, com o botão de baixa.)` : ""}
+      </div>
+      <div style={{ ...S.quadro, overflow: "visible" }}>
+        {itens.map((it, i) => {
+          const opcoes = linhasParaAssociar(it, contas.linhas);
+          const sel = escolha[it.chave] != null ? escolha[it.chave] : (opcoes[0] ? opcoes[0].id : "");
+          const linha = opcoes.find((m) => m.id === sel) || null;
+          return (
+            <div key={it.chave} data-vk-conta-do-mes={it.chave} style={{ display: "grid", gap: 6, padding: "9px 12px", borderTop: i ? "1px solid rgba(38,36,33,0.06)" : "none", fontSize: 12.5 }}>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "2px 12px", alignItems: "baseline" }}>
+                <span style={{ fontSize: 11, fontWeight: 600, padding: "1px 7px", borderRadius: 999, background: it.tipo === "pagar" ? "#fef2f2" : "#ecfdf5", color: it.tipo === "pagar" ? "#b91c1c" : "#047857" }}>
+                  {it.tipo === "pagar" ? "a pagar" : "a receber"}</span>
+                <span style={{ color: it.atrasada ? "#b45309" : "#6b7280", whiteSpace: "nowrap" }}>vence {dia(it.vencimento)}{it.atrasada ? " · atrasada" : ""}</span>
+                <span style={{ flex: "1 1 220px", minWidth: 0 }}>
+                  <b>{it.descricao}</b>{it.de > 1 ? ` · parcela ${it.parcela}/${it.de}` : ""}{it.quem ? " · " + it.quem : ""}{it.obra ? <span style={{ color: "#6b7280" }}> · {it.obra}</span> : ""}
+                </span>
+                <span style={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", fontWeight: 600 }}>{efDinheiro(it.valor)}</span>
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
+                {opcoes.length > 0 ? (
+                  <select data-vk-associar-linha value={sel} disabled={!!ocupado || fechado}
+                    onChange={(e) => setEscolha((x) => ({ ...x, [it.chave]: e.target.value }))}
+                    style={{ ...S.input, flex: "1 1 260px", minWidth: 0, maxWidth: "100%", fontSize: 12.5, padding: "6px 8px" }}>
+                    {opcoes.map((m) => <option key={m.id} value={m.id}>{dia(m.data)} · {efDinheiro(Math.abs(Number(m.valor)))} · {String(m.historico || "").slice(0, 50)}</option>)}
+                  </select>
+                ) : <span style={{ flex: "1 1 260px", color: "#6b7280", fontSize: 12 }}>Nenhuma linha do banco sem par {it.tipo === "pagar" ? "de saída" : "de entrada"} no mês.</span>}
+                {opcoes.length > 0 && contas.associar && (
+                  <button data-vk-associar style={S.btn} disabled={!!ocupado || fechado || !linha} onClick={() => contas.associar(it, linha)}>Associar</button>
+                )}
+                {contas.adiar && (
+                  <button data-vk-adiar style={S.btnSec} disabled={!!ocupado || fechado} onClick={() => contas.adiar(it)}>Fica para o mês seguinte</button>
+                )}
+              </div>
+              {linha && it.tipo === "pagar" && Math.abs(Number(linha.valor)) - it.valor >= 0.01 && (
+                <div style={{ fontSize: 11.5, color: "#92400e" }}>A linha passa a conta em {efDinheiro(efCentavos(Math.abs(Number(linha.valor)) - it.valor))}: entra como juros por atraso.</div>
+              )}
+              {linha && it.tipo === "pagar" && it.valor - Math.abs(Number(linha.valor)) >= 0.01 && (
+                <div style={{ fontSize: 11.5, color: "#b91c1c" }}>A linha é menor que a conta — se foi desconto, corrija o valor da conta antes.</div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 // ── As faturas dos cartões no Fechamento ────────────────────────
 // Cada fatura aparece UMA vez, com o que foi conferido (arquivo do banco ×
 // VICKE, o débito no extrato) e uma ação só: fechar a fatura. Fechar liga o
@@ -23820,7 +23958,7 @@ function ArquivosEsperando({ unificado, contas }) {
   );
 }
 
-function FechamentoEscritorioTela({ lancs, linhas, fechamentos, mes, aoTrocarMes, aoMarcar, aoMarcarTodos, aoFechar, aoReabrir, ocupado, extrato, aoGuardarAplicacao, aoGuardarBanco, aoLancarIrAplicacao, aoLancarRendimento, contas, unificado }) {
+function FechamentoEscritorioTela({ lancs, linhas, fechamentos, mes, aoTrocarMes, aoMarcar, aoMarcarTodos, aoFechar, aoReabrir, ocupado, extrato, aoGuardarAplicacao, aoGuardarBanco, aoLancarIrAplicacao, contasDoMes, aoLancarRendimento, contas, unificado }) {
   const S = EF_ESTILO;
   const contaId = (contas && contas.atual && contas.atual.id) || CONTA_BANCARIA_PRINCIPAL;
   const naPrincipal = contaId === CONTA_BANCARIA_PRINCIPAL;
@@ -23948,7 +24086,8 @@ function FechamentoEscritorioTela({ lancs, linhas, fechamentos, mes, aoTrocarMes
   const semBancoN = res ? (res.contabilizadoSemPar || []).length : 0;
   // marcados "fora da conta" à mão: sem par no banco nem no cartão
   const semContrapartida = lancamentosSemContrapartida(lancs, mes);
-  const pendenciasN = linhasBanco.length + faturasAbertas.length + duvidasN + semBancoN + semContrapartida.length;
+  const contasAbertas = (contasDoMes && contasDoMes.itens) || [];
+  const pendenciasN = linhasBanco.length + faturasAbertas.length + duvidasN + semBancoN + semContrapartida.length + contasAbertas.length;
   const pendenciasOk = !!res && pendenciasN === 0;
   const checagemOk = !(extrato && extrato.checagem) || !!extrato.checagem.bate;
   const temAplicacaoNoMes = !!(extrato && extrato.checagem && ((extrato.checagem.extrato || {}).aplicacoes || (extrato.checagem.extrato || {}).resgates));
@@ -24366,6 +24505,9 @@ function FechamentoEscritorioTela({ lancs, linhas, fechamentos, mes, aoTrocarMes
       {etapaAtual === "pendencias" && modoTodas && faturasDoMes.length > 0 && (
         <FaturasDoMes faturas={faturasDoMes} linhas={(res && res.noBancoSemPar) || []} fila={fila} lancs={lancs}
           aoFecharFatura={unificado && unificado.aoFecharFatura} aoAjustarParcela={unificado && unificado.aoAjustarParcela} ocupado={ocupado} fechado={fechado} />
+      )}
+      {etapaAtual === "pendencias" && contasAbertas.length > 0 && (
+        <ContasDoMesSemPar contas={contasDoMes} ocupado={ocupado} fechado={fechado} />
       )}
       {etapaAtual === "pendencias" && semContrapartida.length > 0 && (
         <div data-vk-sem-contrapartida="1" style={{ ...EF_ESTILO.card, display: "grid", gap: 8 }}>
@@ -26745,6 +26887,75 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
     setAviso(`${x.nome} ${x.parcela}/${x.de} corrigida: ${efDinheiro(x.para)}${dup ? ", sem a parcela repetida" : ""}.`);
   }
 
+  // ── Contas a pagar e a receber do mês, no Fechamento ──
+  function contasDoMesParaTela() {
+    const reg = (fechamentos || {})[String(mesEmConferencia)] || {};
+    const itens = contasAPagarEReceberDoMes({ obras: (data || {}).obras || [], clientes: (data || {}).clientes || [], aPagar: aPagarDoEscritorio(cfgFin),
+      orcamentos: (data || {}).orcamentosProjeto, lancamentos: lancs, mes: mesEmConferencia, adiados: reg.adiados || {} });
+    const linhas = ((conciliacao && conciliacao.noBancoSemPar) || []).filter((m) => m && !m._cartao);
+    // o que uma linha do banco já sugere casar ("Dar baixa", "Receber") não é pendência à parte
+    const casadas = new Set();
+    for (const m of linhas) {
+      const sg = daMemoDaFila("sugestao", m, () => sugestaoDaLinha(m));
+      if (!sg) continue;
+      if (sg.parcelaDaObra) casadas.add(chaveDaContaDoMes("obra", { obraId: sg.parcelaDaObra.obra.id, contaIds: sg.parcelaDaObra.contas.map((k) => k.id) }));
+      if (sg.parcelaAPagar) casadas.add(chaveDaContaDoMes("aPagar", { itemId: sg.parcelaAPagar.id }));
+      if (sg.parcelaDaVenda) casadas.add(chaveDaContaDoMes("venda", { obraId: sg.parcelaDaVenda.obra.id, contaId: sg.parcelaDaVenda.conta.id }));
+      if (sg.parcelaProjeto) casadas.add(chaveDaContaDoMes("projeto", { orcId: sg.parcelaProjeto.orcId, numero: sg.parcelaProjeto.numero }));
+    }
+    return { itens: itens.filter((x) => !casadas.has(x.chave)), casadas: itens.length - itens.filter((x) => !casadas.has(x.chave)).length, linhas,
+      associar: perm.podeEditar ? associarContaALinha : null, adiar: perm.podeEditar ? adiarContaDoMes : null };
+  }
+  // Associar à mão uma conta a pagar (ou a receber) a uma linha do banco:
+  // é a mesma baixa da sugestão automática — o que o banco pagou a mais é
+  // juros, num lançamento à parte; pago a menos não se associa (a conta tem
+  // que ser corrigida antes, com o desconto).
+  async function associarContaALinha(item, m) {
+    if (!item || !m) return false;
+    const banco = efCentavos(Math.abs(Number(m.valor) || 0));
+    const dif = efCentavos(banco - Number(item.valor));
+    if (item.tipo === "pagar" && dif < -0.009) {
+      dialogo.alertar({ titulo: "O banco pagou menos que a conta", tipo: "aviso",
+        mensagem: `A linha é de ${efDinheiro(banco)} e a conta, de ${efDinheiro(item.valor)}. Se foi desconto, corrija o valor da conta antes de associar.` });
+      return false;
+    }
+    const ok = await dialogo.confirmar({
+      titulo: "Associar a conta à linha do banco?",
+      mensagem: `${item.descricao}${item.quem ? " · " + item.quem : ""} (${efDinheiro(item.valor)}, vence ${efDiaBR(item.vencimento)}) com a linha de ${efDiaBR(m.data)}: ${String(m.historico || "").slice(0, 60)} (${efDinheiro(banco)}).`
+        + (item.tipo === "pagar" && dif >= 0.01 ? ` A diferença de ${efDinheiro(dif)} entra como juros por atraso.` : "")
+        + (item.tipo === "receber" && Math.abs(dif) >= 0.01 ? ` O recebido (${efDinheiro(banco)}) é o que entra.` : ""),
+      confirmar: "Associar",
+    });
+    if (!ok) return false;
+    if (item.origem === "obra") return baixarContasDaObraPelaLinha({ obraId: item.obraId, contaIds: item.contaIds, m, diferencaLivre: item.tipo === "pagar", semJuros: item.tipo !== "pagar" });
+    if (item.origem === "aPagar") return baixarParcelaAPagar({ itemId: item.itemId, m, diferencaLivre: true });
+    if (item.origem === "venda") return receberParcelaDaVenda({ obraId: item.obraId, contaId: item.contaId, m });
+    if (item.origem === "projeto") {
+      const pp = parcelasDosProjetos((data || {}).orcamentosProjeto, (data || {}).clientes, lancs).find((x) => x.orcId === item.orcId && x.numero === item.numero);
+      const r = lancamentosDaParcelaRecebida(pp, String(m.data || "").slice(0, 10), banco, {
+        lancamentos: lancs, fechamentos, novoId: typeof uid === "function" ? uid : undefined,
+        numeroDoc: typeof proximaReferencia === "function" ? (lista) => proximaReferencia((data || {}).obras || [], lista) : undefined });
+      if (r.erro) { dialogo.alertar({ titulo: "Não deu para associar", mensagem: r.erro, tipo: "aviso" }); return false; }
+      const agora = new Date().toISOString();
+      const marca = { extratoId: m.id || "", historicoBanco: m.historico || "", conferido: true, conferidoEm: agora, conferidoPor: "extrato", ...marcaDaLinha(m) };
+      gravar([...lancs, ...r.lancamentos.map((l) => (efPassouPeloBanco(l) ? { ...l, ...marca } : l))]);
+      setAviso(`Parcela do projeto recebida: ${efDinheiro(banco)}, ligada à linha de ${efDiaBR(m.data)}.`);
+      return true;
+    }
+    return false;
+  }
+  // Não foi paga (ou recebida) neste mês: sai das pendências DESTE mês e
+  // volta no seguinte, ainda em aberto.
+  function adiarContaDoMes(item) {
+    if (!item) return;
+    const mes = String(mesEmConferencia);
+    if (mesEstaFechado(mes, fechamentos)) return;
+    const reg = (fechamentos || {})[mes] || {};
+    const quem = typeof nomeDeQuem === "function" ? nomeDeQuem(perm && perm.usuario) : "";
+    guardarFechamentos({ ...(fechamentos || {}), [mes]: { ...reg, adiados: { ...(reg.adiados || {}), [item.chave]: { em: new Date().toISOString(), por: quem } } } }).catch(console.error);
+    setAviso(`${item.descricao} fica para o mês seguinte — continua em aberto.`);
+  }
+
   // A linha do banco que paga a fatura: a fatura fecha ali, já ligada a essa
   // linha (sai da fila e conta como conferida), no dia do débito.
   function fecharFaturaPelaLinha(x) {
@@ -26830,9 +27041,9 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
     const trava = bloqueioPorMesFechado(l0.competencia, fechamentos);
     if (trava) { dialogo.alertar({ titulo: "Mês fechado", mensagem: trava, tipo: "aviso" }); return false; }
     const id = typeof uid === "function" ? uid() : String(Date.now());
-    const l = { ...l0, ...marcaDaLinha(x.m), id, numeroDoc: proximaReferencia((data || {}).obras || [], lancs), criadoEm: agora };
+    const juros = x.diferencaLivre ? Math.max(0, efCentavos(Math.abs(Number(x.m.valor) || 0) - Number(it.valor))) : jurosDaLinha(Math.abs(Number(x.m.valor) || 0), it.valor);
+    const l = { ...l0, ...(juros ? { valor: efCentavos(it.valor) } : {}), ...marcaDaLinha(x.m), id, numeroDoc: proximaReferencia((data || {}).obras || [], lancs), criadoEm: agora };
     const esc = (data || {}).escritorio || {};
-    const juros = jurosDaLinha(Math.abs(Number(x.m.valor) || 0), it.valor);
     const doJuros = juros ? [{ ...lancamentoDeJuros(juros, l, { sobre: [it.descricao, `parcela ${it.parcela}/${it.de}`].filter(Boolean).join(" · "), origem: { itemId: it.id } }),
       extratoId: l.extratoId, historicoBanco: l.historicoBanco, conferido: true, conferidoEm: agora, conferidoPor: "extrato", ...marcaDaLinha(x.m),
       id: (typeof uid === "function" ? uid() : "j" + Date.now()), numeroDoc: l.numeroDoc, criadoEm: agora }] : [];
@@ -26874,7 +27085,7 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
     const marca = { extratoId: x.m.id || "", historicoBanco: x.m.historico || "", conferido: true, conferidoEm: agora, contaBanco: "sim", ...marcaDaLinha(x.m) };
     // pago com atraso: o que passou da parcela é juros, no escritório
     const devido = efCentavos(contas.reduce((t, k) => t + (Number(k.valor) || 0), 0));
-    const juros = jurosDaLinha(Math.abs(Number(x.m.valor) || 0), devido);
+    const juros = x.semJuros ? 0 : x.diferencaLivre ? Math.max(0, efCentavos(Math.abs(Number(x.m.valor) || 0) - devido)) : jurosDaLinha(Math.abs(Number(x.m.valor) || 0), devido);
     const k0 = contas[0];
     const doJuros = juros ? [{ ...lancamentoDeJuros(juros, { competencia: String(mesEmConferencia), lancadoEm: dia, fornecedor: k0.favorecido || "", documento: k0.numeroNota || "" },
       { sobre: [k0.descricao, Number(k0.parcelasTotal) > 1 ? `parcela ${k0.parcela}/${k0.parcelasTotal}` : "", obra.nome].filter(Boolean).join(" · "), origem: { obraId: obra.id, contaIds: contas.map((k) => k.id) } }),
@@ -27312,6 +27523,7 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
           aoGuardarBanco={(mes, v) => guardarFechamentos(comSaldoBancoDaConta(fechamentos, mes, contaAtual.id, v)).catch(console.error)}
           aoLancarRendimento={ehPrincipal || modoTodas ? lancarRendimento : null}
           aoLancarIrAplicacao={ehPrincipal || modoTodas ? lancarIrDaAplicacao : null}
+          contasDoMes={ehPrincipal || modoTodas ? contasDoMesParaTela() : null}
           extrato={{
             arrastando: arrastandoExtrato, setArrastando: setArrastandoExtrato,
             origem: modoTodas ? "" : origemExtrato, entrada: entradaExtrato,
