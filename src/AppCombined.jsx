@@ -13544,7 +13544,7 @@ function fontesDasContasPagas(contas) {
     anexos: anexosDaTransacao(c),
     // recebimento que entrou numa conta que não é a principal (a Cora)
     ...(c.contaBancariaId ? { contaBancariaId: c.contaBancariaId } : {}),
-    ...(c.formaPagamento === "permuta" ? { permuta: true, permutaServicos: c.permutaServicos || [] } : {}),
+    ...(c.formaPagamento === "permuta" ? { permuta: true, permutaServicos: c.permutaServicos || [], ...(c.permutaProjeto ? { permutaProjeto: c.permutaProjeto } : {}) } : {}),
   });
   for (const c of pagas) {
     if (!c.pedidoId && !c.pagamentoConjunto) { soltas.push(fonteDaConta(c)); continue; }
@@ -13584,7 +13584,7 @@ function fontesDasContasPagas(contas) {
       documento: p.doc || p.numeroNota || p.numeroLoja || "",
       numeroDoc: p.numeroDoc || "",
       anexos: anexos,
-      ...(p.formaPagamento === "permuta" ? { permuta: true, permutaServicos: p.permutaServicos || [] } : {}),
+      ...(p.formaPagamento === "permuta" ? { permuta: true, permutaServicos: p.permutaServicos || [], ...(p.permutaProjeto ? { permutaProjeto: p.permutaProjeto } : {}) } : {}),
       // Os ids que ESTES itens teriam tido um a um. O que já atravessou
       // assim continua valendo: sem isto, a primeira ponte depois desta
       // mudança mandaria a mesma compra de novo, agora agrupada, e o
@@ -13678,6 +13678,235 @@ function receitasDaPermuta(custo, servicos) {
   });
 }
 
+// ── Projeto pago em permuta ─────────────────────────────────────
+// No Ganho, uma parcela do projeto pode ser paga em permuta: o cliente
+// entrega um material ou serviço (a estrutura do telhado de um
+// empreendimento, uma benfeitoria no escritório) em vez de dinheiro. A
+// parcela guarda o destino — obra, etapa, conta e fornecedor, como numa
+// compra — e nada passa pelo banco. Até a entrega, é compromisso: a receber
+// em permuta no projeto, a pagar em permuta na obra. Na entrega (a conta da
+// obra baixada em permuta, ou a entrega confirmada no escritório) entram,
+// fora da conta, o custo e a receita do projeto — dividida entre
+// arquitetura e engenharia como o contrato, e a engenharia em Parceiros e
+// na Reserva engenharia, porque o engenheiro é pago em dinheiro.
+function ehParcelaEmPermuta(p) {
+  const x = p && p.permuta;
+  return !!(x && (x.destino === "obra" || x.destino === "escritorio"));
+}
+// O que a conta da obra (ou a entrega no escritório) leva para saber qual
+// parcela paga e como a receita se divide.
+function permutaDoProjetoDaParcela(orc, numero, clientes) {
+  const p = parcelasDosProjetos([orc], clientes, []).find((x) => x.numero === Number(numero));
+  if (!p) return null;
+  return { orcId: p.orcId, parcela: p.numero, valor: p.valor, eng: p.eng, clienteId: p.clienteId, cliente: p.cliente,
+    referencia: p.referencia, rotulo: p.rotulo, totalParcelas: p.totalParcelas };
+}
+// O que falta na permuta de uma parcela para o Ganho poder gravar.
+function errosDaPermutaDaParcela(permuta, opcoes) {
+  const x = permuta || {};
+  const o = opcoes || {};
+  const erros = [];
+  if (!String(x.descricao || "").trim()) erros.push("Permuta: descreva o que o escritório recebe.");
+  if (x.destino === "obra") {
+    if (!x.obraId) erros.push("Permuta: escolha a obra que recebe.");
+    if (x.contaObraId) return erros;                     // ligada a uma compra já lançada
+    if (!x.etapa) erros.push("Permuta: escolha a etapa da obra.");
+    if (!x.contaId) erros.push("Permuta: escolha a conta contábil.");
+    if (!x.fornecedorId && !String(x.fornecedor || "").trim()) erros.push("Permuta: escolha o fornecedor do cadastro.");
+  } else if (x.destino === "escritorio") {
+    if (!x.contaId) erros.push("Permuta: escolha a conta contábil do escritório.");
+    if (!x.fornecedorId && !String(x.fornecedor || "").trim()) erros.push("Permuta: escolha o fornecedor do cadastro.");
+  } else erros.push("Permuta: escolha para onde vai (obra ou escritório).");
+  if (o.contas && x.contaId && !o.contas.some((c) => c && c.id === x.contaId)) erros.push("Permuta: a conta escolhida não existe no plano.");
+  return erros;
+}
+// A receita do projeto pago em permuta, para o custo que a entrega lançou
+// no escritório (fora da conta). Mesmas partes de um recebimento em
+// dinheiro, sem linha do banco: Receita Projetos (arquitetura e engenharia),
+// e a engenharia também em Parceiros e na Reserva engenharia. O valor que
+// vale é o da entrega; a engenharia segue a proporção da parcela.
+function receitasDaPermutaDeProjeto(custo, pp) {
+  const c = custo || {};
+  const q = pp || {};
+  const valor = efCentavos(Number(c.valor) || 0);
+  if (!(valor > 0)) return [];
+  const base = Number(q.valor) || 0;
+  const eng = base > 0 ? efCentavos(Math.min(valor, valor * (Number(q.eng) || 0) / base)) : 0;
+  const contas = contasDaReceitaDeProjeto();
+  const divide = !!contas.eng && eng > 0;
+  const arqParte = divide ? efCentavos(valor - eng) : valor;
+  const soEng = divide && arqParte < 0.005;
+  const quem = String(c.fornecedor || "").trim();
+  const rot = q.rotulo || "parcela";
+  const ligacao = { orcId: q.orcId || "", parcela: Number(q.parcela) || 0 };
+  const comum = { ...c, unidadeId: "projetos", empreendimentoId: "", clienteId: q.clienteId || "", cliente: q.cliente || "",
+    projeto: q.referencia || "", fornecedor: "", fornecedorId: "", parDe: c.id, contaBanco: "nao", formaPagamento: "permuta",
+    conferido: true, permutaDoProjeto: ligacao };
+  const sufixo = quem ? " — " + quem : "";
+  const linhas = [];
+  linhas.push({ ...comum, id: c.id + ":permuta", contaId: soEng ? contas.eng : contas.arq, valor: soEng ? eng : arqParte,
+    descricao: `Recebimento de projeto em permuta — ${rot}${divide && !soEng ? " (arquitetura)" : ""}${sufixo}`,
+    origem: { ...(c.origem || {}), parte: "permuta", servico: soEng ? "engenharia" : "arquitetura" } });
+  if (divide && !soEng) linhas.push({ ...comum, id: c.id + ":permuta:engenharia", contaId: contas.eng, valor: eng,
+    descricao: `Recebimento de projeto em permuta — ${rot} (engenharia)${sufixo}`,
+    origem: { ...(c.origem || {}), parte: "permuta", servico: "engenharia" } });
+  if (eng > 0) linhas.push(
+    { ...comum, id: c.id + ":permuta:eng-custo", contaId: "parceiros", valor: eng, unidadeId: "projetos",
+      descricao: `Custo da engenharia (parceiro) — ${rot}`, origem: { ...(c.origem || {}), parte: "permuta-eng-custo" } },
+    { ...comum, id: c.id + ":permuta:eng-reserva", contaId: "res_engenharia", valor: eng, unidadeId: "projetos",
+      descricao: `Reserva para pagar a engenharia — ${rot}`, origem: { ...(c.origem || {}), parte: "permuta-eng-reserva" } });
+  return linhas;
+}
+function ehLinhaDaPermuta(l) { return /^permuta/.test(String(((l && l.origem) || {}).parte || "")); }
+
+// A conta da obra que nasce da parcela em permuta: a pagar, em permuta,
+// com a etapa, a conta e o fornecedor escolhidos no Ganho.
+function contaDaPermutaNaObra(parcela, pp, novoId) {
+  const p = parcela || {};
+  const x = p.permuta || {};
+  const id = typeof novoId === "function" ? novoId() : String(Date.now());
+  return {
+    id, origem: "permuta-projeto", obraId: x.obraId || "", contratoId: "", cotacaoId: "",
+    parcela: 0, parcelasTotal: 0, contaId: x.contaId || "", etapa: x.etapa || "",
+    prestadorId: x.fornecedorId || "", favorecido: x.fornecedor || "",
+    descricao: String(x.descricao || "").trim() || "Permuta",
+    valor: efCentavos(Number(p.valor) || 0), vencimento: String(p.data || "").slice(0, 10),
+    pago: false, pagoEm: "", valorPago: "", observacao: "",
+    formaPagamento: "permuta", permutaProjeto: pp, criadaPelaPermuta: true,
+  };
+}
+// As compras da obra que já foram pagas em permuta e não estão ligadas a
+// projeto nenhum: o Ganho pode ligá-las à parcela (a permuta que foi
+// lançada antes do contrato).
+function comprasEmPermutaSemProjeto(obra) {
+  return (((obra || {}).contasPagar) || []).filter((c) => c && c.pago && c.formaPagamento === "permuta" && !c.permutaProjeto);
+}
+// Os lançamentos do escritório de uma conta paga em permuta, refeitos: a
+// receita sai e entra de novo — ligada ao projeto (pp) ou, sem ele, como
+// permuta comum (o serviço que estava na conta). O custo fica.
+function lancamentosDaPermutaRefeitos(lancamentos, obraId, conta, pp, fechamentos) {
+  const lista = lancamentos || [];
+  const ligados = lancamentosLigadosAsContas(lista, obraId, [conta]);
+  const custo = ligados.find((l) => !ehLinhaDaPermuta(l) && !l.parDe);
+  if (!custo) return { lancamentos: lista, refeitos: 0 };
+  const trava = bloqueioPorMesFechado(custo.competencia, fechamentos || {});
+  if (trava) return { erro: `A permuta ${conta.descricao ? "“" + conta.descricao + "” " : ""}está em ${efMesPorExtenso(custo.competencia)}, que está fechado. Abra o mês antes.` };
+  const sai = (l) => !!l && l.parDe === custo.id && ehLinhaDaPermuta(l);
+  const novas = pp ? receitasDaPermutaDeProjeto(custo, pp) : receitasDaPermuta(custo, conta.permutaServicos);
+  return { lancamentos: lista.filter((l) => !sai(l)).concat(novas), refeitos: novas.length };
+}
+// O Ganho com parcelas em permuta: na obra, cada parcela vira uma conta a
+// pagar em permuta — ou se liga à compra em permuta que já estava lá (e aí
+// a receita do escritório é refeita, agora como recebimento do projeto). O
+// destino escritório não cria nada agora: a entrega é confirmada depois.
+//   devolve { orcamento, obras, lancamentos } ou { erro }
+function aplicarPermutasDoGanho(data, orc, opcoes) {
+  const d = data || {};
+  const o = opcoes || {};
+  const f = (orc && orc.fechamento) || {};
+  const ps = ((f.condicao || {}).parcelas || []);
+  let obras = (d.obras || []).slice();
+  let lancamentos = (d.lancamentos || []).slice();
+  if (!ps.some(ehParcelaEmPermuta)) return { orcamento: orc, obras: d.obras || [], lancamentos: d.lancamentos || [], mudou: false };
+  const novoId = typeof o.novoId === "function" ? o.novoId : (typeof uid === "function" ? uid : () => String(Date.now()) + Math.random().toString(36).slice(2, 6));
+  const fech = o.fechamentos || fechamentosDoEscritorio(d);
+  const parcelas = ps.slice();
+  for (let i = 0; i < parcelas.length; i++) {
+    const p = parcelas[i];
+    if (!ehParcelaEmPermuta(p) || p.permuta.destino !== "obra") continue;
+    const numero = Number(p.numero) || i + 1;
+    const pp = permutaDoProjetoDaParcela(orc, numero, d.clientes || []);
+    const iObra = obras.findIndex((ob) => ob && ob.id === p.permuta.obraId);
+    if (iObra < 0) return { erro: "Permuta: a obra escolhida não foi encontrada." };
+    const ob = obras[iObra];
+    const contas = (ob.contasPagar || []).slice();
+    if (p.permuta.contaObraId) {
+      const k = contas.findIndex((c) => c && c.id === p.permuta.contaObraId);
+      if (k < 0) return { erro: "Permuta: a compra escolhida não está mais na obra." };
+      if (contas[k].permutaProjeto && contas[k].permutaProjeto.orcId !== orc.id) return { erro: "Permuta: essa compra já paga outro projeto." };
+      const ligada = { ...contas[k], permutaProjeto: pp };
+      contas[k] = ligada;
+      if (ligada.pago) {
+        const r = lancamentosDaPermutaRefeitos(lancamentos, ob.id, ligada, pp, fech);
+        if (r.erro) return { erro: r.erro };
+        lancamentos = r.lancamentos;
+      }
+    } else {
+      const nova = contaDaPermutaNaObra({ ...p, numero }, pp, novoId);
+      contas.push(nova);
+      parcelas[i] = { ...p, permuta: { ...p.permuta, contaObraId: nova.id, criadaNoGanho: true } };
+    }
+    obras[iObra] = { ...ob, contasPagar: contas };
+  }
+  const orcamento = { ...orc, fechamento: { ...f, condicao: { ...(f.condicao || {}), parcelas } } };
+  return { orcamento, obras, lancamentos, mudou: true };
+}
+// O Ganho que volta atrás (perdido, excluído): as contas a pagar que a
+// permuta criou na obra saem; a compra que ela ligou continua na obra, sem
+// a ligação, e a receita do escritório volta a ser a da permuta comum.
+// Conta criada pelo Ganho e já baixada trava: desfaça a baixa antes.
+function desfazerPermutasDoOrcamento(data, orcId, opcoes) {
+  const d = data || {};
+  const fech = (opcoes || {}).fechamentos || fechamentosDoEscritorio(d);
+  let lancamentos = (d.lancamentos || []).slice();
+  let mexeu = false;
+  const obras = [];
+  for (const ob of d.obras || []) {
+    if (!ob || !(ob.contasPagar || []).some((c) => c && c.permutaProjeto && c.permutaProjeto.orcId === orcId)) { obras.push(ob); continue; }
+    const contas = [];
+    for (const c of ob.contasPagar || []) {
+      if (!c || !c.permutaProjeto || c.permutaProjeto.orcId !== orcId) { contas.push(c); continue; }
+      mexeu = true;
+      if (c.criadaPelaPermuta && c.pago) return { erro: `A permuta “${c.descricao || "da obra"}” já foi entregue na obra ${ob.nome || ""}. Desfaça a baixa dela na obra antes.`.replace(/\s+\./, ".") };
+      if (c.criadaPelaPermuta) continue;
+      const { permutaProjeto, ...solta } = c;
+      if (c.pago) {
+        const r = lancamentosDaPermutaRefeitos(lancamentos, ob.id, solta, null, fech);
+        if (r.erro) return { erro: r.erro };
+        lancamentos = r.lancamentos;
+      }
+      contas.push(solta);
+    }
+    obras.push({ ...ob, contasPagar: contas });
+  }
+  // a entrega confirmada no escritório (destino escritório) sai junto
+  const doEsc = (l) => !!l && (l.permutaDoProjeto || {}).orcId === orcId && (l.origem || {}).tipo === "permuta-escritorio";
+  const idsEsc = new Set(lancamentos.filter(doEsc).map((l) => l.id));
+  if (idsEsc.size) {
+    const mes = lancamentos.filter((l) => idsEsc.has(l.id)).map((l) => l.competencia).find((m) => bloqueioPorMesFechado(m, fech));
+    if (mes) return { erro: `A entrega da permuta está em ${efMesPorExtenso(mes)}, que está fechado. Abra o mês antes.` };
+    lancamentos = lancamentos.filter((l) => !(idsEsc.has(l.id) || (l.parDe && idsEsc.has(l.parDe))));
+    mexeu = true;
+  }
+  return { obras, lancamentos, mexeu };
+}
+// A entrega da permuta com destino no escritório (uma benfeitoria, um
+// equipamento): o custo na conta escolhida e a receita do projeto, tudo
+// fora da conta, no mês da entrega.
+function lancamentosDaEntregaNoEscritorio(orc, numero, dados, ctx) {
+  const c = ctx || {};
+  const ps = (((orc || {}).fechamento || {}).condicao || {}).parcelas || [];
+  const p = ps.find((x, i) => (Number(x && x.numero) || i + 1) === Number(numero));
+  if (!p || !ehParcelaEmPermuta(p) || p.permuta.destino !== "escritorio") return { erro: "Parcela em permuta não encontrada." };
+  const dia = String((dados || {}).data || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) return { erro: "Informe o dia da entrega." };
+  const trava = bloqueioPorMesFechado(dia.slice(0, 7), c.fechamentos || {});
+  if (trava) return { erro: trava };
+  const pp = permutaDoProjetoDaParcela(orc, numero, c.clientes || []);
+  if (!pp) return { erro: "Parcela não encontrada." };
+  const lancs = c.lancamentos || [];
+  if (lancs.some((l) => l && (l.permutaDoProjeto || {}).orcId === pp.orcId && (l.permutaDoProjeto || {}).parcela === pp.parcela)) return { erro: "Esta permuta já foi entregue." };
+  const id = typeof c.novoId === "function" ? c.novoId() : String(Date.now());
+  const numeroDoc = typeof c.numeroDoc === "function" ? c.numeroDoc(lancs) : "";
+  const valor = efCentavos(efValorDoCampo((dados || {}).valor) || Number(p.valor) || 0);
+  const custo = { id, tipo: "escritorio", unidadeId: "escritorio", contaId: p.permuta.contaId, valor, competencia: dia.slice(0, 7), lancadoEm: dia,
+    descricao: `${String(p.permuta.descricao || "Permuta").trim()} — permuta do projeto ${pp.referencia || pp.cliente || ""}`.trim(),
+    fornecedor: p.permuta.fornecedor || "", fornecedorId: p.permuta.fornecedorId || "", clienteId: "", cliente: "", projeto: "",
+    contaBanco: "nao", formaPagamento: "permuta", conferido: true, numeroDoc, anexos: [], criadoEm: c.agora || new Date().toISOString(),
+    origem: { tipo: "permuta-escritorio", orcId: pp.orcId, parcela: pp.parcela }, permutaDoProjeto: { orcId: pp.orcId, parcela: pp.parcela } };
+  return { lancamentos: [custo].concat(receitasDaPermutaDeProjeto(custo, pp)) };
+}
+
 // Monta o que a obra tem para mandar. NÃO grava: devolve as três listas e quem
 // chama decide. `lancamentos` é o que entra; `existentes` já foi mandado antes;
 // `bloqueados` esbarrou em mês fechado; `ignorados` não atravessa, com o motivo.
@@ -13761,7 +13990,9 @@ function lancamentosDaObraParaEscritorio(obra, cliente, opcoes) {
       // setembro e parece que não entrou.
       criadoEm: new Date().toISOString(),
     });
-    if (fonte.permuta) lancamentos.push(...receitasDaPermuta(lancamentos[lancamentos.length - 1], fonte.permutaServicos));
+    if (fonte.permuta) lancamentos.push(...(fonte.permutaProjeto
+      ? receitasDaPermutaDeProjeto(lancamentos[lancamentos.length - 1], fonte.permutaProjeto)
+      : receitasDaPermuta(lancamentos[lancamentos.length - 1], fonte.permutaServicos)));
   };
 
   // Paga no cartão não atravessa: o banco não debitou esta compra, vai
@@ -13800,7 +14031,7 @@ function lancamentosDaObraParaEscritorio(obra, cliente, opcoes) {
   const soma = (lista) => Math.round(lista.reduce((t, x) => t + (Number(x.valor) || 0), 0) * 100) / 100;
   // a receita da permuta não é dinheiro a mais da obra: fica fora do total
   return { modo, lancamentos, existentes, bloqueados, ignorados,
-    total: soma(lancamentos.filter((l) => !((l.origem || {}).parte === "permuta"))), totalBloqueado: soma(bloqueados) };
+    total: soma(lancamentos.filter((l) => !ehLinhaDaPermuta(l))), totalBloqueado: soma(bloqueados) };
 }
 
 // ══════════════════════════════════════════════════════════════
@@ -18270,6 +18501,9 @@ function parcelasDosProjetos(orcamentos, clientes, lancamentos) {
   const recebidos = new Map();
   for (const l of lancamentos || []) {
     const o = l && l.origem;
+    // a parcela paga em permuta: a primeira linha da receita traz a ligação
+    const pq = l && l.permutaDoProjeto;
+    if (pq && pq.orcId && (o || {}).parte === "permuta") { if (!recebidos.has(pq.orcId + "|" + pq.parcela)) recebidos.set(pq.orcId + "|" + pq.parcela, l); continue; }
     if (!o || o.tipo !== "projeto" || o.parte !== "recebido") continue;
     recebidos.set(o.orcId + "|" + o.parcela, l);
   }
@@ -18299,7 +18533,8 @@ function parcelasDosProjetos(orcamentos, clientes, lancamentos) {
       out.push({ orcId: o.id, numero, totalParcelas: ps.length, nome: p.nome || `Parcela ${numero}`,
         rotulo: rotuloDaParcelaDeProjeto(tipo, numero, ps.length, p.nome), valor, data: String(p.data || "").slice(0, 10),
         arq: efCentavos(valor - engParte), eng: engParte, clienteId: o.clienteId || "", cliente: (cli && cli.nome) || "",
-        referencia: o.referencia || "", recebida: !!l, lancamentoId: l ? l.id : "" });
+        referencia: o.referencia || "", recebida: !!l, lancamentoId: l ? l.id : "",
+        ...(ehParcelaEmPermuta(p) ? { permuta: p.permuta } : {}) });
     });
   }
   return out;
@@ -18314,7 +18549,7 @@ function parcelaDeProjetoParaALinha(movimento, lancamentos, ctx) {
   const v = efCentavos(Number(m.valor));
   const hist = efPalavrasDaLinha(m.historico);
   const cands = parcelasDosProjetos(c.orcamentos, c.clientes, lancamentos)
-    .filter((p) => !p.recebida && Math.abs(p.valor - v) < 0.01)
+    .filter((p) => !p.recebida && !p.permuta && Math.abs(p.valor - v) < 0.01)
     .map((p) => { let t = 0; for (const w of efPalavrasDaLinha(p.cliente)) if (hist.has(w)) t++; return { p, t, d: p.data ? efDias(p.data, m.data) : 999 }; })
     .sort((a, b) => (b.t - a.t) || (a.d - b.d));
   if (!cands.length) return null;
@@ -18439,7 +18674,7 @@ function lancamentosDoGanhoRecebido(orc, numeros, ctx) {
   const quais = new Set((numeros || []).map(Number));
   if (!orc || !quais.size) return { lancamentos: [] };
   const lancs = (c.lancamentos || []).slice();
-  const parcelas = parcelasDosProjetos([orc], c.clientes, lancs).filter((p) => quais.has(p.numero) && !p.recebida);
+  const parcelas = parcelasDosProjetos([orc], c.clientes, lancs).filter((p) => quais.has(p.numero) && !p.recebida && !p.permuta);
   const novos = [];
   for (const p of parcelas) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(p.data)) return { erro: `A ${p.nome} está sem data — informe o dia em que o cliente pagou.` };
@@ -18465,6 +18700,7 @@ function lancamentosDaParcelaRecebida(p, dia, valor, ctx) {
   const c = ctx || {};
   if (!p) return { erro: "Parcela não encontrada." };
   if (p.recebida) return { erro: "Esta parcela já foi recebida." };
+  if (p.permuta) return { erro: "Esta parcela é paga em permuta: não entra dinheiro. Confirme a entrega (na obra, ou no A receber)." };
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dia || ""))) return { erro: "Informe o dia em que o dinheiro entrou." };
   const v = efCentavos(Math.abs(efValorDoCampo(valor)));
   if (!(v > 0)) return { erro: "Informe o valor recebido." };
@@ -18482,6 +18718,14 @@ function lancamentosDaParcelaRecebida(p, dia, valor, ctx) {
 // reserva e a passagem para a subconta Engenharia. Mês fechado trava.
 //   devolve { lancamentos, removidos, recebido, ligadoAoBanco, trava }
 function lancamentosSemOrcamento(data, orcId) {
+  // a permuta do Ganho volta antes: a conta que ele criou na obra sai e a
+  // compra que ele ligou fica solta (a receita volta a ser a permuta comum)
+  const dp = typeof desfazerPermutasDoOrcamento === "function" ? desfazerPermutasDoOrcamento(data, orcId) : { mexeu: false };
+  if (dp.erro) return { lancamentos: (data || {}).lancamentos || [], removidos: [], devolvidos: 0, recebido: 0, ligadoAoBanco: false, trava: dp.erro };
+  const r = lancamentosSemOrcamentoSoProjeto(dp.mexeu ? { ...(data || {}), lancamentos: dp.lancamentos } : data, orcId);
+  return dp.mexeu ? { ...r, obras: dp.obras, permutaMexeu: true } : r;
+}
+function lancamentosSemOrcamentoSoProjeto(data, orcId) {
   const d = data || {};
   const atuais = d.lancamentos || [];
   const doOrc = (l) => !!l && (l.origem || {}).tipo === "projeto" && (l.origem || {}).orcId === orcId;
@@ -18520,6 +18764,7 @@ function avisoDoOrcamentoQueVolta(r, data, orcId) {
   if (orcId && (d.projetos || []).some((p) => p && p.orcId === orcId)) partes.push("O projeto sai de Em Andamento (Etapas).");
   if (r && r.devolvidos) partes.push(r.devolvidos === 1 ? "O recebimento lançado pelo extrato volta a ficar sem projeto (continua no financeiro)."
     : `${r.devolvidos} recebimentos lançados pelo extrato voltam a ficar sem projeto (continuam no financeiro).`);
+  if (r && r.permutaMexeu) partes.push("A permuta sai junto: a conta a pagar em permuta que o ganho criou na obra é removida; a compra já lançada continua na obra, sem a ligação com o projeto.");
   const nGanho = r ? (r.doGanho != null ? r.doGanho : (r.removidos || []).length) : 0;
   if (nGanho) {
     partes.push(`O recebimento lançado no ganho sai do financeiro do escritório: R$ ${Number(r.recebido || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} de receita`
@@ -20056,6 +20301,7 @@ function chaveDaContaDoMes(origem, dados) {
   if (origem === "venda") return "venda:" + d.obraId + ":" + d.contaId;
   if (origem === "aPagar") return "ap:" + d.itemId;
   if (origem === "projeto") return "proj:" + d.orcId + "|" + d.numero;
+  if (origem === "permuta") return "perm:" + d.orcId + "|" + d.numero;
   return "";
 }
 function contasAPagarEReceberDoMes(opcoes) {
@@ -20076,6 +20322,7 @@ function contasAPagarEReceberDoMes(opcoes) {
     const grupos = new Map();
     for (const k of ob.contasPagar || []) {
       if (!k || k.pago || k.estorno || k.formaPagamento === "cartao" || k.cartaoId || Array.isArray(k.movimentos)) continue;
+      if (k.formaPagamento === "permuta") continue;   // permuta não passa pelo banco: quem lembra é a parcela do projeto
       if (!(Number(k.valor) > 0) || !vence(k.vencimento)) continue;
       if (k.vendaId) {
         push({ chave: chaveDaContaDoMes("venda", { obraId: ob.id, contaId: k.id }), tipo: "receber", origem: "venda", obraId: ob.id, obra: ob.nome || "",
@@ -20105,6 +20352,15 @@ function contasAPagarEReceberDoMes(opcoes) {
   }
   for (const pp of parcelasDosProjetos(o.orcamentos, o.clientes, o.lancamentos)) {
     if (pp.recebida || !vence(pp.data)) continue;
+    // a permuta não tem linha do banco: a pendência é confirmar a entrega
+    if (pp.permuta) {
+      const ob = pp.permuta.destino === "obra" ? (o.obras || []).find((x) => x && x.id === pp.permuta.obraId) : null;
+      push({ chave: chaveDaContaDoMes("permuta", { orcId: pp.orcId, numero: pp.numero }), tipo: "permuta", origem: "permuta", orcId: pp.orcId, numero: pp.numero,
+        descricao: `Projeto ${pp.referencia || ""} — ${pp.rotulo} em permuta: ${String(pp.permuta.descricao || "").trim()}`.replace(/\s+/g, " ").trim(),
+        quem: pp.cliente || "", parcela: pp.numero, de: pp.totalParcelas, destino: pp.permuta.destino, obraId: ob ? ob.id : "", obra: ob ? (ob.nome || "") : "",
+        contaObraId: pp.permuta.contaObraId || "", vencimento: pp.data, valor: efCentavos(pp.valor) });
+      continue;
+    }
     push({ chave: chaveDaContaDoMes("projeto", { orcId: pp.orcId, numero: pp.numero }), tipo: "receber", origem: "projeto", orcId: pp.orcId, numero: pp.numero,
       descricao: `Projeto ${pp.referencia || ""} — ${pp.rotulo}`.trim(), quem: pp.cliente || "", parcela: pp.numero, de: pp.totalParcelas,
       vencimento: pp.data, valor: efCentavos(pp.valor) });
@@ -22552,7 +22808,7 @@ function ProjetosAReceberQuadro({ data, lancs, aoReceber }) {
   const [valor, setValor] = useState("");
   const [erro, setErro] = useState("");
   const pend = parcelasDosProjetos((data || {}).orcamentosProjeto, (data || {}).clientes, lancs)
-    .filter((p) => !p.recebida).sort((a, b) => String(a.data).localeCompare(String(b.data)));
+    .filter((p) => !p.recebida && !p.permuta).sort((a, b) => String(a.data).localeCompare(String(b.data)));
   if (!pend.length) return null;
   const hoje = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   const abrir = (p) => {
@@ -23591,6 +23847,7 @@ function ContasDoMesSemPar({ contas, ocupado, fechado }) {
       </div>
       <div style={{ ...S.quadro, overflow: "visible" }}>
         {itens.map((it, i) => {
+          if (it.tipo === "permuta") return <PermutaDoMesSemEntrega key={it.chave} it={it} i={i} contas={contas} ocupado={ocupado} fechado={fechado} dia={dia} />;
           const opcoes = linhasParaAssociar(it, contas.linhas);
           const sel = escolha[it.chave] != null ? escolha[it.chave] : (opcoes[0] ? opcoes[0].id : "");
           const linha = opcoes.find((m) => m.id === sel) || null;
@@ -23629,6 +23886,37 @@ function ContasDoMesSemPar({ contas, ocupado, fechado }) {
             </div>
           );
         })}
+      </div>
+    </div>
+  );
+}
+
+// A parcela de projeto em permuta que venceu sem entrega: não tem linha do
+// banco. Destino obra: a entrega é a baixa da conta em permuta na obra.
+// Destino escritório: confirma aqui, com o dia. Ou fica para o mês seguinte.
+function PermutaDoMesSemEntrega({ it, i, contas, ocupado, fechado, dia }) {
+  const S = EF_ESTILO;
+  const [quando, setQuando] = useState(String(it.vencimento || "").slice(0, 10));
+  return (
+    <div data-vk-conta-do-mes={it.chave} data-vk-permuta-do-mes="1" style={{ display: "grid", gap: 6, padding: "9px 12px", borderTop: i ? "1px solid rgba(38,36,33,0.06)" : "none", fontSize: 12.5 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "2px 12px", alignItems: "baseline" }}>
+        <span style={{ fontSize: 11, fontWeight: 600, padding: "1px 7px", borderRadius: 999, background: "#eff6ff", color: "#0474f4" }}>permuta</span>
+        <span style={{ color: it.atrasada ? "#b45309" : "#6b7280", whiteSpace: "nowrap" }}>entrega prevista {dia(it.vencimento)}{it.atrasada ? " · atrasada" : ""}</span>
+        <span style={{ flex: "1 1 220px", minWidth: 0 }}><b>{it.descricao}</b>{it.quem ? " · " + it.quem : ""}</span>
+        <span style={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", fontWeight: 600 }}>{efDinheiro(it.valor)}</span>
+      </div>
+      <div style={{ fontSize: 11.5, color: "#4b5563" }}>
+        Sem dinheiro: não há linha do banco para procurar.{" "}
+        {it.destino === "obra" ? <>A entrega é a baixa da conta em permuta na obra <b>{it.obra || ""}</b> (Contas a pagar).</> : "Confirme a entrega com o dia em que ela aconteceu."}
+      </div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
+        {it.destino === "escritorio" && contas.entregar && (<>
+          <input type="date" value={quando} onChange={(e) => setQuando(e.target.value)} disabled={!!ocupado || fechado} style={{ ...S.input, width: 160, fontSize: 12.5, padding: "6px 8px" }} />
+          <button data-vk-entregar-permuta style={S.btn} disabled={!!ocupado || fechado || !quando} onClick={() => contas.entregar(it, quando)}>Confirmar entrega</button>
+        </>)}
+        {contas.adiar && (
+          <button data-vk-adiar style={S.btnSec} disabled={!!ocupado || fechado} onClick={() => contas.adiar(it)}>Fica para o mês seguinte</button>
+        )}
       </div>
     </div>
   );
@@ -23852,6 +24140,122 @@ function CamposDaPermuta({ servicos, total, aoMudar, mostrarErros, estiloInput }
           </div>
         );
       })}
+      {erros.map((e) => <div key={e} data-vk-permuta-erro="1" style={{ fontSize: 12, color: "#b45309" }}>{e}</div>)}
+    </div>
+  );
+}
+
+// A parcela do projeto paga em permuta, no "Marcar como Ganho": o que o
+// escritório recebe e para onde vai — a obra (etapa, conta e fornecedor,
+// como numa compra) ou o próprio escritório (a conta do plano). Na obra dá
+// para ligar a uma compra já lançada em permuta: ela traz o valor e a data.
+// Só contas que existem no plano; o fornecedor é o do cadastro.
+function contasDaPermutaNoGanho(destino, obra, dados) {
+  if (destino === "escritorio") {
+    return (contasDoLancamento("escritorio", {}).escritorio || [])
+      .filter((c) => { const g = grupoEscritorio(c.grupo); return g && g.sinal < 0 && !/^(emp_|res_|transf_)/.test(c.id); });
+  }
+  const cli = obra ? (((dados || {}).clientes) || []).find((c) => c && c.id === obra.clienteId) : null;
+  return contasDoLancamento(ehEmpreendimento(cli) ? "empreendimento" : "gestao_obras", {}).obra || [];
+}
+function PermutaDaParcelaNoGanho({ permuta, aoMudar, dados, mostrarErros, estiloInput, aoLigarCompra }) {
+  const x = permuta || {};
+  const d = dados || {};
+  const set = (k, v) => aoMudar({ ...x, [k]: v });
+  const br = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const dia = (v) => String(v || "").slice(0, 10).split("-").reverse().join("/");
+  const obras = (d.obras || []).filter((o) => o && (o.status !== "finalizada" || o.id === x.obraId));
+  const obra = obras.find((o) => o.id === x.obraId) || null;
+  const nomeCli = (o) => ((d.clientes || []).find((c) => c && c.id === o.clienteId) || {}).nome || "";
+  const compras = obra ? comprasEmPermutaSemProjeto(obra) : [];
+  const contas = contasDaPermutaNoGanho(x.destino, obra, d);
+  const fornecedores = (d.fornecedores || []).filter((f) => f && f.nome);
+  const erros = mostrarErros ? errosDaPermutaDaParcela(x, { contas }) : [];
+  const inp = { ...(estiloInput || {}), width: "100%", boxSizing: "border-box", minWidth: 0 };
+  const rot = { fontSize: 11, fontWeight: 600, color: "#4b5563", marginBottom: 3 };
+  const botao = (ativo) => ({ flex: "1 1 140px", padding: "7px 10px", borderRadius: 8, fontSize: 12.5, cursor: "pointer", fontFamily: "inherit",
+    border: ativo ? "2px solid #0474f4" : "1px solid #d1d5db", background: ativo ? "#eff6ff" : "#fff", color: ativo ? "#0474f4" : "#374151", fontWeight: ativo ? 700 : 500 });
+  const escolherFornecedor = (id) => { const f = fornecedores.find((y) => y.id === id); aoMudar({ ...x, fornecedorId: id, fornecedor: f ? f.nome : "" }); };
+  return (
+    <div data-vk-permuta-parcela="1" style={{ display: "grid", gap: 8, padding: "10px 12px", borderRadius: 10, background: "#f7fbff", border: "1px solid rgba(4,116,244,0.25)", minWidth: 0 }}>
+      <div style={{ fontSize: 11.5, color: "#1e3a5f", lineHeight: 1.45 }}>
+        Permuta: nada passa pelo banco. Até a entrega fica como compromisso; na entrega entram, fora da conta, o custo no destino e a receita do projeto{" "}
+        (com a engenharia reservada para pagar o engenheiro).
+      </div>
+      <div>
+        <div style={rot}>O que o escritório recebe</div>
+        <input data-vk-permuta-descricao="1" value={x.descricao || ""} onChange={(e) => set("descricao", e.target.value)}
+          placeholder="Descreva o material ou serviço recebido" style={inp} />
+      </div>
+      <div>
+        <div style={rot}>Para onde vai</div>
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+          <button type="button" data-vk-permuta-destino="obra" style={botao(x.destino === "obra")}
+            onClick={() => aoMudar({ ...x, destino: "obra", contaId: x.destino === "obra" ? x.contaId : "" })}>Obra / empreendimento</button>
+          <button type="button" data-vk-permuta-destino="escritorio" style={botao(x.destino === "escritorio")}
+            onClick={() => aoMudar({ ...x, destino: "escritorio", obraId: "", etapa: "", contaObraId: "", contaId: x.destino === "escritorio" ? x.contaId : "" })}>Escritório</button>
+        </div>
+      </div>
+      {x.destino === "obra" && (
+        <div>
+          <div style={rot}>Obra</div>
+          <SelectBusca style={inp} value={x.obraId || ""} placeholder="Procurar obra…" data-vk-permuta-obra="1"
+            onChange={(v) => aoMudar({ ...x, obraId: v, contaObraId: "" })}
+            opcoes={[{ valor: "", rotulo: "— escolha a obra —" }].concat(obras.map((o) => ({ valor: o.id, rotulo: o.nome || "Obra", extra: nomeCli(o) })))} />
+        </div>
+      )}
+      {x.destino === "obra" && obra && compras.length > 0 && (
+        <div data-vk-permuta-compras="1" style={{ display: "grid", gap: 4 }}>
+          <div style={rot}>Já está lançada na obra?</div>
+          <label style={{ display: "flex", gap: 8, fontSize: 12.5, cursor: "pointer", alignItems: "flex-start" }}>
+            <input type="radio" checked={!x.contaObraId} onChange={() => set("contaObraId", "")} style={{ marginTop: 2 }} />
+            <span>Não — lançar uma conta a pagar em permuta na obra</span>
+          </label>
+          {compras.map((c) => (
+            <label key={c.id} style={{ display: "flex", gap: 8, fontSize: 12.5, cursor: "pointer", alignItems: "flex-start" }}>
+              <input type="radio" data-vk-permuta-compra={c.id} checked={x.contaObraId === c.id} style={{ marginTop: 2 }}
+                onChange={() => { aoMudar({ ...x, contaObraId: c.id, etapa: c.etapa || "", contaId: c.contaId || "", fornecedorId: c.prestadorId || "", fornecedor: c.favorecido || "" });
+                  if (aoLigarCompra) aoLigarCompra(c); }} />
+              <span style={{ minWidth: 0 }}>
+                Sim: {c.descricao || "compra"}{c.doc || c.numeroNota ? ` · nota ${c.doc || c.numeroNota}` : ""}{c.favorecido ? ` · ${c.favorecido}` : ""}
+                {" · "}<b>{br(Number(c.valorPago) || Number(c.valor))}</b> · {dia(c.pagoEm)}
+              </span>
+            </label>
+          ))}
+        </div>
+      )}
+      {x.destino === "obra" && obra && !x.contaObraId && (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 8 }}>
+          <div style={{ minWidth: 0 }}>
+            <div style={rot}>Etapa</div>
+            <SelectBusca style={inp} value={x.etapa || ""} placeholder="Procurar etapa…" data-vk-permuta-etapa="1"
+              onChange={(v) => set("etapa", v)} opcoes={typeof opcoesDeEtapaDoLancamento === "function" ? opcoesDeEtapaDoLancamento(null, "— escolha a etapa —") : []} />
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <div style={rot}>Conta contábil</div>
+            <SelectBusca style={inp} value={x.contaId || ""} placeholder="Procurar conta…" data-vk-permuta-conta="1"
+              onChange={(v) => set("contaId", v)} opcoes={[{ valor: "", rotulo: "— escolha a conta —" }].concat(contas.map((c) => ({ valor: c.id, rotulo: c.nome })))} />
+          </div>
+        </div>
+      )}
+      {x.destino === "escritorio" && (
+        <div>
+          <div style={rot}>Conta contábil do escritório</div>
+          <SelectBusca style={inp} value={x.contaId || ""} placeholder="Procurar conta…" data-vk-permuta-conta="1"
+            onChange={(v) => set("contaId", v)} opcoes={[{ valor: "", rotulo: "— escolha a conta —" }].concat(contas.map((c) => ({ valor: c.id, rotulo: c.nome })))} />
+        </div>
+      )}
+      {(x.destino === "escritorio" || (x.destino === "obra" && obra && !x.contaObraId)) && (
+        <div>
+          <div style={rot}>Fornecedor</div>
+          <SelectBusca style={inp} value={x.fornecedorId || ""} placeholder="Procurar no cadastro…" data-vk-permuta-fornecedor="1"
+            onChange={escolherFornecedor} opcoes={[{ valor: "", rotulo: "— escolha o fornecedor —" }].concat(fornecedores.map((f) => ({ valor: f.id, rotulo: f.nome })))} />
+        </div>
+      )}
+      <div style={{ fontSize: 11.5, color: "#4b5563" }}>
+        {x.destino === "obra" && x.contaObraId ? "A data da parcela é a da compra; ela já entra como entregue."
+          : "A data da parcela é a previsão de entrega."}
+      </div>
       {erros.map((e) => <div key={e} data-vk-permuta-erro="1" style={{ fontSize: 12, color: "#b45309" }}>{e}</div>)}
     </div>
   );
@@ -27369,7 +27773,24 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
       if (sg.parcelaProjeto) casadas.add(chaveDaContaDoMes("projeto", { orcId: sg.parcelaProjeto.orcId, numero: sg.parcelaProjeto.numero }));
     }
     return { itens: itens.filter((x) => !casadas.has(x.chave)), casadas: itens.length - itens.filter((x) => !casadas.has(x.chave)).length, linhas,
-      associar: perm.podeEditar ? associarContaALinha : null, adiar: perm.podeEditar ? adiarContaDoMes : null };
+      associar: perm.podeEditar ? associarContaALinha : null, adiar: perm.podeEditar ? adiarContaDoMes : null,
+      entregar: perm.podeEditar ? entregarPermutaNoEscritorio : null };
+  }
+  // A permuta com destino no escritório entregue: o custo na conta escolhida
+  // no Ganho e a receita do projeto, tudo fora da conta.
+  async function entregarPermutaNoEscritorio(item, dia) {
+    const orc = (((data || {}).orcamentosProjeto) || []).find((o) => o && o.id === item.orcId);
+    if (!orc) return false;
+    const ok = await dialogo.confirmar({ titulo: "Confirmar a entrega da permuta?",
+      mensagem: `${item.descricao} (${efDinheiro(item.valor)}) entregue em ${efDiaBR(dia)}. Entram, fora da conta, o custo no escritório e a receita do projeto — nada passa pelo banco.`,
+      confirmar: "Confirmar entrega" });
+    if (!ok) return false;
+    const r = lancamentosDaEntregaNoEscritorio(orc, item.numero, { data: dia }, { clientes: (data || {}).clientes || [], lancamentos: lancs, fechamentos,
+      novoId: typeof uid === "function" ? uid : undefined,
+      numeroDoc: typeof proximaReferencia === "function" ? (lista) => proximaReferencia((data || {}).obras || [], lista) : undefined });
+    if (r.erro) { dialogo.alertar({ titulo: "Não deu para confirmar", mensagem: r.erro, tipo: "aviso" }); return false; }
+    gravar(lancs.concat(r.lancamentos));
+    return true;
   }
   // Associar à mão uma conta a pagar (ou a receber) a uma linha do banco:
   // é a mesma baixa da sugestão automática — o que o banco pagou a mais é
@@ -39929,6 +40350,11 @@ function diasParaVencer(conta, hoje) {
 // A faixa (situacaoConta) continua a mesma: é dela que vivem os totais e os
 // filtros. O que muda é só a frase.
 function rotuloSituacaoConta(conta, hoje) {
+  const r = rotuloSituacaoContaSo(conta, hoje);
+  // a conta em permuta não sai do banco: o que se espera é a entrega
+  return conta && !conta.pago && conta.formaPagamento === "permuta" ? { ...r, label: "Em permuta · " + r.label } : r;
+}
+function rotuloSituacaoContaSo(conta, hoje) {
   const situacao = situacaoConta(conta, hoje);
   if (situacao !== "vencido" && situacao !== "vencendo") {
     return SITUACAO_CONTA[situacao] || SITUACAO_CONTA.aberto;
@@ -41341,7 +41767,8 @@ function contaEmAberto(conta, quem, agoraIso) {
   // do conjunto antigo.
   const { formaPagamento, cartaoId, parcelasCartao, pagamentoConjunto, ...c } = conta || {};
   const agora = agoraIso || new Date().toISOString();
-  return registrarAto({ ...c, pago: false, pagoEm: "", valorPago: "", contabilizadoEm: "" },
+  // a conta que paga um projeto em permuta continua em permuta: é o que ela é
+  return registrarAto({ ...c, ...(c.permutaProjeto ? { formaPagamento: "permuta" } : {}), pago: false, pagoEm: "", valorPago: "", contabilizadoEm: "" },
     "desfeita", quem, agora);
 }
 
@@ -64710,12 +65137,12 @@ function ProjetosPanel({ cliente, data, save, onAbrirOrcamento, onAbrirServico }
     }
     // era ganho com recebimento lançado: o lançamento sai junto
     const volta = typeof lancamentosSemOrcamento === "function" ? lancamentosSemOrcamento(data, orc.id) : { removidos: [] };
-    if (volta.trava) { dialogo.alertar({ titulo: "Mês fechado", mensagem: volta.trava, tipo: "aviso" }); return; }
+    if (volta.trava) { dialogo.alertar({ titulo: /fechado/.test(volta.trava) ? "Mês fechado" : "Desfaça a permuta antes", mensagem: volta.trava, tipo: "aviso" }); return; }
     const avisoVolta = typeof avisoDoOrcamentoQueVolta === "function" ? avisoDoOrcamentoQueVolta(volta, data, orc.id) : "";
     const ok = await dialogo.confirmar({ titulo: `Marcar ${orc.id} como Perdido?`, ...(avisoVolta ? { mensagem: avisoVolta } : {}), confirmar: "Marcar como perdido" });
     if (!ok) return;
     gravar(todos.map(o => o.id === orc.id ? { ...o, status: "perdido", concluidoEm: o.concluidoEm || agora } : o),
-      (volta.removidos.length || volta.devolvidos) ? { lancamentos: volta.lancamentos } : undefined);
+      (volta.removidos.length || volta.devolvidos || volta.permutaMexeu) ? { lancamentos: volta.lancamentos, ...(volta.permutaMexeu ? { obras: volta.obras } : {}) } : undefined);
   }
 
   async function excluirProjeto(orc) {
@@ -64724,7 +65151,7 @@ function ProjetosPanel({ cliente, data, save, onAbrirOrcamento, onAbrirServico }
       return;
     }
     const volta = typeof lancamentosSemOrcamento === "function" ? lancamentosSemOrcamento(data, orc.id) : { removidos: [] };
-    if (volta.trava) { dialogo.alertar({ titulo: "Mês fechado", mensagem: volta.trava, tipo: "aviso" }); return; }
+    if (volta.trava) { dialogo.alertar({ titulo: /fechado/.test(volta.trava) ? "Mês fechado" : "Desfaça a permuta antes", mensagem: volta.trava, tipo: "aviso" }); return; }
     const avisoVolta = typeof avisoDoOrcamentoQueVolta === "function" ? avisoDoOrcamentoQueVolta(volta, data, orc.id) : "";
     const ok = await dialogo.confirmar({
       titulo: `Excluir orçamento ${orc.id}?`,
@@ -64732,7 +65159,7 @@ function ProjetosPanel({ cliente, data, save, onAbrirOrcamento, onAbrirServico }
       confirmar: "Excluir", destrutivo: true,
     });
     if (!ok) return;
-    gravar((data.orcamentosProjeto || []).filter(o => o.id !== orc.id), (volta.removidos.length || volta.devolvidos) ? { lancamentos: volta.lancamentos } : undefined);
+    gravar((data.orcamentosProjeto || []).filter(o => o.id !== orc.id), (volta.removidos.length || volta.devolvidos || volta.permutaMexeu) ? { lancamentos: volta.lancamentos, ...(volta.permutaMexeu ? { obras: volta.obras } : {}) } : undefined);
   }
 
   // Ganhar abre o mesmo modal de fechamento da lista de Orçamentos — escopo,
@@ -64754,16 +65181,25 @@ function ProjetosPanel({ cliente, data, save, onAbrirOrcamento, onAbrirServico }
       referencia: orc.referencia || "", areaTotal: orc.resultado?.areaTotal || 0,
       colunaEtapa: "briefing", criadoEm: agora,
     }];
-    const novos = (data.orcamentosProjeto || []).map(o => o.id === orc.id ? {
+    let novos = (data.orcamentosProjeto || []).map(o => o.id === orc.id ? {
       ...o, status: "ganho", concluidoEm: o.concluidoEm || agora, ganhoEm: o.ganhoEm || agora,
       ...(fechada ? { propostas: [fechada], ultimaPropostaEm: fechada.enviadaEm || o.ultimaPropostaEm } : {}),
       fechamento: { ...fechamento,
         versaoFechada: fechada ? (typeof rotuloDaVersao === "function" ? rotuloDaVersao(props, iVer) : fechada.versao) : "",
         fechadoEm: agora },
     } : o);
+    // Parcela paga em permuta: a conta a pagar em permuta nasce na obra (ou
+    // a compra que já estava lá passa a pagar o projeto).
+    const perm = typeof aplicarPermutasDoGanho === "function" ? aplicarPermutasDoGanho(data, novos.find(o => o.id === orc.id)) : null;
+    if (perm && perm.erro) {
+      if (typeof dialogo !== "undefined" && dialogo.alertar) dialogo.alertar({ titulo: "Não deu para gravar a permuta", mensagem: perm.erro, tipo: "aviso" });
+      return;
+    }
+    if (perm && perm.mudou) novos = novos.map(o => (o.id === orc.id ? perm.orcamento : o));
+    const dataComPermuta = perm && perm.mudou ? { ...data, obras: perm.obras, lancamentos: perm.lancamentos } : data;
     // Parcela que o cliente já pagou: entra agora no financeiro do escritório.
     const recebido = typeof lancamentosComGanhoRecebido === "function"
-      ? lancamentosComGanhoRecebido(data, novos.find(o => o.id === orc.id)) : { novos: [] };
+      ? lancamentosComGanhoRecebido(dataComPermuta, novos.find(o => o.id === orc.id)) : { novos: [] };
     if (recebido.erro) {
       if (typeof dialogo !== "undefined" && dialogo.alertar) dialogo.alertar({ titulo: "Não deu para lançar o recebimento", mensagem: recebido.erro, tipo: "aviso" });
       return;
@@ -64777,7 +65213,9 @@ function ProjetosPanel({ cliente, data, save, onAbrirOrcamento, onAbrirServico }
     setGanhando(null);
     if (typeof toast !== "undefined" && toast.sucesso) toast.sucesso(comRecebido
       ? "Orçamento ganho · recebimento lançado no financeiro do escritório" : "Orçamento marcado como ganho");
-    Promise.resolve(gravar(novos, { projetos: novosProjetos, ...(comRecebido ? { lancamentos: recebido.lancamentos } : {}) }))
+    Promise.resolve(gravar(novos, { projetos: novosProjetos,
+      ...(perm && perm.mudou ? { obras: perm.obras, lancamentos: perm.lancamentos } : {}),
+      ...(comRecebido ? { lancamentos: recebido.lancamentos } : {}) }))
       .then(async () => {
         if (typeof dialogo === "undefined" || !dialogo.confirmar || typeof ModalContratoDoProjeto !== "function") return;
         const ok = await dialogo.confirmar({ titulo: "Gerar o contrato agora?",
@@ -64899,7 +65337,8 @@ function ProjetosPanel({ cliente, data, save, onAbrirOrcamento, onAbrirServico }
           aoTrocarVersao={setGanhoVersao}
           onClose={() => setGanhando(null)}
           onConfirmar={confirmarGanho}
-          fechamentos={typeof fechamentosDoEscritorio === "function" ? fechamentosDoEscritorio(data) : {}} />
+          fechamentos={typeof fechamentosDoEscritorio === "function" ? fechamentosDoEscritorio(data) : {}}
+          dados={data} />
       )}
 
       {vendo && typeof PropostaVisualizer === "function" && (
@@ -67030,7 +67469,8 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
     // o cliente já informou o pagamento: data, valor e comprovante dele vêm preenchidos
     const inf = conta.pagamentoInformado || null;
     setFormPagamento({ conta, dataContab: (inf && inf.data) || (conta.vencimento && conta.vencimento <= hojeIso ? conta.vencimento : hojeIso),
-      valorPago: (inf && inf.valor) || Number(conta.valor) || 0, comprovante: conta.comprovante || (inf && inf.comprovante) || null, erroAnexo: "" });
+      valorPago: (inf && inf.valor) || Number(conta.valor) || 0, comprovante: conta.comprovante || (inf && inf.comprovante) || null, erroAnexo: "",
+      ...(conta.permutaProjeto ? { forma: "permuta" } : {}) });
   };
   // A loja cobra o pedido, não o saco de cimento: a baixa é de uma vez só,
   // todos os itens na mesma data, e o boleto vale como comprovante de todos.
@@ -67242,7 +67682,10 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
     const totalPermuta = f.pedido ? Number(f.pedido.aberto) || 0 : (numeroDeCampo(f.valorPago) || Number((f.conta || {}).valor) || 0);
     const servicosPermuta = f.forma === "permuta" && typeof permutaServicosNormalizados === "function"
       ? permutaServicosNormalizados((f.permutaServicos || []).map((x) => ({ ...x, valor: numeroDeCampo(x.valor) || 0 })), totalPermuta) : [];
-    if (f.forma === "permuta" && typeof errosDaPermuta === "function") {
+    // a conta que paga um projeto em permuta já sabe o serviço: é o projeto
+    const permutaDoProjeto = !!(f.conta && f.conta.permutaProjeto);
+    if (permutaDoProjeto && f.forma !== "permuta") { dialogo.alertar({ titulo: "Esta conta é paga em permuta", mensagem: "Ela paga uma parcela do projeto: não sai dinheiro do banco.", tipo: "aviso" }); return; }
+    if (f.forma === "permuta" && !permutaDoProjeto && typeof errosDaPermuta === "function") {
       const ep = errosDaPermuta(servicosPermuta, totalPermuta);
       if (ep.length) { setFormPagamento((x) => x && ({ ...x, tentouPermuta: true })); dialogo.alertar({ titulo: ep[0], tipo: "aviso" }); return; }
     }
@@ -67608,7 +68051,7 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
   async function deletarObra(obraId) {
     // o que a obra mandou para o escritório sai junto (mês fechado trava)
     const volta = typeof lancamentosSemObra === "function" ? lancamentosSemObra(data, obraId) : { removidos: [] };
-    if (volta.trava) { dialogo.alertar({ titulo: "Mês fechado", mensagem: volta.trava, tipo: "aviso" }); return; }
+    if (volta.trava) { dialogo.alertar({ titulo: /fechado/.test(volta.trava) ? "Mês fechado" : "Desfaça a permuta antes", mensagem: volta.trava, tipo: "aviso" }); return; }
     const n = volta.removidos.length;
     const alvo = obras.find(o => o.id === obraId);
     const nCtr = ((alvo && alvo.contratos) || []).length;
@@ -69399,6 +69842,14 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
                 return (
                   <div style={{ marginTop: 14, borderTop: "1px solid rgba(38,36,33,0.1)", paddingTop: 12 }}>
                     <label style={C.label}>Como foi pago</label>
+                    {formPagamento.conta && formPagamento.conta.permutaProjeto ? (
+                      <div data-vk-permuta-do-projeto="1" style={{ padding: "8px 12px", borderRadius: 10, background: "#f7fbff",
+                        border: "1px solid rgba(4,116,244,0.25)", fontSize: 12.5, color: "#1e3a5f", lineHeight: 1.5 }}>
+                        <b>Permuta</b> — esta entrega paga a {formPagamento.conta.permutaProjeto.rotulo || "parcela"} do projeto
+                        {" "}{formPagamento.conta.permutaProjeto.referencia || ""}{formPagamento.conta.permutaProjeto.cliente ? ` (${formPagamento.conta.permutaProjeto.cliente})` : ""}.
+                        {" "}Nada sai do banco: o custo entra na obra e, no escritório, fora da conta, a receita do projeto — com a engenharia reservada para pagar o engenheiro.
+                      </div>
+                    ) : (<>
                     <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 4 }}>
                       {[["avista", "À vista / transferência"], ["cartao", doCliente ? "Cartão do cliente" : "Cartão de crédito"], ["permuta", "Permuta (sem dinheiro)"]]
                         .filter(([k]) => k !== "cartao" || doCliente || cartoesAqui.length > 0).map(([k, r]) => (
@@ -69426,6 +69877,7 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
                           estiloInput={C.input} aoMudar={(lista) => setFormPagamento(f => f && ({ ...f, permutaServicos: lista }))} />
                       </div>
                     )}
+                    </>)}
                     {formPagamento.forma === "cartao" && (
                       <CampoCartaoDoPagamento cartoes={cartoesAqui} doCliente={doCliente} isMobile={isMobile}
                         valor={{ cartaoId: formPagamento.cartaoId, parcelas: formPagamento.parcelas, novoCartao: formPagamento.novoCartao || null }}
@@ -71470,7 +71922,8 @@ function itensAReceber(data, opcoes) {
       if (p.recebida && !o.comRecebidos) continue;
       const l = p.recebida ? doEscritorio.find((x) => x && x.id === p.lancamentoId) : null;
       out.push({ id: `proj:${p.orcId}:${p.numero}`, origem: "projeto", quem: p.cliente || "—", referencia: p.referencia || "",
-        rotulo: p.rotulo.charAt(0).toUpperCase() + p.rotulo.slice(1), vencimento: p.data || "", valor: p.valor,
+        rotulo: p.rotulo.charAt(0).toUpperCase() + p.rotulo.slice(1) + (p.permuta ? " · em permuta: " + String(p.permuta.descricao || "").trim() : ""), vencimento: p.data || "", valor: p.valor,
+        ...(p.permuta ? { permuta: p.permuta } : {}),
         recebido: !!p.recebida, recebidoEm: l ? String(l.lancadoEm || "").slice(0, 10) : "", lancamentoId: p.lancamentoId || "",
         // recebida: a conta em que o recebimento está (pode ter sido reclassificado)
         contaId: (l && l.contaId) || (typeof contaLancavelDoEscritorio === "function" ? contaLancavelDoEscritorio("rec_projetos") : "rec_projetos"), parcela: p });
@@ -72126,7 +72579,8 @@ function ContasAReceber({ data, save, aoAbrirObra }) {
   const noQuadro = (i) => (typeof efPassaNoFluxo === "function"
     ? efPassaNoFluxo({ vencimento: i.vencimento, pago: i.recebido }, quadro, mesGrafico, hoje) : !i.recebido);
   const itens = todos.filter((i) => (!filtro || i.origem === filtro) && noQuadro(i));
-  const contasDoFluxo = todos.map((i) => ({ vencimento: i.vencimento, valor: i.valor, pago: i.recebido, valorPago: i.valor }));
+  // a permuta não é dinheiro: fica fora do fluxo de caixa
+  const contasDoFluxo = todos.filter((i) => !i.permuta).map((i) => ({ vencimento: i.vencimento, valor: i.valor, pago: i.recebido, valorPago: i.valor }));
   const dinheiro = (v) => (typeof efDinheiro === "function" ? efDinheiro(v) : "R$ " + crCent(v).toFixed(2).replace(".", ","));
   const novoId = () => (typeof uid === "function" ? uid() : "r" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5));
   const numeroDoc = (lista) => (typeof proximaReferencia === "function" ? proximaReferencia((data || {}).obras || [], lista.filter((x) => x && x.tipo === "escritorio")) : "");
@@ -72142,6 +72596,19 @@ function ContasAReceber({ data, save, aoAbrirObra }) {
   function receber(it, usarLancamentoId) {
     setErro("");
     const lancs = (data || {}).lancamentos || [];
+    if (it.origem === "projeto" && it.permuta) {
+      // a entrega da permuta para o escritório: custo na conta escolhida e a
+      // receita do projeto, fora da conta (a da obra é a baixa lá)
+      const orc = (((data || {}).orcamentosProjeto) || []).find((o) => o && o.id === it.parcela.orcId);
+      const r = typeof lancamentosDaEntregaNoEscritorio === "function" && orc
+        ? lancamentosDaEntregaNoEscritorio(orc, it.parcela.numero, { data: dia, valor }, { clientes: (data || {}).clientes || [],
+          lancamentos: lancs.filter((x) => x && x.tipo === "escritorio"), fechamentos, novoId, numeroDoc: (l) => numeroDoc(l), agora: new Date().toISOString() })
+        : { erro: "Indisponível." };
+      if (r.erro) { setErro(r.erro); return; }
+      gravar(lancs.concat(r.lancamentos)); fechar();
+      if (typeof toast !== "undefined" && toast.sucesso) toast.sucesso("Permuta entregue · custo e receita do projeto lançados, fora da conta");
+      return;
+    }
     if (it.origem === "projeto") {
       if (usarLancamentoId) {
         const r = ligarParcelaDeProjeto(lancs, it.parcela, usarLancamentoId, { fechamentos });
@@ -72253,8 +72720,13 @@ function ContasAReceber({ data, save, aoAbrirObra }) {
                         {it.recebido ? "recebido" : it.vencimento ? (vencida ? "venceu " : "vence ") + crDataBR(it.vencimento) : "sem data"}
                       </div>
                       <div style={{ fontVariantNumeric: "tabular-nums", fontWeight: 600, whiteSpace: "nowrap", minWidth: 96, textAlign: "right" }}>{dinheiro(it.valor)}</div>
-                      {!it.recebido && it.origem !== "obra" && !it.daObra && perm.podeEditar !== false && !aberto && (
-                        <button type="button" data-vk-receber-btn style={btn} onClick={() => abrir(it)}>Receber</button>
+                      {!it.recebido && it.permuta && it.permuta.destino === "obra" && (
+                        aoAbrirObra
+                          ? <button type="button" data-vk-permuta-abrir-obra style={btn} onClick={() => aoAbrirObra(it.permuta.obraId)} title="A entrega é a baixa da conta em permuta, na obra (Contas a pagar)">Entrega na obra</button>
+                          : <span style={{ fontSize: 11.5, color: "#6b7280" }}>entrega: baixa na obra</span>
+                      )}
+                      {!it.recebido && it.origem !== "obra" && !it.daObra && !(it.permuta && it.permuta.destino === "obra") && perm.podeEditar !== false && !aberto && (
+                        <button type="button" data-vk-receber-btn style={btn} onClick={() => abrir(it)}>{it.permuta ? "Confirmar entrega" : "Receber"}</button>
                       )}
                       {(it.origem === "obra" || it.daObra) && !it.recebido && (
                         aoAbrirObra
@@ -72271,7 +72743,7 @@ function ContasAReceber({ data, save, aoAbrirObra }) {
                   </div>
                   {aberto && (
                     <div data-vk-receber-form-cr style={{ display: "grid", gap: 8, background: "#f8fafc", borderRadius: 10, padding: 10 }}>
-                      {cands.length > 0 && (
+                      {cands.length > 0 && !it.permuta && (
                         <div style={{ display: "grid", gap: 4 }}>
                           <div style={{ fontSize: 12, color: "#4b5563" }}>Já está no escritório? Use o lançamento que o extrato trouxe — sem lançar de novo:</div>
                           {cands.map((l) => (
@@ -72284,14 +72756,14 @@ function ContasAReceber({ data, save, aoAbrirObra }) {
                       )}
                       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
                         <label style={{ display: "grid", gap: 3 }}>
-                          <span style={{ fontSize: 10.5, textTransform: "uppercase", letterSpacing: .5, color: "#6b7280" }}>Dia em que entrou</span>
+                          <span style={{ fontSize: 10.5, textTransform: "uppercase", letterSpacing: .5, color: "#6b7280" }}>{it.permuta ? "Dia da entrega" : "Dia em que entrou"}</span>
                           <input type="date" value={dia} max={hoje} onChange={(e) => setDia(e.target.value)} style={{ ...(S.input || {}), width: 160 }} />
                         </label>
                         <label style={{ display: "grid", gap: 3 }}>
-                          <span style={{ fontSize: 10.5, textTransform: "uppercase", letterSpacing: .5, color: "#6b7280" }}>Valor recebido</span>
+                          <span style={{ fontSize: 10.5, textTransform: "uppercase", letterSpacing: .5, color: "#6b7280" }}>{it.permuta ? "Valor da entrega" : "Valor recebido"}</span>
                           <input inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} style={{ ...(S.input || {}), width: 130 }} />
                         </label>
-                        <button type="button" data-vk-receber-confirmar-cr style={{ ...(S.btn || {}), padding: "7px 14px", fontSize: 12.5 }} onClick={() => receber(it)}>Lançar recebimento</button>
+                        <button type="button" data-vk-receber-confirmar-cr style={{ ...(S.btn || {}), padding: "7px 14px", fontSize: 12.5 }} onClick={() => receber(it)}>{it.permuta ? "Confirmar entrega" : "Lançar recebimento"}</button>
                         <button type="button" style={{ ...btn, padding: "7px 14px" }} onClick={fechar}>Cancelar</button>
                       </div>
                       {it.origem !== "projeto" && crCent(crValor(valor)) > 0 && crCent(crValor(valor)) < it.valor && (
@@ -81612,14 +82084,30 @@ function montarContratoDoProjeto(orc, { cliente, escritorio, dataAssinatura, ass
   const contaEsc = [cpTexto(e.pixChave) ? `PIX (chave ${cpTexto(e.pixChave)})` : "",
     cpTexto(e.banco) && cpTexto(e.conta) ? `transferência para o banco ${cpTexto(e.banco)}${cpTexto(e.agencia) ? `, agência ${cpTexto(e.agencia)}` : ""}, conta ${cpTexto(e.conta)}` : ""].filter(Boolean);
   const pag = [];
-  if (parcelas.length === 1) pag.push(`O pagamento será feito em parcela única de R$ ${cpMoeda(parcelas[0].valor)}${parcelas[0].data ? `, com vencimento em ${cpDataBR(parcelas[0].data)}` : cpTexto(parcelas[0].quando) ? `, ${cpTexto(parcelas[0].quando)}` : ""}${parcelas[0].recebida ? ", já recebida pela CONTRATADA" : ""}.`);
+  // Parcela paga em permuta: o que o escritório recebe, o valor que as
+  // partes dão a isso e a entrega — sem dinheiro. As cláusulas do PIX e do
+  // atraso valem só para as parcelas em dinheiro.
+  const emPermuta = (p) => !!(p && p.permuta && (p.permuta.destino === "obra" || p.permuta.destino === "escritorio"));
+  const oQue = (p) => cpTexto(p.permuta.descricao) || "material ou serviço";
+  const entrega = (p) => (p.permuta.contaObraId && !p.permuta.criadaNoGanho ? ", já entregue" : (p.data ? `, com entrega prevista até ${cpDataBR(p.data)}` : ""));
+  const emDinheiro = parcelas.filter((p) => !emPermuta(p));
+  if (parcelas.length === 1 && emPermuta(parcelas[0])) pag.push(`O pagamento será feito em permuta: o CONTRATANTE entregará à CONTRATADA ${oQue(parcelas[0])}, a que as partes atribuem o valor de R$ ${cpMoeda(parcelas[0].valor)} (${extensoMoeda(Number(parcelas[0].valor) || 0)})${entrega(parcelas[0])}. A entrega quita o pagamento, sem desembolso em dinheiro.`);
+  else if (parcelas.length === 1) pag.push(`O pagamento será feito em parcela única de R$ ${cpMoeda(parcelas[0].valor)}${parcelas[0].data ? `, com vencimento em ${cpDataBR(parcelas[0].data)}` : cpTexto(parcelas[0].quando) ? `, ${cpTexto(parcelas[0].quando)}` : ""}${parcelas[0].recebida ? ", já recebida pela CONTRATADA" : ""}.`);
   else if (parcelas.length > 1) pag.push(`O pagamento será feito em ${parcelas.length} (${typeof porExtensoCtr === "function" ? porExtensoCtr(parcelas.length) : parcelas.length}) parcelas, conforme o quadro abaixo:`);
   else pag.push("O pagamento será feito na forma acordada entre as partes.");
-  pag.push(`Os pagamentos serão feitos em favor da CONTRATADA${contaEsc.length ? `, por ${contaEsc.join(" ou ")}` : ""}, valendo o comprovante como recibo.`);
-  pag.push("O atraso no pagamento sujeita o valor devido a multa de 2% (dois por cento), juros de mora de 1% (um por cento) ao mês, calculados dia a dia, e correção monetária pelo IPCA.");
-  pag.push("O atraso superior a 30 (trinta) dias faculta à CONTRATADA suspender os serviços até a regularização, prorrogando-se os prazos pelo mesmo período.");
+  if (parcelas.length > 1) parcelas.forEach((p, i) => {
+    if (emPermuta(p)) pag.push(`A ${i + 1}ª parcela será quitada em permuta, mediante a entrega, pelo CONTRATANTE, de ${oQue(p)}, a que as partes atribuem o valor de R$ ${cpMoeda(p.valor)} (${extensoMoeda(Number(p.valor) || 0)})${entrega(p)}, sem desembolso em dinheiro.`);
+  });
+  if (emDinheiro.length) {
+    pag.push(`Os pagamentos ${parcelas.length > emDinheiro.length ? "em dinheiro " : ""}serão feitos em favor da CONTRATADA${contaEsc.length ? `, por ${contaEsc.join(" ou ")}` : ""}, valendo o comprovante como recibo.`);
+    pag.push("O atraso no pagamento sujeita o valor devido a multa de 2% (dois por cento), juros de mora de 1% (um por cento) ao mês, calculados dia a dia, e correção monetária pelo IPCA.");
+    pag.push("O atraso superior a 30 (trinta) dias faculta à CONTRATADA suspender os serviços até a regularização, prorrogando-se os prazos pelo mesmo período.");
+  } else {
+    pag.push("O atraso na entrega superior a 30 (trinta) dias faculta à CONTRATADA suspender os serviços até a regularização, prorrogando-se os prazos pelo mesmo período.");
+  }
   cl.push({ nome: "DA FORMA DE PAGAMENTO", itens: pag, ...(parcelas.length > 1 ? { tabela: { colunas: [{ t: "Parcela", largura: 56 }, { t: "Referente a" }, { t: "Vencimento", largura: 90 }, { t: "Valor (R$)", direita: true }],
-    linhas: parcelas.map((p, i) => [`${i + 1}ª`, cpTexto(p.nome) || "—", p.recebida ? "recebida" : (cpDataBR(p.data) || cpTexto(p.quando) || "—"), cpMoeda(p.valor)]),
+    linhas: parcelas.map((p, i) => [`${i + 1}ª`, emPermuta(p) ? `Permuta — ${oQue(p)}` : (cpTexto(p.nome) || "—"),
+      emPermuta(p) ? (p.permuta.contaObraId && !p.permuta.criadaNoGanho ? "entregue" : (cpDataBR(p.data) ? `entrega ${cpDataBR(p.data)}` : "na entrega")) : (p.recebida ? "recebida" : (cpDataBR(p.data) || cpTexto(p.quando) || "—")), cpMoeda(p.valor)]),
     total: ["", "TOTAL", "", cpMoeda(parcelas.reduce((s, p) => s + (Number(p.valor) || 0), 0))] }, tabelaApos: 0 } : {}) });
 
   cl.push({ nome: "DOS PRAZOS", itens: [
@@ -91573,7 +92061,7 @@ function TesteOrcamento({ data, save, onCadastrarCliente }) {
       }
       // ganho com recebimento lançado: o lançamento sai junto
       const volta = typeof lancamentosSemOrcamento === "function" ? lancamentosSemOrcamento(data, orc.id) : { removidos: [] };
-      if (volta.trava) { dialogo.alertar({ titulo: "Mês fechado", mensagem: volta.trava, tipo: "aviso" }); return; }
+      if (volta.trava) { dialogo.alertar({ titulo: /fechado/.test(volta.trava) ? "Mês fechado" : "Desfaça a permuta antes", mensagem: volta.trava, tipo: "aviso" }); return; }
       const avisoVolta = typeof avisoDoOrcamentoQueVolta === "function" ? avisoDoOrcamentoQueVolta(volta, data, orc.id) : "";
       const ok = await dialogo.confirmar({
         titulo: `Excluir orçamento ${orc.id}?`,
@@ -91583,7 +92071,7 @@ function TesteOrcamento({ data, save, onCadastrarCliente }) {
       });
       if (!ok) return;
       const novos = todos.filter(o => o.id !== orc.id);
-      save({ ...data, orcamentosProjeto: novos, ...((volta.removidos.length || volta.devolvidos) ? { lancamentos: volta.lancamentos } : {}) }).catch(console.error);
+      save({ ...data, orcamentosProjeto: novos, ...((volta.removidos.length || volta.devolvidos || volta.permutaMexeu) ? { lancamentos: volta.lancamentos, ...(volta.permutaMexeu ? { obras: volta.obras } : {}) } : {}) }).catch(console.error);
       return;
     }
 
@@ -91598,7 +92086,7 @@ function TesteOrcamento({ data, save, onCadastrarCliente }) {
       }
       // era ganho com recebimento lançado: o lançamento sai junto
       const volta = typeof lancamentosSemOrcamento === "function" ? lancamentosSemOrcamento(data, orc.id) : { removidos: [] };
-      if (volta.trava) { dialogo.alertar({ titulo: "Mês fechado", mensagem: volta.trava, tipo: "aviso" }); return; }
+      if (volta.trava) { dialogo.alertar({ titulo: /fechado/.test(volta.trava) ? "Mês fechado" : "Desfaça a permuta antes", mensagem: volta.trava, tipo: "aviso" }); return; }
       const avisoVolta = typeof avisoDoOrcamentoQueVolta === "function" ? avisoDoOrcamentoQueVolta(volta, data, orc.id) : "";
       const okP = await dialogo.confirmar({
         titulo: `Marcar orçamento ${orc.id} como Perdido?`,
@@ -91611,7 +92099,7 @@ function TesteOrcamento({ data, save, onCadastrarCliente }) {
           ? { ...o, status: "perdido", concluidoEm: o.concluidoEm || agora }
           : o
       );
-      save({ ...data, orcamentosProjeto: novos, ...((volta.removidos.length || volta.devolvidos) ? { lancamentos: volta.lancamentos } : {}) }).catch(console.error);
+      save({ ...data, orcamentosProjeto: novos, ...((volta.removidos.length || volta.devolvidos || volta.permutaMexeu) ? { lancamentos: volta.lancamentos, ...(volta.permutaMexeu ? { obras: volta.obras } : {}) } : {}) }).catch(console.error);
       return;
     }
 
@@ -91644,11 +92132,14 @@ function TesteOrcamento({ data, save, onCadastrarCliente }) {
     let lancs = data.lancamentos || [];
     let saem = 0;
     let mexeu = false;
+    let obrasM = data.obras || [];
+    let obrasMexeu = false;
     if (typeof lancamentosSemOrcamento === "function") {
       for (const id of ids) {
-        const v = lancamentosSemOrcamento({ ...data, lancamentos: lancs }, id);
-        if (v.trava) { dialogo.alertar({ titulo: "Mês fechado", mensagem: `${id}: ${v.trava}`, tipo: "aviso" }); return; }
-        if (v.removidos.length || v.devolvidos) { lancs = v.lancamentos; saem += v.removidos.length; mexeu = true; }
+        const v = lancamentosSemOrcamento({ ...data, lancamentos: lancs, obras: obrasM }, id);
+        if (v.trava) { dialogo.alertar({ titulo: /fechado/.test(v.trava) ? "Mês fechado" : "Desfaça a permuta antes", mensagem: `${id}: ${v.trava}`, tipo: "aviso" }); return; }
+        if (v.removidos.length || v.devolvidos || v.permutaMexeu) { lancs = v.lancamentos; saem += v.removidos.length; mexeu = true; }
+        if (v.permutaMexeu) { obrasM = v.obras; obrasMexeu = true; }
       }
     }
     if (saem) {
@@ -91658,7 +92149,7 @@ function TesteOrcamento({ data, save, onCadastrarCliente }) {
       if (!ok) return;
     }
     try {
-      await save({ ...data, orcamentosProjeto: novos, ...(mexeu ? { lancamentos: lancs } : {}) });
+      await save({ ...data, orcamentosProjeto: novos, ...(mexeu ? { lancamentos: lancs } : {}), ...(obrasMexeu ? { obras: obrasM } : {}) });
       setSelecionados(new Set());
     } catch (e) {
       console.error("Erro ao excluir em massa:", e);
@@ -91739,10 +92230,23 @@ function TesteOrcamento({ data, save, onCadastrarCliente }) {
         : o
     );
 
+    // Parcela paga em permuta: a conta a pagar em permuta nasce na obra (ou
+    // a compra que já estava lá passa a pagar o projeto).
+    const perm = typeof aplicarPermutasDoGanho === "function"
+      ? aplicarPermutasDoGanho(data, novosOrc.find(o => o.id === orc.id)) : null;
+    if (perm && perm.erro) {
+      dialogo.alertar({ titulo: "Não deu para gravar a permuta", mensagem: perm.erro, tipo: "aviso" });
+      return;
+    }
+    if (perm && perm.mudou) {
+      const i = novosOrc.findIndex(o => o.id === orc.id);
+      if (i >= 0) novosOrc[i] = perm.orcamento;
+    }
+    const dataComPermuta = perm && perm.mudou ? { ...data, obras: perm.obras, lancamentos: perm.lancamentos } : data;
     // Parcela que o cliente já pagou: entra agora no financeiro do escritório
     // (receita de projetos + reserva da engenharia), sem esperar o extrato.
     const recebido = typeof lancamentosComGanhoRecebido === "function"
-      ? lancamentosComGanhoRecebido(data, novosOrc.find(o => o.id === orc.id)) : { novos: [] };
+      ? lancamentosComGanhoRecebido(dataComPermuta, novosOrc.find(o => o.id === orc.id)) : { novos: [] };
     if (recebido.erro) {
       dialogo.alertar({ titulo: "Não deu para lançar o recebimento", mensagem: recebido.erro, tipo: "aviso" });
       return;
@@ -91756,6 +92260,7 @@ function TesteOrcamento({ data, save, onCadastrarCliente }) {
 
     // Save em background. Falha silenciosa via toast de erro.
     save({ ...data, orcamentosProjeto: novosOrc, projetos: novosProjetos,
+      ...(perm && perm.mudou ? { obras: perm.obras, lancamentos: perm.lancamentos } : {}),
       ...(recebido.novos && recebido.novos.length ? { lancamentos: recebido.lancamentos } : {}) })
       .then(() => { props.forEach((p, i) => { if (i !== iVer) esquecerArquivoDaProposta(p); }); })
       // ganho gravado: oferece gerar o contrato (ou fica no menu ⋯ do orçamento)
@@ -92275,6 +92780,7 @@ function TesteOrcamento({ data, save, onCadastrarCliente }) {
           onClose={() => setOrcGanho(null)}
           onConfirmar={confirmarGanho}
           fechamentos={typeof fechamentosDoEscritorio === "function" ? fechamentosDoEscritorio(data) : {}}
+          dados={data}
         />
       )}
       </div>
@@ -94229,7 +94735,7 @@ function InputQtdParcelas({ qtd, onCommit, style }) {
   );
 }
 
-function ModalConfirmarGanho({ orc, onClose, onConfirmar, indiceVersao, aoTrocarVersao, fechamentos }) {
+function ModalConfirmarGanho({ orc, onClose, onConfirmar, indiceVersao, aoTrocarVersao, fechamentos, dados }) {
   // ── Valores base do orçamento (com/sem imposto conforme orçamento) ──
   // Prioridade: snapshot da proposta FECHADA > campos raiz. Com mais de uma
   // versão enviada, quem fecha é uma delas — e os valores do fechamento têm
@@ -94285,6 +94791,7 @@ function ModalConfirmarGanho({ orc, onClose, onConfirmar, indiceVersao, aoTrocar
   const [editandoTotal, setEditandoTotal] = useState(false);
   const [editandoDesconto, setEditandoDesconto] = useState(false);
   const [editandoImposto, setEditandoImposto] = useState(false);
+  const [tentouPermuta, setTentouPermuta] = useState(false);
 
   // Trava o scroll da página atrás enquanto o modal está aberto.
   // Preserva overflow original do body/html pra restaurar ao fechar.
@@ -94425,6 +94932,11 @@ function ModalConfirmarGanho({ orc, onClose, onConfirmar, indiceVersao, aoTrocar
   // não aceita lançamento novo — melhor dizer aqui do que falhar depois.
   const travaMesRecebida = jaRecebida && parcelas[0] && typeof bloqueioPorMesFechado === "function"
     ? bloqueioPorMesFechado(String(parcelas[0].data || "").slice(0, 7), fechamentos || {}) : "";
+  // Parcela paga em permuta: o destino tem que estar completo (obra, etapa,
+  // conta e fornecedor — ou a conta do escritório), só com contas do plano.
+  const errosPermuta = parcelas.flatMap((p, i) => (p && p.permuta && typeof errosDaPermutaDaParcela === "function"
+    ? errosDaPermutaDaParcela(p.permuta).map((e) => `${p.nome || `Parcela ${i + 1}`}: ${e.replace(/^Permuta: /, "")}`) : []));
+  const temPermuta = parcelas.some((p) => p && p.permuta);
   const bloqueiaConfirmar = temDiferenca || temParcelaSemValor || temParcelaSemData || !!travaMesRecebida;
 
   // ── Helpers ──
@@ -94693,6 +95205,11 @@ function ModalConfirmarGanho({ orc, onClose, onConfirmar, indiceVersao, aoTrocar
 
   function confirmar() {
     if (temParcelaSemData || travaMesRecebida) return;
+    if (errosPermuta.length) {
+      setTentouPermuta(true);
+      dialogo.alertar({ titulo: "Complete a permuta", mensagem: errosPermuta.join("\n"), tipo: "aviso" });
+      return;
+    }
     // Bloqueia se houver diferença entre soma das parcelas e total fechado
     if (temDiferenca) {
       dialogo.alertar({
@@ -94743,7 +95260,8 @@ function ModalConfirmarGanho({ orc, onClose, onConfirmar, indiceVersao, aoTrocar
           ...(modoEtapas && p.naConclusao && !(i === 0 && jaRecebida)
             ? { data: "", quando: orcQuandoDaEtapa(p.nome) }
             : { data: p.data }),
-          ...(i === 0 && jaRecebida ? { recebida: true } : {}),
+          ...(i === 0 && jaRecebida && !p.permuta ? { recebida: true } : {}),
+          ...(p.permuta ? { permuta: { ...p.permuta, descricao: String(p.permuta.descricao || "").trim() } } : {}),
         })),
       },
     };
@@ -95013,7 +95531,8 @@ function ModalConfirmarGanho({ orc, onClose, onConfirmar, indiceVersao, aoTrocar
                 {parcelas.map((p, i) => {
                   const pct = totalFechado > 0 ? (p.valor / totalFechado) * 100 : 0;
                   return (
-                  <div key={i} className={modoEtapas ? "mg-etp" : "mg-parc"} style={{
+                  <div key={i}>
+                  <div className={modoEtapas ? "mg-etp" : "mg-parc"} style={{
                     display:"grid",
                     gridTemplateColumns: modoEtapas ? "minmax(0,1fr) 64px 92px 128px 18px" : "100px 100px 105px 18px",
                     gap:5, alignItems:"center", marginBottom:6,
@@ -95063,6 +95582,32 @@ function ModalConfirmarGanho({ orc, onClose, onConfirmar, indiceVersao, aoTrocar
                         style={{ background:"transparent", border:"none", color:"#9ca3af", cursor:"pointer", fontSize:14, padding:0, lineHeight:1, fontFamily:"inherit" }}>×</button>
                     ) : <span/>}
                   </div>
+                    {typeof PermutaDaParcelaNoGanho === "function" && (
+                      <div style={{ display:"flex", justifyContent:"flex-start", margin:"-2px 0 6px" }}>
+                        <button type="button" data-vk-ganho-permuta={i}
+                          onClick={() => {
+                            const liga = !p.permuta;
+                            setParcelas(a => a.map((x, j) => (j === i ? (liga ? { ...x, permuta: { destino: "obra", descricao: "" } } : (() => { const { permuta, ...resto } = x; return resto; })()) : x)));
+                            if (liga && i === 0) setJaRecebida(false);
+                          }}
+                          style={{ background:"none", border:"none", padding:0, fontSize:11.5, fontWeight:600, cursor:"pointer", fontFamily:"inherit", color: p.permuta ? "#0474f4" : "#6b7280" }}>
+                          {p.permuta ? "✓ paga em permuta · tirar" : "Pagar esta parcela em permuta"}
+                        </button>
+                      </div>
+                    )}
+                    {p.permuta && typeof PermutaDaParcelaNoGanho === "function" && (
+                      <div style={{ marginBottom:8 }}>
+                        <PermutaDaParcelaNoGanho permuta={p.permuta} dados={dados} mostrarErros={tentouPermuta}
+                          estiloInput={{ ...INPUT_STYLE, fontSize:12.5 }}
+                          aoMudar={(v) => setParcelas(a => a.map((x, j) => (j === i ? { ...x, permuta: v } : x)))}
+                          aoLigarCompra={(c) => {
+                            const valor = Math.round((Number(c.valorPago) || Number(c.valor) || 0) * 100) / 100;
+                            const data = String(c.pagoEm || "").slice(0, 10);
+                            setParcelas(a => orcCascataParcela(a.map((x, j) => (j === i && data ? { ...x, data } : x)), i, valor, totalFechado));
+                          }} />
+                      </div>
+                    )}
+                  </div>
                   );
                 })}
                 {modoEtapas && (
@@ -95074,7 +95619,7 @@ function ModalConfirmarGanho({ orc, onClose, onConfirmar, indiceVersao, aoTrocar
               </div>
 
               {/* Já recebida: o cliente pagou no fechamento (antecipado, entrada) */}
-              {parcelas.length > 0 && (() => {
+              {parcelas.length > 0 && !parcelas[0].permuta && (() => {
                 const p0 = parcelas[0];
                 const v0 = Math.round((parseFloat(p0.valor) || 0) * 100) / 100;
                 const eng0 = inclEng && totalFechado > 0 ? Math.round(v0 * (fecEng / totalFechado) * 100) / 100 : 0;
@@ -95214,11 +95759,12 @@ function ModalConfirmarGanho({ orc, onClose, onConfirmar, indiceVersao, aoTrocar
             const v = r2(parseFloat(p.valor) || 0);
             const e = fracEng > 0 ? (i === parcelas.length - 1 ? r2(Math.max(0, Math.min(v, fecEng - engAntes))) : r2(v * fracEng)) : 0;
             engAntes = r2(engAntes + e);
-            return { nome: p.nome || `Parcela ${i + 1}`, data: p.data, v, arq: r2(v - e), eng: e };
+            return { nome: p.nome || `Parcela ${i + 1}`, data: p.data, v, arq: r2(v - e), eng: e, permuta: !!p.permuta };
           });
           const checks = [
             { ok: !temDiferenca, texto: `Soma das parcelas = total fechado (${fmtBRL(totalFechado)})` },
             { ok: !temParcelaSemValor && !temParcelaSemData, texto: "Toda parcela com valor e data" },
+            ...(temPermuta ? [{ ok: !errosPermuta.length, texto: errosPermuta.length ? `Permuta incompleta — ${errosPermuta[0]}` : "Permuta com destino completo (nada passa pelo banco)" }] : []),
             ...(jaRecebida ? [{ ok: !travaMesRecebida, texto: travaMesRecebida ? `1ª parcela recebida em mês fechado — ${travaMesRecebida}` : "1ª parcela recebida em mês aberto" }] : []),
           ];
           const th = { padding:"6px 8px", fontWeight:600, fontSize:11, color:"#4b5563", textAlign:"right", whiteSpace:"nowrap" };
@@ -95244,7 +95790,7 @@ function ModalConfirmarGanho({ orc, onClose, onConfirmar, indiceVersao, aoTrocar
                     <tbody>
                       {linhas.map((l, i) => (
                         <tr key={i} style={{ borderTop:"1px solid #f3f4f6" }}>
-                          <td style={{ ...td, textAlign:"left" }}>{l.nome} · {fmtData(l.data) || "sem data"}</td>
+                          <td style={{ ...td, textAlign:"left" }}>{l.nome} · {fmtData(l.data) || "sem data"}{l.permuta ? " · em permuta" : ""}</td>
                           <td style={td}>{fmtBRL(l.arq)}</td>
                           {fecEng > 0 && <td style={td}>{fmtBRL(l.eng)}</td>}
                           {fecEng > 0 && <td style={{ ...td, color:"#6b7280" }}>{fmtBRL(l.eng)}</td>}

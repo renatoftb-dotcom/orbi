@@ -654,6 +654,11 @@ function diasParaVencer(conta, hoje) {
 // A faixa (situacaoConta) continua a mesma: é dela que vivem os totais e os
 // filtros. O que muda é só a frase.
 function rotuloSituacaoConta(conta, hoje) {
+  const r = rotuloSituacaoContaSo(conta, hoje);
+  // a conta em permuta não sai do banco: o que se espera é a entrega
+  return conta && !conta.pago && conta.formaPagamento === "permuta" ? { ...r, label: "Em permuta · " + r.label } : r;
+}
+function rotuloSituacaoContaSo(conta, hoje) {
   const situacao = situacaoConta(conta, hoje);
   if (situacao !== "vencido" && situacao !== "vencendo") {
     return SITUACAO_CONTA[situacao] || SITUACAO_CONTA.aberto;
@@ -2066,7 +2071,8 @@ function contaEmAberto(conta, quem, agoraIso) {
   // do conjunto antigo.
   const { formaPagamento, cartaoId, parcelasCartao, pagamentoConjunto, ...c } = conta || {};
   const agora = agoraIso || new Date().toISOString();
-  return registrarAto({ ...c, pago: false, pagoEm: "", valorPago: "", contabilizadoEm: "" },
+  // a conta que paga um projeto em permuta continua em permuta: é o que ela é
+  return registrarAto({ ...c, ...(c.permutaProjeto ? { formaPagamento: "permuta" } : {}), pago: false, pagoEm: "", valorPago: "", contabilizadoEm: "" },
     "desfeita", quem, agora);
 }
 

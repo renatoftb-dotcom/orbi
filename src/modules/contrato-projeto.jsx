@@ -292,14 +292,30 @@ function montarContratoDoProjeto(orc, { cliente, escritorio, dataAssinatura, ass
   const contaEsc = [cpTexto(e.pixChave) ? `PIX (chave ${cpTexto(e.pixChave)})` : "",
     cpTexto(e.banco) && cpTexto(e.conta) ? `transferência para o banco ${cpTexto(e.banco)}${cpTexto(e.agencia) ? `, agência ${cpTexto(e.agencia)}` : ""}, conta ${cpTexto(e.conta)}` : ""].filter(Boolean);
   const pag = [];
-  if (parcelas.length === 1) pag.push(`O pagamento será feito em parcela única de R$ ${cpMoeda(parcelas[0].valor)}${parcelas[0].data ? `, com vencimento em ${cpDataBR(parcelas[0].data)}` : cpTexto(parcelas[0].quando) ? `, ${cpTexto(parcelas[0].quando)}` : ""}${parcelas[0].recebida ? ", já recebida pela CONTRATADA" : ""}.`);
+  // Parcela paga em permuta: o que o escritório recebe, o valor que as
+  // partes dão a isso e a entrega — sem dinheiro. As cláusulas do PIX e do
+  // atraso valem só para as parcelas em dinheiro.
+  const emPermuta = (p) => !!(p && p.permuta && (p.permuta.destino === "obra" || p.permuta.destino === "escritorio"));
+  const oQue = (p) => cpTexto(p.permuta.descricao) || "material ou serviço";
+  const entrega = (p) => (p.permuta.contaObraId && !p.permuta.criadaNoGanho ? ", já entregue" : (p.data ? `, com entrega prevista até ${cpDataBR(p.data)}` : ""));
+  const emDinheiro = parcelas.filter((p) => !emPermuta(p));
+  if (parcelas.length === 1 && emPermuta(parcelas[0])) pag.push(`O pagamento será feito em permuta: o CONTRATANTE entregará à CONTRATADA ${oQue(parcelas[0])}, a que as partes atribuem o valor de R$ ${cpMoeda(parcelas[0].valor)} (${extensoMoeda(Number(parcelas[0].valor) || 0)})${entrega(parcelas[0])}. A entrega quita o pagamento, sem desembolso em dinheiro.`);
+  else if (parcelas.length === 1) pag.push(`O pagamento será feito em parcela única de R$ ${cpMoeda(parcelas[0].valor)}${parcelas[0].data ? `, com vencimento em ${cpDataBR(parcelas[0].data)}` : cpTexto(parcelas[0].quando) ? `, ${cpTexto(parcelas[0].quando)}` : ""}${parcelas[0].recebida ? ", já recebida pela CONTRATADA" : ""}.`);
   else if (parcelas.length > 1) pag.push(`O pagamento será feito em ${parcelas.length} (${typeof porExtensoCtr === "function" ? porExtensoCtr(parcelas.length) : parcelas.length}) parcelas, conforme o quadro abaixo:`);
   else pag.push("O pagamento será feito na forma acordada entre as partes.");
-  pag.push(`Os pagamentos serão feitos em favor da CONTRATADA${contaEsc.length ? `, por ${contaEsc.join(" ou ")}` : ""}, valendo o comprovante como recibo.`);
-  pag.push("O atraso no pagamento sujeita o valor devido a multa de 2% (dois por cento), juros de mora de 1% (um por cento) ao mês, calculados dia a dia, e correção monetária pelo IPCA.");
-  pag.push("O atraso superior a 30 (trinta) dias faculta à CONTRATADA suspender os serviços até a regularização, prorrogando-se os prazos pelo mesmo período.");
+  if (parcelas.length > 1) parcelas.forEach((p, i) => {
+    if (emPermuta(p)) pag.push(`A ${i + 1}ª parcela será quitada em permuta, mediante a entrega, pelo CONTRATANTE, de ${oQue(p)}, a que as partes atribuem o valor de R$ ${cpMoeda(p.valor)} (${extensoMoeda(Number(p.valor) || 0)})${entrega(p)}, sem desembolso em dinheiro.`);
+  });
+  if (emDinheiro.length) {
+    pag.push(`Os pagamentos ${parcelas.length > emDinheiro.length ? "em dinheiro " : ""}serão feitos em favor da CONTRATADA${contaEsc.length ? `, por ${contaEsc.join(" ou ")}` : ""}, valendo o comprovante como recibo.`);
+    pag.push("O atraso no pagamento sujeita o valor devido a multa de 2% (dois por cento), juros de mora de 1% (um por cento) ao mês, calculados dia a dia, e correção monetária pelo IPCA.");
+    pag.push("O atraso superior a 30 (trinta) dias faculta à CONTRATADA suspender os serviços até a regularização, prorrogando-se os prazos pelo mesmo período.");
+  } else {
+    pag.push("O atraso na entrega superior a 30 (trinta) dias faculta à CONTRATADA suspender os serviços até a regularização, prorrogando-se os prazos pelo mesmo período.");
+  }
   cl.push({ nome: "DA FORMA DE PAGAMENTO", itens: pag, ...(parcelas.length > 1 ? { tabela: { colunas: [{ t: "Parcela", largura: 56 }, { t: "Referente a" }, { t: "Vencimento", largura: 90 }, { t: "Valor (R$)", direita: true }],
-    linhas: parcelas.map((p, i) => [`${i + 1}ª`, cpTexto(p.nome) || "—", p.recebida ? "recebida" : (cpDataBR(p.data) || cpTexto(p.quando) || "—"), cpMoeda(p.valor)]),
+    linhas: parcelas.map((p, i) => [`${i + 1}ª`, emPermuta(p) ? `Permuta — ${oQue(p)}` : (cpTexto(p.nome) || "—"),
+      emPermuta(p) ? (p.permuta.contaObraId && !p.permuta.criadaNoGanho ? "entregue" : (cpDataBR(p.data) ? `entrega ${cpDataBR(p.data)}` : "na entrega")) : (p.recebida ? "recebida" : (cpDataBR(p.data) || cpTexto(p.quando) || "—")), cpMoeda(p.valor)]),
     total: ["", "TOTAL", "", cpMoeda(parcelas.reduce((s, p) => s + (Number(p.valor) || 0), 0))] }, tabelaApos: 0 } : {}) });
 
   cl.push({ nome: "DOS PRAZOS", itens: [

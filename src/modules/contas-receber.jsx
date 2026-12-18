@@ -125,7 +125,8 @@ function itensAReceber(data, opcoes) {
       if (p.recebida && !o.comRecebidos) continue;
       const l = p.recebida ? doEscritorio.find((x) => x && x.id === p.lancamentoId) : null;
       out.push({ id: `proj:${p.orcId}:${p.numero}`, origem: "projeto", quem: p.cliente || "—", referencia: p.referencia || "",
-        rotulo: p.rotulo.charAt(0).toUpperCase() + p.rotulo.slice(1), vencimento: p.data || "", valor: p.valor,
+        rotulo: p.rotulo.charAt(0).toUpperCase() + p.rotulo.slice(1) + (p.permuta ? " · em permuta: " + String(p.permuta.descricao || "").trim() : ""), vencimento: p.data || "", valor: p.valor,
+        ...(p.permuta ? { permuta: p.permuta } : {}),
         recebido: !!p.recebida, recebidoEm: l ? String(l.lancadoEm || "").slice(0, 10) : "", lancamentoId: p.lancamentoId || "",
         // recebida: a conta em que o recebimento está (pode ter sido reclassificado)
         contaId: (l && l.contaId) || (typeof contaLancavelDoEscritorio === "function" ? contaLancavelDoEscritorio("rec_projetos") : "rec_projetos"), parcela: p });
@@ -781,7 +782,8 @@ function ContasAReceber({ data, save, aoAbrirObra }) {
   const noQuadro = (i) => (typeof efPassaNoFluxo === "function"
     ? efPassaNoFluxo({ vencimento: i.vencimento, pago: i.recebido }, quadro, mesGrafico, hoje) : !i.recebido);
   const itens = todos.filter((i) => (!filtro || i.origem === filtro) && noQuadro(i));
-  const contasDoFluxo = todos.map((i) => ({ vencimento: i.vencimento, valor: i.valor, pago: i.recebido, valorPago: i.valor }));
+  // a permuta não é dinheiro: fica fora do fluxo de caixa
+  const contasDoFluxo = todos.filter((i) => !i.permuta).map((i) => ({ vencimento: i.vencimento, valor: i.valor, pago: i.recebido, valorPago: i.valor }));
   const dinheiro = (v) => (typeof efDinheiro === "function" ? efDinheiro(v) : "R$ " + crCent(v).toFixed(2).replace(".", ","));
   const novoId = () => (typeof uid === "function" ? uid() : "r" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5));
   const numeroDoc = (lista) => (typeof proximaReferencia === "function" ? proximaReferencia((data || {}).obras || [], lista.filter((x) => x && x.tipo === "escritorio")) : "");
@@ -797,6 +799,19 @@ function ContasAReceber({ data, save, aoAbrirObra }) {
   function receber(it, usarLancamentoId) {
     setErro("");
     const lancs = (data || {}).lancamentos || [];
+    if (it.origem === "projeto" && it.permuta) {
+      // a entrega da permuta para o escritório: custo na conta escolhida e a
+      // receita do projeto, fora da conta (a da obra é a baixa lá)
+      const orc = (((data || {}).orcamentosProjeto) || []).find((o) => o && o.id === it.parcela.orcId);
+      const r = typeof lancamentosDaEntregaNoEscritorio === "function" && orc
+        ? lancamentosDaEntregaNoEscritorio(orc, it.parcela.numero, { data: dia, valor }, { clientes: (data || {}).clientes || [],
+          lancamentos: lancs.filter((x) => x && x.tipo === "escritorio"), fechamentos, novoId, numeroDoc: (l) => numeroDoc(l), agora: new Date().toISOString() })
+        : { erro: "Indisponível." };
+      if (r.erro) { setErro(r.erro); return; }
+      gravar(lancs.concat(r.lancamentos)); fechar();
+      if (typeof toast !== "undefined" && toast.sucesso) toast.sucesso("Permuta entregue · custo e receita do projeto lançados, fora da conta");
+      return;
+    }
     if (it.origem === "projeto") {
       if (usarLancamentoId) {
         const r = ligarParcelaDeProjeto(lancs, it.parcela, usarLancamentoId, { fechamentos });
@@ -908,8 +923,13 @@ function ContasAReceber({ data, save, aoAbrirObra }) {
                         {it.recebido ? "recebido" : it.vencimento ? (vencida ? "venceu " : "vence ") + crDataBR(it.vencimento) : "sem data"}
                       </div>
                       <div style={{ fontVariantNumeric: "tabular-nums", fontWeight: 600, whiteSpace: "nowrap", minWidth: 96, textAlign: "right" }}>{dinheiro(it.valor)}</div>
-                      {!it.recebido && it.origem !== "obra" && !it.daObra && perm.podeEditar !== false && !aberto && (
-                        <button type="button" data-vk-receber-btn style={btn} onClick={() => abrir(it)}>Receber</button>
+                      {!it.recebido && it.permuta && it.permuta.destino === "obra" && (
+                        aoAbrirObra
+                          ? <button type="button" data-vk-permuta-abrir-obra style={btn} onClick={() => aoAbrirObra(it.permuta.obraId)} title="A entrega é a baixa da conta em permuta, na obra (Contas a pagar)">Entrega na obra</button>
+                          : <span style={{ fontSize: 11.5, color: "#6b7280" }}>entrega: baixa na obra</span>
+                      )}
+                      {!it.recebido && it.origem !== "obra" && !it.daObra && !(it.permuta && it.permuta.destino === "obra") && perm.podeEditar !== false && !aberto && (
+                        <button type="button" data-vk-receber-btn style={btn} onClick={() => abrir(it)}>{it.permuta ? "Confirmar entrega" : "Receber"}</button>
                       )}
                       {(it.origem === "obra" || it.daObra) && !it.recebido && (
                         aoAbrirObra
@@ -926,7 +946,7 @@ function ContasAReceber({ data, save, aoAbrirObra }) {
                   </div>
                   {aberto && (
                     <div data-vk-receber-form-cr style={{ display: "grid", gap: 8, background: "#f8fafc", borderRadius: 10, padding: 10 }}>
-                      {cands.length > 0 && (
+                      {cands.length > 0 && !it.permuta && (
                         <div style={{ display: "grid", gap: 4 }}>
                           <div style={{ fontSize: 12, color: "#4b5563" }}>Já está no escritório? Use o lançamento que o extrato trouxe — sem lançar de novo:</div>
                           {cands.map((l) => (
@@ -939,14 +959,14 @@ function ContasAReceber({ data, save, aoAbrirObra }) {
                       )}
                       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
                         <label style={{ display: "grid", gap: 3 }}>
-                          <span style={{ fontSize: 10.5, textTransform: "uppercase", letterSpacing: .5, color: "#6b7280" }}>Dia em que entrou</span>
+                          <span style={{ fontSize: 10.5, textTransform: "uppercase", letterSpacing: .5, color: "#6b7280" }}>{it.permuta ? "Dia da entrega" : "Dia em que entrou"}</span>
                           <input type="date" value={dia} max={hoje} onChange={(e) => setDia(e.target.value)} style={{ ...(S.input || {}), width: 160 }} />
                         </label>
                         <label style={{ display: "grid", gap: 3 }}>
-                          <span style={{ fontSize: 10.5, textTransform: "uppercase", letterSpacing: .5, color: "#6b7280" }}>Valor recebido</span>
+                          <span style={{ fontSize: 10.5, textTransform: "uppercase", letterSpacing: .5, color: "#6b7280" }}>{it.permuta ? "Valor da entrega" : "Valor recebido"}</span>
                           <input inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} style={{ ...(S.input || {}), width: 130 }} />
                         </label>
-                        <button type="button" data-vk-receber-confirmar-cr style={{ ...(S.btn || {}), padding: "7px 14px", fontSize: 12.5 }} onClick={() => receber(it)}>Lançar recebimento</button>
+                        <button type="button" data-vk-receber-confirmar-cr style={{ ...(S.btn || {}), padding: "7px 14px", fontSize: 12.5 }} onClick={() => receber(it)}>{it.permuta ? "Confirmar entrega" : "Lançar recebimento"}</button>
                         <button type="button" style={{ ...btn, padding: "7px 14px" }} onClick={fechar}>Cancelar</button>
                       </div>
                       {it.origem !== "projeto" && crCent(crValor(valor)) > 0 && crCent(crValor(valor)) < it.valor && (

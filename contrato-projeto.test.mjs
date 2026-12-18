@@ -63,6 +63,22 @@ teste("partes, objeto, preço e parcelas saem do cadastro e do fechamento", () =
   assert.ok(d.clausulas[0].titulo.startsWith("CLÁUSULA PRIMEIRA — DO OBJETO"));
 });
 
+teste("parcela em permuta: o contrato diz o que o escritório recebe, o valor e a entrega; PIX e atraso só para o dinheiro", () => {
+  const ps = [{ numero: 1, nome: "Permuta", valor: 14000, data: "2026-06-15", permuta: { destino: "obra", descricao: "estrutura do telhado de três casas", obraId: "o1", contaObraId: "k1" } },
+    { numero: 2, nome: "Saldo", valor: 10000, data: "2027-01-10" }];
+  const d = C.montarContratoDoProjeto({ ...orc, fechamento: { ...orc.fechamento, condicao: { tipo: "parcelado", parcelas: ps } } }, { cliente, escritorio, dataAssinatura: "2026-12-04" });
+  const pg = d.clausulas.find((c) => /PAGAMENTO/.test(c.titulo));
+  assert.deepStrictEqual(pg.tabela.linhas.map((l) => [l[1], l[2]]), [["Permuta — estrutura do telhado de três casas", "entregue"], ["Saldo", "10/01/2027"]]);
+  const t = pg.itens.join("\n");
+  assert.ok(/A 1ª parcela será quitada em permuta, mediante a entrega, pelo CONTRATANTE, de estrutura do telhado de três casas/.test(t), t);
+  assert.ok(/Os pagamentos em dinheiro serão feitos/.test(t));
+  // só permuta: sem PIX nem juros
+  const so = C.montarContratoDoProjeto({ ...orc, fechamento: { ...orc.fechamento, condicao: { parcelas: [{ ...ps[0], valor: 24000, permuta: { ...ps[0].permuta, contaObraId: "", criadaNoGanho: false } }] } } }, { cliente, escritorio, dataAssinatura: "2026-12-04" });
+  const t2 = so.clausulas.find((c) => /PAGAMENTO/.test(c.titulo)).itens.join("\n");
+  assert.ok(/O pagamento será feito em permuta/.test(t2) && /entrega prevista até 15\/06\/2026/.test(t2), t2);
+  assert.ok(!/PIX/.test(t2) && !/juros/.test(t2));
+});
+
 teste("escopo do Anexo I: etapas da proposta fechada, sem a viabilidade no padrão e sem a marcenaria que não entrou", () => {
   const e = C.cpEscopo(orc);
   assert.deepStrictEqual(e.map((b) => b.titulo), ["Estudo Preliminar", "Projeto Executivo", "Projetos Complementares de Engenharia"]);
