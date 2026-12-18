@@ -4907,7 +4907,7 @@ teste("permuta no Ganho: liga a compra já paga em permuta; a receita vira receb
   assert.ok(/fechado/.test(M.aplicarPermutasDoGanho(data, orc, { fechamentos: fech }).erro || ""));
 });
 
-teste("permuta no Ganho: sem compra lançada, nasce a conta a pagar em permuta; o Fechamento lembra a entrega sem procurar no banco; a baixa na obra recebe a parcela", () => {
+teste("permuta no Ganho: sem compra lançada, a conta nasce já baixada em permuta e o escritório recebe custo + receita na hora; nada fica pendente", () => {
   const obra = { id: "obM1", clienteId: "e1", nome: "Jacarezinho Módulo 1", contasPagar: [] };
   const ps = permParcelas(); ps[0] = { ...ps[0], data: "2026-12-10" };
   const orc = permOrc(ps);
@@ -4915,27 +4915,36 @@ teste("permuta no Ganho: sem compra lançada, nasce a conta a pagar em permuta; 
   assert.strictEqual(M.ehParcelaEmPermuta(ps[1]), false);
   const data = { obras: [obra], clientes: [PERM_CLI, PERM_EMP], lancamentos: [], financeiro: {} };
   let n = 0;
-  const r = M.aplicarPermutasDoGanho(data, orc, { novoId: () => "nova" + (++n) });
+  const r = M.aplicarPermutasDoGanho(data, orc, { novoId: () => "nova" + (++n), planoObra: PLANO_PERM });
+  assert.ok(!r.erro, r.erro);
   const c = r.obras[0].contasPagar[0];
-  assert.deepStrictEqual([c.id, c.pago, c.formaPagamento, c.etapa, c.contaId, c.valor, c.vencimento, c.favorecido], ["nova1", false, "permuta", "cobertura", "serralheiro", 20413.08, "2026-12-10", "MB VIEZZER MONTAGENS INDUSTRIAIS"]);
+  assert.deepStrictEqual([c.id, c.pago, c.pagoEm, c.formaPagamento, c.etapa, c.contaId, c.valor, c.favorecido], ["nova1", true, "2026-12-10", "permuta", "cobertura", "serralheiro", 20413.08, "MB VIEZZER MONTAGENS INDUSTRIAIS"]);
   assert.strictEqual(r.orcamento.fechamento.condicao.parcelas[0].permuta.contaObraId, "nova1");
-  assert.strictEqual(r.lancamentos.length, 0, "até a entrega, nada contabilizado");
-  const fx = M.contasAPagarEReceberDoMes({ obras: r.obras, clientes: data.clientes, orcamentos: [r.orcamento], lancamentos: [], mes: "2026-12" });
-  assert.deepStrictEqual(fx.map((x) => [x.tipo, x.valor]).sort(), [["permuta", 20413.08], ["receber", 10194.76]].sort(), "a conta da obra em permuta não aparece como a pagar no banco");
-  assert.strictEqual(fx.find((x) => x.tipo === "permuta").obra, "Jacarezinho Módulo 1");
+  assert.ok(r.lancamentos.every((l) => l.contaBanco === "nao" && l.competencia === "2026-12"));
+  assert.ok(r.lancamentos.some((l) => l.contaId === "emp_construcao" && l.valor === 20413.08), "o custo na obra atravessa");
+  assert.ok(r.lancamentos.some((l) => l.contaId === "rec_projetos" && l.clienteId === "mv"), "a receita do projeto entra junto");
+  assert.ok(r.lancamentos.some((l) => l.contaId === "res_engenharia"));
+  assert.deepStrictEqual(M.parcelasDosProjetos([r.orcamento], [PERM_CLI], r.lancamentos).map((x) => x.recebida), [true, false]);
+  const fx = M.contasAPagarEReceberDoMes({ obras: r.obras, clientes: data.clientes, orcamentos: [r.orcamento], lancamentos: r.lancamentos, mes: "2026-12" });
+  assert.deepStrictEqual(fx.map((x) => [x.tipo, x.valor]), [["receber", 10194.76]], "só o saldo em dinheiro fica a receber");
+  assert.strictEqual(fx.filter((x) => x.tipo === "permuta").length, 0);
   // nenhuma linha do banco casa com a parcela da permuta
   assert.strictEqual(M.parcelaDeProjetoParaALinha({ id: "b", data: "2026-12-10", valor: 20413.08, historico: "PIX Marcio" }, [], { orcamentos: [r.orcamento], clientes: [PERM_CLI] }), null);
-  // a entrega: a conta é baixada em permuta na obra
-  const paga = { ...c, pago: true, pagoEm: "2026-12-12", valorPago: 20413.08 };
-  const ponte = M.lancamentosDaObraParaEscritorio(r.obras[0], PERM_EMP, { planoObra: PLANO_PERM, contasPagar: [paga], entradas: [] });
-  assert.ok(ponte.lancamentos.every((l) => l.contaBanco === "nao"));
+  // mês fechado trava o Ganho
+  assert.ok(/fechado/.test(M.aplicarPermutasDoGanho(data, orc, { planoObra: PLANO_PERM, fechamentos: { "2026-12": { fechadoEm: "x" } } }).erro || ""));
+  // Ganho desfeito: a conta sai da obra e os lançamentos saem do escritório
+  const d1 = M.desfazerPermutasDoOrcamento({ ...data, obras: r.obras, lancamentos: r.lancamentos }, "ORC-0083");
+  assert.ok(!d1.erro, d1.erro);
+  assert.strictEqual(d1.obras[0].contasPagar.length, 0);
+  assert.strictEqual(d1.lancamentos.length, 0);
+  // a conta de antes desta mudança (criada em aberto) ainda é baixada pela obra
+  const aberta = { ...c, pago: false, pagoEm: "", valorPago: "" };
+  const paga = { ...aberta, pago: true, pagoEm: "2026-12-12", valorPago: 20413.08 };
+  const ponte = M.lancamentosDaObraParaEscritorio({ ...obra, contasPagar: [paga] }, PERM_EMP, { planoObra: PLANO_PERM, contasPagar: [paga], entradas: [] });
   assert.strictEqual(ponte.total, 20413.08, "o total da obra é só o custo");
   assert.strictEqual(M.parcelasDosProjetos([r.orcamento], [PERM_CLI], ponte.lancamentos)[0].recebida, true);
-  // Ganho desfeito com a conta em aberto: ela sai da obra; já baixada, trava
-  const d1 = M.desfazerPermutasDoOrcamento({ ...data, obras: r.obras }, "ORC-0083");
-  assert.strictEqual(d1.obras[0].contasPagar.length, 0);
-  const d2 = M.desfazerPermutasDoOrcamento({ ...data, obras: [{ ...r.obras[0], contasPagar: [paga] }], lancamentos: ponte.lancamentos }, "ORC-0083");
-  assert.ok(/Desfaça a baixa/.test(d2.erro || ""), d2.erro);
+  const fxa = M.contasAPagarEReceberDoMes({ obras: [{ ...obra, contasPagar: [aberta] }], clientes: data.clientes, orcamentos: [r.orcamento], lancamentos: [], mes: "2026-12" });
+  assert.strictEqual(fxa.filter((x) => x.tipo === "permuta").length, 1, "a antiga em aberto continua lembrada");
 });
 
 teste("permuta para o escritório: a entrega confirmada lança o custo na conta escolhida e a receita do projeto, fora da conta", () => {
@@ -4952,6 +4961,11 @@ teste("permuta para o escritório: a entrega confirmada lança o custo na conta 
   assert.ok(/fechado/.test(M.lancamentosDaEntregaNoEscritorio(orc, 1, { data: "2026-11-06" }, { clientes: [PERM_CLI], lancamentos: [], fechamentos: { "2026-11": { fechadoEm: "x" } } }).erro || ""));
   const d = M.desfazerPermutasDoOrcamento({ obras: [], lancamentos: r.lancamentos }, "ORC-9");
   assert.strictEqual(d.lancamentos.length, 0);
+  // no Ganho a entrega já entra
+  const g = M.aplicarPermutasDoGanho({ obras: [], clientes: [PERM_CLI], lancamentos: [] }, orc, { novoId: () => "g1" });
+  assert.ok(!g.erro, g.erro);
+  assert.deepStrictEqual(g.lancamentos.map((l) => [l.contaId, l.competencia]), [["imobilizado", "2026-12"], ["rec_projetos", "2026-12"]]);
+  assert.strictEqual(M.parcelasDosProjetos([g.orcamento], [PERM_CLI], g.lancamentos)[0].recebida, true);
 });
 
 for (const [nome, fn] of testes) {

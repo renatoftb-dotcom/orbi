@@ -75,7 +75,7 @@ teste("parcela em permuta: o contrato diz o que o escritório recebe, o valor e 
   // só permuta: sem PIX nem juros
   const so = C.montarContratoDoProjeto({ ...orc, fechamento: { ...orc.fechamento, condicao: { parcelas: [{ ...ps[0], valor: 24000, permuta: { ...ps[0].permuta, contaObraId: "", criadaNoGanho: false } }] } } }, { cliente, escritorio, dataAssinatura: "2026-12-04" });
   const t2 = so.clausulas.find((c) => /PAGAMENTO/.test(c.titulo)).itens.join("\n");
-  assert.ok(/O pagamento será feito em permuta/.test(t2) && /entrega prevista até 15\/06\/2026/.test(t2), t2);
+  assert.ok(/O pagamento será feito em permuta/.test(t2) && /entrega em 15\/06\/2026/.test(t2), t2);
   assert.ok(!/PIX/.test(t2) && !/juros/.test(t2));
 });
 

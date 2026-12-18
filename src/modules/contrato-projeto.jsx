@@ -297,7 +297,7 @@ function montarContratoDoProjeto(orc, { cliente, escritorio, dataAssinatura, ass
   // atraso valem só para as parcelas em dinheiro.
   const emPermuta = (p) => !!(p && p.permuta && (p.permuta.destino === "obra" || p.permuta.destino === "escritorio"));
   const oQue = (p) => cpTexto(p.permuta.descricao) || "material ou serviço";
-  const entrega = (p) => (p.permuta.contaObraId && !p.permuta.criadaNoGanho ? ", já entregue" : (p.data ? `, com entrega prevista até ${cpDataBR(p.data)}` : ""));
+  const entrega = (p) => (p.permuta.contaObraId && !p.permuta.criadaNoGanho ? ", já entregue" : (p.data ? `, com entrega em ${cpDataBR(p.data)}` : ""));
   const emDinheiro = parcelas.filter((p) => !emPermuta(p));
   if (parcelas.length === 1 && emPermuta(parcelas[0])) pag.push(`O pagamento será feito em permuta: o CONTRATANTE entregará à CONTRATADA ${oQue(parcelas[0])}, a que as partes atribuem o valor de R$ ${cpMoeda(parcelas[0].valor)} (${extensoMoeda(Number(parcelas[0].valor) || 0)})${entrega(parcelas[0])}. A entrega quita o pagamento, sem desembolso em dinheiro.`);
   else if (parcelas.length === 1) pag.push(`O pagamento será feito em parcela única de R$ ${cpMoeda(parcelas[0].valor)}${parcelas[0].data ? `, com vencimento em ${cpDataBR(parcelas[0].data)}` : cpTexto(parcelas[0].quando) ? `, ${cpTexto(parcelas[0].quando)}` : ""}${parcelas[0].recebida ? ", já recebida pela CONTRATADA" : ""}.`);

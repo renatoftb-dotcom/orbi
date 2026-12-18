@@ -3332,7 +3332,10 @@ function ModalConfirmarGanho({ orc, onClose, onConfirmar, indiceVersao, aoTrocar
   // Parcela paga em permuta: o destino tem que estar completo (obra, etapa,
   // conta e fornecedor — ou a conta do escritório), só com contas do plano.
   const errosPermuta = parcelas.flatMap((p, i) => (p && p.permuta && typeof errosDaPermutaDaParcela === "function"
-    ? errosDaPermutaDaParcela(p.permuta).map((e) => `${p.nome || `Parcela ${i + 1}`}: ${e.replace(/^Permuta: /, "")}`) : []));
+    ? errosDaPermutaDaParcela(p.permuta).map((e) => `${p.nome || `Parcela ${i + 1}`}: ${e.replace(/^Permuta: /, "")}`)
+      // a permuta entra no financeiro na data da parcela: mês fechado não aceita
+      .concat(!p.permuta.contaObraId && typeof bloqueioPorMesFechado === "function" && bloqueioPorMesFechado(String(p.data || "").slice(0, 7), fechamentos || {})
+        ? [`${p.nome || `Parcela ${i + 1}`}: ${bloqueioPorMesFechado(String(p.data || "").slice(0, 7), fechamentos || {})}`] : []) : []));
   const temPermuta = parcelas.some((p) => p && p.permuta);
   const bloqueiaConfirmar = temDiferenca || temParcelaSemValor || temParcelaSemData || !!travaMesRecebida;
 
@@ -4172,7 +4175,7 @@ function ModalConfirmarGanho({ orc, onClose, onConfirmar, indiceVersao, aoTrocar
               <div style={{ background:"#fff", border:"2px solid #d1d5db", borderRadius:12, padding:"12px 14px", minWidth:0 }}>
                 <div style={SECTION_TITLE}>O que entra no financeiro</div>
                 <div style={{ fontSize:11.5, color:"#4b5563", lineHeight:1.45, marginBottom:8 }}>
-                  Cada parcela vira uma conta a receber. Quando o dinheiro cair no banco, ela se divide assim
+                  {temPermuta ? "A parcela em permuta entra agora, fora da conta: o custo no destino e a receita do projeto, na data dela. As outras viram conta a receber. " : "Cada parcela vira uma conta a receber. "}Quando o dinheiro cair no banco, ela se divide assim
                   {fecEng > 0 ? " — a engenharia entra como receita e, no mesmo valor, como custo em Parceiros e reserva para pagar o engenheiro (fora do banco)" : ""}.
                   O projeto vai para Em Andamento; marcar como perdido depois desfaz tudo.
                 </div>

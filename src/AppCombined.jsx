@@ -13683,12 +13683,12 @@ function receitasDaPermuta(custo, servicos) {
 // entrega um material ou serviço (a estrutura do telhado de um
 // empreendimento, uma benfeitoria no escritório) em vez de dinheiro. A
 // parcela guarda o destino — obra, etapa, conta e fornecedor, como numa
-// compra — e nada passa pelo banco. Até a entrega, é compromisso: a receber
-// em permuta no projeto, a pagar em permuta na obra. Na entrega (a conta da
-// obra baixada em permuta, ou a entrega confirmada no escritório) entram,
-// fora da conta, o custo e a receita do projeto — dividida entre
-// arquitetura e engenharia como o contrato, e a engenharia em Parceiros e
-// na Reserva engenharia, porque o engenheiro é pago em dinheiro.
+// compra — e nada passa pelo banco. No próprio Ganho a permuta é
+// contabilizada nos dois lados, na data da parcela: o custo no destino (a
+// conta da obra já baixada em permuta, ou a conta do escritório) e a receita
+// do projeto — dividida entre arquitetura e engenharia como o contrato, e a
+// engenharia em Parceiros e na Reserva engenharia, porque o engenheiro é
+// pago em dinheiro. Tudo fora da conta; nada fica pendente de entrega.
 function ehParcelaEmPermuta(p) {
   const x = p && p.permuta;
   return !!(x && (x.destino === "obra" || x.destino === "escritorio"));
@@ -13771,7 +13771,7 @@ function contaDaPermutaNaObra(parcela, pp, novoId) {
     prestadorId: x.fornecedorId || "", favorecido: x.fornecedor || "",
     descricao: String(x.descricao || "").trim() || "Permuta",
     valor: efCentavos(Number(p.valor) || 0), vencimento: String(p.data || "").slice(0, 10),
-    pago: false, pagoEm: "", valorPago: "", observacao: "",
+    pago: true, pagoEm: String(p.data || "").slice(0, 10), valorPago: efCentavos(Number(p.valor) || 0), observacao: "",
     formaPagamento: "permuta", permutaProjeto: pp, criadaPelaPermuta: true,
   };
 }
@@ -13832,13 +13832,35 @@ function aplicarPermutasDoGanho(data, orc, opcoes) {
         lancamentos = r.lancamentos;
       }
     } else {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(p.data || ""))) return { erro: "Permuta: informe a data da entrega na parcela." };
       const nova = contaDaPermutaNaObra({ ...p, numero }, pp, novoId);
       contas.push(nova);
       parcelas[i] = { ...p, permuta: { ...p.permuta, contaObraId: nova.id, criadaNoGanho: true } };
+      // contabiliza já: custo na obra e, no escritório, custo + receita do projeto
+      const cli = (d.clientes || []).find((c) => c && c.id === ob.clienteId) || null;
+      const r = lancamentosDaObraParaEscritorio({ ...ob, contasPagar: contas }, cli,
+        { ...(o.planoObra ? { planoObra: o.planoObra } : {}), contasPagar: [nova], entradas: [], lancamentos, fechamentos: fech });
+      if (r.bloqueados && r.bloqueados.length) return { erro: `Permuta: ${r.bloqueados[0].motivo}` };
+      // sem o custo no escritório a receita não teria par: melhor parar aqui
+      if (!r.lancamentos.some((l) => (l.permutaDoProjeto || {}).orcId === orc.id)) {
+        return { erro: `Permuta: a conta escolhida não atravessa para o escritório nesta obra${r.ignorados && r.ignorados[0] ? ` (${r.ignorados[0].motivo})` : ""}. Escolha outra conta ou outra obra.` };
+      }
+      lancamentos = lancamentos.concat(r.lancamentos);
     }
     obras[iObra] = { ...ob, contasPagar: contas };
   }
   const orcamento = { ...orc, fechamento: { ...f, condicao: { ...(f.condicao || {}), parcelas } } };
+  // destino escritório: o custo na conta escolhida e a receita, na data da parcela
+  for (let i = 0; i < parcelas.length; i++) {
+    const p = parcelas[i];
+    if (!ehParcelaEmPermuta(p) || p.permuta.destino !== "escritorio") continue;
+    const numero = Number(p.numero) || i + 1;
+    if (lancamentos.some((l) => l && (l.permutaDoProjeto || {}).orcId === orc.id && (l.permutaDoProjeto || {}).parcela === numero)) continue;
+    const r = lancamentosDaEntregaNoEscritorio(orcamento, numero, { data: p.data }, { clientes: d.clientes || [], lancamentos, fechamentos: fech, novoId,
+      numeroDoc: o.numeroDoc, agora: o.agora });
+    if (r.erro) return { erro: "Permuta: " + r.erro };
+    lancamentos = lancamentos.concat(r.lancamentos);
+  }
   return { orcamento, obras, lancamentos, mudou: true };
 }
 // O Ganho que volta atrás (perdido, excluído): as contas a pagar que a
@@ -13857,8 +13879,16 @@ function desfazerPermutasDoOrcamento(data, orcId, opcoes) {
     for (const c of ob.contasPagar || []) {
       if (!c || !c.permutaProjeto || c.permutaProjeto.orcId !== orcId) { contas.push(c); continue; }
       mexeu = true;
-      if (c.criadaPelaPermuta && c.pago) return { erro: `A permuta “${c.descricao || "da obra"}” já foi entregue na obra ${ob.nome || ""}. Desfaça a baixa dela na obra antes.`.replace(/\s+\./, ".") };
-      if (c.criadaPelaPermuta) continue;
+      if (c.criadaPelaPermuta) {
+        // a conta que o Ganho criou sai, com o que ela lançou no escritório
+        const ligados = c.pago ? lancamentosLigadosAsContas(lancamentos, ob.id, [c]) : [];
+        const ids = new Set(ligados.map((l) => l.id));
+        const sai = (l) => !!l && (ids.has(l.id) || (l.parDe && ids.has(l.parDe)));
+        const mes = lancamentos.filter(sai).map((l) => l.competencia).find((m) => bloqueioPorMesFechado(m, fech));
+        if (mes) return { erro: `A permuta “${c.descricao || "da obra"}” está em ${efMesPorExtenso(mes)}, que está fechado. Abra o mês antes.` };
+        lancamentos = lancamentos.filter((l) => !sai(l));
+        continue;
+      }
       const { permutaProjeto, ...solta } = c;
       if (c.pago) {
         const r = lancamentosDaPermutaRefeitos(lancamentos, ob.id, solta, null, fech);
@@ -24179,8 +24209,8 @@ function PermutaDaParcelaNoGanho({ permuta, aoMudar, dados, mostrarErros, estilo
   return (
     <div data-vk-permuta-parcela="1" style={{ display: "grid", gap: 8, padding: "10px 12px", borderRadius: 10, background: "#f7fbff", border: "1px solid rgba(4,116,244,0.25)", minWidth: 0 }}>
       <div style={{ fontSize: 11.5, color: "#1e3a5f", lineHeight: 1.45 }}>
-        Permuta: nada passa pelo banco. Até a entrega fica como compromisso; na entrega entram, fora da conta, o custo no destino e a receita do projeto{" "}
-        (com a engenharia reservada para pagar o engenheiro).
+        Permuta: nada passa pelo banco. Ao confirmar o Ganho entram juntos, fora da conta e na data da parcela, o custo no destino e a receita do projeto{" "}
+        (com a engenharia reservada para pagar o engenheiro). Nada fica pendente de entrega.
       </div>
       <div>
         <div style={rot}>O que o escritório recebe</div>
@@ -24209,7 +24239,7 @@ function PermutaDaParcelaNoGanho({ permuta, aoMudar, dados, mostrarErros, estilo
           <div style={rot}>Já está lançada na obra?</div>
           <label style={{ display: "flex", gap: 8, fontSize: 12.5, cursor: "pointer", alignItems: "flex-start" }}>
             <input type="radio" checked={!x.contaObraId} onChange={() => set("contaObraId", "")} style={{ marginTop: 2 }} />
-            <span>Não — lançar uma conta a pagar em permuta na obra</span>
+            <span>Não — lançar a compra em permuta na obra agora</span>
           </label>
           {compras.map((c) => (
             <label key={c.id} style={{ display: "flex", gap: 8, fontSize: 12.5, cursor: "pointer", alignItems: "flex-start" }}>
@@ -24253,8 +24283,8 @@ function PermutaDaParcelaNoGanho({ permuta, aoMudar, dados, mostrarErros, estilo
         </div>
       )}
       <div style={{ fontSize: 11.5, color: "#4b5563" }}>
-        {x.destino === "obra" && x.contaObraId ? "A data da parcela é a da compra; ela já entra como entregue."
-          : "A data da parcela é a previsão de entrega."}
+        {x.destino === "obra" && x.contaObraId ? "A data da parcela é a da compra já lançada."
+          : "A data da parcela é a da entrega: é nela que o custo e a receita entram."}
       </div>
       {erros.map((e) => <div key={e} data-vk-permuta-erro="1" style={{ fontSize: 12, color: "#b45309" }}>{e}</div>)}
     </div>
@@ -82089,7 +82119,7 @@ function montarContratoDoProjeto(orc, { cliente, escritorio, dataAssinatura, ass
   // atraso valem só para as parcelas em dinheiro.
   const emPermuta = (p) => !!(p && p.permuta && (p.permuta.destino === "obra" || p.permuta.destino === "escritorio"));
   const oQue = (p) => cpTexto(p.permuta.descricao) || "material ou serviço";
-  const entrega = (p) => (p.permuta.contaObraId && !p.permuta.criadaNoGanho ? ", já entregue" : (p.data ? `, com entrega prevista até ${cpDataBR(p.data)}` : ""));
+  const entrega = (p) => (p.permuta.contaObraId && !p.permuta.criadaNoGanho ? ", já entregue" : (p.data ? `, com entrega em ${cpDataBR(p.data)}` : ""));
   const emDinheiro = parcelas.filter((p) => !emPermuta(p));
   if (parcelas.length === 1 && emPermuta(parcelas[0])) pag.push(`O pagamento será feito em permuta: o CONTRATANTE entregará à CONTRATADA ${oQue(parcelas[0])}, a que as partes atribuem o valor de R$ ${cpMoeda(parcelas[0].valor)} (${extensoMoeda(Number(parcelas[0].valor) || 0)})${entrega(parcelas[0])}. A entrega quita o pagamento, sem desembolso em dinheiro.`);
   else if (parcelas.length === 1) pag.push(`O pagamento será feito em parcela única de R$ ${cpMoeda(parcelas[0].valor)}${parcelas[0].data ? `, com vencimento em ${cpDataBR(parcelas[0].data)}` : cpTexto(parcelas[0].quando) ? `, ${cpTexto(parcelas[0].quando)}` : ""}${parcelas[0].recebida ? ", já recebida pela CONTRATADA" : ""}.`);
@@ -94959,7 +94989,10 @@ function ModalConfirmarGanho({ orc, onClose, onConfirmar, indiceVersao, aoTrocar
   // Parcela paga em permuta: o destino tem que estar completo (obra, etapa,
   // conta e fornecedor — ou a conta do escritório), só com contas do plano.
   const errosPermuta = parcelas.flatMap((p, i) => (p && p.permuta && typeof errosDaPermutaDaParcela === "function"
-    ? errosDaPermutaDaParcela(p.permuta).map((e) => `${p.nome || `Parcela ${i + 1}`}: ${e.replace(/^Permuta: /, "")}`) : []));
+    ? errosDaPermutaDaParcela(p.permuta).map((e) => `${p.nome || `Parcela ${i + 1}`}: ${e.replace(/^Permuta: /, "")}`)
+      // a permuta entra no financeiro na data da parcela: mês fechado não aceita
+      .concat(!p.permuta.contaObraId && typeof bloqueioPorMesFechado === "function" && bloqueioPorMesFechado(String(p.data || "").slice(0, 7), fechamentos || {})
+        ? [`${p.nome || `Parcela ${i + 1}`}: ${bloqueioPorMesFechado(String(p.data || "").slice(0, 7), fechamentos || {})}`] : []) : []));
   const temPermuta = parcelas.some((p) => p && p.permuta);
   const bloqueiaConfirmar = temDiferenca || temParcelaSemValor || temParcelaSemData || !!travaMesRecebida;
 
@@ -95799,7 +95832,7 @@ function ModalConfirmarGanho({ orc, onClose, onConfirmar, indiceVersao, aoTrocar
               <div style={{ background:"#fff", border:"2px solid #d1d5db", borderRadius:12, padding:"12px 14px", minWidth:0 }}>
                 <div style={SECTION_TITLE}>O que entra no financeiro</div>
                 <div style={{ fontSize:11.5, color:"#4b5563", lineHeight:1.45, marginBottom:8 }}>
-                  Cada parcela vira uma conta a receber. Quando o dinheiro cair no banco, ela se divide assim
+                  {temPermuta ? "A parcela em permuta entra agora, fora da conta: o custo no destino e a receita do projeto, na data dela. As outras viram conta a receber. " : "Cada parcela vira uma conta a receber. "}Quando o dinheiro cair no banco, ela se divide assim
                   {fecEng > 0 ? " — a engenharia entra como receita e, no mesmo valor, como custo em Parceiros e reserva para pagar o engenheiro (fora do banco)" : ""}.
                   O projeto vai para Em Andamento; marcar como perdido depois desfaz tudo.
                 </div>
