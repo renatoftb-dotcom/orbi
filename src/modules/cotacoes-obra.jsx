@@ -1079,6 +1079,27 @@ function cotMedidasMm(texto) {
   }
   return out;
 }
+// Vergalhão em polegada vira a bitola em milímetro: a loja de ferro escreve
+// "Ferro 5/16", a norma (ABNT NBR 7480) e o catálogo falam em 8,0 mm. Só
+// quando o texto é de barra de aço — "Luva 1/2", "Tubo 3/4", "Barra roscada
+// 3/8" e "Broca 5/16" continuam em polegada, que lá é outra medida.
+const COT_BITOLA_POL_MM = { "3/16": "5,0", "1/4": "6,3", "5/16": "8,0", "3/8": "10,0", "1/2": "12,5", "5/8": "16,0", "3/4": "20,0", "1": "25,0", "1 1/4": "32,0" };
+function cotBitolaEmMm(texto) {
+  const t = String(texto || "");
+  const s0 = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  if (!/\b(ferro|vergalh|vergalhao|ca[\s-]?50|ca[\s-]?60|aco|barra|barras|estribo|estribos)\b/.test(s0)) return t;
+  if (/\b(tubo|cano|luva|joelho|registro|conex|pvc|rosca|roscad|mangueira|broca|parafuso|chumbador|porca|arruela|bucha|serra|disco|lixa|parabolt|tee|adaptador|niple|curva)\w*/.test(s0)) return t;
+  // a medida em mm já escrita (não a que sai da própria fração)
+  const mmEscritos = (s0.replace(/,/g, ".").match(/\d+(?:\.\d+)?\s*mm/g) || []).map((x) => parseFloat(x));
+  const jaTemMm = (v) => mmEscritos.some((x) => Math.abs(x - Number(v.replace(",", "."))) < 0.6);
+  // "1 1/4" e "1.1/4" antes das frações simples; "1" só com marca de polegada
+  return t.replace(/(^|[^\d\/.,])(1[\s.]1\/4|3\/16|5\/16|1\/4|3\/8|1\/2|5\/8|3\/4|1(?=\s*(?:"|''|”|pol)))\s*(?:"|''|”|pol(?:egadas?)?\.?)?/gi, (m, antes, fr) => {
+    const k = fr.replace(/[\s.]+/, " ");
+    const mm = COT_BITOLA_POL_MM[k];
+    if (!mm) return m;
+    return jaTemMm(mm) ? antes : `${antes}${mm} mm`;
+  }).replace(/\s+-\s*$/, "").replace(/\s{2,}/g, " ").trim();
+}
 function cotMedidasBatem(a, b) {
   if (!a.length || !b.length) return true;
   return a.some((x) => b.some((y) => Math.abs(x - y) <= Math.max(0.6, Math.min(x, y) * 0.07)));
@@ -1387,7 +1408,7 @@ function itensDaEntrada(bruto, tipo, insumos) {
   const unidades = unidadesDoCatalogo(insumos || []);
   return crus
     .map((c) => itemDaEntrada(c, tipo))
-    .map((x) => ({ ...x, descricao: textoSemCaixaAlta(x.descricao) }))
+    .map((x) => ({ ...x, descricao: cotBitolaEmMm(textoSemCaixaAlta(x.descricao)) }))
     .filter((x) => x.descricao)
     .map((x) => ({ ...x, unidade: unidadeNoPadrao(x.unidade, unidades) }))
     .map((x) => casarItemDaEntrada(x, insumos, indice))
@@ -9028,7 +9049,7 @@ function BarraLeituraIA({ progresso }) {
 function CampoItemDoCatalogo({ codigo, descricao, unidade, insumos, aoEscolher, aoCadastrar, aoLimpar }) {
   const lista = insumos || [];
   const casado = codigo ? lista.find((y) => y && (y.codigo === codigo || y.id === codigo)) || null : null;
-  const termo = String(descricao || "").trim();
+  const termo = cotBitolaEmMm(String(descricao || "").trim());
   const x = { id: "item", termo, bruto: termo, unidade: unidade || "", insumo: casado,
     rotuloVazio: casado ? "" : (termo ? `Escolher do catálogo — “${termo}”` : "Escolher do catálogo") };
   const parecidos = useMemo(() => (casado || !termo ? [] : buscarNoCatalogo(lista, termo, 6)), [casado, termo, lista]);
@@ -11294,10 +11315,11 @@ function PainelEntrada({ insumos, prestadores, unidades, iaDisponivel, isMobile,
                   const casado = it.insumoCodigo
                     ? (insumos || []).find((y) => y && (y.codigo === it.insumoCodigo || y.id === it.insumoCodigo)) || null
                     : null;
-                  const x = { id: "e" + i, termo: it.descricao || "", bruto: it.descricao || "",
+                  const descBitola = cotBitolaEmMm(it.descricao || "");
+                  const x = { id: "e" + i, termo: descBitola, bruto: descBitola,
                     unidade: it.unidade || "", insumo: casado,
-                    rotuloVazio: casado ? "" : (it.descricao ? `Escolher do catálogo — “${it.descricao}”` : "Escolher do catálogo") };
-                  const parecidos = casado || !it.descricao ? [] : casarNoCatalogo(it.descricao, indiceCat, 6).map((c) => c.insumo);
+                    rotuloVazio: casado ? "" : (descBitola ? `Escolher do catálogo — “${descBitola}”` : "Escolher do catálogo") };
+                  const parecidos = casado || !descBitola ? [] : casarNoCatalogo(descBitola, indiceCat, 6).map((c) => c.insumo);
                   const faltas = faltasDoItemDaEntrada(it);
                   const mini = (t) => isMobile ? <span style={{ display: "block", fontSize: 10, fontWeight: 600, color: "#6b7280", marginBottom: 2 }}>{t}</span> : null;
                   const cel = { ...E.input, padding: "6px 8px", fontSize: 12.5 };
