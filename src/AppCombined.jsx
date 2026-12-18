@@ -89755,20 +89755,33 @@ function spTituloDoServico(orc) {
   return [o.tipo || "Projeto", o.subtipo].filter(Boolean).join(" — ");
 }
 // O resumo do que foi fechado no Ganho, para a aba Orçamento
-function spResumoDoFechamento(orc) {
+function spResumoDoFechamento(orc, lancamentos) {
   const o = orc || {};
   const f = o.fechamento || {};
+  // a parcela paga em permuta: entregue quando a entrega já foi lançada
+  const entregues = new Set(typeof parcelasDosProjetos === "function"
+    ? parcelasDosProjetos([{ ...o, status: "ganho" }], [], lancamentos || []).filter((x) => x.permuta && x.recebida).map((x) => x.numero) : []);
   const servicos = typeof cpServicos === "function" ? cpServicos(o) : [];
   const total = Number(f.valorTotalFechado) || servicos.reduce((s, x) => s + (Number(x.valor) || 0), 0);
   const parcelas = ((f.condicao || {}).parcelas || []).filter((p) => p && (Number(p.valor) || 0) > 0)
-    .map((p, i) => ({ n: i + 1, nome: String(p.nome || "").trim() || `Parcela ${i + 1}`, data: p.data || "", quando: String(p.quando || ""), valor: Number(p.valor) || 0, recebida: !!p.recebida }));
+    .map((p, i) => {
+      const emPermuta = !!(p.permuta && (p.permuta.destino === "obra" || p.permuta.destino === "escritorio"));
+      return { n: i + 1, nome: String(p.nome || "").trim() || `Parcela ${i + 1}`, data: p.data || "", quando: String(p.quando || ""), valor: Number(p.valor) || 0,
+        recebida: !emPermuta && !!p.recebida,
+        ...(emPermuta ? { permuta: p.permuta, entregue: entregues.has(Number(p.numero) || i + 1) } : {}) };
+    });
+  const emPermuta = parcelas.filter((p) => p.permuta);
+  const rotuloBase = (f.condicao || {}).label || (parcelas.length === 1 ? "Parcela única" : parcelas.length ? `Parcelado ${parcelas.length}x` : "");
   const props = o.propostas || [];
   const fechada = props.length ? props[props.length - 1] : null;
   return {
     total, servicos, parcelas,
     desconto: Number(f.descontoRs) > 0.009 ? Number(f.descontoRs) : 0,
     comImposto: !!f.incluirImposto,
-    condicao: (f.condicao || {}).label || (parcelas.length === 1 ? "Parcela única" : parcelas.length ? `Parcelado ${parcelas.length}x` : ""),
+    condicao: emPermuta.length && emPermuta.length === parcelas.length ? "Permuta"
+      : emPermuta.length ? `${rotuloBase.replace(/\s*\+ permuta$/, "")} + permuta` : rotuloBase,
+    permuta: emPermuta.reduce((s, p) => s + p.valor, 0),
+    permutaEntregue: emPermuta.filter((p) => p.entregue).reduce((s, p) => s + p.valor, 0),
     ganhoEm: String(f.fechadoEm || o.ganhoEm || o.concluidoEm || "").slice(0, 10),
     versao: f.versaoFechada || (fechada && fechada.versao) || "",
     temProposta: !!fechada,
@@ -89792,7 +89805,13 @@ function ServicoDoProjeto({ orc, cliente, data, save, isMobile, onVoltar, onAbri
   const [detalhado, setDetalhado] = useState(false);
   const [versaoEspaco, setVersaoEspaco] = useState(0);
   if (!orc) return null;
-  const r = spResumoDoFechamento(orc);
+  const r = spResumoDoFechamento(orc, (data || {}).lancamentos);
+  const ondePermuta = (x) => {
+    if (!x) return "";
+    if (x.destino === "escritorio") return "no escritório";
+    const ob = (((data || {}).obras) || []).find((o) => o && o.id === x.obraId);
+    return ob ? `na obra ${ob.nome || ""}`.trim() : "na obra";
+  };
   // a Ficha (dados das peças) só aparece em serviço de instituição/incorporação
   const docAtual = docVivo || orc.documentacao;
   const temFicha = typeof FichaDoCondominio === "function" && !!((docAtual && docAtual.modelo)
@@ -89866,8 +89885,10 @@ function ServicoDoProjeto({ orc, cliente, data, save, isMobile, onVoltar, onAbri
           <div data-vk-servico-orcamento="1" style={{ display: "grid", gap: 14 }}>
             <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(4, 1fr)", gap: 10 }}>
               {tile("Valor fechado", spMoeda(r.total), r.desconto ? `desconto de ${spMoeda(r.desconto)}` : (r.comImposto ? "com impostos" : ""))}
-              {tile("Recebido no ganho", spMoeda(r.recebido), r.total > 0 ? `a receber ${spMoeda(Math.max(0, r.total - r.recebido))}` : "", r.recebido > 0 ? "#047857" : null)}
-              {tile("Pagamento", r.condicao || "—", r.parcelas.length ? `${r.parcelas.length} ${r.parcelas.length === 1 ? "parcela" : "parcelas"}` : "")}
+              {tile("Recebido no ganho", spMoeda(r.recebido), [r.total - r.recebido - r.permuta > 0.009 ? `a receber ${spMoeda(Math.max(0, r.total - r.recebido - r.permuta))}` : "",
+                r.permuta > 0 ? `em permuta ${spMoeda(r.permuta)}` : ""].filter(Boolean).join(" · "), r.recebido > 0 ? "#047857" : null)}
+              {tile("Pagamento", r.condicao || "—", [r.parcelas.length ? `${r.parcelas.length} ${r.parcelas.length === 1 ? "parcela" : "parcelas"}` : "",
+                r.permuta > 0 ? (r.permutaEntregue >= r.permuta - 0.009 ? "permuta entregue" : `entrega ${ondePermuta((r.parcelas.find((p) => p.permuta && !p.entregue) || {}).permuta)}`) : ""].filter(Boolean).join(" · "))}
               {tile("Proposta fechada", r.versao || (r.temProposta ? "enviada" : "—"), [r.ganhoEm ? `ganho em ${spDataBR(r.ganhoEm)}` : "", r.revisadoEm ? `revisado em ${spDataBR(r.revisadoEm)}` : ""].filter(Boolean).join(" · "))}
             </div>
 
@@ -89889,10 +89910,13 @@ function ServicoDoProjeto({ orc, cliente, data, save, isMobile, onVoltar, onAbri
               {r.parcelas.map((p) => (
                 <div key={p.n} data-vk-servico-parcela={p.n} style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr auto" : "1fr 120px 120px 110px", gap: 8, alignItems: "center",
                   padding: "8px 0", borderTop: "1px solid #f1f2f4", fontSize: 13, color: "#111827" }}>
-                  <span style={{ minWidth: 0 }}><b style={{ fontWeight: 600 }}>{p.n}ª</b> · {p.nome}{isMobile && (p.data || p.quando) ? <span style={{ color: "#6b7280" }}> · {p.data ? spDataBR(p.data) : p.quando}</span> : null}</span>
+                  <span style={{ minWidth: 0 }}><b style={{ fontWeight: 600 }}>{p.n}ª</b> · {p.nome}{isMobile && (p.data || p.quando) ? <span style={{ color: "#6b7280" }}> · {p.data ? spDataBR(p.data) : p.quando}</span> : null}
+                    {p.permuta ? <span data-vk-servico-permuta="1" style={{ display: "block", fontSize: 11.5, color: "#0474f4" }}>
+                      Permuta: {String(p.permuta.descricao || "").trim() || "material ou serviço"} · {ondePermuta(p.permuta)}{isMobile ? (p.entregue ? " · entregue" : " · a entregar") : ""}</span> : null}</span>
                   {!isMobile && <span style={{ color: "#4b5563" }}>{p.data ? spDataBR(p.data) : p.quando || "—"}</span>}
                   <span style={{ textAlign: "right", fontWeight: 600 }}>{spMoeda(p.valor)}</span>
-                  {!isMobile && <span style={{ textAlign: "right", fontSize: 11.5, fontWeight: 600, color: p.recebida ? "#047857" : "#6b7280" }}>{p.recebida ? "recebida" : "a receber"}</span>}
+                  {!isMobile && <span style={{ textAlign: "right", fontSize: 11.5, fontWeight: 600, color: p.recebida || p.entregue ? "#047857" : p.permuta ? "#0474f4" : "#6b7280" }}>
+                    {p.permuta ? (p.entregue ? "entregue" : "a entregar") : p.recebida ? "recebida" : "a receber"}</span>}
                 </div>
               ))}
             </div>
@@ -95252,7 +95276,8 @@ function ModalConfirmarGanho({ orc, onClose, onConfirmar, indiceVersao, aoTrocar
         : null,
       condicao: {
         tipo: modoEtapas ? "etapas" : (parcelas.length === 1 ? "antecipado" : "parcelado"),
-        label: modoEtapas ? "Por etapas" : (parcelas.length === 1 ? "Antecipado" : `Parcelado ${parcelas.length}x`),
+        label: parcelas.length && parcelas.every((p) => p.permuta) ? "Permuta"
+          : (modoEtapas ? "Por etapas" : (parcelas.length === 1 ? "Antecipado" : `Parcelado ${parcelas.length}x`)) + (parcelas.some((p) => p.permuta) ? " + permuta" : ""),
         parcelas: parcelas.map((p, i) => ({
           numero: i + 1,
           nome: p.nome,

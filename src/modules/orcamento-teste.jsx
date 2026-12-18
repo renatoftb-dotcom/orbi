@@ -3649,7 +3649,8 @@ function ModalConfirmarGanho({ orc, onClose, onConfirmar, indiceVersao, aoTrocar
         : null,
       condicao: {
         tipo: modoEtapas ? "etapas" : (parcelas.length === 1 ? "antecipado" : "parcelado"),
-        label: modoEtapas ? "Por etapas" : (parcelas.length === 1 ? "Antecipado" : `Parcelado ${parcelas.length}x`),
+        label: parcelas.length && parcelas.every((p) => p.permuta) ? "Permuta"
+          : (modoEtapas ? "Por etapas" : (parcelas.length === 1 ? "Antecipado" : `Parcelado ${parcelas.length}x`)) + (parcelas.some((p) => p.permuta) ? " + permuta" : ""),
         parcelas: parcelas.map((p, i) => ({
           numero: i + 1,
           nome: p.nome,

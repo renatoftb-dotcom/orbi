@@ -79,6 +79,17 @@ teste("parcela em permuta: o contrato diz o que o escritório recebe, o valor e 
   assert.ok(!/PIX/.test(t2) && !/juros/.test(t2));
 });
 
+teste("resumo do serviço: pagamento em permuta aparece como Permuta, fora do a receber em dinheiro", () => {
+  const so = { ...orc, fechamento: { ...orc.fechamento, valorTotalFechado: 20000, descontoRs: 0, condicao: { tipo: "antecipado", label: "Antecipado",
+    parcelas: [{ numero: 1, nome: "1ª Parcela", valor: 20000, data: "2026-12-18", permuta: { destino: "obra", descricao: "Estruturas de cobertura", obraId: "o1" } }] } } };
+  const r = C.spResumoDoFechamento(so, []);
+  assert.strictEqual(r.condicao, "Permuta");
+  assert.strictEqual(r.permuta, 20000);
+  assert.strictEqual(r.parcelas[0].entregue, false);
+  const misto = { ...so, fechamento: { ...so.fechamento, condicao: { label: "Parcelado 2x", parcelas: [so.fechamento.condicao.parcelas[0], { numero: 2, nome: "Saldo", valor: 4000, data: "2027-01-10" }] } } };
+  assert.strictEqual(C.spResumoDoFechamento(misto, []).condicao, "Parcelado 2x + permuta");
+});
+
 teste("escopo do Anexo I: etapas da proposta fechada, sem a viabilidade no padrão e sem a marcenaria que não entrou", () => {
   const e = C.cpEscopo(orc);
   assert.deepStrictEqual(e.map((b) => b.titulo), ["Estudo Preliminar", "Projeto Executivo", "Projetos Complementares de Engenharia"]);
