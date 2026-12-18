@@ -336,6 +336,26 @@ teste("máscaras do portal: telefone, CEP, RG; o endereço do contrato sai das p
     "Rua A, 10, Centro, Ourinhos/SP, CEP 19900-000");
 });
 
+teste("aporte parcelado: cada depósito rende do seu dia; o prazo conta do primeiro; o valor é o depositado", () => {
+  const inv = { id: "fr", nome: "Francielle", valor: 30000, dataContrato: "2026-12-08", aportes: [
+    { id: "a", data: "2026-12-09", valor: 5000 }, { id: "b", data: "2026-12-15", valor: 25000 }] };
+  assert.strictEqual(M.mutuoInicio(inv), "2026-12-09");
+  // em 15/01: 37 dias × 5000 e 31 dias × 25000, 15%/180
+  const q = M.mutuoQuitacaoEm(inv, "2027-01-15");
+  assert.strictEqual(q.remuneracao, Math.round((5000 * 15 * 37 / 180 + 25000 * 15 * 31 / 180) / 100 * 100) / 100);
+  assert.strictEqual(q.total, Math.round((30000 + q.remuneracao) * 100) / 100);
+  const r = M.mutuoResumo(inv, "2027-01-15");
+  assert.strictEqual(r.valor, 30000); assert.strictEqual(r.depositado, 30000); assert.strictEqual(r.faltaDepositar, 0);
+  assert.strictEqual(r.vencimento, "2027-06-09", "6 meses do primeiro depósito");
+  // até o vencimento, o depósito de 15/12 tem menos de 180 dias: rende menos que 15%
+  assert.ok(r.remuneracao < 4500 && r.remuneracao > 4400, String(r.remuneracao));
+  // só parte depositada: o valor é o que entrou
+  const parcial = M.mutuoResumo({ ...inv, aportes: [inv.aportes[0]] }, "2026-12-20");
+  assert.deepStrictEqual([parcial.valor, parcial.faltaDepositar, parcial.situacao], [5000, 25000, "ativo"]);
+  // sem depósitos: como antes
+  assert.strictEqual(M.mutuoResumo({ ...inv, aportes: [], dataCredito: "2026-12-10" }, "2026-12-20").valor, 30000);
+});
+
 for (const [nome, fn] of testes) {
   try { fn(); ok++; console.log("  ok  " + nome); }
   catch (e) { falhou++; console.log("  FALHOU  " + nome + "\n        " + (e && e.message)); }

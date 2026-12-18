@@ -160,11 +160,23 @@ function valorPorExtenso(valor) {
   return saida || "zero reais";
 }
 
+// ── Aporte parcelado: os depósitos do investidor ──────────────
+// Quando o investidor deposita aos poucos, cada depósito entra pelo extrato
+// do escritório e fica em `aportes`. Cada um rende do dia em que entrou; o
+// prazo de 180 dias conta do primeiro depósito.
+function mtAportes(inv) {
+  return ((inv && inv.aportes) || []).filter((a) => a && mtIso(a.data) && mtCent(mtValor(a.valor)) > 0)
+    .slice().sort((a, b) => String(a.data).localeCompare(String(b.data)));
+}
+function mtDepositado(inv) { return mtCent(mtAportes(inv).reduce((t, a) => t + mtCent(mtValor(a.valor)), 0)); }
+
 // O dia em que o prazo começa a contar: o do crédito na conta (o contrato
 // conta dele); enquanto o crédito não é informado, o dia em que o
-// investimento foi lançado no VICKE.
+// investimento foi lançado no VICKE. Com depósitos, o do primeiro.
 function mutuoInicio(inv) {
   const i = inv || {};
+  const ap = mtAportes(i);
+  if (ap.length) return mtIso(ap[0].data);
   // do crédito; sem ele, da data do contrato; sem as duas, do lançamento
   return mtIso(i.dataCredito) || mtIso(i.dataContrato) || (typeof cpDiaLocal === "function" ? cpDiaLocal(i.criadoEm || i.atualizadoEm || "") : mtIso(i.criadoEm || i.atualizadoEm));
 }
@@ -180,6 +192,20 @@ function mutuoVencimento(inv) {
 // nunca mais de 15%).
 function mutuoQuitacaoEm(inv, dataIso) {
   const i = inv || {};
+  const ap = mtAportes(i);
+  if (ap.length) {
+    // cada depósito rende do dia dele (15% para 180 dias, nunca mais de 15%)
+    let remuneracao = 0, valor = 0;
+    for (const a of ap) {
+      const v = mtCent(mtValor(a.valor));
+      const d = mtIso(dataIso) ? Math.max(0, mtDias(a.data, dataIso)) : 0;
+      valor += v;
+      remuneracao += v * Math.min(MUTUO_REMUNERACAO, MUTUO_REMUNERACAO * d / MUTUO_BASE_DIAS) / 100;
+    }
+    valor = mtCent(valor); remuneracao = mtCent(remuneracao);
+    const dias = mtIso(dataIso) ? Math.max(0, mtDias(ap[0].data, dataIso)) : 0;
+    return { dias, pct: valor > 0 ? Math.round((remuneracao / valor * 100) * 10000) / 10000 : 0, remuneracao, total: mtCent(valor + remuneracao) };
+  }
   const valor = mtCent(mtValor(i.valor));
   const credito = mutuoInicio(i);
   const dias = credito && mtIso(dataIso) ? Math.max(0, mtDias(credito, dataIso)) : 0;
@@ -190,9 +216,11 @@ function mutuoQuitacaoEm(inv, dataIso) {
 function mutuoResumo(inv, hoje) {
   const i = inv || {};
   const h = mtIso(hoje) || mtHoje();
-  const valor = mtCent(mtValor(i.valor));
-  const remuneracao = mtCent(valor * MUTUO_REMUNERACAO / 100);
+  const comAportes = mtAportes(i).length > 0;
   const venc = mutuoVencimento(i);
+  // com depósitos: o valor é o que entrou; a remuneração, a de cada depósito até o vencimento
+  const valor = comAportes ? mtDepositado(i) : mtCent(mtValor(i.valor));
+  const remuneracao = comAportes ? mutuoQuitacaoEm(i, venc.original).remuneracao : mtCent(valor * MUTUO_REMUNERACAO / 100);
   const quitado = !!mtIso(i.quitadoEm);
   // contrato assinado com o crédito marcado para depois de hoje: ainda aguarda
   const inicio = mutuoInicio(i);
@@ -208,6 +236,8 @@ function mutuoResumo(inv, hoje) {
     diasRestantes: venc.final && !quitado ? Math.max(0, mtDias(h, venc.final)) : 0,
     quitacaoHoje: situacao === "ativo" ? mutuoQuitacaoEm(i, h) : null,
     valorQuitado: quitado ? mtCent(mtValor(i.valorQuitado)) : 0,
+    contratado: mtCent(mtValor(i.valor)), depositado: comAportes ? valor : 0, aportes: mtAportes(i),
+    faltaDepositar: comAportes ? Math.max(0, mtCent(mtCent(mtValor(i.valor)) - valor)) : 0,
   };
 }
 const MUTUO_SITUACAO = { aguardando: "Aguardando o crédito", ativo: "Em andamento", vencido: "Vencido", quitado: "Quitado" };
@@ -1279,8 +1309,24 @@ function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar
                   Depósito informado pelo investidor: {mtBRL(inv.deposito.valor)} em {mtDataBR(inv.deposito.data)} (comprovante nos papéis). Confira na conta e confirme o crédito.
                   {podeEditar && <button type="button" data-vk-inv-desfazer-deposito="1" style={{ ...btn, padding: "2px 8px", fontSize: 11, marginLeft: 6, fontWeight: 500 }} onClick={() => desfazerDeposito(inv)}>Desfazer</button>}</div>}
                 {inv.resgateLancadoEm && <div data-vk-inv-resgate-lancado="1" style={{ fontSize: 11.5, color: "#047857", marginTop: 3 }}>
-                  Resgate de {mtDataBR(inv.quitadoEm)} no extrato do escritório: {mtBRL(inv.resgateDevolucao)} em Devolução de mútuo e {mtBRL(inv.resgateJuros)} em Juros de mútuo.</div>}
-                {inv.creditoLancadoEm && <div data-vk-inv-credito-lancado="1" style={{ fontSize: 11.5, color: "#047857", marginTop: 3 }}>
+                  {mtAportes(inv).length
+                    ? <>Resgate de {mtDataBR(inv.quitadoEm)} no extrato do escritório: {mtBRL(inv.valorQuitado)} saíram da reserva Aportes de investidores (o aporte e os juros guardados mês a mês).</>
+                    : <>Resgate de {mtDataBR(inv.quitadoEm)} no extrato do escritório: {mtBRL(inv.resgateDevolucao)} em Devolução de mútuo e {mtBRL(inv.resgateJuros)} em Juros de mútuo.</>}</div>}
+                {mtAportes(inv).length > 0 && (
+                  <div data-vk-inv-aportes="1" style={{ fontSize: 12, color: "#111827", marginTop: 6, border: "1px solid #e5e7eb", borderRadius: 8, padding: "6px 10px", background: "#f8fafc" }}>
+                    <div style={{ fontWeight: 700, marginBottom: 2 }}>Depósitos realizados: {mtBRL(mtDepositado(inv))} de {mtBRL(mtValor(inv.valor))}
+                      {mtCent(mtValor(inv.valor)) - mtDepositado(inv) >= 0.01 ? <span style={{ color: "#b45309", fontWeight: 600 }}> · faltam {mtBRL(mtCent(mtValor(inv.valor)) - mtDepositado(inv))}</span>
+                        : <span style={{ color: "#047857", fontWeight: 600 }}> · completo</span>}</div>
+                    {mtAportes(inv).map((a, k) => (
+                      <div key={a.id || k} style={{ display: "flex", flexWrap: "wrap", gap: "0 10px", color: "#374151" }}>
+                        <span style={{ minWidth: 78, whiteSpace: "nowrap" }}>{mtDataBR(a.data)}</span><span style={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{mtBRL(a.valor)}</span>
+                        <span style={{ color: "#6b7280" }}>· pelo extrato do escritório</span>
+                      </div>
+                    ))}
+                    <div style={{ color: "#6b7280", marginTop: 2 }}>Cada depósito rende do dia em que entrou; o prazo conta do primeiro ({mtDataBR(mtAportes(inv)[0].data)}).</div>
+                  </div>
+                )}
+                {inv.creditoLancadoEm && !mtAportes(inv).length && <div data-vk-inv-credito-lancado="1" style={{ fontSize: 11.5, color: "#047857", marginTop: 3 }}>
                   Crédito de {mtDataBR(inv.dataCredito)} confirmado: entrou no financeiro do empreendimento (Mútuo de investidor) e do escritório (Mútuo de investidores).
                   {podeEditar && typeof aoDesfazerCredito === "function" && !inv.quitadoEm && <button type="button" data-vk-inv-desfazer-credito="1" style={{ ...btn, padding: "2px 8px", fontSize: 11, marginLeft: 6, fontWeight: 500 }} onClick={() => desfazerCredito(inv)}>Desfazer</button>}</div>}
               </div>
@@ -1321,7 +1367,7 @@ function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar
             </div>
 
             {/* confirmar o crédito do mútuo: entra no financeiro da obra e do escritório */}
-            {podeEditar && typeof aoConfirmarCredito === "function" && !mtIso(inv.dataCredito) && r.valor > 0 && !(creditando && creditando.id === inv.id) && (
+            {podeEditar && typeof aoConfirmarCredito === "function" && !mtIso(inv.dataCredito) && !mtAportes(inv).length && r.valor > 0 && !(creditando && creditando.id === inv.id) && (
               <div><button data-vk-inv-confirmar-credito="1" style={{ ...btn, color: MT_AZUL, borderColor: MT_AZUL }}
                 onClick={() => setCreditando({ id: inv.id, data: mtIso(inv.deposito && inv.deposito.data) || hoje, contaBancariaId: ((contasBancarias || [])[0] || {}).id || "", erro: "" })}>Confirmar crédito</button></div>
             )}
@@ -2667,7 +2713,17 @@ function PortalInvestidor({ usuario, onLogout, isMobile, carregar, visualizacao 
 
             {contratoPendente && secaoContrato()}
             {depositoAberto && secaoDeposito()}
-            {d && inv.creditoLancadoEm && mtIso(inv.dataCredito) && inv.deposito && (
+            {d && mtAportes(inv).length > 0 && (
+              <div data-vk-portal-aportes="1" style={{ ...card, fontSize: 12.5 }}>
+                <h2 style={h2}>Meus depósitos</h2>
+                <div style={{ marginBottom: 6 }}>{mtBRL(mtDepositado(inv))} depositados de {mtBRL(mtValor(inv.valor))}{mtCent(mtValor(inv.valor)) - mtDepositado(inv) >= 0.01 ? ` · faltam ${mtBRL(mtCent(mtValor(inv.valor)) - mtDepositado(inv))}` : " · completo"}</div>
+                {mtAportes(inv).map((a, k) => (
+                  <div key={a.id || k} style={{ display: "flex", gap: 12, color: "#374151" }}><span style={{ minWidth: 84 }}>{mtDataBR(a.data)}</span><span>{mtBRL(a.valor)}</span></div>
+                ))}
+                <div style={{ color: "#6b7280", marginTop: 6 }}>Cada depósito rende a partir do dia em que entrou; o prazo de 180 dias conta do primeiro depósito.</div>
+              </div>
+            )}
+            {d && inv.creditoLancadoEm && mtIso(inv.dataCredito) && inv.deposito && !mtAportes(inv).length && (
               <div data-vk-portal-credito-ok="1" style={{ ...card, fontSize: 12.5, color: "#047857" }}>Depósito recebido: o escritório confirmou o crédito de {mtBRL(inv.valor)} em {mtDataBR(inv.dataCredito)}. O seu mútuo conta a partir desse dia.</div>
             )}
 

@@ -150,7 +150,9 @@ const PLANO_CONTAS_ESCRITORIO = [
   // O mútuo do investidor: dinheiro de terceiro que entra na conta do
   // empreendimento — passa pelo banco (ao contrário do aporte próprio) e não
   // é resultado; volta a ele no resgate.
-  { id: "emp_mutuo",      nome: "Mútuo de investidores",    grupo: "emp_mutuos", unidades: ["empreendimento"], apelidos: [] },
+  // (o aporte do investidor passou a ir para a reserva Aportes de investidores;
+  // esta fica para o que já estava gravado, sem aparecer para escolher)
+  { id: "emp_mutuo",      nome: "Mútuo de investidores",    grupo: "emp_mutuos", unidades: ["empreendimento"], apelidos: [], interna: true },
   // a devolução do valor emprestado, no resgate (os juros são despesa do escritório)
   { id: "emp_mutuo_devolucao", nome: "Devolução de mútuo",  grupo: "emp_mutuos_devolucoes", unidades: ["empreendimento"], apelidos: [] },
 
@@ -173,6 +175,12 @@ const PLANO_CONTAS_ESCRITORIO = [
     apelidos: ["Reserva engenharia"] },
   { id: "res_documentacao", nome: "Documentação Empreendimentos", grupo: "reservas", unidades: ["empreendimento"],
     apelidos: ["Provisão de documentação", "Documentação empreendimento"] },
+  // O aporte do investidor (mútuo): o dinheiro entra no banco e fica aqui,
+  // reservado para a devolução — e a cada mês os juros entram também
+  // (contra a despesa Juros de mútuo, fora do banco). O saldo da conta é o
+  // que se deve ao investidor, com juros; no resgate, sai daqui.
+  { id: "res_investidores", nome: "Aportes de investidores (a devolver)", grupo: "reservas", unidades: ["empreendimento"],
+    apelidos: ["Aportes investidores", "Aportes de investidores"] },
   { id: "estornos_bancarios", nome: "Estornos bancários",    grupo: "ajustes_bancarios", unidades: ["escritorio"],
     apelidos: ["Estornos bancários", "Estorno bancário", "Estorno de boleto"] },
 ];
@@ -785,7 +793,7 @@ function destinoNoEscritorio(contaId0, modo, opcoes) {
     // complemento da documentação pago pelo comprador: volta para a provisão
     if (contaId === "documentacao_comprador") return "res_documentacao";
     if (contaId === "deposito_proprio") return "emp_aporte";
-    if (contaId === "mutuo_investidor") return "emp_mutuo";
+    if (contaId === "mutuo_investidor") return "res_investidores";
     if (grupo === "terreno") return "emp_terreno";
     if (grupo === "materiais" || grupo === "maoDeObra") return "emp_construcao";
     if (grupo === "servicos") return "emp_taxas";
@@ -7372,6 +7380,88 @@ function parcelaDaObraParaALinha(movimento, ctx) {
   return a;
 }
 
+// ── Investidores: aportes e juros reservados para a devolução ───
+// Cada depósito rende do dia em que entrou (15% para 180 dias, nunca mais
+// de 15%). No fechamento de cada mês, o que rendeu até o último dia e
+// ainda não foi reservado vira um par fora do banco: Juros de mútuo
+// (despesa do escritório) e a reserva Aportes de investidores (a devolver).
+const EF_MUTUO_PCT = 15, EF_MUTUO_DIAS = 180;
+function efAportesDoInvestidor(inv) {
+  return ((inv && inv.aportes) || []).filter((a) => a && /^\d{4}-\d{2}-\d{2}$/.test(String(a.data || "").slice(0, 10)) && Number(a.valor) > 0)
+    .slice().sort((a, b) => String(a.data).localeCompare(String(b.data)));
+}
+function jurosAcumuladosDoInvestidor(inv, ateIso) {
+  const ate = String(ateIso || "").slice(0, 10);
+  let t = 0;
+  for (const a of efAportesDoInvestidor(inv)) {
+    const d = String(a.data).slice(0, 10);
+    if (d > ate) continue;
+    const dias = Math.max(0, Math.round((Date.parse(ate + "T12:00:00Z") - Date.parse(d + "T12:00:00Z")) / 864e5));
+    t += Number(a.valor) * Math.min(EF_MUTUO_PCT, EF_MUTUO_PCT * dias / EF_MUTUO_DIAS) / 100;
+  }
+  return efCentavos(t);
+}
+function jurosReservadosDoInvestidor(lancamentos, investidorId, ateMes) {
+  return efCentavos((lancamentos || []).filter((l) => l && l.contaId === "res_investidores" && l.origem && l.origem.parte === "mutuo-reserva"
+    && l.origem.investidorId === investidorId && (!ateMes || String(l.competencia || "") <= ateMes)).reduce((t, l) => t + (Number(l.valor) || 0), 0));
+}
+function jurosDosInvestidoresAReservar(clientes, lancamentos, mes) {
+  if (!/^\d{4}-\d{2}$/.test(String(mes || ""))) return [];
+  const [a, m] = String(mes).split("-").map(Number);
+  const fim = `${mes}-${String(new Date(Date.UTC(a, m, 0)).getUTCDate()).padStart(2, "0")}`;
+  const out = [];
+  for (const cli of clientes || []) {
+    for (const inv of (cli && cli.investidores) || []) {
+      const ap = efAportesDoInvestidor(inv);
+      if (!ap.length || String(ap[0].data) > fim) continue;
+      const quitado = /^\d{4}-\d{2}-\d{2}$/.test(String(inv.quitadoEm || "")) ? String(inv.quitadoEm) : "";
+      if (quitado && quitado < mes + "-01") continue;
+      const ate = quitado && quitado < fim ? quitado : fim;
+      const acumulado = jurosAcumuladosDoInvestidor(inv, ate);
+      const reservado = jurosReservadosDoInvestidor(lancamentos, inv.id, mes);
+      const falta = efCentavos(acumulado - reservado);
+      if (falta >= 0.01) out.push({ clienteId: cli.id, cliente: cli.nome || "", investidorId: inv.id, investidor: inv.nome || "", ate,
+        depositado: efCentavos(ap.reduce((t, x) => t + Number(x.valor), 0)), acumulado, reservado, valor: falta });
+    }
+  }
+  return out;
+}
+// O par do mês: a despesa e a reserva, fora do banco, já conferidos.
+function lancamentosDosJurosDoInvestidor(item, mes) {
+  const base = { tipo: "escritorio", competencia: mes, lancadoEm: item.ate, contaBanco: "nao", conferido: true, conferidoPor: "provisao",
+    fornecedor: "", fornecedorId: "", documento: "", anexos: [] };
+  const pre = `mutuoprov:${item.investidorId}:${mes}:${Math.round(item.acumulado * 100)}`;
+  return [
+    { ...base, id: pre + ":juros", contaId: "juros_mutuo", valor: item.valor, unidadeId: "escritorio",
+      descricao: `Juros de mútuo — ${item.investidor} (${item.cliente}), rendidos até ${efDiaBR(item.ate)}`,
+      origem: { tipo: "provisao", parte: "mutuo-juros", investidorId: item.investidorId, clienteId: item.clienteId, mes } },
+    { ...base, id: pre + ":reserva", contaId: "res_investidores", valor: item.valor, unidadeId: "empreendimento",
+      empreendimentoId: item.clienteId, clienteId: item.clienteId, cliente: item.cliente,
+      descricao: `Juros reservados para a devolução — ${item.investidor}`,
+      origem: { tipo: "provisao", parte: "mutuo-reserva", investidorId: item.investidorId, clienteId: item.clienteId, mes } },
+  ];
+}
+// A linha de crédito que é o depósito de um investidor: o nome dele no
+// histórico (duas palavras do nome, pelo menos). Quem deposita pode ser
+// outra pessoa — aí a pessoa escolhe o investidor no formulário.
+function investidorParaALinha(m, clientes) {
+  if (!m || !(Number(m.valor) > 0)) return null;
+  const hist = " " + efSemAcento(m.historico).replace(/[^a-z0-9]+/g, " ") + " ";
+  const cands = [];
+  for (const cli of clientes || []) {
+    for (const inv of (cli && cli.investidores) || []) {
+      if (!inv || inv.quitadoEm) continue;
+      const ws = efSemAcento(inv.nome).split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && !["da", "de", "do", "dos", "das"].includes(w));
+      const hits = ws.filter((w) => hist.includes(" " + w + " ")).length;
+      if (ws.length && hits >= Math.min(2, ws.length)) cands.push({ cli, inv, hits });
+    }
+  }
+  if (!cands.length) return null;
+  cands.sort((a, b) => b.hits - a.hits);
+  if (cands[1] && cands[1].hits === cands[0].hits) return null;
+  return cands[0];
+}
+
 // ── Contas a pagar e a receber no Fechamento ────────────────────
 // Tudo o que vence até o fim do mês e ainda está em aberto precisa de um
 // par no extrato: casando sozinho (a sugestão da linha do banco), some
@@ -8691,11 +8781,16 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
   const excedeReserva = usaReserva ? efCentavos(Math.max(0, efValorDoCampo(f.valor) - saldoReservaCli)) : 0;
   const servicosDaPermuta = naPermuta ? permutaServicosNormalizados((f.permutaServicos || []).map((x) => ({ ...x, valor: efValorDoCampo(x.valor) })), efValorDoCampo(f.valor)) : [];
   const errosPermuta = naPermuta ? errosDaPermuta(servicosDaPermuta, efValorDoCampo(f.valor)) : [];
+  // aporte de investidor: de quem é o depósito (vai para a conta dele)
+  const ehAporteDeInvestidor = !naObra && f.contaId === "res_investidores";
+  const cliDoAporte = ehAporteDeInvestidor ? (clientes || []).find((c) => c && c.id === (f.empreendimentoId || f.clienteId)) || null : null;
+  const investidoresDoForm = ((cliDoAporte && cliDoAporte.investidores) || []).filter((x) => x && !x.quitadoEm);
+  const errosInvestidor = ehAporteDeInvestidor && !f.investidorId ? ["Escolha o investidor do aporte."] : [];
   // fornecedor só do cadastro (ou Outros / o próprio escritório)
   const fornForm = !entradaSemFornecedor && !entradaNoForm ? fornecedorPadronizado(f, prestadores, { nomeEscritorio }) : null;
   const errosFornecedor = fornForm && fornForm.fora
     ? [`Fornecedor “${fornForm.fora}” fora do cadastro — escolha um do cadastro, cadastre (+ fornecedor) ou use “Outros”.`] : [];
-  const todosErros = errosFornecedor.concat(erros).concat(errosCartao).concat(errosGestao).concat(errosDuasPontas).concat(errosDobro).concat(errosParcelado).concat(errosPermuta);
+  const todosErros = errosInvestidor.concat(errosFornecedor).concat(erros).concat(errosCartao).concat(errosGestao).concat(errosDuasPontas).concat(errosDobro).concat(errosParcelado).concat(errosPermuta);
   const comCartao = (x) => {
     if (!noCartao) return { ...x, formaPagamento: naObra ? (naPermuta ? "permuta" : "avista") : (x.formaPagamento === "cartao" ? "" : x.formaPagamento),
       permutaServicos: naPermuta ? servicosDaPermuta : undefined,
@@ -8739,6 +8834,7 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
       tipo: "escritorio", valor: efValorComSinalDoEstorno(g.valor, inicial) }));
     // parcelado na conta: vai o plano; quem chama grava a parcela de hoje (se
     // veio do extrato) e põe as outras no Contas a pagar
+    if (ehAporteDeInvestidor && f.investidorId) { aoSalvar({ ...pronto0, aporteDeInvestidor: { clienteId: (cliDoAporte || {}).id || "", investidorId: f.investidorId } }); return; }
     const pronto = noParcelado ? { ...pronto0, contaBanco: "sim", formaPagamento: "parcelado", parceladoNaConta: { plano: planoParcelado, juros: jurosParcela },
       ...(f.extratoId ? {} : { competencia: String(f.primeiroVencimento || "").slice(0, 7), lancadoEm: f.primeiroVencimento }) } : pronto0;
     aoSalvar(((usaReserva || saidaNaReserva) && comoPagamentoDaReserva(pronto, lancamentos || [])) || pronto);
@@ -9047,6 +9143,16 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
                       grupo: ((clientes || []).find((c) => c && c.id === o.clienteId) || {}).nome || "" })))} />
               ), "obra")
             : campo("Projeto", <input style={S.input} value={f.projeto} onChange={(e) => set("projeto", e.target.value)} />)}
+        {ehAporteDeInvestidor && campo("Investidor", (
+          <Selecao style={{ ...S.input, cursor: "pointer", ...(tentou && !f.investidorId ? { borderColor: "#dc2626" } : {}) }} value={f.investidorId || ""} data-vk-investidor="1"
+            onChange={(e) => set("investidorId", e.target.value)}>
+            <option value="">{investidoresDoForm.length ? "— escolha o investidor —" : "sem investidor neste empreendimento"}</option>
+            {investidoresDoForm.map((x) => {
+              const dep = efAportesDoInvestidor(x).reduce((t, a) => t + Number(a.valor), 0);
+              return <option key={x.id} value={x.id}>{x.nome}{Number(x.valor) > 0 ? ` — depositado ${efDinheiro(dep)} de ${efDinheiro(Number(x.valor))}` : ""}</option>;
+            })}
+          </Selecao>
+        ), "investidor")}
         {!entradaSemFornecedor && campo("Fornecedor", (<>
           <SelectBusca style={S.input}
             /* Campo em branco já é "Outros" no fim, então ele diz isso desde
@@ -10224,7 +10330,7 @@ function FilaDoExtrato({ linhas, naoLancar, fila, ocupado }) {
   // as que têm o par na outra conta: transferência, não lançamento
   const comPar = fila.parTransferencia ? lista.map((m) => ({ m, par: fila.parTransferencia(m) })).filter((x) => x.par) : [];
   const idsComPar = new Set(comPar.map((x) => x.m.id));
-  const prontas = lista.filter((m) => { if (idsComPar.has(m.id)) return false; const r = fila.rapido(m); return r && r.lancamento && !r.lancamento.naObra && !r.lancamento.ligarObra && !r.lancamento.recebimentoExtras && !r.lancamento.ligarCartao && !r.lancamento.fecharFaturaDaLinha && !r.lancamento.baixarParcela && !r.lancamento.receberVenda && !r.lancamento.baixarNaObra; });
+  const prontas = lista.filter((m) => { if (idsComPar.has(m.id)) return false; const r = fila.rapido(m); return r && r.lancamento && !r.lancamento.naObra && !r.lancamento.ligarObra && !r.lancamento.aporteDeInvestidor && !r.lancamento.recebimentoExtras && !r.lancamento.ligarCartao && !r.lancamento.fecharFaturaDaLinha && !r.lancamento.baixarParcela && !r.lancamento.receberVenda && !r.lancamento.baixarNaObra; });
   function lancarSugeridas() {
     setErroLote("");
     const r = fila.lancarSugeridas(prontas);
@@ -10426,9 +10532,14 @@ function FilaDoExtrato({ linhas, naoLancar, fila, ocupado }) {
                         ↺ {(sug.motivos || [])[0]}. {sug.bloqueio}
                       </div>
                     )}
-                    {contaSug && !(sug && (sug.palpite || sug.estorno || sug.parcelaProjeto || sug.parcelaAPagar || sug.parcelaDaVenda || sug.parcelaDaObra)) && (
+                    {sug && sug.aporteInvestidor && (
+                      <div data-vk-aporte-investidor="1" style={{ fontSize: 11.5, color: "#0474f4", marginTop: 2 }}>
+                        💰 {(sug.motivos || [])[0]} — entra na conta do investidor e em Aportes de investidores (a devolver)
+                      </div>
+                    )}
+                    {contaSug && !(sug && (sug.palpite || sug.estorno || sug.parcelaProjeto || sug.parcelaAPagar || sug.parcelaDaVenda || sug.parcelaDaObra || sug.aporteInvestidor)) && (
                       <div style={{ fontSize: 11.5, color: "#6b7280", marginTop: 2 }}>
-                        {sug.vezes > 1 ? `sempre assim (${sug.vezes} vezes)` : `como em ${dataBR(sug.de.lancadoEm) || "lançamento anterior"}`}: <b style={{ color: "#374151" }}>{contaSug.nome}</b>
+                        {sug.vezes > 1 ? `sempre assim (${sug.vezes} vezes)` : `como em ${dataBR(sug.de && sug.de.lancadoEm) || "lançamento anterior"}`}: <b style={{ color: "#374151" }}>{contaSug.nome}</b>
                         {sug.campos.cliente ? ` · ${sug.campos.cliente}` : ""}
                       </div>
                     )}
@@ -11566,7 +11677,7 @@ function ArquivosEsperando({ unificado, contas }) {
   );
 }
 
-function FechamentoEscritorioTela({ lancs, linhas, fechamentos, mes, aoTrocarMes, aoMarcar, aoMarcarTodos, aoFechar, aoReabrir, ocupado, extrato, aoGuardarAplicacao, aoGuardarBanco, aoLancarIrAplicacao, contasDoMes, aoLancarRendimento, contas, unificado }) {
+function FechamentoEscritorioTela({ lancs, linhas, fechamentos, mes, aoTrocarMes, aoMarcar, aoMarcarTodos, aoFechar, aoReabrir, ocupado, extrato, aoGuardarAplicacao, aoGuardarBanco, aoLancarIrAplicacao, contasDoMes, jurosInvestidores, aoLancarRendimento, contas, unificado }) {
   const S = EF_ESTILO;
   const contaId = (contas && contas.atual && contas.atual.id) || CONTA_BANCARIA_PRINCIPAL;
   const naPrincipal = contaId === CONTA_BANCARIA_PRINCIPAL;
@@ -11695,7 +11806,8 @@ function FechamentoEscritorioTela({ lancs, linhas, fechamentos, mes, aoTrocarMes
   // marcados "fora da conta" à mão: sem par no banco nem no cartão
   const semContrapartida = lancamentosSemContrapartida(lancs, mes);
   const contasAbertas = (contasDoMes && contasDoMes.itens) || [];
-  const pendenciasN = linhasBanco.length + faturasAbertas.length + duvidasN + semBancoN + semContrapartida.length + contasAbertas.length;
+  const jurosAReservar = (jurosInvestidores && jurosInvestidores.itens) || [];
+  const pendenciasN = linhasBanco.length + faturasAbertas.length + duvidasN + semBancoN + semContrapartida.length + contasAbertas.length + (jurosAReservar.length ? 1 : 0);
   const pendenciasOk = !!res && pendenciasN === 0;
   const checagemOk = !(extrato && extrato.checagem) || !!extrato.checagem.bate;
   const temAplicacaoNoMes = !!(extrato && extrato.checagem && ((extrato.checagem.extrato || {}).aplicacoes || (extrato.checagem.extrato || {}).resgates));
@@ -12113,6 +12225,31 @@ function FechamentoEscritorioTela({ lancs, linhas, fechamentos, mes, aoTrocarMes
       {etapaAtual === "pendencias" && modoTodas && faturasDoMes.length > 0 && (
         <FaturasDoMes faturas={faturasDoMes} linhas={(res && res.noBancoSemPar) || []} fila={fila} lancs={lancs}
           aoFecharFatura={unificado && unificado.aoFecharFatura} aoAjustarParcela={unificado && unificado.aoAjustarParcela} ocupado={ocupado} fechado={fechado} />
+      )}
+      {etapaAtual === "pendencias" && jurosAReservar.length > 0 && (
+        <div data-vk-juros-investidores="1" style={{ ...EF_ESTILO.card, display: "grid", gap: 8 }}>
+          <div style={{ fontSize: 13, fontWeight: 700 }}>Juros dos investidores a reservar</div>
+          <div style={{ fontSize: 12, color: "#4b5563", lineHeight: 1.45 }}>
+            Cada depósito rende do dia em que entrou (15% em 180 dias). O que rendeu até o fim do mês vai para a reserva de devolução — Aportes de investidores (a devolver) —
+            contra a despesa Juros de mútuo, fora do banco. Assim a reserva é sempre o que se deve, com juros.
+          </div>
+          <div style={{ ...EF_ESTILO.quadro, overflow: "visible" }}>
+            {jurosAReservar.map((x, i) => (
+              <div key={x.investidorId} data-vk-juros-investidor={x.investidorId} style={{ display: "flex", flexWrap: "wrap", gap: "4px 12px", padding: "8px 12px", borderTop: i ? "1px solid rgba(38,36,33,0.06)" : "none", fontSize: 12.5, alignItems: "baseline" }}>
+                <span style={{ flex: "1 1 220px", minWidth: 0 }}><b>{x.investidor}</b> <span style={{ color: "#6b7280" }}>· {x.cliente}</span></span>
+                <span style={{ color: "#6b7280" }}>depositado {efDinheiro(x.depositado)} · rendeu até {String(x.ate).split("-").reverse().join("/")}: {efDinheiro(x.acumulado)}{x.reservado ? ` (já reservado ${efDinheiro(x.reservado)})` : ""}</span>
+                <span style={{ fontVariantNumeric: "tabular-nums", fontWeight: 600, whiteSpace: "nowrap" }}>a reservar {efDinheiro(x.valor)}</span>
+              </div>
+            ))}
+          </div>
+          {jurosInvestidores.reservar && (
+            <div style={{ display: "flex", justifyContent: "flex-end" }}>
+              <button data-vk-reservar-juros="1" style={EF_ESTILO.btn} disabled={!!ocupado || fechado} onClick={() => jurosInvestidores.reservar(mes, jurosAReservar)}>
+                Reservar {efDinheiro(efCentavos(jurosAReservar.reduce((t, x) => t + x.valor, 0)))}
+              </button>
+            </div>
+          )}
+        </div>
       )}
       {etapaAtual === "pendencias" && contasAbertas.length > 0 && (
         <ContasDoMesSemPar contas={contasDoMes} ocupado={ocupado} fechado={fechado} />
@@ -13486,6 +13623,64 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
     setAviso(`${mapa.size} lançamentos padronizados${novos.length ? `; ${novos.length} fornecedor(es) novo(s) no cadastro` : ""}.`);
   }
 
+  // O depósito do investidor: numa gravação só, o investidor ganha o
+  // depósito (rende do dia dele), o módulo a entrada "Mútuo de investidor" e
+  // o escritório o lançamento em Aportes de investidores (a devolver),
+  // ligado à linha do banco.
+  function lancarAporteDoInvestidor(l, marca) {
+    const x = (l && l.aporteDeInvestidor) || {};
+    const clientes = (data || {}).clientes || [];
+    const cli = clientes.find((c) => c && c.id === x.clienteId);
+    const inv = cli && (cli.investidores || []).find((i) => i && i.id === x.investidorId);
+    if (!cli || !inv) { dialogo.alertar({ titulo: "Investidor não encontrado", mensagem: "Escolha o empreendimento e o investidor de novo.", tipo: "aviso" }); return false; }
+    const obras = (data || {}).obras || [];
+    const obraAlvo = obras.find((o) => o && o.id === inv.obraId) || obras.find((o) => o && o.clienteId === cli.id) || null;
+    if (!obraAlvo) { dialogo.alertar({ titulo: "Sem módulo", mensagem: "Não achei o módulo do investidor.", tipo: "aviso" }); return false; }
+    const valor = efCentavos(Math.abs(efValorDoCampo(l.valor)));
+    const dia = String(l.lancadoEm || "").slice(0, 10);
+    if (!(valor > 0) || !/^\d{4}-\d{2}-\d{2}$/.test(dia)) return false;
+    const aporteId = typeof uid === "function" ? uid() : "ap" + Date.now();
+    const contaBancariaId = (marca && marca.contaBancariaId) || l.contaBancariaId || "";
+    const entrada = { id: `mutuo_${inv.id}_${aporteId}`, contaId: "mutuo_investidor", valor, data: dia,
+      descricao: `Aporte — ${inv.nome || "investidor"}`, investidorId: inv.id, aporteId, ...(contaBancariaId ? { contaBancariaId } : {}) };
+    const r = lancamentosDaObraParaEscritorio({ ...obraAlvo, entradas: [...(obraAlvo.entradas || []), entrada] }, cli,
+      { contasPagar: [], entradas: [entrada], fechamentos, lancamentos: lancs });
+    if (r.bloqueados && r.bloqueados.length) { dialogo.alertar({ titulo: "Mês fechado", mensagem: r.bloqueados[0].motivo || "O mês está fechado.", tipo: "aviso" }); return false; }
+    if (!r.lancamentos.length) { dialogo.alertar({ titulo: "Não deu para lançar", mensagem: ((r.ignorados || [])[0] || {}).motivo || "O aporte não atravessou para o escritório.", tipo: "aviso" }); return false; }
+    const agora = new Date().toISOString();
+    const quem = typeof nomeDeQuem === "function" ? nomeDeQuem(perm && perm.usuario) : "";
+    const m = marca || (l.extratoId ? { extratoId: l.extratoId, historicoBanco: l.historicoBanco || "", conferido: true, conferidoEm: agora, conferidoPor: "extrato" } : {});
+    const daPonte = r.lancamentos.map((y) => ({ ...y, ...m, fornecedor: "", fornecedorId: "", ...(contaBancariaId ? { contaBancariaId } : {}) }));
+    const aporte = { id: aporteId, data: dia, valor, entradaId: entrada.id, extratoId: m.extratoId || "", registradoEm: agora, por: quem };
+    const novoInv = { ...inv, aportes: [...(inv.aportes || []), aporte],
+      dataCredito: inv.dataCredito && inv.dataCredito < dia ? inv.dataCredito : dia, creditoLancadoEm: inv.creditoLancadoEm || agora, atualizadoEm: agora, atualizadoPor: quem };
+    save({ ...data,
+      obras: obras.map((o) => (o && o.id === obraAlvo.id ? { ...o, entradas: [...(o.entradas || []), entrada] } : o)),
+      clientes: clientes.map((c) => (c && c.id === cli.id ? { ...c, investidores: (c.investidores || []).map((i) => (i && i.id === inv.id ? novoInv : i)) } : c)),
+      lancamentos: [...outrosLancamentos, ...lancs, ...daPonte] }).catch(console.error);
+    const dep = efCentavos(efAportesDoInvestidor(novoInv).reduce((t, a) => t + Number(a.valor), 0));
+    setAviso(`Aporte de ${inv.nome}: ${efDinheiro(valor)} — depositado ${efDinheiro(dep)}${Number(inv.valor) > 0 ? ` de ${efDinheiro(Number(inv.valor))}` : ""}.`);
+    setForm(null);
+    return true;
+  }
+  // Fechamento: reservar os juros dos investidores rendidos no mês.
+  async function reservarJurosDosInvestidores(mes, itens) {
+    if (!(itens || []).length) return;
+    const trava = bloqueioPorMesFechado(mes, fechamentos);
+    if (trava) { dialogo.alertar({ titulo: "Mês fechado", mensagem: trava, tipo: "aviso" }); return; }
+    const total = efCentavos(itens.reduce((t, x) => t + x.valor, 0));
+    const ok = await dialogo.confirmar({
+      titulo: `Reservar os juros dos investidores de ${efMesPorExtenso(mes)}?`,
+      mensagem: itens.map((x) => `${x.investidor}: ${efDinheiro(x.valor)}`).join(" · ")
+        + `. Entram ${efDinheiro(total)} em Juros de mútuo (despesa do escritório) e o mesmo valor em Aportes de investidores (a devolver), fora do banco — o saldo da reserva passa a ser o que se deve, com juros.`,
+      confirmar: "Reservar",
+    });
+    if (!ok) return;
+    const agora = new Date().toISOString();
+    gravar([...lancs, ...itens.flatMap((x) => lancamentosDosJurosDoInvestidor(x, mes)).map((y) => ({ ...y, conferidoEm: agora, criadoEm: agora }))]);
+    setAviso(`Juros dos investidores de ${efMesPorExtenso(mes)} reservados: ${efDinheiro(total)}.`);
+  }
+
   function criarPrestadorDoLancamento(campos) {
     const todos = (data || {}).fornecedores || [];
     const nome = String((campos || {}).nome || "").trim();
@@ -13623,6 +13818,7 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
         return;
       }
     }
+    if (l && l.aporteDeInvestidor) { lancarAporteDoInvestidor(l, null); return; }
     if (l && l.naObra) { lancarCustoNaObra(l); return; }
     if (l && !l.id && l.parceladoNaConta) { if (lancarParceladoNaConta(l, null)) setForm(null); return; }
     if (l && l.gestaoAvulsaNaObra) {
@@ -14388,6 +14584,13 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
           motivos: [`${k0.descricao || "conta a pagar"}${k0.favorecido ? " · " + k0.favorecido : ""}${po.de > 1 ? ` · parcela ${po.parcela}/${po.de}` : ""}, vence ${efDiaBR(po.vencimento)}`
             + (po.juros ? ` — ${efDinheiro(po.total)} + juros de ${efDinheiro(po.juros)} (pago com atraso)` : "")] };
       }
+      const pi = investidorParaALinha(m, (data || {}).clientes || []);
+      if (pi) {
+        const dep = efCentavos(efAportesDoInvestidor(pi.inv).reduce((t, a) => t + Number(a.valor), 0));
+        return { campos: { unidadeId: "empreendimento", contaId: "res_investidores", clienteId: pi.cli.id, cliente: pi.cli.nome || "", empreendimentoId: pi.cli.id, investidorId: pi.inv.id },
+          aporteInvestidor: pi,
+          motivos: [`aporte de ${pi.inv.nome} (${pi.cli.nome}) — já depositado ${efDinheiro(dep)}${Number(pi.inv.valor) > 0 ? ` de ${efDinheiro(Number(pi.inv.valor))}` : ""}`] };
+      }
       const ap = parcelaAPagarParaALinha(m, contaDaLinha(m), aPagarDoEscritorio(cfgFin));
       if (ap) return { campos: { contaId: ap.contaId, unidadeId: ap.unidadeId }, parcelaAPagar: ap,
         motivos: [`parcela ${ap.parcela}/${ap.de}${ap.descricao ? " de " + ap.descricao : ""}, a pagar em ${efDiaBR(ap.vencimento)}`
@@ -14415,6 +14618,8 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
       // parece a fatura, mas ela ainda não confere: não vira despesa nenhuma
       if (sf && sf.faturaDoCartao && !sf.faturaDoCartao.exata && (sf.faturaDoCartao.arquivo || Math.abs(sf.faturaDoCartao.diferenca) < 0.01))
         return { erro: `este débito é a fatura de ${mesAnoPorExtenso(sf.faturaDoCartao.competencia)} do ${sf.faturaDoCartao.cartao.nome} — ${sf.faturaDoCartao.motivo || "ela ainda não confere com o arquivo do banco"} Resolva em "Faturas dos cartões"; aí este débito fecha a fatura.` };
+      if (sf && sf.aporteInvestidor) return { lancamento: { ...lancamentoDaLinhaDoExtrato(m, mesEmConferencia, null), ...sf.campos, ...marcaDaLinha(m),
+        valor: efCentavos(Math.abs(Number(m.valor) || 0)), aporteDeInvestidor: { clienteId: sf.aporteInvestidor.cli.id, investidorId: sf.aporteInvestidor.inv.id } } };
       if (sf && sf.parcelaAPagar) return { lancamento: { baixarParcela: { itemId: sf.parcelaAPagar.id, m } } };
       if (sf && sf.parcelaDaVenda) return { lancamento: { receberVenda: { obraId: sf.parcelaDaVenda.obra.id, contaId: sf.parcelaDaVenda.conta.id, m } } };
       if (sf && sf.parcelaDaObra) return { lancamento: { baixarNaObra: { obraId: sf.parcelaDaObra.obra.id, contaIds: sf.parcelaDaObra.contas.map((k) => k.id), m } } };
@@ -14830,6 +15035,7 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
         valor: efValorDoCampo(l.valor) > 0 ? efValorDoCampo(l.valor) : x.m.valor } } : x);
     }
     if (l && l.receberVenda) { const { receberVenda: _rv, ...semVenda } = l; l = semVenda; }
+    if (l && l.aporteDeInvestidor) return lancarAporteDoInvestidor(l, marca);
     // parcelado com custo na obra: as parcelas nascem na obra (os itens inteiros)
     if (l && l.naObra) { const { sinalDoBanco, ...semSinal } = l; lancarCustoNaObra({ ...semSinal, ...marca }); return true; }
     if (l && l.parceladoNaConta) return lancarParceladoNaConta(l, marca);
@@ -14927,7 +15133,7 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
       // o mesmo caminho do botão da linha — o estorno com o original achado
       // vai como estorno; o que entra numa obra fica para lançar um a um
       const r = rapidoDaLinha(m);
-      if (!r.lancamento || r.lancamento.naObra || r.lancamento.ligarObra || r.lancamento.recebimentoExtras || r.lancamento.ligarCartao || r.lancamento.fecharFaturaDaLinha || r.lancamento.baixarParcela || r.lancamento.receberVenda || r.lancamento.baixarNaObra) continue;
+      if (!r.lancamento || r.lancamento.naObra || r.lancamento.ligarObra || r.lancamento.aporteDeInvestidor || r.lancamento.recebimentoExtras || r.lancamento.ligarCartao || r.lancamento.fecharFaturaDaLinha || r.lancamento.baixarParcela || r.lancamento.receberVenda || r.lancamento.baixarNaObra) continue;
       const l = r.lancamento;
       novos.push({ ...l, id: (typeof uid === "function" ? uid() : String(Date.now())) + "_" + novos.length,
         numeroDoc: proximaReferencia((data || {}).obras || [], lancs.concat(novos)),
@@ -15196,6 +15402,8 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
           aoLancarRendimento={ehPrincipal || modoTodas ? lancarRendimento : null}
           aoLancarIrAplicacao={ehPrincipal || modoTodas ? lancarIrDaAplicacao : null}
           contasDoMes={ehPrincipal || modoTodas ? contasDoMesParaTela() : null}
+          jurosInvestidores={ehPrincipal || modoTodas ? { itens: jurosDosInvestidoresAReservar((data || {}).clientes || [], lancs, mesEmConferencia),
+            reservar: perm.podeEditar ? reservarJurosDosInvestidores : null } : null}
           extrato={{
             arrastando: arrastandoExtrato, setArrastando: setArrastandoExtrato,
             origem: modoTodas ? "" : origemExtrato, entrada: entradaExtrato,

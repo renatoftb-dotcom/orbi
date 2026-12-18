@@ -7443,6 +7443,11 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
   // da quitação.
   const idsDoResgate = (inv) => [`mutuo:${inv.id}:devolucao`, `mutuo:${inv.id}:juros`];
   function registrarResgateDoMutuo(inv, { data: dia, valor, contaBancariaId }) {
+    // com depósitos (aporte parcelado), o principal é o que entrou; e o
+    // dinheiro sai da reserva Aportes de investidores (a devolver), onde o
+    // aporte e os juros de cada mês foram guardados
+    const aportes = (inv.aportes || []).filter(a => a && Number(a.valor) > 0);
+    if (aportes.length) return resgateDaReserva(inv, { data: dia, valor, contaBancariaId }, aportes);
     const principal = Math.round((Number(inv.valor) || 0) * 100) / 100;
     const pago = Math.round((Number(valor) || 0) * 100) / 100;
     if (!(pago > 0)) return { erro: "Informe o valor pago." };
@@ -7473,6 +7478,43 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
       lancamentos: [...(atual.lancamentos || []).filter(l => !(l && idsDoResgate(inv).includes(l.id))), ...novos],
       clientes: (atual.clientes || []).map(c => (c && c.id === cliente.id ? { ...c, investidores: (c.investidores || []).map(x => (x && x.id === inv.id
         ? { ...x, quitadoEm: dia, valorQuitado: pago, resgateLancadoEm: agora, resgateDevolucao: devolucao, resgateJuros: juros, atualizadoEm: agora, atualizadoPor: quem } : x)) } : c)) }));
+    return { ok: true };
+  }
+  function resgateDaReserva(inv, { data: dia, valor, contaBancariaId }, aportes) {
+    const c2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+    const principal = c2(aportes.reduce((t, a) => t + Number(a.valor), 0));
+    const pago = c2(valor);
+    if (!(pago > 0)) return { erro: "Informe o valor pago." };
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dia || ""))) return { erro: "Informe o dia do pagamento." };
+    const competencia = dia.slice(0, 7);
+    const fech = typeof fechamentosDoEscritorio === "function" ? fechamentosDoEscritorio(data) : {};
+    const trava = typeof bloqueioPorMesFechado === "function" ? bloqueioPorMesFechado(competencia, fech) : "";
+    if (trava) return { erro: trava };
+    const lancsEsc = typeof lancamentosDoEscritorio === "function" ? lancamentosDoEscritorio(data) : [];
+    const reservado = typeof jurosReservadosDoInvestidor === "function" ? jurosReservadosDoInvestidor(lancsEsc, inv.id, "") : 0;
+    const jurosPagos = c2(Math.max(0, pago - principal));
+    const dif = c2(jurosPagos - reservado);   // > 0: pagou mais juros do que estava reservado
+    const agora = new Date().toISOString();
+    const comum = { tipo: "escritorio", competencia, lancadoEm: dia, criadoEm: agora, anexos: [], documento: "", numeroDoc: "",
+      fornecedor: "", fornecedorId: "", unidadeId: "empreendimento", clienteId: cliente.id, cliente: cliente.nome || "", empreendimentoId: cliente.id };
+    const id0 = `mutuo:${inv.id}:resgate`;
+    const novos = [{ ...comum, id: id0, contaId: "res_investidores", valor: -pago, contaBanco: "sim",
+      ...(contaBancariaId && contaBancariaId !== "principal" ? { contaBancariaId } : {}),
+      descricao: `Resgate do mútuo — ${inv.nome || "investidor"} (${c2(principal).toFixed(2).replace(".", ",")} + juros)`,
+      origem: { tipo: "mutuo", parte: "resgate", investidorId: inv.id, clienteId: cliente.id } }];
+    // o acerto dos juros (o reservado não bate com o pago), fora do banco
+    if (Math.abs(dif) >= 0.01) {
+      const base = { ...comum, contaBanco: "nao", conferido: true, conferidoPor: "provisao" };
+      novos.push({ ...base, id: id0 + ":acerto-juros", contaId: "juros_mutuo", valor: dif, unidadeId: "escritorio", clienteId: "", cliente: "", empreendimentoId: "",
+        descricao: `Acerto dos juros do mútuo — ${inv.nome || "investidor"}`, origem: { tipo: "provisao", parte: "mutuo-juros", investidorId: inv.id, clienteId: cliente.id, mes: competencia } });
+      novos.push({ ...base, id: id0 + ":acerto-reserva", contaId: "res_investidores", valor: dif,
+        descricao: `Acerto da reserva do mútuo — ${inv.nome || "investidor"}`, origem: { tipo: "provisao", parte: "mutuo-reserva", investidorId: inv.id, clienteId: cliente.id, mes: competencia } });
+    }
+    const quem = quemSou();
+    save((atual) => ({ ...atual,
+      lancamentos: [...(atual.lancamentos || []).filter(l => !(l && String(l.id || "").indexOf(id0) === 0)), ...novos],
+      clientes: (atual.clientes || []).map(c => (c && c.id === cliente.id ? { ...c, investidores: (c.investidores || []).map(x => (x && x.id === inv.id
+        ? { ...x, quitadoEm: dia, valorQuitado: pago, resgateLancadoEm: agora, resgateDevolucao: Math.min(pago, principal), resgateJuros: jurosPagos, atualizadoEm: agora, atualizadoPor: quem } : x)) } : c)) }));
     return { ok: true };
   }
   // Desfazer o crédito: sai a entrada do módulo e o lançamento do escritório

@@ -30,7 +30,7 @@ const M = new Function(src + `
            fontesDasContasPagas, arquivoDoColar, saldoAplicacaoDoMes, comSaldoAplicacao, saldoBancoDoMes, comSaldoBanco, receitaFinanceiraDoMes, lancamentoDoRendimento, rendimentoLancadoNoMes, checagemDebitoCredito, rendimentoPelaAplicacao, ehLinhaDeEstorno, originalDoEstorno, sugestaoDeEstorno, lancamentoDoEstornoDoExtrato, contasDaObraSemLigacao, obrasDoDonoDoLancamento, contasIguaisNaObra, contaDaObraParaALinha, lancamentoDaLigacaoComObra, parcelaDoLancamento, investidoDoEmpreendimento, parcelasDosProjetos, parcelaDeProjetoParaALinha, rotuloDaParcelaDeProjeto, lancamentosDoRecebimento, lancamentosSemOrcamento, avisoDoOrcamentoQueVolta, projetosDosGanhos, lancamentosSemObra, lancamentosDoGanhoRecebido, lancamentosDaParcelaRecebida, lancamentosComGanhoRecebido, saldoDaReservaEngenharia, comoPagamentoDaReserva, lancamentoRapidoDoExtrato, valorBRDigitado, valorBRDeFora, valorBRNaTela, valorBRCompleto,
            cartaoVazio, cartaoPorId, faturaDaCompra, somarCompetencia, parcelasDoCartao,
            pagamentoNoCartao, linhasDaFatura, totalDaFatura, idDaFatura, lancamentoDaFatura,
-           competenciasDoCartao, composicaoDoExtrato, efCabecalhoDeCartao, efParcelaDoTexto, movimentosDoCartao, comCompetenciaDaFatura, comIdsDoCartao, faturasGuardadasDoCartao, faturasComArquivo, financeiroComFaturas, faturasComIgnorado, mesDoPagamentoDaFatura, cartaoDoArquivo, conferenciaDaFatura, lancamentoComParcelaAjustada, lancamentoSemParcela, motivoParaNaoFecharFatura, lancamentosSemContrapartida, efForaDoBancoPermitido, cartaoComoDespesaUnica, faturaParaALinhaDoBanco, fornecedorPadronizado, comFornecedorDoCadastro, gruposDeFornecedoresForaDoPadrao, contasAPagarEReceberDoMes, chaveDaContaDoMes, linhasParaAssociar, jurosDaLinha, contasEmParcelas, lancamentoDeJuros, parcelaAPagarParaALinha, lancamentoDaParcelaAPagar, parcelaDaObraParaALinha, planoParceladoNaConta, analiseDaAplicacao, lancamentoDoIrDaAplicacao, irDaAplicacaoNoMes, contasDaObraParaACompraDoCartao, contasNoCartao, checagemSemTransferencias, somarChecagens, conferenciaUnificada, efQuandoTrazido, faturaParaALinhaDoBanco, faturaPagaPeloLancamento, avisoDaFaturaEmDobro, lancamentoAntigoDaFatura, faturaNoLugarDoAntigo, parcelasAPagarDoCartao, aPagarDoEscritorio, efSomarMeses, planoParceladoNaConta, itensAPagarDoLancamento, parcelaAPagarParaALinha, lancamentoDaParcelaAPagar, aPagarComParcelaPaga, linhasDaBaseDoAPagar, aPagarDasObrasNaBase, aPagarSemParcela, resumoDoAPagar, contasParaReclassificar, travaDaReclassificacao, reclassificarLancamento, contaDeCostume, contaPeloBancoDoArquivo, obrasComCartaoEmParcelas, compraDoGrupoDoCartao, contaEmParcelasDoCartao, ehParcelaDoCartao, planoAPartirDa, efNomeDoBancoPeloCodigo, arquivoPareceDeOutraConta, parDaTransferencia, lancamentosDaTransferenciaComPar, contaDoArquivoPeloConteudo, CONTA_BANCARIA_PRINCIPAL, contasBancariasDoEscritorio, contaBancariaDoLancamento, lancamentosDaContaBancaria, extratosDaContaBancaria, financeiroComExtratos, comIdsDaContaBancaria, saldoBancoDaContaNoMes, comSaldoBancoDaConta, saldoPeloExtratoDaConta, lancamentosDaTransferencia, pareceEntreContas, contasDoLancamento,
+           competenciasDoCartao, composicaoDoExtrato, efCabecalhoDeCartao, efParcelaDoTexto, movimentosDoCartao, comCompetenciaDaFatura, comIdsDoCartao, faturasGuardadasDoCartao, faturasComArquivo, financeiroComFaturas, faturasComIgnorado, mesDoPagamentoDaFatura, cartaoDoArquivo, conferenciaDaFatura, lancamentoComParcelaAjustada, lancamentoSemParcela, motivoParaNaoFecharFatura, lancamentosSemContrapartida, efForaDoBancoPermitido, cartaoComoDespesaUnica, faturaParaALinhaDoBanco, jurosAcumuladosDoInvestidor, jurosDosInvestidoresAReservar, lancamentosDosJurosDoInvestidor, investidorParaALinha, fornecedorPadronizado, comFornecedorDoCadastro, gruposDeFornecedoresForaDoPadrao, contasAPagarEReceberDoMes, chaveDaContaDoMes, linhasParaAssociar, jurosDaLinha, contasEmParcelas, lancamentoDeJuros, parcelaAPagarParaALinha, lancamentoDaParcelaAPagar, parcelaDaObraParaALinha, planoParceladoNaConta, analiseDaAplicacao, lancamentoDoIrDaAplicacao, irDaAplicacaoNoMes, contasDaObraParaACompraDoCartao, contasNoCartao, checagemSemTransferencias, somarChecagens, conferenciaUnificada, efQuandoTrazido, faturaParaALinhaDoBanco, faturaPagaPeloLancamento, avisoDaFaturaEmDobro, lancamentoAntigoDaFatura, faturaNoLugarDoAntigo, parcelasAPagarDoCartao, aPagarDoEscritorio, efSomarMeses, planoParceladoNaConta, itensAPagarDoLancamento, parcelaAPagarParaALinha, lancamentoDaParcelaAPagar, aPagarComParcelaPaga, linhasDaBaseDoAPagar, aPagarDasObrasNaBase, aPagarSemParcela, resumoDoAPagar, contasParaReclassificar, travaDaReclassificacao, reclassificarLancamento, contaDeCostume, contaPeloBancoDoArquivo, obrasComCartaoEmParcelas, compraDoGrupoDoCartao, contaEmParcelasDoCartao, ehParcelaDoCartao, planoAPartirDa, efNomeDoBancoPeloCodigo, arquivoPareceDeOutraConta, parDaTransferencia, lancamentosDaTransferenciaComPar, contaDoArquivoPeloConteudo, CONTA_BANCARIA_PRINCIPAL, contasBancariasDoEscritorio, contaBancariaDoLancamento, lancamentosDaContaBancaria, extratosDaContaBancaria, financeiroComExtratos, comIdsDaContaBancaria, saldoBancoDaContaNoMes, comSaldoBancoDaConta, saldoPeloExtratoDaConta, lancamentosDaTransferencia, pareceEntreContas, contasDoLancamento,
            faturasFechadas, faturaParaFechar, lancamentosParaResultado, mesAnoPorExtenso, efDiaBR, fechadasDaCompra, compraEditada, compraMexeuNoDinheiro, faturaAjustada,
            lancamentosDaBaixa, ponteAutomaticaNaBaixa, semLancamentosDasContas, ligaContaAoLancamento, lancamentosLigadosAsContas, contasLigadasAoLancamento,
            unidadePedeObra, contasDoLancamento, valorDaConta, contaEscolhida,
@@ -1030,13 +1030,13 @@ teste("empreendimento: o mútuo do investidor entra em Mútuo de investidores, p
   const obra = { id: "obE", clienteId: "e1", nome: "Jacarezinho Módulo 1" };
   const cliente = { id: "e1", nome: "Jacarezinho Módulo 1", servicos: { empreendimento: true } };
   const plano = [...PLANO_OBRA, { id: "mutuo_investidor", grupo: "receitas" }];
-  assert.strictEqual(M.destinoNoEscritorio("mutuo_investidor", "empreendimento", { planoObra: plano }), "emp_mutuo");
+  assert.strictEqual(M.destinoNoEscritorio("mutuo_investidor", "empreendimento", { planoObra: plano }), "res_investidores");
   assert.strictEqual(M.destinoNoEscritorio("mutuo_investidor", "gestao", { planoObra: plano }), "");
   const r = M.lancamentosDaObraParaEscritorio(obra, cliente, { planoObra: plano, contasPagar: [],
     entradas: [{ id: "mutuo_i1", contaId: "mutuo_investidor", valor: 50000, data: "2026-12-10", descricao: "Mútuo — Augusto", contaBancariaId: "afetacao" }] });
   const l = r.lancamentos[0];
   assert.ok(l, JSON.stringify(r));
-  assert.deepStrictEqual([l.contaId, l.valor, l.contaBanco, l.contaBancariaId], ["emp_mutuo", 50000, "sim", "afetacao"]);
+  assert.deepStrictEqual([l.contaId, l.valor, l.contaBanco, l.contaBancariaId], ["res_investidores", 50000, "sim", "afetacao"]);
 });
 
 teste("mútuo no extrato do escritório: recebido e devolvido mexem no saldo do banco; os juros são despesa do escritório", () => {
@@ -4786,6 +4786,30 @@ teste("fornecedor só do cadastro, com o nome do cadastro (Ourifer = OURIFER)", 
     L({ id: "4", fornecedor: "Votorantim" }), L({ id: "5", fornecedor: "VOTORANTIM" }), L({ id: "6", fornecedor: "Eletroservice Ltda" })], cad);
   assert.deepStrictEqual(g.map((x) => [x.exato, x.n, x.ids.join(",")]), [[true, 2, "1,3"], [false, 2, "4,5"], [false, 1, "6"]]);
   assert.strictEqual(g[2].sugestao.id, "f2", "parecido: todas as palavras do cadastro no nome");
+});
+
+teste("investidor com aporte parcelado: cada depósito rende do seu dia; o fechamento reserva o que rendeu no mês", () => {
+  const inv = { id: "fr", nome: "Francielle da Silva Minucci", valor: 30000, aportes: [5000, 5000, 5000, 5000, 5000, 5000].map((v, i) =>
+    ({ id: "a" + i, valor: v, data: ["2026-12-09", "2026-12-10", "2026-12-11", "2026-12-14", "2026-12-14", "2026-12-15"][i] })) };
+  // 31/12: 22+21+20+17+17+16 = 113 dias-depósito × 5000 × 15%/180
+  assert.strictEqual(M.jurosAcumuladosDoInvestidor(inv, "2026-12-31"), Math.round(113 * 5000 * 0.15 / 180 * 100) / 100);
+  // passados 180 dias de todos: 15% de 30.000, nunca mais
+  assert.strictEqual(M.jurosAcumuladosDoInvestidor(inv, "2027-12-31"), 4500);
+  const cli = { id: "e1", nome: "Empreendimento Jacarezinho", investidores: [inv, { id: "sd", nome: "Sidney Minucci", valor: 20000 }] };
+  const dez = M.jurosDosInvestidoresAReservar([cli], [], "2026-12");
+  assert.strictEqual(dez.length, 1);
+  assert.strictEqual(dez[0].valor, M.jurosAcumuladosDoInvestidor(inv, "2026-12-31"));
+  const par = M.lancamentosDosJurosDoInvestidor(dez[0], "2026-12");
+  assert.deepStrictEqual(par.map((l) => [l.contaId, l.valor, l.contaBanco]), [["juros_mutuo", dez[0].valor, "nao"], ["res_investidores", dez[0].valor, "nao"]]);
+  assert.strictEqual(M.lancamentosSemContrapartida(par.map((l) => ({ ...l })), "2026-12").length, 0, "provisão aceita no fechamento");
+  // reservado dezembro: janeiro só reserva o que rendeu em janeiro
+  const jan = M.jurosDosInvestidoresAReservar([cli], par, "2027-01");
+  assert.strictEqual(jan[0].valor, Math.round((M.jurosAcumuladosDoInvestidor(inv, "2027-01-31") - dez[0].valor) * 100) / 100);
+  assert.strictEqual(M.jurosDosInvestidoresAReservar([cli], par, "2026-12").length, 0, "dezembro já reservado");
+  // o depósito pelo nome no histórico
+  const m = { id: "x", data: "2026-12-09", valor: 5000, historico: "PIX RECEBIDO - OUTRA IF · Pix recebido Francielle da Silva Minucci ***.009.138-**" };
+  assert.strictEqual(M.investidorParaALinha(m, [cli]).inv.id, "fr");
+  assert.strictEqual(M.investidorParaALinha({ ...m, historico: "PIX Sidney Luiz Silvestre" }, [cli]), null, "Sidney Silvestre não é o Sidney Minucci");
 });
 
 for (const [nome, fn] of testes) {
