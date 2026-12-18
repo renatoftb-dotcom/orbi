@@ -1406,6 +1406,32 @@ export default function ModuloClientesFornecedores() {
       const prj = projetosDosGanhos(newData.projetos, newData.orcamentosProjeto);
       if (prj !== newData.projetos) newData = { ...newData, projetos: prj };
     }
+    // Portal do investidor: a obra do empreendimento com investidor que mudou
+    // tem os números do portal refeitos na mesma gravação (antes, só ao abrir
+    // a tela dos investidores — e o portal ficava com os números velhos).
+    if (typeof resumoAoVivoDoModulo === "function" && Array.isArray(newData.obras) && Array.isArray(newData.clientes)
+      && oldData && newData.obras !== oldData.obras) {
+      try {
+        const antes = new Map((oldData.obras || []).filter(Boolean).map(o => [o.id, o]));
+        let clientesNovos = null;
+        for (const o of newData.obras) {
+          if (!o || !o.id || antes.get(o.id) === o) continue;
+          const lista = clientesNovos || newData.clientes;
+          const k = lista.findIndex(c => c && c.id === o.clienteId);
+          const cli = k >= 0 ? lista[k] : null;
+          if (!cli || !(cli.investidores || []).some(i => i && (!i.obraId || i.obraId === o.id))) continue;
+          const novo = resumoAoVivoDoModulo(o, cli);
+          if (!novo) continue;
+          const chave = "auto:" + o.id;
+          const guardados = { ...(cli.resumosPrestacao || {}) };
+          if (guardados[chave] && typeof mtMesmoResumo === "function" && mtMesmoResumo(guardados[chave], novo)) continue;
+          guardados[chave] = { ...novo, chave, origem: "auto", geradaEm: new Date().toISOString(), por: (guardados[chave] && guardados[chave].por) || "" };
+          clientesNovos = lista.slice();
+          clientesNovos[k] = { ...cli, resumosPrestacao: guardados };
+        }
+        if (clientesNovos) newData = { ...newData, clientes: clientesNovos };
+      } catch (e) { console.error("resumo do portal:", e); }
+    }
     setData(newData);
     dataRef.current = newData; // mantém ref em sync imediato pra callbacks subsequentes
     return enfileirarGravacao();

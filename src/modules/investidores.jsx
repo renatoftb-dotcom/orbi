@@ -542,7 +542,9 @@ function resumoDaPrestacaoDoInvestidor(cliente, obraId) {
   const ehAuto = (k) => k.indexOf("auto:") === 0 || (r[k] && r[k].origem === "auto");
   const prest = recentes(Object.keys(r).filter((k) => !ehAuto(k) && (!obraId || k === obraId || k === "todos")).map((k) => r[k]));
   const auto = recentes(Object.keys(r).filter((k) => ehAuto(k) && (!obraId || k === "auto:" + obraId || k === obraId)).map((k) => r[k]));
-  return prest[0] || auto[0] || null;
+  // o mais recente: a prestação gerada vale até os números automáticos do
+  // módulo ficarem mais novos (o escritório lançou depois dela)
+  return recentes([prest[0], auto[0]].filter(Boolean))[0] || null;
 }
 // A curva do saldo do mútuo, para o gráfico: do crédito (o valor investido)
 // ao resgate, crescendo em linha reta até 15% em 180 dias e parada depois.

@@ -19962,7 +19962,7 @@ function jurosDosInvestidoresAReservar(clientes, lancamentos, mes) {
 function lancamentosDosJurosDoInvestidor(item, mes) {
   const base = { tipo: "escritorio", competencia: mes, lancadoEm: item.ate, contaBanco: "nao", conferido: true, conferidoPor: "provisao",
     fornecedor: "", fornecedorId: "", documento: "", anexos: [] };
-  const pre = `mutuoprov:${item.investidorId}:${mes}:${Math.round(item.acumulado * 100)}`;
+  const pre = `mutuoprov:${item.investidorId}:${mes}`;
   return [
     { ...base, id: pre + ":juros", contaId: "juros_mutuo", valor: item.valor, unidadeId: "escritorio",
       descricao: `Juros de mútuo — ${item.investidor} (${item.cliente}), rendidos até ${efDiaBR(item.ate)}`,
@@ -19973,6 +19973,54 @@ function lancamentosDosJurosDoInvestidor(item, mes) {
       origem: { tipo: "provisao", parte: "mutuo-reserva", investidorId: item.investidorId, clienteId: item.clienteId, mes } },
   ];
 }
+// Reserva DIÁRIA, automática: os juros do mês em aberto ficam reservados
+// até hoje (o par do mês, sempre o mesmo, ajustado a cada dia); o mês que
+// já passou fica até o último dia. Mês fechado não se mexe. Devolve a lista
+// nova de lançamentos, ou null quando nada muda.
+function provisaoDiariaDosJuros(clientes, lancamentos, hojeIso, fechamentos) {
+  const hoje = String(hojeIso || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(hoje)) return null;
+  const lista = (lancamentos || []).slice();
+  const fixo = (invId, mes, parte) => `mutuoprov:${invId}:${mes}:${parte}`;
+  let mudou = false;
+  for (const cli of clientes || []) {
+    for (const inv of (cli && cli.investidores) || []) {
+      const ap = efAportesDoInvestidor(inv);
+      if (!ap.length) continue;
+      const quitado = /^\d{4}-\d{2}-\d{2}$/.test(String(inv.quitadoEm || "")) ? String(inv.quitadoEm) : "";
+      let mes = String(ap[0].data).slice(0, 7);
+      const ultimoMes = (quitado && quitado < hoje ? quitado : hoje).slice(0, 7);
+      while (mes <= ultimoMes) {
+        const [a, m] = mes.split("-").map(Number);
+        const fim = `${mes}-${String(new Date(Date.UTC(a, m, 0)).getUTCDate()).padStart(2, "0")}`;
+        if (!bloqueioPorMesFechado(mes, fechamentos || {})) {
+          let ate = fim < hoje ? fim : hoje;
+          if (quitado && quitado < ate) ate = quitado;
+          const alvo = jurosAcumuladosDoInvestidor(inv, ate);
+          const ids = [fixo(inv.id, mes, "juros"), fixo(inv.id, mes, "reserva")];
+          // o reservado até este mês, sem o par automático dele
+          const outros = efCentavos(lista.filter((l) => l && l.contaId === "res_investidores" && l.origem && l.origem.parte === "mutuo-reserva"
+            && l.origem.investidorId === inv.id && String(l.competencia || "") <= mes && !ids.includes(l.id)).reduce((t, l) => t + (Number(l.valor) || 0), 0));
+          const valor = efCentavos(alvo - outros);
+          const atual = lista.find((l) => l && l.id === ids[1]);
+          const atualV = atual ? efCentavos(atual.valor) : 0;
+          if (Math.abs(valor - atualV) >= 0.01) {
+            for (let k = lista.length - 1; k >= 0; k--) if (lista[k] && ids.includes(lista[k].id)) lista.splice(k, 1);
+            if (valor >= 0.01) {
+              const par = lancamentosDosJurosDoInvestidor({ clienteId: cli.id, cliente: cli.nome || "", investidorId: inv.id, investidor: inv.nome || "", ate, acumulado: alvo, valor }, mes)
+                .map((x) => ({ ...x, conferidoEm: new Date().toISOString(), automatico: true }));
+              lista.push(...par);
+            }
+            mudou = true;
+          }
+        }
+        mes = somarCompetencia(mes, 1);
+      }
+    }
+  }
+  return mudou ? lista : null;
+}
+
 // A linha de crédito que é o depósito de um investidor: o nome dele no
 // histórico (duas palavras do nome, pelo menos). Quem deposita pode ser
 // outra pessoa — aí a pessoa escolhe o investidor no formulário.
@@ -25800,6 +25848,18 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
   const setAba = (v) => setAbaCrua(abaDaVista(v));
   useEffect(() => { if (vista && !["resumo", "fechamento"].includes(vista)) setAbaCrua(abaDaVista(vista)); }, [vista]);
   const [padronizando, setPadronizando] = useState(false);
+  // juros dos investidores reservados todo dia, sozinho (quem pode editar,
+  // ao abrir o escritório; e de novo quando os aportes ou os lançamentos mudam)
+  useEffect(() => {
+    try {
+      const pp = typeof getPermissoes === "function" ? getPermissoes("financeiro") : null;
+      if (!pp || !pp.podeEditar) return;
+      const hojeIso = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+      const todos = lancamentosDoEscritorio(data);
+      const novos = provisaoDiariaDosJuros((data || {}).clientes || [], todos, hojeIso, fechamentosDoEscritorio(data));
+      if (novos) save({ ...data, lancamentos: [...((data || {}).lancamentos || []).filter((l) => !l || l.tipo !== "escritorio"), ...novos] }).catch(console.error);
+    } catch (e) { console.error(e); }
+  }, [(data || {}).clientes, ((data || {}).lancamentos || []).length]);
   const [form, setForm] = useState(null);
   const [texto, setTexto] = useState("");
   const [lido, setLido] = useState(null);
@@ -26208,8 +26268,11 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
       confirmar: "Reservar",
     });
     if (!ok) return;
-    const agora = new Date().toISOString();
-    gravar([...lancs, ...itens.flatMap((x) => lancamentosDosJurosDoInvestidor(x, mes)).map((y) => ({ ...y, conferidoEm: agora, criadoEm: agora }))]);
+    // o mesmo par do mês da reserva diária, completado até o último dia
+    const [a0, m0] = String(mes).split("-").map(Number);
+    const fim = `${mes}-${String(new Date(Date.UTC(a0, m0, 0)).getUTCDate()).padStart(2, "0")}`;
+    const novos = provisaoDiariaDosJuros((data || {}).clientes || [], lancs, fim, fechamentos);
+    if (novos) gravar(novos);
     setAviso(`Juros dos investidores de ${efMesPorExtenso(mes)} reservados: ${efDinheiro(total)}.`);
   }
 
@@ -73764,7 +73827,9 @@ function resumoDaPrestacaoDoInvestidor(cliente, obraId) {
   const ehAuto = (k) => k.indexOf("auto:") === 0 || (r[k] && r[k].origem === "auto");
   const prest = recentes(Object.keys(r).filter((k) => !ehAuto(k) && (!obraId || k === obraId || k === "todos")).map((k) => r[k]));
   const auto = recentes(Object.keys(r).filter((k) => ehAuto(k) && (!obraId || k === "auto:" + obraId || k === obraId)).map((k) => r[k]));
-  return prest[0] || auto[0] || null;
+  // o mais recente: a prestação gerada vale até os números automáticos do
+  // módulo ficarem mais novos (o escritório lançou depois dela)
+  return recentes([prest[0], auto[0]].filter(Boolean))[0] || null;
 }
 // A curva do saldo do mútuo, para o gráfico: do crédito (o valor investido)
 // ao resgate, crescendo em linha reta até 15% em 180 dias e parada depois.
@@ -128732,6 +128797,32 @@ export default function ModuloClientesFornecedores() {
     if (typeof projetosDosGanhos === "function" && Array.isArray(newData.projetos)) {
       const prj = projetosDosGanhos(newData.projetos, newData.orcamentosProjeto);
       if (prj !== newData.projetos) newData = { ...newData, projetos: prj };
+    }
+    // Portal do investidor: a obra do empreendimento com investidor que mudou
+    // tem os números do portal refeitos na mesma gravação (antes, só ao abrir
+    // a tela dos investidores — e o portal ficava com os números velhos).
+    if (typeof resumoAoVivoDoModulo === "function" && Array.isArray(newData.obras) && Array.isArray(newData.clientes)
+      && oldData && newData.obras !== oldData.obras) {
+      try {
+        const antes = new Map((oldData.obras || []).filter(Boolean).map(o => [o.id, o]));
+        let clientesNovos = null;
+        for (const o of newData.obras) {
+          if (!o || !o.id || antes.get(o.id) === o) continue;
+          const lista = clientesNovos || newData.clientes;
+          const k = lista.findIndex(c => c && c.id === o.clienteId);
+          const cli = k >= 0 ? lista[k] : null;
+          if (!cli || !(cli.investidores || []).some(i => i && (!i.obraId || i.obraId === o.id))) continue;
+          const novo = resumoAoVivoDoModulo(o, cli);
+          if (!novo) continue;
+          const chave = "auto:" + o.id;
+          const guardados = { ...(cli.resumosPrestacao || {}) };
+          if (guardados[chave] && typeof mtMesmoResumo === "function" && mtMesmoResumo(guardados[chave], novo)) continue;
+          guardados[chave] = { ...novo, chave, origem: "auto", geradaEm: new Date().toISOString(), por: (guardados[chave] && guardados[chave].por) || "" };
+          clientesNovos = lista.slice();
+          clientesNovos[k] = { ...cli, resumosPrestacao: guardados };
+        }
+        if (clientesNovos) newData = { ...newData, clientes: clientesNovos };
+      } catch (e) { console.error("resumo do portal:", e); }
     }
     setData(newData);
     dataRef.current = newData; // mantém ref em sync imediato pra callbacks subsequentes
