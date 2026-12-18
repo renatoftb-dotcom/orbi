@@ -4485,10 +4485,18 @@ function palpiteDoExtrato(movimento, ctx) {
   // 2. a conta da obra pela palavra. Mais de uma palavra bate ("conta de
   // água da casa dos pedreiros")? Fica a conta que essas obras já usam;
   // empate, a palavra mais longa.
+  // Todas as palavras do nome da conta têm que estar no extrato: "Energia
+  // elétrica" pede "energia" E "elétrica" — "caixinhas elétrica" é material
+  // elétrico, não conta de luz. Uma palavra solta não basta.
+  // "Conta de água" pede "conta" e "água": "tubulação água pluvial" é
+  // material. Do nome da conta só saem as palavras que não dizem nada.
+  const SO_VAZIAS = new Set(["material", "materiais", "outros", "outras", "diversos", "adicionais", "servicos", "taxas", "geral"]);
+  const palavrasDaConta = (nome) => efSemAcento(nome).replace(/[^a-z0-9]+/g, " ").split(" ").filter((w) => w.length >= 4 && !/^\d+$/.test(w) && !SO_VAZIAS.has(w));
   const candidatas = [];
   for (const ct of plano) {
-    const w = efPalavras(ct.nome, 4).find((x) => efTextoTem(alvo, x));
-    if (w) candidatas.push({ ct, w });
+    const ws = palavrasDaConta(ct.nome);
+    if (!ws.length || !ws.every((x) => efTextoTem(alvo, x))) continue;
+    candidatas.push({ ct, w: ws.slice().sort((a, b) => b.length - a.length)[0] });
   }
   const baseHist = citadas.length ? citadas.map((x) => x.o) : obras;
   const usos = (ct) => baseHist.reduce((t, o) => t + contasDe(o).filter((x) => x.contaId === ct.id).length, 0);

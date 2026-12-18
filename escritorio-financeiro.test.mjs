@@ -4968,6 +4968,19 @@ teste("permuta para o escritório: a entrega confirmada lança o custo na conta 
   assert.strictEqual(M.parcelasDosProjetos([g.orcamento], [PERM_CLI], g.lancamentos)[0].recebida, true);
 });
 
+teste("palpite da conta: todas as palavras do nome têm que estar no extrato (caixinhas elétrica não é Energia elétrica)", () => {
+  const plano = [{ id: "energia", nome: "Energia elétrica", grupo: "materiais" }, { id: "material", nome: "Material", grupo: "materiais" },
+    { id: "eletricista", nome: "Eletricista", grupo: "maoDeObra" }];
+  const obras = [{ id: "o1", nome: "Jacarezinho Módulo 1", contasPagar: [] }];
+  const p1 = M.palpiteDoExtrato({ id: "a", data: "2026-12-15", valor: -157.25, historico: "PIX EMITIDO OUTRA IF · Pix enviado Danieli Costa Trindade caixinhas eletrica Jacarezinho modulo 1" }, { obras, clientes: [], fornecedores: [], plano });
+  assert.ok(!p1 || !p1.campos || p1.campos.contaId !== "energia", JSON.stringify(p1 && p1.campos));
+  const p2 = M.palpiteDoExtrato({ id: "b", data: "2026-12-15", valor: -300, historico: "PAGAMENTO COPEL energia eletrica Jacarezinho modulo 1" }, { obras, clientes: [], fornecedores: [], plano });
+  assert.strictEqual(p2 && p2.campos && p2.campos.contaId, "energia");
+  const plano2 = plano.concat([{ id: "agua", nome: "Conta de água", grupo: "materiais" }]);
+  const p3 = M.palpiteDoExtrato({ id: "c", data: "2026-12-15", valor: -45, historico: "Pix enviado Danieli tubulacao agua pluvial jacarezinho modulo 1" }, { obras, clientes: [], fornecedores: [], plano: plano2 });
+  assert.ok(!p3 || !p3.campos || p3.campos.contaId !== "agua", JSON.stringify(p3 && p3.campos));
+});
+
 for (const [nome, fn] of testes) {
   try { await fn(); console.log("  ok   " + nome); }
   catch (e) { falhas++; console.log("  FALHOU " + nome + "\n         " + e.message); }
