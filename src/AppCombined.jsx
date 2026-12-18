@@ -12678,9 +12678,10 @@ const PLANO_CONTAS_ESCRITORIO = [
   // O mútuo do investidor: dinheiro de terceiro que entra na conta do
   // empreendimento — passa pelo banco (ao contrário do aporte próprio) e não
   // é resultado; volta a ele no resgate.
-  // (o aporte do investidor passou a ir para a reserva Aportes de investidores;
-  // esta fica para o que já estava gravado, sem aparecer para escolher)
-  { id: "emp_mutuo",      nome: "Mútuo de investidores",    grupo: "emp_mutuos", unidades: ["empreendimento"], apelidos: [], interna: true },
+  // o aporte do investidor: entra nos números do empreendimento (soma no
+  // saldo dele) e, no pé do extrato, sai do disponível como provisão para a
+  // devolução — junto com os juros reservados mês a mês
+  { id: "emp_mutuo",      nome: "Aportes de investidores",  grupo: "emp_mutuos", unidades: ["empreendimento"], apelidos: ["Aportes investidores", "Mútuo de investidores"] },
   // a devolução do valor emprestado, no resgate (os juros são despesa do escritório)
   { id: "emp_mutuo_devolucao", nome: "Devolução de mútuo",  grupo: "emp_mutuos_devolucoes", unidades: ["empreendimento"], apelidos: [] },
 
@@ -12703,12 +12704,10 @@ const PLANO_CONTAS_ESCRITORIO = [
     apelidos: ["Reserva engenharia"] },
   { id: "res_documentacao", nome: "Documentação Empreendimentos", grupo: "reservas", unidades: ["empreendimento"],
     apelidos: ["Provisão de documentação", "Documentação empreendimento"] },
-  // O aporte do investidor (mútuo): o dinheiro entra no banco e fica aqui,
-  // reservado para a devolução — e a cada mês os juros entram também
-  // (contra a despesa Juros de mútuo, fora do banco). O saldo da conta é o
-  // que se deve ao investidor, com juros; no resgate, sai daqui.
-  { id: "res_investidores", nome: "Aportes de investidores (a devolver)", grupo: "reservas", unidades: ["empreendimento"],
-    apelidos: ["Aportes investidores", "Aportes de investidores"] },
+  // Os juros dos investidores, reservados a cada mês contra a despesa Juros
+  // de mútuo (fora do banco); no resgate, os juros pagos saem daqui. No pé
+  // do extrato a provisão para a devolução é o aporte + estes juros.
+  { id: "res_investidores", nome: "Juros reservados para investidores", grupo: "reservas", unidades: ["empreendimento"], apelidos: [] },
   { id: "estornos_bancarios", nome: "Estornos bancários",    grupo: "ajustes_bancarios", unidades: ["escritorio"],
     apelidos: ["Estornos bancários", "Estorno bancário", "Estorno de boleto"] },
 ];
@@ -13321,7 +13320,7 @@ function destinoNoEscritorio(contaId0, modo, opcoes) {
     // complemento da documentação pago pelo comprador: volta para a provisão
     if (contaId === "documentacao_comprador") return "res_documentacao";
     if (contaId === "deposito_proprio") return "emp_aporte";
-    if (contaId === "mutuo_investidor") return "res_investidores";
+    if (contaId === "mutuo_investidor") return "emp_mutuo";
     if (grupo === "terreno") return "emp_terreno";
     if (grupo === "materiais" || grupo === "maoDeObra") return "emp_construcao";
     if (grupo === "servicos") return "emp_taxas";
@@ -15029,6 +15028,11 @@ function saldosDoPeDoExtrato(linhas, fechamentos) {
   for (const l of lista) {
     reservas += Number(l.saldoReservas) || 0;
     for (const k of Object.keys(l.contas || {})) if (doBloco.has(k)) porConta[k] = (porConta[k] || 0) + (Number(l.contas[k]) || 0);
+    // o aporte dos investidores está no saldo do empreendimento (é dinheiro no
+    // banco), mas é de terceiros: o que entrou menos o que foi devolvido sai
+    // do disponível, na provisão da devolução (com os juros reservados)
+    const aporte = (Number((l.contas || {}).emp_mutuo) || 0) - (Number((l.contas || {}).emp_mutuo_devolucao) || 0);
+    if (aporte) { reservas += aporte; porConta.res_investidores = (porConta.res_investidores || 0) + aporte; }
     const apl = saldoAplicacaoDoMes(fechamentos, l.mes);
     const total = Number(l.saldoExtrato) || 0;
     const contas = {}; for (const k of Object.keys(porConta)) contas[k] = efCentavos(porConta[k]);
@@ -20457,7 +20461,7 @@ function ExtratoEscritorioQuadro({ linhas, ano, aoTrocarAno, fechamentos, lancam
                       onClick: abre(k, c.nome, { conta: c.id, ate: true }, periodo, v) });
                     return (
                       <tr key={c.id} data-vk-reserva-conta={c.id}>
-                        <td style={{ ...tdNome, paddingLeft: 34, color: "#6b7280", fontSize: 12.5 }}>{c.nome}</td>
+                        <td style={{ ...tdNome, paddingLeft: 34, color: "#6b7280", fontSize: 12.5 }}>{c.id === "res_investidores" ? "Devolução a investidores (aportes + juros)" : c.nome}</td>
                         {doAno.map((m) => <td key={m.mes} {...celRes(`res:${c.id}:${m.mes}`, m.mes, vr(m))}>{menos(vr(m))}</td>)}
                         <td {...celRes(`res:${c.id}:${ano}`, ano, vr(ult))}>{menos(vr(ult))}</td>
                       </tr>
@@ -21310,7 +21314,7 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
   const servicosDaPermuta = naPermuta ? permutaServicosNormalizados((f.permutaServicos || []).map((x) => ({ ...x, valor: efValorDoCampo(x.valor) })), efValorDoCampo(f.valor)) : [];
   const errosPermuta = naPermuta ? errosDaPermuta(servicosDaPermuta, efValorDoCampo(f.valor)) : [];
   // aporte de investidor: de quem é o depósito (vai para a conta dele)
-  const ehAporteDeInvestidor = !naObra && f.contaId === "res_investidores";
+  const ehAporteDeInvestidor = !naObra && (f.contaId === "emp_mutuo" || f.contaId === "res_investidores");
   const cliDoAporte = ehAporteDeInvestidor ? (clientes || []).find((c) => c && c.id === (f.empreendimentoId || f.clienteId)) || null : null;
   const investidoresDoForm = ((cliDoAporte && cliDoAporte.investidores) || []).filter((x) => x && !x.quitadoEm);
   const errosInvestidor = ehAporteDeInvestidor && !f.investidorId ? ["Escolha o investidor do aporte."] : [];
@@ -23062,7 +23066,7 @@ function FilaDoExtrato({ linhas, naoLancar, fila, ocupado }) {
                     )}
                     {sug && sug.aporteInvestidor && (
                       <div data-vk-aporte-investidor="1" style={{ fontSize: 11.5, color: "#0474f4", marginTop: 2 }}>
-                        💰 {(sug.motivos || [])[0]} — entra na conta do investidor e em Aportes de investidores (a devolver)
+                        💰 {(sug.motivos || [])[0]} — entra na conta do investidor e em Aportes de investidores (empreendimento)
                       </div>
                     )}
                     {contaSug && !(sug && (sug.palpite || sug.estorno || sug.parcelaProjeto || sug.parcelaAPagar || sug.parcelaDaVenda || sug.parcelaDaObra || sug.aporteInvestidor)) && (
@@ -24758,8 +24762,8 @@ function FechamentoEscritorioTela({ lancs, linhas, fechamentos, mes, aoTrocarMes
         <div data-vk-juros-investidores="1" style={{ ...EF_ESTILO.card, display: "grid", gap: 8 }}>
           <div style={{ fontSize: 13, fontWeight: 700 }}>Juros dos investidores a reservar</div>
           <div style={{ fontSize: 12, color: "#4b5563", lineHeight: 1.45 }}>
-            Cada depósito rende do dia em que entrou (15% em 180 dias). O que rendeu até o fim do mês vai para a reserva de devolução — Aportes de investidores (a devolver) —
-            contra a despesa Juros de mútuo, fora do banco. Assim a reserva é sempre o que se deve, com juros.
+            Cada depósito rende do dia em que entrou (15% em 180 dias). O que rendeu até o fim do mês vai para Juros reservados para investidores,
+            contra a despesa Juros de mútuo, fora do banco. No pé do extrato, a provisão da devolução é o aporte + estes juros.
           </div>
           <div style={{ ...EF_ESTILO.quadro, overflow: "visible" }}>
             {jurosAReservar.map((x, i) => (
@@ -26200,7 +26204,7 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
     const ok = await dialogo.confirmar({
       titulo: `Reservar os juros dos investidores de ${efMesPorExtenso(mes)}?`,
       mensagem: itens.map((x) => `${x.investidor}: ${efDinheiro(x.valor)}`).join(" · ")
-        + `. Entram ${efDinheiro(total)} em Juros de mútuo (despesa do escritório) e o mesmo valor em Aportes de investidores (a devolver), fora do banco — o saldo da reserva passa a ser o que se deve, com juros.`,
+        + `. Entram ${efDinheiro(total)} em Juros de mútuo (despesa do escritório) e o mesmo valor em Juros reservados para investidores, fora do banco — a provisão da devolução passa a ser o aporte com os juros.`,
       confirmar: "Reservar",
     });
     if (!ok) return;
@@ -27115,7 +27119,7 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
       const pi = investidorParaALinha(m, (data || {}).clientes || []);
       if (pi) {
         const dep = efCentavos(efAportesDoInvestidor(pi.inv).reduce((t, a) => t + Number(a.valor), 0));
-        return { campos: { unidadeId: "empreendimento", contaId: "res_investidores", clienteId: pi.cli.id, cliente: pi.cli.nome || "", empreendimentoId: pi.cli.id, investidorId: pi.inv.id },
+        return { campos: { unidadeId: "empreendimento", contaId: "emp_mutuo", clienteId: pi.cli.id, cliente: pi.cli.nome || "", empreendimentoId: pi.cli.id, investidorId: pi.inv.id },
           aporteInvestidor: pi,
           motivos: [`aporte de ${pi.inv.nome} (${pi.cli.nome}) — já depositado ${efDinheiro(dep)}${Number(pi.inv.valor) > 0 ? ` de ${efDinheiro(Number(pi.inv.valor))}` : ""}`] };
       }
@@ -70772,9 +70776,8 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
   // da quitação.
   const idsDoResgate = (inv) => [`mutuo:${inv.id}:devolucao`, `mutuo:${inv.id}:juros`];
   function registrarResgateDoMutuo(inv, { data: dia, valor, contaBancariaId }) {
-    // com depósitos (aporte parcelado), o principal é o que entrou; e o
-    // dinheiro sai da reserva Aportes de investidores (a devolver), onde o
-    // aporte e os juros de cada mês foram guardados
+    // com depósitos (aporte parcelado), o principal é o que entrou e volta
+    // pela Devolução de mútuo; os juros saem da reserva onde foram guardados
     const aportes = (inv.aportes || []).filter(a => a && Number(a.valor) > 0);
     if (aportes.length) return resgateDaReserva(inv, { data: dia, valor, contaBancariaId }, aportes);
     const principal = Math.round((Number(inv.valor) || 0) * 100) / 100;
@@ -70827,10 +70830,14 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
     const comum = { tipo: "escritorio", competencia, lancadoEm: dia, criadoEm: agora, anexos: [], documento: "", numeroDoc: "",
       fornecedor: "", fornecedorId: "", unidadeId: "empreendimento", clienteId: cliente.id, cliente: cliente.nome || "", empreendimentoId: cliente.id };
     const id0 = `mutuo:${inv.id}:resgate`;
-    const novos = [{ ...comum, id: id0, contaId: "res_investidores", valor: -pago, contaBanco: "sim",
-      ...(contaBancariaId && contaBancariaId !== "principal" ? { contaBancariaId } : {}),
-      descricao: `Resgate do mútuo — ${inv.nome || "investidor"} (${c2(principal).toFixed(2).replace(".", ",")} + juros)`,
-      origem: { tipo: "mutuo", parte: "resgate", investidorId: inv.id, clienteId: cliente.id } }];
+    const banco = { contaBanco: "sim", ...(contaBancariaId && contaBancariaId !== "principal" ? { contaBancariaId } : {}) };
+    // o aporte volta pelo empreendimento (Devolução de mútuo) e os juros saem da reserva deles
+    const novos = [{ ...comum, ...banco, id: id0, contaId: "emp_mutuo_devolucao", valor: c2(Math.min(pago, principal)),
+      descricao: `Devolução do mútuo — ${inv.nome || "investidor"}`,
+      origem: { tipo: "mutuo", parte: "devolucao", investidorId: inv.id, clienteId: cliente.id } }];
+    if (jurosPagos > 0) novos.push({ ...comum, ...banco, id: id0 + ":juros", contaId: "res_investidores", valor: -jurosPagos,
+      descricao: `Juros do mútuo pagos — ${inv.nome || "investidor"} (saem da reserva)`,
+      origem: { tipo: "mutuo", parte: "juros-pagos", investidorId: inv.id, clienteId: cliente.id } });
     // o acerto dos juros (o reservado não bate com o pago), fora do banco
     if (Math.abs(dif) >= 0.01) {
       const base = { ...comum, contaBanco: "nao", conferido: true, conferidoPor: "provisao" };
@@ -74525,7 +74532,7 @@ function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar
                   {podeEditar && <button type="button" data-vk-inv-desfazer-deposito="1" style={{ ...btn, padding: "2px 8px", fontSize: 11, marginLeft: 6, fontWeight: 500 }} onClick={() => desfazerDeposito(inv)}>Desfazer</button>}</div>}
                 {inv.resgateLancadoEm && <div data-vk-inv-resgate-lancado="1" style={{ fontSize: 11.5, color: "#047857", marginTop: 3 }}>
                   {mtAportes(inv).length
-                    ? <>Resgate de {mtDataBR(inv.quitadoEm)} no extrato do escritório: {mtBRL(inv.valorQuitado)} saíram da reserva Aportes de investidores (o aporte e os juros guardados mês a mês).</>
+                    ? <>Resgate de {mtDataBR(inv.quitadoEm)} no extrato do escritório: {mtBRL(inv.resgateDevolucao)} em Devolução de mútuo e {mtBRL(inv.resgateJuros)} da reserva de juros (guardados mês a mês).</>
                     : <>Resgate de {mtDataBR(inv.quitadoEm)} no extrato do escritório: {mtBRL(inv.resgateDevolucao)} em Devolução de mútuo e {mtBRL(inv.resgateJuros)} em Juros de mútuo.</>}</div>}
                 {mtAportes(inv).length > 0 && (
                   <div data-vk-inv-aportes="1" style={{ fontSize: 12, color: "#111827", marginTop: 6, border: "1px solid #e5e7eb", borderRadius: 8, padding: "6px 10px", background: "#f8fafc" }}>

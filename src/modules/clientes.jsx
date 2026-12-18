@@ -7443,9 +7443,8 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
   // da quitação.
   const idsDoResgate = (inv) => [`mutuo:${inv.id}:devolucao`, `mutuo:${inv.id}:juros`];
   function registrarResgateDoMutuo(inv, { data: dia, valor, contaBancariaId }) {
-    // com depósitos (aporte parcelado), o principal é o que entrou; e o
-    // dinheiro sai da reserva Aportes de investidores (a devolver), onde o
-    // aporte e os juros de cada mês foram guardados
+    // com depósitos (aporte parcelado), o principal é o que entrou e volta
+    // pela Devolução de mútuo; os juros saem da reserva onde foram guardados
     const aportes = (inv.aportes || []).filter(a => a && Number(a.valor) > 0);
     if (aportes.length) return resgateDaReserva(inv, { data: dia, valor, contaBancariaId }, aportes);
     const principal = Math.round((Number(inv.valor) || 0) * 100) / 100;
@@ -7498,10 +7497,14 @@ function GestaoObraPanel({ cliente, data, save, isMobile, obraInicial, onSairDaO
     const comum = { tipo: "escritorio", competencia, lancadoEm: dia, criadoEm: agora, anexos: [], documento: "", numeroDoc: "",
       fornecedor: "", fornecedorId: "", unidadeId: "empreendimento", clienteId: cliente.id, cliente: cliente.nome || "", empreendimentoId: cliente.id };
     const id0 = `mutuo:${inv.id}:resgate`;
-    const novos = [{ ...comum, id: id0, contaId: "res_investidores", valor: -pago, contaBanco: "sim",
-      ...(contaBancariaId && contaBancariaId !== "principal" ? { contaBancariaId } : {}),
-      descricao: `Resgate do mútuo — ${inv.nome || "investidor"} (${c2(principal).toFixed(2).replace(".", ",")} + juros)`,
-      origem: { tipo: "mutuo", parte: "resgate", investidorId: inv.id, clienteId: cliente.id } }];
+    const banco = { contaBanco: "sim", ...(contaBancariaId && contaBancariaId !== "principal" ? { contaBancariaId } : {}) };
+    // o aporte volta pelo empreendimento (Devolução de mútuo) e os juros saem da reserva deles
+    const novos = [{ ...comum, ...banco, id: id0, contaId: "emp_mutuo_devolucao", valor: c2(Math.min(pago, principal)),
+      descricao: `Devolução do mútuo — ${inv.nome || "investidor"}`,
+      origem: { tipo: "mutuo", parte: "devolucao", investidorId: inv.id, clienteId: cliente.id } }];
+    if (jurosPagos > 0) novos.push({ ...comum, ...banco, id: id0 + ":juros", contaId: "res_investidores", valor: -jurosPagos,
+      descricao: `Juros do mútuo pagos — ${inv.nome || "investidor"} (saem da reserva)`,
+      origem: { tipo: "mutuo", parte: "juros-pagos", investidorId: inv.id, clienteId: cliente.id } });
     // o acerto dos juros (o reservado não bate com o pago), fora do banco
     if (Math.abs(dif) >= 0.01) {
       const base = { ...comum, contaBanco: "nao", conferido: true, conferidoPor: "provisao" };

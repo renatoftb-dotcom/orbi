@@ -1310,7 +1310,7 @@ function InvestidoresDoEmpreendimento({ cliente: clienteDaTela, obra, podeEditar
                   {podeEditar && <button type="button" data-vk-inv-desfazer-deposito="1" style={{ ...btn, padding: "2px 8px", fontSize: 11, marginLeft: 6, fontWeight: 500 }} onClick={() => desfazerDeposito(inv)}>Desfazer</button>}</div>}
                 {inv.resgateLancadoEm && <div data-vk-inv-resgate-lancado="1" style={{ fontSize: 11.5, color: "#047857", marginTop: 3 }}>
                   {mtAportes(inv).length
-                    ? <>Resgate de {mtDataBR(inv.quitadoEm)} no extrato do escritório: {mtBRL(inv.valorQuitado)} saíram da reserva Aportes de investidores (o aporte e os juros guardados mês a mês).</>
+                    ? <>Resgate de {mtDataBR(inv.quitadoEm)} no extrato do escritório: {mtBRL(inv.resgateDevolucao)} em Devolução de mútuo e {mtBRL(inv.resgateJuros)} da reserva de juros (guardados mês a mês).</>
                     : <>Resgate de {mtDataBR(inv.quitadoEm)} no extrato do escritório: {mtBRL(inv.resgateDevolucao)} em Devolução de mútuo e {mtBRL(inv.resgateJuros)} em Juros de mútuo.</>}</div>}
                 {mtAportes(inv).length > 0 && (
                   <div data-vk-inv-aportes="1" style={{ fontSize: 12, color: "#111827", marginTop: 6, border: "1px solid #e5e7eb", borderRadius: 8, padding: "6px 10px", background: "#f8fafc" }}>
