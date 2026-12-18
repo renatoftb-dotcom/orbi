@@ -11983,14 +11983,20 @@ function QuadroDosMeios({ unificado, mes, fechado, ocupado, semCartoes }) {
 // Ao abrir o Fechamento: uma janela para trazer todos os extratos e faturas
 // de uma vez. Cada arquivo é reconhecido (de qual conta, de qual cartão) e o
 // checklist marca, com o ponto azul, o que já chegou. Dá para pular.
-function itensDoChecklist(meios, mes) {
+// O arquivo que não vem (a conta sem extrato no mês, a fatura que não vai
+// ser trazida) pode ser liberado à mão: o mês fecha sem ele, e fica gravado
+// quem liberou e quando (`fechamentos[mes].semArquivo`).
+function itensDoChecklist(meios, mes, semArquivo) {
   const dia = (d) => String(d || "").slice(0, 10).split("-").reverse().slice(0, 2).join("/");
   const trazido = (iso) => { const q = efQuandoTrazido(iso); return q ? " · trazido em " + q : ""; };
+  const liberado = semArquivo || {};
+  const quem = (id) => { const x = liberado[id] || {}; return `fecha sem o arquivo${x.por ? " · liberado por " + x.por : ""}${x.em ? " em " + efDiaBR(String(x.em).slice(0, 10)) : ""}`; };
   const itens = [];
   for (const mi of meios || []) {
     if (mi.tipo === "conta") {
-      itens.push({ id: mi.id, nome: mi.nome, tipo: "conta", feito: mi.linhas > 0,
-        detalhe: mi.linhas > 0 ? `${mi.linhas} ${mi.linhas === 1 ? "linha" : "linhas"}${mi.ultimoDia ? " · até " + dia(mi.ultimoDia) : ""}${trazido(mi.trazidoEm)}` : "falta o extrato" });
+      const sem = !(mi.linhas > 0) && !!liberado[mi.id];
+      itens.push({ id: mi.id, nome: mi.nome, tipo: "conta", feito: mi.linhas > 0 || sem, ...(sem ? { liberado: true } : {}),
+        detalhe: mi.linhas > 0 ? `${mi.linhas} ${mi.linhas === 1 ? "linha" : "linhas"}${mi.ultimoDia ? " · até " + dia(mi.ultimoDia) : ""}${trazido(mi.trazidoEm)}` : sem ? quem(mi.id) : "falta o extrato" });
       continue;
     }
     const fs = mi.faturas || [];
@@ -11998,9 +12004,10 @@ function itensDoChecklist(meios, mes) {
     const comArquivo = fs.find((f) => f.temArquivo);
     const esperada = fs.find((f) => f.linhasVicke && f.linhasVicke.length);
     const comData = fs.find((f) => f.trazidoEm);
-    itens.push({ id: mi.id, nome: mi.nome, tipo: "cartao", feito: !!(fechada || comArquivo),
+    const semFat = !(fechada || comArquivo) && !!liberado[mi.id];
+    itens.push({ id: mi.id, nome: mi.nome, tipo: "cartao", feito: !!(fechada || comArquivo) || semFat, ...(semFat ? { liberado: true } : {}),
       opcional: !fs.length,
-      detalhe: fechada ? `fatura de ${mesAnoPorExtenso(fechada.competencia)} fechada${trazido(comData && comData.trazidoEm)}`
+      detalhe: semFat ? quem(mi.id) : fechada ? `fatura de ${mesAnoPorExtenso(fechada.competencia)} fechada${trazido(comData && comData.trazidoEm)}`
         : comArquivo ? `fatura de ${mesAnoPorExtenso(comArquivo.competencia)} · ${comArquivo.casadas.length + comArquivo.faltam.length} compras${trazido(comArquivo.trazidoEm)}`
         : esperada ? `falta a fatura de ${mesAnoPorExtenso(esperada.competencia)}`
         : "traga a fatura do mês, se houver" });
@@ -12278,7 +12285,7 @@ function FechamentoEscritorioTela({ lancs, linhas, fechamentos, mes, aoTrocarMes
     const sg = sugDe(m);
     return !!(sg && sg.faturaDoCartao && sg.faturaDoCartao.exata);
   };
-  const itensArq = modoTodas ? itensDoChecklist((unificado && unificado.lista) || [], mes) : [];
+  const itensArq = modoTodas ? itensDoChecklist((unificado && unificado.lista) || [], mes, ((fechamentos || {})[mes] || {}).semArquivo) : [];
   const arqObrig = itensArq.filter((x) => !x.opcional);
   const semDono = modoTodas ? ((unificado && unificado.pendentes) || []).length : 0;
   const arquivosOk = modoTodas ? (arqObrig.length > 0 && arqObrig.every((x) => x.feito) && !semDono)
@@ -12566,7 +12573,15 @@ function FechamentoEscritorioTela({ lancs, linhas, fechamentos, mes, aoTrocarMes
                     justifyContent: "center", fontSize: 11, fontWeight: 700, color: "#fff",
                     background: x.feito ? "#15803d" : "#fff", border: `2px solid ${x.feito ? "#15803d" : x.opcional ? "rgba(38,36,33,0.15)" : "#d97706"}` }}>{x.feito ? "✓" : ""}</span>
                   <span style={{ flex: "1 1 200px", fontSize: 13, fontWeight: 600 }}>{x.tipo === "cartao" ? "💳 " : ""}{x.nome}</span>
-                  <span style={{ fontSize: 12, color: x.feito ? "#4b5563" : x.opcional ? "#6b7280" : "#b45309" }}>{x.detalhe}</span>
+                  <span style={{ fontSize: 12, color: x.liberado ? "#92400e" : x.feito ? "#4b5563" : x.opcional ? "#6b7280" : "#b45309" }}>{x.detalhe}</span>
+                  {!fechado && unificado && unificado.aoLiberarArquivo && !x.feito && !x.opcional && (
+                    <button type="button" data-vk-liberar-arquivo={x.id} style={{ ...S.btnSec, fontSize: 12, padding: "5px 10px" }}
+                      onClick={() => unificado.aoLiberarArquivo(x, true)}>Fechar sem este arquivo</button>
+                  )}
+                  {!fechado && unificado && unificado.aoLiberarArquivo && x.liberado && (
+                    <button type="button" data-vk-voltar-arquivo={x.id} style={{ background: "none", border: "none", padding: 0, fontSize: 12, color: "#0474f4", cursor: "pointer", fontFamily: "inherit" }}
+                      onClick={() => unificado.aoLiberarArquivo(x, false)}>desfazer</button>
+                  )}
                 </div>
               ))}
             </div>
@@ -15727,6 +15742,24 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
     }
   }
 
+  // Fechar o mês sem um extrato (ou fatura) que não vai ser trazido: a
+  // liberação é à mão, com confirmação, e fica gravado quem liberou.
+  async function liberarArquivoDoMes(item, liberar) {
+    const mes = String(mesEmConferencia);
+    if (!item || mesEstaFechado(mes, fechamentos)) return;
+    const reg = (fechamentos || {})[mes] || {};
+    const atual = { ...(reg.semArquivo || {}) };
+    if (liberar) {
+      const ok = await dialogo.confirmar({ titulo: `Fechar ${efMesPorExtenso(mes)} sem ${item.tipo === "cartao" ? "a fatura do" : "o extrato da"} ${item.nome}?`,
+        mensagem: "O VICKE deixa de pedir este arquivo neste mês. Faça isso só se a conta não teve movimento, ou se o que passou por ela já está conferido. As pendências e os saldos continuam sendo conferidos.",
+        confirmar: "Fechar sem o arquivo" });
+      if (!ok) return;
+      atual[item.id] = { em: new Date().toISOString(), por: typeof nomeDeQuem === "function" ? nomeDeQuem(perm && perm.usuario) : "" };
+    } else delete atual[item.id];
+    await guardarFechamentos({ ...(fechamentos || {}), [mes]: { ...reg, semArquivo: atual } }).catch(console.error);
+    setAviso(liberar ? `${item.nome}: o mês fecha sem este arquivo.` : `${item.nome}: o arquivo volta a ser pedido.`);
+  }
+
   function guardarFechamentos(novos) {
     const esc = (data || {}).escritorio || {};
     return save({ ...data, escritorio: { ...esc, financeiro: { ...cfgFin, fechamentos: novos } } });
@@ -15911,6 +15944,7 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
             aoDestinar: destinarPendente, aoDescartar: descartarPendente,
             cartoes: cartoesAtivos,
             aoAbrirChecklist: () => { setAviso(""); setEntradaDoMes(true); },
+            aoLiberarArquivo: perm.podeEditar ? liberarArquivoDoMes : null,
           } : null}
           mes={mesEmConferencia} aoTrocarMes={setMesFecho}
           aoMarcar={marcarConferido} aoMarcarTodos={marcarMesInteiro}
