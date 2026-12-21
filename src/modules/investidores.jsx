@@ -1746,12 +1746,19 @@ function mtFFRealizado(ff) {
   const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
   const real = (x) => r2((Number(x && x.realizado) || 0) + (Number(x && x.aPagar) || 0));
   const comSaldo = (x) => { const rl = real(x); return { estimado: r2(x && x.estimado), realizado: rl, saldo: r2((Number(x && x.estimado) || 0) - rl) }; };
-  return {
-    regime: ff.regime,
-    total: comSaldo(ff.total),
-    blocos: (ff.blocos || []).filter((b) => b.noTotal !== false).map((b) => ({ titulo: b.titulo, ...comSaldo(b),
-      linhas: (b.linhas || []).map((l) => ({ ...(l.contaId ? { contaId: l.contaId } : {}), conta: l.conta, ...comSaldo(l) })) })),
-  };
+  // O que falta fazer não é estimado − realizado no total: o que uma conta
+  // gastou além do previsto (frete, taxas) já foi gasto e não vira folga
+  // para outra (o material que ainda vai ser comprado). Falta = a soma do
+  // que cada conta ainda tem por gastar; o que passou fica à parte.
+  const blocos = (ff.blocos || []).filter((b) => b.noTotal !== false).map((b) => {
+    const linhas = (b.linhas || []).map((l) => { const x = comSaldo(l); return { ...(l.contaId ? { contaId: l.contaId } : {}), conta: l.conta, ...x,
+      falta: r2(Math.max(0, x.saldo)), acima: r2(Math.max(0, -x.saldo)) }; });
+    const soma = (k) => r2(linhas.reduce((t, l) => t + l[k], 0));
+    return { titulo: b.titulo, ...comSaldo(b), falta: soma("falta"), acima: soma("acima"), linhas };
+  });
+  const total = comSaldo(ff.total);
+  const falta = r2(blocos.reduce((t, b) => t + b.falta, 0)), acima = r2(blocos.reduce((t, b) => t + b.acima, 0));
+  return { regime: ff.regime, total: { ...total, falta, acima, projetado: r2(total.realizado + falta) }, blocos };
 }
 
 // O físico-financeiro por etapa: o estimado de cada etapa (dos módulos da
@@ -1875,10 +1882,18 @@ function FisicoFinanceiroDoPortal({ ff, isMobile, notas, estEtapas, obraIds }) {
             <span style={{ fontSize: 14, fontWeight: 600, color: "#111827", fontVariantNumeric: "tabular-nums" }}>{num(f.total.realizado)}</span>
             {prog.medivel && (
               <>
-                <span style={{ fontSize: 12, color: "#4b5563" }}>{prog.acima ? "Passou em" : "Falta"}</span>
-                <span style={{ fontSize: 14, fontWeight: 600, color: prog.acima ? "#dc2626" : "#111827", fontVariantNumeric: "tabular-nums" }}>{num(Math.abs(prog.resta))}</span>
+                <span style={{ fontSize: 12, color: "#4b5563" }}>Falta</span>
+                <span data-vk-portal-ff-falta="1" style={{ fontSize: 14, fontWeight: 600, color: "#111827", fontVariantNumeric: "tabular-nums" }}>{num(f.total.falta)}</span>
+                <span style={{ fontSize: 12, color: "#4b5563" }}>Projetado</span>
+                <span data-vk-portal-ff-projetado="1" style={{ fontSize: 14, fontWeight: 600, color: f.total.projetado > f.total.estimado + 0.005 ? "#dc2626" : "#111827", fontVariantNumeric: "tabular-nums" }}>
+                  {num(f.total.projetado)}
+                  {f.total.projetado > f.total.estimado + 0.005 && <span style={{ fontSize: 11.5, fontWeight: 500 }}> · {mtBRL(f.total.projetado - f.total.estimado)} acima do estimado</span>}
+                </span>
               </>
             )}
+          </div>
+          <div style={{ fontSize: 11, color: "#6b7280", marginTop: 6, lineHeight: 1.4 }}>
+            Falta = o que cada conta ainda tem por gastar. O que uma conta já gastou além do previsto não abate o que falta nas outras.
           </div>
         </div>
         {typeof AnelCusto === "function" && <AnelCusto progresso={prog} tamanho={isMobile ? 92 : 112} />}

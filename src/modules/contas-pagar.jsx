@@ -2230,6 +2230,13 @@ function progressoCusto(custo) {
   const est = Number(c.estimado) || 0;
   const real = Number(c.realizado) || 0;
   if (est <= 0) return { medivel: false, pct: 0, arco: 0, acima: false, resta: 0 };
+  // com o que falta fazer conta a conta: o percentual é do custo projetado
+  // (realizado + o que falta), e o anel não passa de 100 só porque uma conta estourou
+  if (Number.isFinite(Number(c.falta)) && c.falta !== "" && c.falta != null) {
+    const falta = Math.max(0, Number(c.falta) || 0), proj = real + falta;
+    const p = proj > 0 ? Math.round((real / proj) * 100) : 0;
+    return { medivel: true, pct: p, arco: Math.min(100, Math.max(0, p)), acima: proj > est + 0.005, resta: Math.round(falta * 100) / 100, projetado: Math.round(proj * 100) / 100 };
+  }
   const pct = Math.round((real / est) * 100);
   return {
     medivel: true,
@@ -4555,12 +4562,12 @@ function fisicoFinanceiroDaPrestacao(obra, opcoes) {
     for (const c of plano.filter((x) => x && x.grupo === g.id)) {
       const e = Number(est[c.id]) || 0, r = Number(real[c.id]) || 0, p = Number(aPagar[c.id]) || 0;
       if (!e && !r && !p) continue;
-      linhas.push({ contaId: c.id, conta: c.nome || c.id, estimado: red(e), realizado: red(r), aPagar: red(p), saldo: red(e - r - p) });
+      linhas.push({ contaId: c.id, conta: c.nome || c.id, estimado: red(e), realizado: red(r), aPagar: red(p), saldo: red(e - r - p), falta: red(Math.max(0, e - r - p)) });
     }
     if (!linhas.length) continue;
     const soma = (k) => red(linhas.reduce((t, l) => t + l[k], 0));
     blocos.push({ grupoId: g.id, titulo: g.titulo || g.id, noTotal: g.sinal < 0 && g.entra_no_resultado !== false, linhas,
-      estimado: soma("estimado"), realizado: soma("realizado"), aPagar: soma("aPagar"), saldo: soma("saldo") });
+      estimado: soma("estimado"), realizado: soma("realizado"), aPagar: soma("aPagar"), saldo: soma("saldo"), falta: soma("falta") });
   }
   const noTotal = blocos.filter((b) => b.noTotal);
   const tot = (k) => red(noTotal.reduce((t, b) => t + b[k], 0));
@@ -4572,8 +4579,10 @@ function fisicoFinanceiroDaPrestacao(obra, opcoes) {
       parcela: Number(c.parcelasTotal) > 1 ? `${c.parcela}/${c.parcelasTotal}` : (c.parcelaCartao ? `${c.parcelaCartao.k}/${c.parcelaCartao.de}` : ""),
       foraDoFF: !contaNoTotal.has(c.contaId || "mo_diversos"), atrasada: !!c.vencimento && String(c.vencimento).slice(0, 10) < hoje }))
     .sort((a, b) => String(a.vencimento || "9999").localeCompare(String(b.vencimento || "9999")) || b.valor - a.valor);
-  const custoPrevisto = red(Math.max(tot("estimado"), tot("realizado") + tot("aPagar")));
-  return { regime, blocos, total: { estimado: tot("estimado"), realizado: tot("realizado"), aPagar: tot("aPagar"), saldo: tot("saldo") },
+  // o custo que a obra vai ter: o lançado + o que cada conta ainda tem por
+  // gastar (o que passou do previsto numa conta não abate o que falta noutra)
+  const custoPrevisto = red(tot("realizado") + tot("aPagar") + tot("falta"));
+  return { regime, blocos, total: { estimado: tot("estimado"), realizado: tot("realizado"), aPagar: tot("aPagar"), saldo: tot("saldo"), falta: tot("falta") },
     custoPrevisto, aPagarLista, totalAPagar: red(aPagarLista.reduce((t, x) => t + x.valor, 0)),
     pago: red(contas.filter((c) => c.pago && contaNoTotal.has(c.contaId || "mo_diversos")).reduce((t, c) => t + cpValorLancado(c), 0)),
     // as contas do realizado do total — para a conferência com as notas

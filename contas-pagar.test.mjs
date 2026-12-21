@@ -3827,6 +3827,14 @@ teste("recebimentos: contrato pendente vira 'a assinar' e a projeção da unidad
   assert.ok(rm.temCronograma);
 });
 
+teste("anel do custo com o que falta conta a conta: percentual do custo projetado", () => {
+  const p = modulo.progressoCusto({ estimado: 298057.42, realizado: 210673.48, falta: 116825.15 });
+  assert.strictEqual(p.resta, 116825.15);
+  assert.strictEqual(p.projetado, 327498.63);
+  assert.strictEqual(p.pct, 64);
+  assert.strictEqual(p.acima, true);
+});
+
 teste("vendas recebidas não contam o aporte do investidor (mútuo) nem o recurso próprio do empreendimento", () => {
   const obra = { id: "m1", unidadesVenda: [{ id: "u1" }], vendas: [{ id: "v1", unidadeId: "u1" }],
     entradas: [{ id: "e1", data: "2026-12-09", valor: 30000, contaId: "mutuo_investidor" }, { id: "e2", data: "2026-12-10", valor: 8000, contaId: "deposito_proprio" }],
