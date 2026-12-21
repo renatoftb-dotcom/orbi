@@ -8976,7 +8976,21 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
       if (j !== i) return x;
       const n = { ...x, ...muda };
       const q = efValorDoCampo(n.quantidade), u = efValorDoCampo(n.unitario);
-      return { ...n, bruto: q > 0 && u > 0 ? Math.round(q * u * 100) / 100 : "" };
+      // o total foi digitado: mudar a quantidade refaz o preço, o total fica
+      if (n.totalDigitado && !("unitario" in muda)) {
+        const t = efValorDoCampo(n.bruto);
+        return { ...n, unitario: q > 0 && t > 0 ? Math.round((t / q) * 10000) / 10000 : n.unitario };
+      }
+      return { ...n, totalDigitado: false, bruto: q > 0 && u > 0 ? Math.round(q * u * 100) / 100 : "" };
+    }) }));
+  // Total do item digitado: com a quantidade preenchida, o preço unitário
+  // sai dele (o total é o que está na nota e não muda com o arredondamento).
+  const mexerTotalDoItem = (i, v) => setF((p) => ({ ...p,
+    itens: (p.itens || []).map((x, j) => {
+      if (j !== i) return x;
+      const t = efValorDoCampo(v), q = efValorDoCampo(x.quantidade);
+      return { ...x, bruto: t > 0 ? Math.round(t * 100) / 100 : "", totalDigitado: t > 0,
+        ...(q > 0 && t > 0 ? { unitario: Math.round((t / q) * 10000) / 10000 } : {}) };
     }) }));
   const tirarItem = (i) => setF((p) => ({ ...p, itens: (p.itens || []).filter((x, j) => j !== i) }));
   // A resposta dada aqui ("1 m3 = 1 Mts") vai para o catálogo ao gravar.
@@ -9879,8 +9893,8 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
                   </div>
                   <div style={{ minWidth: 0 }}>
                     <div style={S.rot}>Total do item</div>
-                    <div style={{ ...S.input, background: "#f9fafb", fontVariantNumeric: "tabular-nums",
-                      display: "flex", alignItems: "center", minHeight: 36 }}>{efDinheiro(bruto)}</div>
+                    <CampoNumeroBR estilo={S.input} valor={bruto > 0 ? bruto : ""} casas={2} maxCasas={2} placeholder="0,00"
+                      data-vk-total-do-item={i} aoMudar={(v) => mexerTotalDoItem(i, v)} />
                   </div>
                   {(() => {
                     const insEt = it.insumoCodigo ? (insumos || []).find((m) => m && (m.codigo === it.insumoCodigo || m.id === it.insumoCodigo)) : null;
