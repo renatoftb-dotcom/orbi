@@ -7745,10 +7745,14 @@ function jurosReservadosDoInvestidor(lancamentos, investidorId, ateMes) {
   return efCentavos((lancamentos || []).filter((l) => l && l.contaId === "res_investidores" && l.origem && l.origem.parte === "mutuo-reserva"
     && l.origem.investidorId === investidorId && (!ateMes || String(l.competencia || "") <= ateMes)).reduce((t, l) => t + (Number(l.valor) || 0), 0));
 }
-function jurosDosInvestidoresAReservar(clientes, lancamentos, mes) {
+// Com `hoje`: o mês ainda corrente só cobra o que rendeu até hoje — e isso
+// a reserva diária (provisaoDiariaDosJuros) já lançou sozinha. O resto do
+// mês entra dia a dia; passado o mês, ela completa até o último dia.
+function jurosDosInvestidoresAReservar(clientes, lancamentos, mes, hoje) {
   if (!/^\d{4}-\d{2}$/.test(String(mes || ""))) return [];
   const [a, m] = String(mes).split("-").map(Number);
-  const fim = `${mes}-${String(new Date(Date.UTC(a, m, 0)).getUTCDate()).padStart(2, "0")}`;
+  const fimDoMes = `${mes}-${String(new Date(Date.UTC(a, m, 0)).getUTCDate()).padStart(2, "0")}`;
+  const fim = /^\d{4}-\d{2}-\d{2}$/.test(String(hoje || "")) && hoje < fimDoMes ? String(hoje) : fimDoMes;
   const out = [];
   for (const cli of clientes || []) {
     for (const inv of (cli && cli.investidores) || []) {
@@ -16039,7 +16043,8 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
           aoLancarRendimento={ehPrincipal || modoTodas ? lancarRendimento : null}
           aoLancarIrAplicacao={ehPrincipal || modoTodas ? lancarIrDaAplicacao : null}
           contasDoMes={ehPrincipal || modoTodas ? contasDoMesParaTela() : null}
-          jurosInvestidores={ehPrincipal || modoTodas ? { itens: jurosDosInvestidoresAReservar((data || {}).clientes || [], lancs, mesEmConferencia),
+          jurosInvestidores={ehPrincipal || modoTodas ? { itens: jurosDosInvestidoresAReservar((data || {}).clientes || [], lancs, mesEmConferencia,
+            new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10)),
             reservar: perm.podeEditar ? reservarJurosDosInvestidores : null } : null}
           extrato={{
             arrastando: arrastandoExtrato, setArrastando: setArrastandoExtrato,

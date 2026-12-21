@@ -4848,6 +4848,12 @@ teste("juros dos investidores reservados todo dia: o par do mês acompanha até 
   assert.strictEqual(Math.round((res(j6, "2026-12") + res(j6, "2027-01")) * 100) / 100, M.jurosAcumuladosDoInvestidor(inv, "2027-01-06"));
   // o fechamento não pede reservar o que o automático já reservou
   assert.strictEqual(M.jurosDosInvestidoresAReservar([cli], j5, "2026-12").length, 0);
+  // mês corrente: o Fechamento não cobra o resto do mês — a reserva diária vai lançando
+  assert.strictEqual(M.jurosDosInvestidoresAReservar([cli], d18, "2026-12", "2026-12-18").length, 0);
+  assert.strictEqual(M.jurosDosInvestidoresAReservar([cli], d18, "2026-12").length, 1, "sem hoje, cobra até o fim do mês");
+  // depósito feito hoje ainda não rendeu nada
+  const sid = { id: "sd", nome: "Sidney", valor: 20000, aportes: [{ id: "c", data: "2026-12-21", valor: 20000 }] };
+  assert.strictEqual(M.jurosDosInvestidoresAReservar([{ id: "e1", nome: "Emp", investidores: [sid] }], [], "2026-12", "2026-12-21").length, 0);
 });
 
 
