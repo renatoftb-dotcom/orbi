@@ -4791,22 +4791,24 @@ teste("a IA também não passa a bitola errada", () => {
   assert.strictEqual(M.sugestoesDaIA(alvo, { itens: [{ descricao: "Ferro Ca50 10,00mm - 3/8 - Br 7,404kg", codigoInsumo: "A10" }] }, cat)[0].codigo, "A10");
 });
 
-teste("vergalhão em polegada vira a bitola em mm (NBR 7480); tubo, luva, broca e barra roscada continuam em polegada", () => {
+teste("vergalhão em polegada vira a barra de aço com bitola em mm (NBR 7480); tubo, luva, broca e barra roscada continuam em polegada", () => {
   const b = modulo.cotBitolaEmMm;
-  assert.strictEqual(b("Ferro 5/16"), "Ferro 8,0 mm");
-  assert.strictEqual(b('Ferro CA-50 3/8" barra 12m'), "Ferro CA-50 10,0 mm barra 12m");
-  assert.strictEqual(b("Vergalhão 1/4 pol"), "Vergalhão 6,3 mm");
-  assert.strictEqual(b("Ferro 1/2"), "Ferro 12,5 mm");
-  assert.strictEqual(b("Ferro CA50 10,00mm - 3/8"), "Ferro CA50 10,00mm");
-  assert.strictEqual(b("Aço CA-60 3/16"), "Aço CA-60 5,0 mm");
-  assert.strictEqual(b("Ferro 1 1/4\""), "Ferro 32,0 mm");
+  assert.strictEqual(b("Ferro 5/16"), "Barras de CA50 8.0mm 12mts");
+  assert.strictEqual(b('Ferro CA-50 3/8" barra 12m'), "Barras de CA50 10.0mm 12mts");
+  assert.strictEqual(b("Vergalhão 1/4 pol"), "Barras de CA50 6.3mm 12mts");
+  assert.strictEqual(b("barras ferro 1/2"), "Barras de CA50 12.5mm 12mts");
+  assert.strictEqual(b("Ferro CA50 10,00mm - 3/8"), "Barras de CA50 10.0mm 12mts");
+  assert.strictEqual(b("Aço CA-60 3/16"), "Barras de CA60 5.0mm 12mts");
+  assert.strictEqual(b("Ferro 1 1/4\""), "Barras de CA50 32.0mm 12mts");
+  assert.strictEqual(b("Ferro 5/8 6m"), "Barras de CA50 16.0mm 6mts");
   assert.strictEqual(b("Luva PVC 1/2"), "Luva PVC 1/2");
   assert.strictEqual(b("Tubo soldável 3/4"), "Tubo soldável 3/4");
   assert.strictEqual(b("Barra roscada 3/8"), "Barra roscada 3/8");
   assert.strictEqual(b("Broca aço rápido 5/16"), "Broca aço rápido 5/16");
+  assert.strictEqual(b("Ferro CA50 8mm"), "Ferro CA50 8mm");
   assert.strictEqual(b("Areia média"), "Areia média");
   const its = modulo.itensDaEntrada({ itens: [{ descricao: "FERRO 5/16", quantidade: 10, unidade: "BR" }] }, "orcamento", []);
-  assert.ok(/8,0 mm/.test(its[0].descricao), its[0].descricao);
+  assert.strictEqual(its[0].descricao, "Barras de CA50 8.0mm 12mts");
 });
 
 teste("disco 110x22,23mm: o mm do fim vale para o diâmetro — casa com o Disco Diamantado Turbo 110mm", () => {

@@ -1079,26 +1079,27 @@ function cotMedidasMm(texto) {
   }
   return out;
 }
-// Vergalhão em polegada vira a bitola em milímetro: a loja de ferro escreve
-// "Ferro 5/16", a norma (ABNT NBR 7480) e o catálogo falam em 8,0 mm. Só
-// quando o texto é de barra de aço — "Luva 1/2", "Tubo 3/4", "Barra roscada
-// 3/8" e "Broca 5/16" continuam em polegada, que lá é outra medida.
-const COT_BITOLA_POL_MM = { "3/16": "5,0", "1/4": "6,3", "5/16": "8,0", "3/8": "10,0", "1/2": "12,5", "5/8": "16,0", "3/4": "20,0", "1": "25,0", "1 1/4": "32,0" };
+// Vergalhão em polegada vira a barra de aço com a bitola em milímetro: a
+// loja escreve "Ferro 5/16", a norma (ABNT NBR 7480) e o catálogo falam
+// "Barras de CA50 8.0mm 12mts" — e é assim que o item passa a se chamar.
+// Só quando o texto é de barra de aço: "Luva 1/2", "Tubo 3/4", "Barra
+// roscada 3/8" e "Broca 5/16" continuam em polegada, que lá é outra medida.
+// Sem o comprimento escrito, a barra é a comercial, de 12 m.
+const COT_BITOLA_POL_MM = { "3/16": "5.0", "1/4": "6.3", "5/16": "8.0", "3/8": "10.0", "1/2": "12.5", "5/8": "16.0", "3/4": "20.0", "1": "25.0", "1 1/4": "32.0" };
 function cotBitolaEmMm(texto) {
   const t = String(texto || "");
   const s0 = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-  if (!/\b(ferro|vergalh|vergalhao|ca[\s-]?50|ca[\s-]?60|aco|barra|barras|estribo|estribos)\b/.test(s0)) return t;
+  if (!/\b(ferro|ferros|vergalh|vergalhao|vergalhoes|ca[\s-]?50|ca[\s-]?60|aco|barra|barras|estribo|estribos)\b/.test(s0)) return t;
   if (/\b(tubo|cano|luva|joelho|registro|conex|pvc|rosca|roscad|mangueira|broca|parafuso|chumbador|porca|arruela|bucha|serra|disco|lixa|parabolt|tee|adaptador|niple|curva)\w*/.test(s0)) return t;
-  // a medida em mm já escrita (não a que sai da própria fração)
-  const mmEscritos = (s0.replace(/,/g, ".").match(/\d+(?:\.\d+)?\s*mm/g) || []).map((x) => parseFloat(x));
-  const jaTemMm = (v) => mmEscritos.some((x) => Math.abs(x - Number(v.replace(",", "."))) < 0.6);
   // "1 1/4" e "1.1/4" antes das frações simples; "1" só com marca de polegada
-  return t.replace(/(^|[^\d\/.,])(1[\s.]1\/4|3\/16|5\/16|1\/4|3\/8|1\/2|5\/8|3\/4|1(?=\s*(?:"|''|”|pol)))\s*(?:"|''|”|pol(?:egadas?)?\.?)?/gi, (m, antes, fr) => {
-    const k = fr.replace(/[\s.]+/, " ");
-    const mm = COT_BITOLA_POL_MM[k];
-    if (!mm) return m;
-    return jaTemMm(mm) ? antes : `${antes}${mm} mm`;
-  }).replace(/\s+-\s*$/, "").replace(/\s{2,}/g, " ").trim();
+  const m = s0.match(/(?:^|[^\d\/.,])(1[\s.]1\/4|3\/16|5\/16|1\/4|3\/8|1\/2|5\/8|3\/4|1(?=\s*(?:"|''|”|pol)))(?![\d\/])/);
+  if (!m) return t;
+  const mm = COT_BITOLA_POL_MM[m[1].replace(/[\s.]+/, " ")];
+  if (!mm) return t;
+  const ca = /ca[\s-]?60/.test(s0) || (!/ca[\s-]?50/.test(s0) && Number(mm) <= 5) ? "CA60" : "CA50";
+  const comp = s0.match(/(\d+(?:[.,]\d+)?)\s*(?:m|mt|mts|metros?)\b(?!m)/);
+  const metros = comp && !/\//.test(comp[0]) ? comp[1].replace(",", ".") : "12";
+  return `Barras de ${ca} ${mm}mm ${metros}mts`;
 }
 function cotMedidasBatem(a, b) {
   if (!a.length || !b.length) return true;
