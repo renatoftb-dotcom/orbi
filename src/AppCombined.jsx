@@ -17130,6 +17130,48 @@ function palpiteDoExtrato(movimento, ctx) {
   return { campos, motivos, naObra: campos.contaFonte === "obra" };
 }
 
+// A conta da obra que corresponde a uma conta do escritório com ponta na
+// obra: a mais usada nas obras do dono (entre as que atravessam para ela);
+// sem histórico, a de costume do grupo.
+function contaDaObraParaAContaDoEscritorio(contaEsc, obrasDoDono, modo, opcoes) {
+  const cont = {};
+  for (const o of obrasDoDono || []) for (const c of (o && o.contasPagar) || []) {
+    if (!c || !c.contaId || c.vendaId) continue;
+    if (destinoNoEscritorio(c.contaId, modo, opcoes) === contaEsc) cont[c.contaId] = (cont[c.contaId] || 0) + 1;
+  }
+  const top = Object.entries(cont).sort((a, b) => b[1] - a[1])[0];
+  if (top) return top[0];
+  const padrao = { emp_taxas: "outras_taxas", emp_construcao: "material", pagamentos_compras: "material", emp_terreno: "terreno_aquisicao" }[contaEsc] || "";
+  return padrao && pontePlanoDaObra(opcoes).some((c) => c && c.id === padrao) ? padrao : "";
+}
+function custoDeObraDaSugestao(sug, ctx, palpite) {
+  const cs = (sug && sug.campos) || {};
+  if (!(cs.unidadeId === "gestao_obras" || cs.unidadeId === "empreendimento")) return null;
+  if (!EF_CONTAS_COM_PONTA_NA_OBRA.some((r) => efDaFamilia(cs.contaId, r))) return null;
+  const c = ctx || {};
+  // a linha de antes veio de uma obra (pela ponte): a conta e a obra dela valem
+  const og = (sug.de && sug.de.origem) || {};
+  const obraDaOrigem = og.obraId ? (c.obras || []).find((o) => o && o.id === og.obraId) : null;
+  if (obraDaOrigem && og.contaObra) {
+    const nome = (pontePlanoDaObra(c).find((x) => x && x.id === og.contaObra) || {}).nome || og.contaObra;
+    return { ...sug, campos: { ...cs, contaFonte: "obra", contaId: og.contaObra, obraIdAlvo: obraDaOrigem.id, projeto: obraDaOrigem.nome || "" },
+      daObra: true, viraObra: true, palpite: true, motivos: [`custo de obra: como antes, ${nome} na obra ${obraDaOrigem.nome || ""} — confira o módulo`] };
+  }
+  const obrasDono = obrasDoDonoDoLancamento(cs, c.obras || []);
+  if (!obrasDono.length) return null;
+  const emp = cs.unidadeId === "empreendimento";
+  const contaObra = contaDaObraParaAContaDoEscritorio(efDaFamilia(cs.contaId, "emp_taxas") ? "emp_taxas" : efDaFamilia(cs.contaId, "emp_construcao") ? "emp_construcao"
+    : efDaFamilia(cs.contaId, "emp_terreno") ? "emp_terreno" : "pagamentos_compras", obrasDono, emp ? "empreendimento" : "", c);
+  const pc = (palpite && palpite.campos) || {};
+  const obra = (pc.obraIdAlvo && obrasDono.find((o) => o.id === pc.obraIdAlvo)) || (obrasDono.length === 1 ? obrasDono[0] : null);
+  const nomeConta = (pontePlanoDaObra(c).find((x) => x && x.id === contaObra) || {}).nome || "";
+  const campos = { ...cs, contaFonte: "obra", contaId: contaObra, obraIdAlvo: obra ? obra.id : "", projeto: obra ? (obra.nome || "") : "",
+    ...(pc.contaFonte === "obra" && pc.contaId && obra && pc.obraIdAlvo === obra.id ? { contaId: pc.contaId } : {}) };
+  const motivos = [`custo de obra: antes foi para ${(contaEscritorio(cs.contaId) || {}).nome || "o escritório"}; agora entra na obra${nomeConta ? " (" + nomeConta + ")" : ""} e atravessa para o escritório`]
+    .concat(obra ? [`obra ${obra.nome}`] : [`escolha a obra — ${obrasDono.length} obras deste ${emp ? "empreendimento" : "cliente"}`]);
+  return { ...sug, campos, daObra: true, viraObra: true, palpite: true, motivos };
+}
+
 // A sugestão que a fila mostra e o formulário abre: a linha igual do mês
 // passado manda; o palpite completa o que ela não diz — ou propõe tudo,
 // quando não há linha igual (ou a igual veio de uma obra pela ponte, que não
@@ -17141,8 +17183,19 @@ function sugestaoCompletaDoExtrato(movimento, lancamentos, ctx) {
   if (naObra) return naObra;
   const parcelaProj = parcelaDeProjetoParaALinha(movimento, lancamentos, ctx);
   if (parcelaProj) return parcelaProj;
-  const exato = sugestaoDoExtrato(movimento, lancamentos);
+  const exato0 = sugestaoDoExtrato(movimento, lancamentos);
   const p = palpiteDoExtrato(movimento, { ...(ctx || {}), lancamentos });
+  // a linha igual de antes foi lançada numa conta do escritório que hoje tem
+  // ponta na obra (Taxas e registros, Construção...) e o dono tem obra no
+  // VICKE: o formulário abre como custo de obra, na conta da obra, pedindo
+  // o módulo — que é como esse custo tem que entrar agora
+  let exato = exato0 ? (custoDeObraDaSugestao(exato0, ctx, p) || exato0) : exato0;
+  // as opções ("esta linha já foi para contas diferentes") passam pela mesma régua
+  if (exato && Array.isArray(exato.opcoes)) exato = { ...exato, opcoes: exato.opcoes.map((op) => {
+    const v = custoDeObraDaSugestao(op, ctx, p);
+    return v ? { ...op, campos: v.campos, daObra: true, viraObra: true, motivos: v.motivos } : op;
+  }) };
+  if (exato && exato.viraObra) return exato;
   if (!p) return exato;
   if (exato && !exato.daObra) {
     const campos = { ...exato.campos };
@@ -22015,6 +22068,30 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
                   opcoes={[{ valor: "", rotulo: "— escolha a obra —" }].concat(obrasDaGestao(obras, clientes, f.clienteId)
                     .map((o) => ({ valor: o.id, rotulo: o.nome || "Obra",
                       grupo: ((clientes || []).find((c) => c && c.id === o.clienteId) || {}).nome || "" })))} />
+              ), "obra")
+            : (f.unidadeId === "empreendimento" && obrasDoCliente.length)
+            ? campo("Obra / módulo", (
+                <div style={{ display: "grid", gap: 4 }}>
+                  <SelectBusca style={S.input} value={(obrasDoCliente.find((o) => o && o.nome === f.projeto) || {}).id || ""}
+                    data-vk-modulo-do-empreendimento="1"
+                    onChange={(v) => setF((p) => {
+                      const o = obrasDoCliente.find((x) => x && x.id === v) || null;
+                      if (!o) return { ...p, projeto: "", obraIdAlvo: "" };
+                      // custo com ponta na obra (ou conta ainda em branco): passa a ser
+                      // custo do módulo, na conta do plano da obra, que atravessa
+                      const raiz = EF_CONTAS_COM_PONTA_NA_OBRA.find((r) => efDaFamilia(p.contaId, r));
+                      if (!p.contaId || raiz) {
+                        const conta = raiz ? contaDaObraParaAContaDoEscritorio(raiz, obrasDoCliente, "empreendimento", {}) : "";
+                        return { ...p, contaFonte: "obra", contaId: conta, obraIdAlvo: o.id, projeto: o.nome || "" };
+                      }
+                      return { ...p, projeto: o.nome || "" };
+                    })}
+                    placeholder="Procurar módulo…"
+                    opcoes={[{ valor: "", rotulo: "— escolha o módulo —" }].concat(obrasDoCliente.map((o) => ({ valor: o.id, rotulo: o.nome || "Obra" })))} />
+                  {(!f.contaId || EF_CONTAS_COM_PONTA_NA_OBRA.some((r) => efDaFamilia(f.contaId, r))) && (
+                    <span style={{ fontSize: 11, color: "#6b7280" }}>Escolhido o módulo, a conta passa para a do plano da obra — o custo entra no módulo e no escritório, ligado.</span>
+                  )}
+                </div>
               ), "obra")
             : campo("Projeto", <input style={S.input} value={f.projeto} onChange={(e) => set("projeto", e.target.value)} />)}
         {ehAporteDeInvestidor && campo("Investidor", (

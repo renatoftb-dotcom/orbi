@@ -4981,6 +4981,26 @@ teste("palpite da conta: todas as palavras do nome têm que estar no extrato (ca
   assert.ok(!p3 || !p3.campos || p3.campos.contaId !== "agua", JSON.stringify(p3 && p3.campos));
 });
 
+teste("linha igual lançada em Taxas e registros, dono com obra no VICKE: o formulário abre como custo de obra, pedindo o módulo", () => {
+  const planoObra = [{ id: "outras_taxas", nome: "Outras taxas e serviços", grupo: "servicos" }, { id: "material", nome: "Material", grupo: "materiais" }];
+  const emp = { id: "e1", nome: "Empreendimento Jacarezinho", servicos: { empreendimento: true } };
+  const obras = [{ id: "m1", clienteId: "e1", nome: "Jacarezinho Módulo 1", contasPagar: [] }, { id: "m2", clienteId: "e1", nome: "Jacarezinho Módulo 2", contasPagar: [] }];
+  const hist = "PIX EMITIDO OUTRA IF · Pix enviado Jacarezinho Pref Gabinete do Prefeito 76.966.860 0001-46";
+  const m = { id: "b1", data: "2026-12-07", valor: -781.82, historico: hist };
+  const manual = { id: "l1", tipo: "escritorio", unidadeId: "empreendimento", contaId: "emp_taxas", clienteId: "e1", empreendimentoId: "e1", cliente: emp.nome,
+    valor: 400, historicoBanco: hist, contaBanco: "sim", lancadoEm: "2026-11-07", fornecedor: "Prefeitura Jacarezinho" };
+  const ctx = { obras, clientes: [emp], fornecedores: [], planoObra };
+  const s1 = M.sugestaoCompletaDoExtrato(m, [manual], ctx);
+  assert.deepStrictEqual([s1.campos.contaFonte, s1.campos.contaId, s1.campos.obraIdAlvo, s1.daObra], ["obra", "outras_taxas", "", true]);
+  // veio de um módulo pela ponte: a conta e o módulo de antes
+  const ponte = { ...manual, id: "ponte:m2:conta:k9", origem: { obraId: "m2", tipo: "conta", refId: "k9", contaObra: "outras_taxas" } };
+  const s2 = M.sugestaoCompletaDoExtrato(m, [ponte], ctx);
+  assert.deepStrictEqual([s2.campos.contaFonte, s2.campos.contaId, s2.campos.obraIdAlvo], ["obra", "outras_taxas", "m2"]);
+  // sem obra no VICKE, continua no escritório
+  const s3 = M.sugestaoCompletaDoExtrato(m, [manual], { ...ctx, obras: [] });
+  assert.strictEqual(s3.campos.contaId, "emp_taxas");
+});
+
 for (const [nome, fn] of testes) {
   try { await fn(); console.log("  ok   " + nome); }
   catch (e) { falhas++; console.log("  FALHOU " + nome + "\n         " + e.message); }
