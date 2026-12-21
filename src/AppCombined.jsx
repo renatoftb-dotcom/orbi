@@ -19564,9 +19564,19 @@ function contasDaObraParaACompraDoCartao(movimento, cartao, obras, lancamentos, 
 function contasNoCartao(contas, cartao, dataCompra, parcelas) {
   const lista = (contas || []).map((c) => ({ ...c, ...(pagamentoNoCartao(c, cartao,
     { pagoEm: dataCompra, valorPago: Number(c.valorPago) || Number(c.valor) || 0, parcelas }) || {}) }));
+  return centavosDaNotaNoCartao(lista, cartao, dataCompra, parcelas);
+}
+// A loja parcela a NOTA, não o item: cada item dividido sozinho arredonda
+// os próprios centavos (a nota de 5.100,00 em 12x saía 425,11 + 11 × 424,99,
+// e o banco cobra 12 × 425,00). O plano da nota inteira manda; a diferença
+// de cada parcela vai para o item maior. Compra que já vinha sendo paga
+// (parcelaInicial) acerta só as parcelas de agora em diante.
+function centavosDaNotaNoCartao(lista0, cartao, dataCompra, parcelas, parcelaInicial) {
+  const lista = (lista0 || []).slice();
   if (lista.length < 2 || lista.some((c) => !Array.isArray(c.parcelasCartao))) return lista;
   const total = efCentavos(lista.reduce((s, c) => s + (Number(c.valorPago) || Number(c.valor) || 0), 0));
-  const plano = parcelasDoCartao(cartao, dataCompra, total, parcelas);
+  const plano0 = parcelasDoCartao(cartao, dataCompra, total, parcelas);
+  const plano = Number(parcelaInicial) > 1 ? planoAPartirDa(plano0, parcelaInicial) : plano0;
   const iMaior = lista.reduce((a, c, i) => ((Number(c.valorPago) || Number(c.valor) || 0) > (Number(lista[a].valorPago) || Number(lista[a].valor) || 0) ? i : a), 0);
   const ps = lista[iMaior].parcelasCartao.map((p) => ({ ...p }));
   plano.forEach((p, k) => {
@@ -26701,13 +26711,16 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
       return comAnexos(paga, papeis);
     });
     if (!novas.length) return;
+    // no cartão em várias vezes, as parcelas de cada fatura somam o que a
+    // loja cobra pela nota inteira (os centavos ficam no item maior)
+    const novasDoCartao = cartaoDoCusto ? centavosDaNotaNoCartao(novas, cartaoDoCusto, l.lancadoEm, l.parcelas, l.parcelaInicial) : novas;
     // O número do papel: o custo lançado pelo extrato já nasce pago, e
     // pago sem número não acha o arquivo na prestação de contas. A nota
     // inteira leva UM número (as contas dela dividem a referência), e os
     // arquivos passam a se chamar por ele.
     const numeradas = typeof numerarPapeisDasPagas === "function" && typeof proximoNumeroDePapel === "function"
-      ? numerarPapeisDasPagas(novas, proximoNumeroDePapel(todas, lancamentosDoEscritorio(data)), () => true).contas
-      : novas;
+      ? numerarPapeisDasPagas(novasDoCartao, proximoNumeroDePapel(todas, lancamentosDoEscritorio(data)), () => true).contas
+      : novasDoCartao;
     const obraNova = { ...obra, contasPagar: (obra.contasPagar || []).concat(numeradas) };
     const liberado = l.liberadoNoMesFechado && l.liberadoNoMesFechado.mes;
     const ponte0 = lancamentosDaBaixa(obraNova, cliente, numeradas,
