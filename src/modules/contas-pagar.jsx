@@ -4643,9 +4643,15 @@ function recebimentosMensais(obra, opcoes) {
   const somar = (k, faixa, v) => { if (!k || !v) return; const m = por[k] || (por[k] = { recebido: 0, assinado: 0, assinar: 0, estimativa: 0 }); m[faixa] = red(m[faixa] + v); };
   // venda com o contrato ainda sem assinatura: o que falta receber dela é "a assinar"
   const pendentes = new Set((ob.vendas || []).filter((v) => v && v.contratoPendente).map((v) => v.id));
-  for (const e of ob.entradas || []) if (e) somar(cpBalde(e.data, o.inicio, hoje), "recebido", Number(e.valor) || 0);
+  // Dinheiro que entra e NÃO é venda: o aporte do investidor (mútuo, é
+  // empréstimo a devolver) e, no empreendimento, o recurso próprio que o
+  // escritório põe na obra. Somados, o "Vendas recebidas" mostrava os
+  // R$ 50.000,00 dos investidores como se fossem venda.
+  const ehEmpreendimento = !!((ob.unidadesVenda || []).length || (ob.vendas || []).length);
+  const naoEhVenda = (contaId) => contaId === "mutuo_investidor" || (ehEmpreendimento && contaId === "deposito_proprio");
+  for (const e of ob.entradas || []) if (e && !naoEhVenda(e.contaId || "deposito_proprio")) somar(cpBalde(e.data, o.inicio, hoje), "recebido", Number(e.valor) || 0);
   for (const c of ob.contasPagar || []) {
-    if (!c || !cpContaEhEntrada(c.contaId) || c.contaId === "documentacao_comprador") continue;
+    if (!c || !cpContaEhEntrada(c.contaId) || c.contaId === "documentacao_comprador" || naoEhVenda(c.contaId)) continue;
     const v = cpValorLancado(c);
     const aReceber = pendentes.has(c.vendaId) ? "assinar" : "assinado";
     if (regime === "competencia") somar(cpBalde(c.vencimento || c.pagoEm, o.inicio, hoje), c.pago ? "recebido" : aReceber, v);

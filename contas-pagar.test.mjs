@@ -3827,6 +3827,17 @@ teste("recebimentos: contrato pendente vira 'a assinar' e a projeção da unidad
   assert.ok(rm.temCronograma);
 });
 
+teste("vendas recebidas não contam o aporte do investidor (mútuo) nem o recurso próprio do empreendimento", () => {
+  const obra = { id: "m1", unidadesVenda: [{ id: "u1" }], vendas: [{ id: "v1", unidadeId: "u1" }],
+    entradas: [{ id: "e1", data: "2026-12-09", valor: 30000, contaId: "mutuo_investidor" }, { id: "e2", data: "2026-12-10", valor: 8000, contaId: "deposito_proprio" }],
+    contasPagar: [{ id: "a1", contaId: "venda_imovel", vendaId: "v1", valor: 40300, pago: true, valorPago: 40300, pagoEm: "2026-12-17" },
+      { id: "a2", contaId: "mutuo_investidor", valor: 20000, pago: true, valorPago: 20000, pagoEm: "2026-12-21" }] };
+  assert.strictEqual(modulo.recebimentosMensais(obra, { regime: "caixa" }).total.recebido, 40300);
+  // obra de cliente: o depósito do cliente continua sendo o que a obra recebe
+  const cliente = { id: "c1", entradas: [{ id: "e3", data: "2026-12-10", valor: 8000, contaId: "deposito_proprio" }], contasPagar: [] };
+  assert.strictEqual(modulo.recebimentosMensais(cliente, { regime: "caixa" }).total.recebido, 8000);
+});
+
 teste("empreendimento com módulos: junta tudo numa obra só e resume por módulo", () => {
   const m1 = { id: "m1", nome: "Módulo 1", clienteId: "e", dataInicio: "2026-08-01", dataFim: "2027-06-30",
     estimativaPL: [{ contaId: "material", valor: 10000 }], unidadesVenda: [{ id: "u1", nome: "Casa 01" }], vendas: [{ id: "v1", unidadeId: "u1" }],
