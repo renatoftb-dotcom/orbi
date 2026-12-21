@@ -2393,6 +2393,56 @@ function PLDaObraView({ itens, contasPagar, clientePaga, isMobile, fmtBRL, orcam
   return (
     <div style={{ marginBottom: 16 }}>
       {/* ── o cartão do topo ── */}
+      {prog.medivel && fe ? (() => {
+        // dois comparativos lado a lado: contra a estimativa inicial (o que
+        // foi preenchido) e contra a nova, refeita etapa a etapa
+        const progIni = progressoCusto(pl.custo);
+        const dif = Math.round((projetado - pl.custo.estimado) * 100) / 100;
+        const rot = { fontSize: 12, color: "#4b5563" };
+        const val = { fontSize: 14, fontWeight: 600, color: "#111827", fontVariantNumeric: "tabular-nums" };
+        const titulo = { fontSize: 13, fontWeight: 700, color: "#111827", marginBottom: 8 };
+        const bloco = { display: "flex", alignItems: "center", gap: 14, minWidth: 0 };
+        const linhas = { display: "grid", gridTemplateColumns: "auto 1fr", gap: "4px 12px", alignItems: "baseline", flex: 1, minWidth: 0 };
+        return (
+          <div style={{ border: "1px solid rgba(38,36,33,0.14)", borderRadius: 14, padding: isMobile ? 14 : "16px 18px", marginBottom: 18 }}>
+            <div style={{ fontSize: 13.5, fontWeight: 700, color: "#111827", marginBottom: 12 }}>Custo total realizado</div>
+            <div style={{ display: "grid", gridTemplateColumns: isMobile ? "minmax(0,1fr)" : "minmax(0,1fr) minmax(0,1fr)", gap: isMobile ? 14 : 22 }}>
+              <div data-vk-ff-inicial="1">
+                <div style={titulo}>Estimativa inicial</div>
+                <div style={bloco}>
+                  <div style={linhas}>
+                    <span style={rot}>Estimado</span><span style={val}>{num(pl.custo.estimado)}</span>
+                    <span style={rot}>Gasto</span><span style={val}>{num(pl.custo.realizado)}</span>
+                    <span style={rot}>{progIni.acima ? "Passou em" : "Falta"}</span>
+                    <span style={{ ...val, color: progIni.acima ? "#dc2626" : "#111827" }}>{num(Math.abs(progIni.resta))}</span>
+                  </div>
+                  <AnelCusto progresso={progIni} tamanho={isMobile ? 76 : 88} />
+                </div>
+              </div>
+              <div data-vk-ff-nova="1" style={isMobile ? { borderTop: "1px solid rgba(38,36,33,0.10)", paddingTop: 14 } : { borderLeft: "1px solid rgba(38,36,33,0.10)", paddingLeft: 22 }}>
+                <div style={titulo}>Nova estimativa, por etapa</div>
+                <div style={bloco}>
+                  <div style={linhas}>
+                    <span style={rot}>Projetado</span>
+                    <span data-vk-ff-projetado="1" style={{ ...val, color: dif > 0.005 ? "#dc2626" : "#111827" }}>{num(projetado)}</span>
+                    <span style={rot}>Gasto</span><span style={val}>{num(pl.custo.realizado)}</span>
+                    <span style={rot}>Falta</span><span data-vk-ff-falta-etapa="1" style={val}>{num(fe.falta)}</span>
+                  </div>
+                  <AnelCusto progresso={prog} tamanho={isMobile ? 76 : 88} />
+                </div>
+                <div data-vk-ff-diferenca="1" style={{ fontSize: 11.5, marginTop: 6, color: dif > 0.005 ? "#dc2626" : "#4b5563" }}>
+                  {Math.abs(dif) < 0.005 ? "Igual à estimativa inicial" : `${fmtBRL(Math.abs(dif))} ${dif > 0 ? "acima" : "abaixo"} da estimativa inicial`}
+                </div>
+              </div>
+            </div>
+            <div data-vk-ff-etapas-resumo="1" style={{ fontSize: 11.5, color: "#4b5563", marginTop: 12, lineHeight: 1.45 }}>
+              Na nova estimativa, falta o que as etapas abertas ainda têm do estimado. Etapas concluídas:{" "}
+              <b style={{ color: "#111827" }}>economia {fmtBRL(fe.economia)}</b> · <b style={{ color: fe.estouroConcluidas > 0 ? "#dc2626" : "#111827" }}>estouro {fmtBRL(fe.estouroConcluidas)}</b>
+              {fe.estouroAbertas > 0 && <> · etapas abertas já acima do estimado: <b style={{ color: "#dc2626" }}>{fmtBRL(fe.estouroAbertas)}</b></>}.
+            </div>
+          </div>
+        );
+      })() : (
       <div style={{ border: "1px solid rgba(38,36,33,0.14)", borderRadius: 14, padding: isMobile ? 14 : "16px 18px",
         marginBottom: 18, display: "flex", alignItems: "center", gap: 18, flexWrap: "wrap" }}>
         <div style={{ flex: 1, minWidth: 190 }}>
@@ -2402,18 +2452,7 @@ function PLDaObraView({ itens, contasPagar, clientePaga, isMobile, fmtBRL, orcam
             <span style={{ fontSize: 14, fontWeight: 600, color: "#111827", fontVariantNumeric: "tabular-nums" }}>{num(pl.custo.estimado)}</span>
             <span style={{ fontSize: 12, color: "#4b5563" }}>Gasto</span>
             <span style={{ fontSize: 14, fontWeight: 600, color: "#111827", fontVariantNumeric: "tabular-nums" }}>{num(pl.custo.realizado)}</span>
-            {prog.medivel && fe && (
-              <>
-                <span style={{ fontSize: 12, color: "#4b5563" }}>Falta</span>
-                <span data-vk-ff-falta-etapa="1" style={{ fontSize: 14, fontWeight: 600, color: "#111827", fontVariantNumeric: "tabular-nums" }}>{num(fe.falta)}</span>
-                <span style={{ fontSize: 12, color: "#4b5563" }}>Projetado</span>
-                <span data-vk-ff-projetado="1" style={{ fontSize: 14, fontWeight: 600, color: projetado > pl.custo.estimado + 0.005 ? "#dc2626" : "#047857", fontVariantNumeric: "tabular-nums" }}>
-                  {num(projetado)}
-                  <span style={{ fontSize: 11.5, fontWeight: 500 }}> · {projetado > pl.custo.estimado + 0.005 ? `${fmtBRL(projetado - pl.custo.estimado)} acima` : `${fmtBRL(pl.custo.estimado - projetado)} abaixo`} do estimado</span>
-                </span>
-              </>
-            )}
-            {prog.medivel && !fe && (
+            {prog.medivel && (
               <>
                 <span style={{ fontSize: 12, color: "#4b5563" }}>{prog.acima ? "Passou em" : "Falta"}</span>
                 <span style={{ fontSize: 14, fontWeight: 600, color: prog.acima ? "#dc2626" : "#111827", fontVariantNumeric: "tabular-nums" }}>
@@ -2422,13 +2461,6 @@ function PLDaObraView({ itens, contasPagar, clientePaga, isMobile, fmtBRL, orcam
               </>
             )}
           </div>
-          {prog.medivel && fe && (
-            <div data-vk-ff-etapas-resumo="1" style={{ fontSize: 11.5, color: "#4b5563", marginTop: 8, lineHeight: 1.45 }}>
-              Falta = o que as etapas abertas ainda têm do estimado. Etapas concluídas:{" "}
-              <b style={{ color: "#047857" }}>economia {fmtBRL(fe.economia)}</b> · <b style={{ color: fe.estouroConcluidas > 0 ? "#dc2626" : "#4b5563" }}>estouro {fmtBRL(fe.estouroConcluidas)}</b>
-              {fe.estouroAbertas > 0 && <> · etapas abertas já acima do estimado: <b style={{ color: "#dc2626" }}>{fmtBRL(fe.estouroAbertas)}</b></>}.
-            </div>
-          )}
           {!prog.medivel && (
             <div style={{ fontSize: 11.5, color: "#6b7280", marginTop: 8 }}>
               Sem estimativa não há contra o que comparar — preencha na aba Preencher.
@@ -2437,6 +2469,7 @@ function PLDaObraView({ itens, contasPagar, clientePaga, isMobile, fmtBRL, orcam
         </div>
         <AnelCusto progresso={prog} tamanho={isMobile ? 92 : 112} />
       </div>
+      )}
 
       {/* ── o P&L conta a conta ── */}
       {pl.vazio ? (
