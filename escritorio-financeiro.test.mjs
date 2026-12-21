@@ -5007,6 +5007,15 @@ teste("linha igual lançada em Taxas e registros, dono com obra no VICKE: o form
   assert.strictEqual(s3.campos.contaId, "emp_taxas");
 });
 
+teste("compra no cartão lançada na obra: o mês que trava é o da fatura, não o da compra", () => {
+  const plano = [{ id: "material", nome: "Material", grupo: "materiais" }];
+  const l = { contaId: "material", clienteId: "e1", obraIdAlvo: "m1", valor: 8472, lancadoEm: "2026-11-26" };
+  const fech = { "2026-11": { fechadoEm: "2026-12-05" } };
+  assert.ok(M.validarLancamentoNaObra(l, { planoObra: plano, fechamentos: fech }).some((e) => /fechado/.test(e)), "à vista em novembro fechado trava");
+  assert.deepStrictEqual(M.validarLancamentoNaObra(l, { planoObra: plano, fechamentos: fech, mesNoEscritorio: "2026-12" }), [], "no cartão, a fatura de dezembro está aberta");
+  assert.ok(M.validarLancamentoNaObra(l, { planoObra: plano, fechamentos: { ...fech, "2026-12": { fechadoEm: "x" } }, mesNoEscritorio: "2026-12" }).some((e) => /fatura de dezembro/.test(e)));
+});
+
 for (const [nome, fn] of testes) {
   try { await fn(); console.log("  ok   " + nome); }
   catch (e) { falhas++; console.log("  FALHOU " + nome + "\n         " + e.message); }

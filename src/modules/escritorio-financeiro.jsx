@@ -5251,10 +5251,16 @@ function validarLancamentoNaObra(l, opcoes) {
   if (!Number.isFinite(valor) || !(valor > 0)) erros.push("Informe o valor.");
   if (!lan.lancadoEm) erros.push("Informe a data do pagamento.");
   else {
-    const trava = bloqueioPorMesFechado(String(lan.lancadoEm).slice(0, 7), (opcoes || {}).fechamentos);
-    if (trava) erros.push(trava);
+    // no cartão, o escritório só recebe a compra pela fatura: o mês que tem
+    // que estar aberto é o da fatura, não o da compra (que é da obra)
+    const mes = /^\d{4}-\d{2}$/.test(String((opcoes || {}).mesNoEscritorio || "")) ? opcoes.mesNoEscritorio : String(lan.lancadoEm).slice(0, 7);
+    const trava = bloqueioPorMesFechado(mes, (opcoes || {}).fechamentos);
+    if (trava) erros.push(noCartaoTexto(trava, opcoes));
   }
   return erros;
+}
+function noCartaoTexto(trava, opcoes) {
+  return (opcoes || {}).mesNoEscritorio ? `A fatura de ${efMesPorExtenso(opcoes.mesNoEscritorio)} já está fechada: não dá para pôr compra nova nela.` : trava;
 }
 
 // Para onde o custo da obra vai aparecer no extrato do escritório. Serve de
@@ -9087,8 +9093,18 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
   const podeObraAntiga = f.contaFonte !== "obra" && !ehEmp && !!unidadeDoForm && (unidadeDoForm.exigeCliente || unidadeDoForm.exigeObra);
   const obraAntiga = podeObraAntiga && !!f.obraEncerrada;
   const doCadastro = (clientes || []).filter((c) => c && (ehEmp ? ehEmpreendimento(c) : true));
+  // compra no cartão: o mês que importa para o escritório é o da fatura
+  // (declarado aqui, antes do cartão e do plano lá embaixo)
+  function mesDaFaturaNoForm() {
+    if (f.formaPagamento !== "cartao") return {};
+    const k = cartaoPorId((cartoes || []).filter((c) => c && c.ativo !== false), f.cartaoId);
+    const plano = k ? parcelasDoCartao(k, f.lancadoEm, efValorDoCampo(f.valor), f.parcelas) : [];
+    const p1 = planoAPartirDa(plano, f.parcelaInicial)[0] || plano[0];
+    return p1 ? { mesNoEscritorio: p1.competencia } : {};
+  }
   const erros = naObra
-    ? validarLancamentoNaObra({ ...f, valor: efValorDoCampo(f.valor) }, { fechamentos: fechamentosDoForm })
+    ? validarLancamentoNaObra({ ...f, valor: efValorDoCampo(f.valor) }, { fechamentos: fechamentosDoForm,
+        ...mesDaFaturaNoForm() })
         .concat(validarCustoEmItens(valorDosItens, itensEfetivos, f.obraIdAlvo).erros
           .filter((e) => !/Escolha a obra|Informe o valor pago/.test(e))
           .map((e) => (custoUnico && /sem etapa/.test(e) ? "Escolha a etapa da obra." : e)))
@@ -9362,8 +9378,17 @@ function FormLancamentoEscritorio({ inicial, aoSalvar, aoCancelar, fechamentos, 
               {efMesPorExtenso(competenciaFixa)}<span style={{ color: "#9ca3af", marginLeft: 6, fontSize: 11.5 }}>· do fechamento</span></div>)
           : campo("Competência", <input style={S.input} type="month" value={f.competencia}
               onChange={(e) => set("competencia", e.target.value)} />))}
-        {!(noParcelado && !f.extratoId) && campo("Data do pagamento", <input style={S.input} type="date" value={f.lancadoEm}
-          onChange={(e) => set("lancadoEm", e.target.value)} />)}
+        {!(noParcelado && !f.extratoId) && campo(noCartao ? "Data da compra" : "Data do pagamento", (
+          <div style={{ display: "grid", gap: 3 }}>
+            <input style={S.input} type="date" value={f.lancadoEm} onChange={(e) => set("lancadoEm", e.target.value)} />
+            {noCartao && cartaoEscolhido && planoCartao.length > 0 && (() => {
+              const p1 = planoAPartirDa(planoCartao, f.parcelaInicial)[0] || planoCartao[0];
+              const [a, m] = String(p1.competencia).split("-").map(Number);
+              const dv = Math.min(Number(cartaoEscolhido.diaVencimento) || 0, new Date(Date.UTC(a, m, 0)).getUTCDate());
+              return <span data-vk-vencimento-fatura="1" style={{ fontSize: 11, color: "#4b5563", lineHeight: 1.35 }}>
+                fatura de {efMesPorExtenso(p1.competencia)}{dv ? ` · vence em ${String(dv).padStart(2, "0")}/${String(m).padStart(2, "0")}` : ""} — é nela que sai do banco e entra no escritório</span>;
+            })()}
+          </div>))}
         {/* Lançamento novo: o "fora da conta" não é escolha — sai da regra.
             Sobra escolher entre a conta e o cartão do escritório. */}
         {lancNovo && !naObra ? campo("Como foi pago", (regraBanco !== "sim" && !f.extratoId) ? (
