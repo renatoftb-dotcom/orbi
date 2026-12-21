@@ -231,23 +231,10 @@ teste("portal: físico-financeiro com realizado = pago + a pagar, sem o grupo fo
   const f = P.mtFFRealizado({ regime: "caixa", total: { estimado: 1000, realizado: 300, aPagar: 50, saldo: 650 },
     blocos: [{ titulo: "Materiais", noTotal: true, estimado: 600, realizado: 250, aPagar: 50, linhas: [{ conta: "Material", estimado: 600, realizado: 250, aPagar: 50 }] },
       { titulo: "Receitas", noTotal: false, estimado: 9, realizado: 9 }] });
-  assert.deepStrictEqual(f.total, { estimado: 1000, realizado: 350, saldo: 650, falta: 300, acima: 0, projetado: 650 });
+  assert.deepStrictEqual(f.total, { estimado: 1000, realizado: 350, saldo: 650 });
   assert.deepStrictEqual(f.blocos.map((b) => [b.titulo, b.realizado, b.saldo]), [["Materiais", 300, 300]]);
-  assert.deepStrictEqual(f.blocos[0].linhas[0], { conta: "Material", estimado: 600, realizado: 300, saldo: 300, falta: 300, acima: 0 });
+  assert.deepStrictEqual(f.blocos[0].linhas[0], { conta: "Material", estimado: 600, realizado: 300, saldo: 300 });
   assert.strictEqual(P.mtFFRealizado(null), null);
-});
-
-teste("portal: o que falta é o que cada conta ainda tem por gastar — o que estourou numa não abate a outra", () => {
-  const f = P.mtFFRealizado({ regime: "caixa", total: { estimado: 1000, realizado: 800, aPagar: 0 },
-    blocos: [{ titulo: "Materiais", noTotal: true, estimado: 700, realizado: 450, linhas: [
-      { conta: "Material", estimado: 700, realizado: 300 }, { conta: "Frete", estimado: 0, realizado: 150 }] },
-      { titulo: "Mão de obra", noTotal: true, estimado: 300, realizado: 350, linhas: [
-        { conta: "Empreiteiro", estimado: 200, realizado: 350 }, { conta: "Pintor", estimado: 100, realizado: 0 }] }] });
-  // estimado − realizado daria 200; falta de verdade: 400 do material + 100 do pintor
-  assert.strictEqual(f.total.saldo, 200);
-  assert.strictEqual(f.total.falta, 500);
-  assert.strictEqual(f.total.acima, 300);
-  assert.strictEqual(f.total.projetado, 1300);
 });
 
 teste("portal: o que não é \"Módulo N\" (Lotes Alvará, Infraestrutura) vira \"Módulos Futuros\", somado", () => {

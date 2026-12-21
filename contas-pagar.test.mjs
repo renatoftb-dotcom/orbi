@@ -47,7 +47,7 @@ const modulo = new Function(`
            subcontasDaConta, plPorEtapa, contaPorId,
            itemDeQuadro, itensDetalhados, EST_ORIGEM_QUADRO,
            CARGA_ESTIMATIVA_UNICA, estimativaCargaUnica,
-           linhaFinalExtrato, fechoEstimativaPL, plDaObra, progressoCusto,
+           linhaFinalExtrato, fechoEstimativaPL, plDaObra, progressoCusto, faltaPorEtapa,
            prestadoresDoPL, CONTAS_PRESTADOR_EXTRA,
            aneisDosGrupos, visaoUsaAnel, VISOES_CONTAS_EM_ANEL,
            removerOrfasDeContrato, assinaturaContas, folhaDeComprovantes, arquivosDaFolha, cpPapeisDaConta, PAPEIS_DA_FOLHA, entregaConferida,
@@ -3832,6 +3832,31 @@ teste("anel do custo com o que falta conta a conta: percentual do custo projetad
   assert.strictEqual(p.resta, 116825.15);
   assert.strictEqual(p.projetado, 327498.63);
   assert.strictEqual(p.pct, 64);
+  assert.strictEqual(p.acima, true);
+});
+
+teste("falta por etapa: concluída fecha com economia ou estouro, aberta ainda gasta o que sobra", () => {
+  const porEtapa = { linhas: [
+    { etapaId: "fund", nome: "Fundação", estimado: 50000, realizado: 46000 },      // concluída, economia 4.000
+    { etapaId: "alv", nome: "Alvenaria", estimado: 40000, realizado: 43500 },     // concluída, estouro 3.500
+    { etapaId: "cob", nome: "Cobertura", estimado: 30000, realizado: 12000 },     // aberta, falta 18.000
+    { etapaId: "acab", nome: "Acabamento", estimado: 20000, realizado: 21000 },   // aberta já acima: falta 0, estouro 1.000
+    { etapaId: "pint", nome: "Pintura", estimado: 10000, realizado: 0 },          // aberta, falta 10.000
+    { etapaId: null, nome: "Sem etapa", estimado: 0, realizado: 2500 },          // nada falta
+  ] };
+  const f = modulo.faltaPorEtapa(porEtapa, { fund: { data: "2026-10-01" }, alv: { data: "2026-11-01" } });
+  assert.strictEqual(f.falta, 28000);
+  assert.strictEqual(f.economia, 4000);
+  assert.strictEqual(f.estouroConcluidas, 3500);
+  assert.strictEqual(f.estouroAbertas, 1000);
+  assert.strictEqual(f.gasto, 125000);
+  assert.strictEqual(f.estimado, 150000);
+  assert.strictEqual(f.projetado, 153000); // 150.000 − 4.000 + 3.500 + 1.000 + 2.500 (sem etapa)
+  assert.strictEqual(f.linhas.find((l) => l.etapaId === "fund").falta, 0);
+  // a mesma obra sem nada concluído: a fundação ainda "tem" 4.000 para gastar
+  assert.strictEqual(modulo.faltaPorEtapa(porEtapa, {}).falta, 32000);
+  const p = modulo.progressoCusto({ estimado: 150000, realizado: 125000, falta: f.falta });
+  assert.strictEqual(p.projetado, 153000);
   assert.strictEqual(p.acima, true);
 });
 

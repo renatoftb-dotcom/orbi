@@ -2442,6 +2442,35 @@ function plPorEtapa(itens, contasPagar, opcoes) {
     saldoOrcado: temOrcamento ? soma("saldoOrcado") : null };
 }
 
+// O que falta fazer na obra, por etapa (só no físico-financeiro do
+// empreendimento, não no portal do investidor). Etapa concluída não tem
+// mais gasto: o saldo dela é final — economia (sobrou) ou estouro (passou)
+// — e entra assim no custo projetado. Etapa aberta ainda vai gastar o que
+// sobra do estimado dela; se já passou do estimado, não falta nada nela,
+// e o que passou é estouro até aqui. "Sem etapa" não se conclui: o que
+// sobra do estimado dela ainda falta; o que passou já está no gasto.
+//   porEtapa      o plPorEtapa
+//   concluidas    { etapaId: { data, ... } }
+function faltaPorEtapa(porEtapa, concluidas) {
+  const red = (x) => Math.round(x * 100) / 100;
+  const fim = concluidas || {};
+  let falta = 0, economia = 0, estouroConcluidas = 0, estouroAbertas = 0;
+  const linhas = ((porEtapa || {}).linhas || []).map((l) => {
+    const est = Number(l.estimado) || 0, real = Number(l.realizado) || 0;
+    const saldo = red(est - real);
+    const concluida = !!(l.etapaId && fim[l.etapaId]);
+    let f = 0;
+    if (concluida) { if (saldo > 0) economia = red(economia + saldo); else estouroConcluidas = red(estouroConcluidas - saldo); }
+    else if (l.etapaId) { if (saldo > 0) f = saldo; else estouroAbertas = red(estouroAbertas - saldo); }
+    else if (saldo > 0) f = saldo; // estimado sem etapa: ainda vai ser gasto
+    falta = red(falta + f);
+    return { etapaId: l.etapaId, nome: l.nome, estimado: est, realizado: real, saldo, concluida, falta: f };
+  });
+  const gasto = red(linhas.reduce((t, l) => t + l.realizado, 0));
+  const estimado = red(linhas.reduce((t, l) => t + l.estimado, 0));
+  return { linhas, falta, economia, estouroConcluidas, estouroAbertas, gasto, estimado, projetado: red(gasto + falta) };
+}
+
 // ══════════════════════════════════════════════════════════════
 // A CORRENTE: ORÇAMENTO → CATÁLOGO → COMPRA → PAGAMENTO
 // ══════════════════════════════════════════════════════════════
@@ -4579,9 +4608,7 @@ function fisicoFinanceiroDaPrestacao(obra, opcoes) {
       parcela: Number(c.parcelasTotal) > 1 ? `${c.parcela}/${c.parcelasTotal}` : (c.parcelaCartao ? `${c.parcelaCartao.k}/${c.parcelaCartao.de}` : ""),
       foraDoFF: !contaNoTotal.has(c.contaId || "mo_diversos"), atrasada: !!c.vencimento && String(c.vencimento).slice(0, 10) < hoje }))
     .sort((a, b) => String(a.vencimento || "9999").localeCompare(String(b.vencimento || "9999")) || b.valor - a.valor);
-  // o custo que a obra vai ter: o lançado + o que cada conta ainda tem por
-  // gastar (o que passou do previsto numa conta não abate o que falta noutra)
-  const custoPrevisto = red(tot("realizado") + tot("aPagar") + tot("falta"));
+  const custoPrevisto = red(Math.max(tot("estimado"), tot("realizado") + tot("aPagar")));
   return { regime, blocos, total: { estimado: tot("estimado"), realizado: tot("realizado"), aPagar: tot("aPagar"), saldo: tot("saldo"), falta: tot("falta") },
     custoPrevisto, aPagarLista, totalAPagar: red(aPagarLista.reduce((t, x) => t + x.valor, 0)),
     pago: red(contas.filter((c) => c.pago && contaNoTotal.has(c.contaId || "mo_diversos")).reduce((t, c) => t + cpValorLancado(c), 0)),
