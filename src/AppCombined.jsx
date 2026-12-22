@@ -19852,7 +19852,7 @@ function parcelaAPagarParaALinha(m, contaDaLinha, aPagar) {
 // (conta da obra com vendaId, em aberto): o mesmo valor; com várias iguais,
 // ganha a que tem o nome do comprador no histórico e, depois, a de
 // vencimento mais antigo — paga-se na ordem.
-function parcelaDaVendaParaALinha(m, obras) {
+function parcelaDaVendaParaALinha(m, obras, jaUsadas) {
   if (!m || !(Number(m.valor) > 0)) return null;
   const v = efCentavos(Number(m.valor));
   const hist = efPalavrasDaLinha(m.historico);
@@ -19867,7 +19867,27 @@ function parcelaDaVendaParaALinha(m, obras) {
   }
   if (!cands.length) return null;
   cands.sort((a, b) => (b.texto - a.texto) || String(a.conta.vencimento || "").localeCompare(String(b.conta.vencimento || "")));
-  return cands[0];
+  if (!jaUsadas) return cands[0];
+  // a parcela que outra linha já tomou não serve; e, acabando as do
+  // comprador, a linha dele não passa para a venda de outra pessoa
+  return cands.find((c) => c.texto === cands[0].texto && !jaUsadas.has(c.obra.id + "|" + c.conta.id)) || null;
+}
+// As linhas pendentes, cada uma com a SUA parcela. O comprador que adianta
+// uma parcela aparece duas vezes no extrato com o mesmo valor: a primeira
+// linha fica com a parcela mais antiga em aberto e a segunda, com a
+// seguinte — antes as duas apontavam para a mesma. Quem tem o nome no
+// histórico escolhe primeiro. Devolve Map(id da linha → parcela).
+function parcelasDaVendaDasLinhas(linhas, obras) {
+  const mapa = new Map(), usadas = new Set();
+  (linhas || []).filter((m) => m && m.id && !m._cartao && Number(m.valor) > 0)
+    .map((m, i) => ({ m, i, pv: parcelaDaVendaParaALinha(m, obras) })).filter((x) => x.pv)
+    .sort((a, b) => (b.pv.texto - a.pv.texto) || String(a.m.data || "").localeCompare(String(b.m.data || "")) || (a.i - b.i))
+    .forEach(({ m }) => {
+      const pv = parcelaDaVendaParaALinha(m, obras, usadas);
+      if (pv) usadas.add(pv.obra.id + "|" + pv.conta.id);
+      mapa.set(m.id, pv ? { ...pv, antecipada: String(pv.conta.vencimento || "").slice(0, 7) > String(m.data || "").slice(0, 7) } : null);
+    });
+  return mapa;
 }
 // A parcela paga vira o lançamento, ligado à linha do banco.
 function lancamentoDaParcelaAPagar(it, m, mes, opcoes) {
@@ -23506,6 +23526,7 @@ function FilaDoExtrato({ linhas, naoLancar, fila, ocupado }) {
                     {sug && sug.parcelaDaVenda && (
                       <div data-vk-parcela-da-venda="1" style={{ fontSize: 11.5, color: "#0474f4", marginTop: 2, lineHeight: 1.4 }}>
                         🏠 <b>Empreendimento {sug.parcelaDaVenda.obra.nome || "—"}</b> · {String((sug.motivos || [])[0] || "").replace((sug.parcelaDaVenda.obra.nome || "\u0000") + " · ", "")}
+                        {sug.parcelaDaVenda.antecipada && <b data-vk-parcela-antecipada="1"> · parcela antecipada</b>}
                         <div data-vk-destino-da-venda="1" style={{ color: "#374151", marginTop: 1 }}>
                           Ao receber: a parcela fica recebida em <b>Vendas do {sug.parcelaDaVenda.obra.nome || "empreendimento"}</b> e
                           entra no extrato do escritório em <b>{(contaEscritorio(sug.parcelaDaVenda.contaNoEscritorio) || {}).nome || "Venda de imóvel"}</b> (Empreendimento), ligada a esta linha.
@@ -27259,6 +27280,11 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
     mes: mesEmConferencia,
   }) : null), [data, mesEmConferencia, modoTodas]);
   const conciliacao = modoTodas ? (unificada ? unificada.resultado : null) : conciliacaoDaConta;
+  // Cada linha com a sua parcela de venda. A sugestão guardada de cada linha
+  // depende das OUTRAS linhas: mudando a divisão, a memória da fila é refeita.
+  const vendasDasLinhas = parcelasDaVendaDasLinhas((conciliacao && conciliacao.noBancoSemPar) || [], (data || {}).obras || []);
+  const divisaoDasVendas = [...vendasDasLinhas].map(([id, pv]) => id + ">" + (pv ? pv.conta.id : "")).join("\n");
+  if (memoDaFila.vendas !== divisaoDasVendas) { memoDaFila.sugestao.clear(); memoDaFila.rapido.clear(); memoDaFila.vendas = divisaoDasVendas; }
   // A situação de cada meio no mês: o saldo do banco (o informado; senão o
   // da linha SALDO do extrato; na conta sem essa linha, o somado), o
   // calculado pelo VICKE e a diferença. Os cartões não têm saldo: têm a
@@ -27756,7 +27782,7 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
       if (fat && fat.exata) return { campos: {}, faturaDoCartao: fat,
         motivos: [`fatura de ${mesAnoPorExtenso(fat.competencia)} do ${fat.cartao.nome}: ${efDinheiro(fat.total)}, ${fat.compras === 1 ? "1 compra" : fat.compras + " compras"}`] };
       // a parcela de um boleto que estava a pagar: a linha é ela
-      const pv = parcelaDaVendaParaALinha(m, (data || {}).obras || []);
+      const pv = m && vendasDasLinhas.has(m.id) ? vendasDasLinhas.get(m.id) : parcelaDaVendaParaALinha(m, (data || {}).obras || []);
       if (pv) {
         const contaVenda = pv.conta.contaId === "documentacao_comprador" ? "res_documentacao" : "emp_venda";
         return { campos: { contaId: contaVenda, unidadeId: "empreendimento" }, parcelaDaVenda: { ...pv, contaNoEscritorio: contaVenda },

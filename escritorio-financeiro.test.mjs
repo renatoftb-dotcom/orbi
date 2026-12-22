@@ -26,7 +26,7 @@ const M = new Function(src + `
            lancamentoDoExtrato, efValorDeTexto, efEhData, efLinhaDoCabecalho,
            layoutsDoEscritorio, layoutSalvo,
            ehEmpreendimento, empreendimentosDoData, nomeDoEmpreendimento, cartoesDaObra, obraEhDoEscritorio, validarCartaoDoCliente, cartaoDoClienteNovo,
-           modoDaPonte, destinoNoEscritorio, lancamentosDaObraParaEscritorio, idDaPonte, parcelaDaVendaParaALinha, lancamentosDaContaBancaria, provisaoNoEscritorio, provisaoReservadaNoEscritorio, saldosDoPeDoExtrato, contaMudouNaPonte, contaMudouNoDinheiro, reclassificacaoMexeNoSaldo, aplicarPlanoDeContas, contaNovaNoPlano, contaRenomeadaNoPlano, contaAtivadaNoPlano, contasReordenadasNoPlano, usoDaContaNoPlano, contaExcluidaNoPlano, contaSoTotaliza, composicaoDoExtrato, contasDoLancamento, contaPeloApelido,
+           modoDaPonte, destinoNoEscritorio, lancamentosDaObraParaEscritorio, idDaPonte, parcelaDaVendaParaALinha, parcelasDaVendaDasLinhas, lancamentosDaContaBancaria, provisaoNoEscritorio, provisaoReservadaNoEscritorio, saldosDoPeDoExtrato, contaMudouNaPonte, contaMudouNoDinheiro, reclassificacaoMexeNoSaldo, aplicarPlanoDeContas, contaNovaNoPlano, contaRenomeadaNoPlano, contaAtivadaNoPlano, contasReordenadasNoPlano, usoDaContaNoPlano, contaExcluidaNoPlano, contaSoTotaliza, composicaoDoExtrato, contasDoLancamento, contaPeloApelido,
            fontesDasContasPagas, arquivoDoColar, saldoAplicacaoDoMes, comSaldoAplicacao, saldoBancoDoMes, comSaldoBanco, receitaFinanceiraDoMes, lancamentoDoRendimento, rendimentoLancadoNoMes, checagemDebitoCredito, rendimentoPelaAplicacao, ehLinhaDeEstorno, originalDoEstorno, sugestaoDeEstorno, lancamentoDoEstornoDoExtrato, contasDaObraSemLigacao, obrasDoDonoDoLancamento, contasIguaisNaObra, contaDaObraParaALinha, lancamentoDaLigacaoComObra, parcelaDoLancamento, investidoDoEmpreendimento, parcelasDosProjetos, parcelaDeProjetoParaALinha, rotuloDaParcelaDeProjeto, lancamentosDoRecebimento, lancamentosSemOrcamento, avisoDoOrcamentoQueVolta, projetosDosGanhos, lancamentosSemObra, lancamentosDoGanhoRecebido, lancamentosDaParcelaRecebida, lancamentosComGanhoRecebido, saldoDaReservaEngenharia, comoPagamentoDaReserva, lancamentoRapidoDoExtrato, valorBRDigitado, valorBRDeFora, valorBRNaTela, valorBRCompleto,
            cartaoVazio, cartaoPorId, faturaDaCompra, somarCompetencia, parcelasDoCartao,
            pagamentoNoCartao, linhasDaFatura, totalDaFatura, idDaFatura, lancamentoDaFatura,
@@ -4031,6 +4031,24 @@ teste("venda do empreendimento: a parcela recebida na Cora vai para a Cora e cas
   // sem conta marcada, continua na principal (como sempre foi)
   const r2 = M.lancamentosDaObraParaEscritorio(obra, cliente, { planoObra: PLANO_OBRA, contasPagar: [{ ...paga, contaBancariaId: undefined }], entradas: [] });
   assert.ok(!("contaBancariaId" in r2.lancamentos[0]));
+});
+
+teste("comprador que adianta uma parcela: cada linha do banco fica com a sua, sem repetir", () => {
+  const parc = (k, venc, extra) => ({ id: "p" + k, contaId: "venda_imovel", vendaId: "v1", parteVenda: "parcela", parcela: k, favorecido: "Murilo Santos Bonifácio", valor: 1925.8, vencimento: venc, pago: false, ...extra });
+  const obra = { id: "obE", nome: "Módulo 1", contasPagar: [parc(4, "2027-01-22"), parc(3, "2026-12-22"), parc(2, "2026-11-22", { pago: true }), parc(8, "2027-05-22", { valor: 843.2 })] };
+  const outra = { id: "ob2", nome: "Módulo 2", contasPagar: [{ ...parc(9, "2026-12-10"), vendaId: "v2", favorecido: "Fulana Pereira" }] };
+  const l = (id, historico, data) => ({ id, data: data || "2026-12-21", valor: 1925.8, historico });
+  const murilo = "Pagamento recebido - Murilo Santos Bonifácio";
+  const de = (linhas, obras) => [...M.parcelasDaVendaDasLinhas(linhas, obras)].map(([id, pv]) => [id, pv && pv.conta.id, !!(pv && pv.antecipada)]).sort();
+  assert.deepStrictEqual(de([l("a", murilo), l("b", murilo)], [obra]), [["a", "p3", false], ["b", "p4", true]]);
+  // recebida a primeira, a que sobra continua na seguinte
+  const depois = { ...obra, contasPagar: obra.contasPagar.map((c) => (c.id === "p3" ? { ...c, pago: true } : c)) };
+  assert.deepStrictEqual(de([l("b", murilo)], [depois]), [["b", "p4", true]]);
+  // crédito sem nome não toma a parcela de quem tem o nome; acabando as do comprador, não vai para a venda de outro
+  assert.deepStrictEqual(de([l("x", "Pix recebido", "2026-12-01"), l("a", murilo), l("b", murilo), l("c", murilo)], [obra, outra]),
+    [["a", "p3", false], ["b", "p4", true], ["c", null, false], ["x", "p9", false]]);
+  // cartão e débito ficam de fora
+  assert.strictEqual(M.parcelasDaVendaDasLinhas([{ ...l("k", murilo), _cartao: true }, { ...l("d", murilo), valor: -1925.8 }], [obra]).size, 0);
 });
 
 teste("provisão de documentação: sai da venda e entra em Documentação Empreendimentos; despesas saem dela pelo banco", () => {
