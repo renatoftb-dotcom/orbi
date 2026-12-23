@@ -26,7 +26,7 @@ const M = new Function(src + `
            lancamentoDoExtrato, efValorDeTexto, efEhData, efLinhaDoCabecalho,
            layoutsDoEscritorio, layoutSalvo,
            ehEmpreendimento, empreendimentosDoData, nomeDoEmpreendimento, cartoesDaObra, obraEhDoEscritorio, validarCartaoDoCliente, cartaoDoClienteNovo,
-           modoDaPonte, destinoNoEscritorio, lancamentosDaObraParaEscritorio, idDaPonte, parcelaDaVendaParaALinha, parcelasDaVendaDasLinhas, lancamentosDaContaBancaria, provisaoNoEscritorio, provisaoReservadaNoEscritorio, saldosDoPeDoExtrato, contaMudouNaPonte, contaMudouNoDinheiro, reclassificacaoMexeNoSaldo, aplicarPlanoDeContas, contaNovaNoPlano, contaRenomeadaNoPlano, contaAtivadaNoPlano, contasReordenadasNoPlano, usoDaContaNoPlano, contaExcluidaNoPlano, contaSoTotaliza, composicaoDoExtrato, contasDoLancamento, contaPeloApelido,
+           modoDaPonte, destinoNoEscritorio, lancamentosDaObraParaEscritorio, idDaPonte, parcelaDaVendaParaALinha, parcelasDaVendaDasLinhas, outrasPartesDaNota, lancamentosDaContaBancaria, provisaoNoEscritorio, provisaoReservadaNoEscritorio, saldosDoPeDoExtrato, contaMudouNaPonte, contaMudouNoDinheiro, reclassificacaoMexeNoSaldo, aplicarPlanoDeContas, contaNovaNoPlano, contaRenomeadaNoPlano, contaAtivadaNoPlano, contasReordenadasNoPlano, usoDaContaNoPlano, contaExcluidaNoPlano, contaSoTotaliza, composicaoDoExtrato, contasDoLancamento, contaPeloApelido,
            fontesDasContasPagas, arquivoDoColar, saldoAplicacaoDoMes, comSaldoAplicacao, saldoBancoDoMes, comSaldoBanco, receitaFinanceiraDoMes, lancamentoDoRendimento, rendimentoLancadoNoMes, checagemDebitoCredito, rendimentoPelaAplicacao, ehLinhaDeEstorno, originalDoEstorno, sugestaoDeEstorno, lancamentoDoEstornoDoExtrato, contasDaObraSemLigacao, obrasDoDonoDoLancamento, contasIguaisNaObra, contaDaObraParaALinha, lancamentoDaLigacaoComObra, parcelaDoLancamento, investidoDoEmpreendimento, parcelasDosProjetos, parcelaDeProjetoParaALinha, rotuloDaParcelaDeProjeto, lancamentosDoRecebimento, lancamentosSemOrcamento, avisoDoOrcamentoQueVolta, projetosDosGanhos, lancamentosSemObra, lancamentosDoGanhoRecebido, lancamentosDaParcelaRecebida, lancamentosComGanhoRecebido, saldoDaReservaEngenharia, comoPagamentoDaReserva, lancamentoRapidoDoExtrato, valorBRDigitado, valorBRDeFora, valorBRNaTela, valorBRCompleto,
            cartaoVazio, cartaoPorId, faturaDaCompra, somarCompetencia, parcelasDoCartao,
            pagamentoNoCartao, linhasDaFatura, totalDaFatura, idDaFatura, lancamentoDaFatura,
@@ -4031,6 +4031,48 @@ teste("venda do empreendimento: a parcela recebida na Cora vai para a Cora e cas
   // sem conta marcada, continua na principal (como sempre foi)
   const r2 = M.lancamentosDaObraParaEscritorio(obra, cliente, { planoObra: PLANO_OBRA, contasPagar: [{ ...paga, contaBancariaId: undefined }], entradas: [] });
   assert.ok(!("contaBancariaId" in r2.lancamentos[0]));
+});
+
+teste("nota da obra dividida em contas: o pagamento é um só e casa pelo total, nunca em pedaços", () => {
+  const parte = (id, valor, contaObra, extra, org) => ({ id, tipo: "escritorio", contaId: "emp_construcao", unidadeId: "empreendimento", contaBanco: "sim", valor, competencia: "2026-12", lancadoEm: "2026-12-23",
+    numeroDoc: "0539", documento: "4328", fornecedor: "Loja Exemplo", fornecedorId: "f1", origem: { tipo: "conta", obraId: "ob1", refId: id, contaObra, ...org }, ...extra });
+  const pix = (id, valor, data) => ({ id, data: data || "2026-12-23", valor: -valor, historico: "PIX EMITIDO OUTRA IF esgoto modulo 1" });
+  const nota = [parte("a", 141.08, "material", {}, { tipo: "pedido" }), parte("b", 44.92, "compra_ferramentas")];
+  const pares = (r) => r.casados.map((c) => [c.extrato.id, c.lancamento.id, c.parteDe || 1]);
+  const r = M.conciliarExtrato([pix("m1", 186), pix("m2", 6300)], nota, {});
+  assert.deepStrictEqual(pares(r), [["m1", "a", 2], ["m1", "b", 2]]);
+  assert.ok(r.casados.every((c) => c.certeza === "unico" && c.centavos === 0));
+  assert.deepStrictEqual(r.noBancoSemPar.map((m) => m.id), ["m2"]);
+  assert.strictEqual(r.contabilizadoSemPar.length, 0); assert.strictEqual(r.resumo.casados, 1);
+  // um Pix de 44,92 de outra coisa não toma um pedaço da nota — com ou sem o Pix do total
+  const s = M.conciliarExtrato([pix("outro", 44.92, "2026-12-02"), pix("m1", 186)], nota, {});
+  assert.deepStrictEqual(pares(s), [["m1", "a", 2], ["m1", "b", 2]]); assert.deepStrictEqual(s.noBancoSemPar.map((m) => m.id), ["outro"]);
+  const t = M.conciliarExtrato([pix("outro", 44.92)], nota, {});
+  assert.strictEqual(t.casados.length, 0); assert.strictEqual(t.contabilizadoSemPar.length, 2);
+  // três contas na mesma nota
+  assert.strictEqual(M.conciliarExtrato([pix("m1", 196)], nota.concat([parte("c", 10, "frete")]), {}).casados.length, 3);
+  // parcelada: cada parcela no dia dela, cada uma com o seu débito
+  const parcelas = [parte("p1", 50, "material", { lancadoEm: "2026-12-05" }), parte("p2", 60, "material")];
+  assert.deepStrictEqual(pares(M.conciliarExtrato([pix("x", 50, "2026-12-05"), pix("y", 60)], parcelas, {})), [["x", "p1", 1], ["y", "p2", 1]]);
+  // parcelada E dividida em contas: o total de cada parcela
+  const pd = [parte("a1", 100, "material", { lancadoEm: "2026-12-05" }), parte("b1", 20, "compra_ferramentas", { lancadoEm: "2026-12-05" }), parte("a2", 100.5, "material"), parte("b2", 20.5, "compra_ferramentas")];
+  assert.deepStrictEqual(pares(M.conciliarExtrato([pix("x", 120, "2026-12-05"), pix("y", 121)], pd, {})), [["x", "a1", 2], ["x", "b1", 2], ["y", "a2", 2], ["y", "b2", 2]]);
+  // duas parcelas pagas no mesmo dia: dois débitos
+  const mesmoDia = [parte("p1", 50, "material"), parte("p2", 60, "material")];
+  assert.deepStrictEqual(pares(M.conciliarExtrato([pix("x", 50), pix("y", 60)], mesmoDia, {})), [["x", "p1", 1], ["y", "p2", 1]]);
+  // soltos que só por acaso somam (outra nota, outra obra) não se juntam
+  for (const b of [parte("b", 44.92, "compra_ferramentas", { numeroDoc: "0540" }), parte("b", 44.92, "compra_ferramentas", {}, { obraId: "ob2" })])
+    assert.strictEqual(M.conciliarExtrato([pix("m1", 186)], [nota[0], b], {}).casados.length, 0);
+  // crédito do mesmo valor não paga a nota
+  assert.strictEqual(M.conciliarExtrato([{ ...pix("m1", 186), valor: 186 }], nota, {}).casados.length, 0);
+  // dois débitos iguais: propõe o do dia da nota e pede a confirmação
+  const d = M.conciliarExtrato([pix("antes", 186, "2026-12-22"), { ...pix("dia", 186), historico: "PIX EMITIDO OUTRA IF Beltrano" }], nota, {});
+  assert.deepStrictEqual(d.casados.map((c) => [c.extrato.id, c.certeza]), [["dia", "duvida"], ["dia", "duvida"]]);
+  // confirmar uma parte leva as outras; parcelas do mesmo dia, não
+  assert.deepStrictEqual(M.outrasPartesDaNota(nota, nota[1]).map((l) => l.id), ["a"]);
+  assert.deepStrictEqual(M.outrasPartesDaNota(mesmoDia, mesmoDia[0]), []);
+  // no fechamento, as duas partes ficam ligadas à linha
+  assert.deepStrictEqual(M.conferidosPeloExtrato(r).map((l) => l.extratoId), ["m1", "m1"]);
 });
 
 teste("comprador que adianta uma parcela: cada linha do banco fica com a sua, sem repetir", () => {

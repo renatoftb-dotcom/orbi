@@ -3708,6 +3708,28 @@ function efPassouPeloBanco(l) {
   return l.contaBanco !== "nao" || !!String(l.extratoId || "").trim();
 }
 
+// A nota a que pertence um lançamento vindo da obra: a mesma obra, o mesmo
+// número, o mesmo fornecedor e o mesmo dia de pagamento (as parcelas de uma
+// nota têm o mesmo número, mas dias diferentes: cada uma é um pagamento).
+function chaveDaNotaDaObra(l) {
+  const o = (l && l.origem) || {};
+  if ((o.tipo !== "conta" && o.tipo !== "pedido") || !o.obraId || !l.numeroDoc || !(Number(l.valor) > 0)) return "";
+  return [o.obraId, l.numeroDoc, l.documento || "", l.fornecedorId || efSemAcento(l.fornecedor || ""),
+    String(l.lancadoEm || "").slice(0, 10), l.contaBancariaId || ""].join("|");
+}
+
+// As partes de uma nota dividida em contas são UM pagamento. Conta repetida
+// quer dizer parcelas pagas no mesmo dia: aí são pagamentos separados.
+function ehNotaDividida(partes) {
+  return partes.length > 1 && partes.every((l) => l.contaBanco !== "nao" && !String(l.extratoId || "").trim())
+    && new Set(partes.map((l) => l.origem.contaObra || "")).size === partes.length;
+}
+function outrasPartesDaNota(lancamentos, l) {
+  const k = chaveDaNotaDaObra(l);
+  const partes = k ? (lancamentos || []).filter((x) => x && chaveDaNotaDaObra(x) === k && String(x.competencia) === String(l.competencia)) : [];
+  return ehNotaDividida(partes) ? partes.filter((x) => x.id !== l.id) : [];
+}
+
 function conciliarExtrato(movimentos, lancamentos, opcoes) {
   const o = opcoes || {};
   const tolerancia = o.tolerancia == null ? 0.01 : o.tolerancia;
@@ -3754,6 +3776,26 @@ function conciliarExtrato(movimentos, lancamentos, opcoes) {
     pai.abs = Math.round((pai.abs + c.abs) * 100) / 100;
     (pai.partes = pai.partes || []).push(c);
     c.junto = true;
+  }
+  // A nota da obra com itens de contas diferentes (material e ferramenta) vira
+  // um lançamento por conta, mas o pagamento dela é um só: na conferência ela
+  // entra inteira, pelo total, e nenhum pedaço casa sozinho com outra linha.
+  // Parcelado é outra coisa: cada parcela é paga num dia (outra chave); as
+  // pagas no mesmo dia repetem a conta da obra, e aí cada uma segue por si.
+  const notas = new Map();
+  for (const c of candidatosTodos) {
+    const k = c.junto || c.partes ? "" : chaveDaNotaDaObra(c.l);
+    if (!k) continue;
+    if (!notas.has(k)) notas.set(k, []);
+    notas.get(k).push(c);
+  }
+  for (const partes of notas.values()) {
+    // já ligada a uma linha (ou fora da conta), a ligação é que vale
+    if (!ehNotaDividida(partes.map((c) => c.l))) continue;
+    const [pai, ...resto] = partes;
+    pai.abs = Math.round(partes.reduce((t, c) => t + c.abs, 0) * 100) / 100;
+    pai.partes = resto; pai.nota = true;
+    for (const c of resto) c.junto = true;
   }
   const candidatos = candidatosTodos.filter((c) => !c.junto);
   // a parte que foi junto casa com a mesma linha (e sai com o mesmo grau de certeza)
@@ -3824,7 +3866,9 @@ function conciliarExtrato(movimentos, lancamentos, opcoes) {
   livres.forEach((m, im) => {
     candidatos.forEach((c) => {
       if (!compativel(m, c)) return;
-      pares.push({ m, im, c, pontos: pistas ? pistas.pontos(m, c.l) : 0 });
+      pares.push({ m, im, c, pontos: (pistas ? pistas.pontos(m, c.l) : 0)
+        // a nota da obra tem o dia do pagamento: entre dois débitos iguais, o do dia dela
+        + (c.nota && distancia(m, c) === 0 ? 1 : 0) });
     });
   });
   // mais pista primeiro; empatado, a ordem de antes (extrato, depois lista)
@@ -7552,7 +7596,11 @@ function conferenciaUnificada(opcoes) {
     if (movs.length) {
       const r = conciliarExtrato(movs, lancs, { ignorados: ignoradosGuardados(ext), fornecedores: o.fornecedores || [], historico: lancamentos });
       const marca = (m) => ({ ...m, _meio: conta.id });
-      res.casados.push(...r.casados.map((c) => ({ ...c, extrato: marca(c.extrato), _meio: conta.id })));
+      // a linha com vários lançamentos continua sendo UMA linha (o mesmo objeto):
+      // é por ela que a tela junta as partes
+      const linhaMarcada = new Map();
+      const daLinha = (m) => { if (!linhaMarcada.has(m)) linhaMarcada.set(m, marca(m)); return linhaMarcada.get(m); };
+      res.casados.push(...r.casados.map((c) => ({ ...c, extrato: daLinha(c.extrato), _meio: conta.id })));
       res.noBancoSemPar.push(...r.noBancoSemPar.map(marca));
       res.contabilizadoSemPar.push(...r.contabilizadoSemPar);
       res.foraDoBanco.push(...r.foraDoBanco.map(marca));
@@ -11246,7 +11294,10 @@ function ConferenciaComExtrato({ resultado, mapa, aoCorrigir, aoLancar, aoMarcar
   // a parte da engenharia de um recebimento dividido segue a linha principal
   // (a mesma linha do banco): uma linha de dúvida por recebimento
   const parteQueSegue = (c) => ((c.lancamento.origem || {}).parte === "recebido-eng") && !!c.lancamento.parDe
-    && casados.some((x) => x !== c && x.extrato === c.extrato && x.lancamento && x.lancamento.id === c.lancamento.parDe);
+    && casados.some((x) => x !== c && x.extrato === c.extrato && x.lancamento && x.lancamento.id === c.lancamento.parDe)
+    // a nota dividida em contas: a primeira parte responde por ela
+    || (c.parteDe > 1 && !!chaveDaNotaDaObra(c.lancamento)
+      && casados.find((x) => x.extrato === c.extrato && x.lancamento && chaveDaNotaDaObra(x.lancamento) === chaveDaNotaDaObra(c.lancamento)) !== c);
   const duvidas = casados.filter((c) => !casamentoCerto(c) && !c.lancamento.conferido && !parteQueSegue(c));
   const dia = (d) => String(d || "").slice(0, 10).split("-").reverse().join("/");
   const cartao = (rot, n, apoio, cor) => (
@@ -11293,7 +11344,8 @@ function ConferenciaComExtrato({ resultado, mapa, aoCorrigir, aoLancar, aoMarcar
             const idEscolhido = escolha[m.id] || c.lancamento.id;
             const escolhido = opcoes.find((l) => l.id === idEscolhido) || c.lancamento;
             const rot = (l) => [l.descricao || l.fornecedor || "—", [l.cliente, l.projeto].filter(Boolean).join(" · "),
-              l.lancadoEm ? "lançado " + dia(l.lancadoEm) : ""].filter(Boolean).join(" — ");
+              l.lancadoEm ? "lançado " + dia(l.lancadoEm) : "",
+              l === c.lancamento && c.parteDe > 1 && chaveDaNotaDaObra(l) ? `nota inteira, em ${c.parteDe} lançamentos` : ""].filter(Boolean).join(" — ");
             return (
               <div key={m.id || m.historico + m.data} style={{ border: "1px solid rgba(38,36,33,0.12)", borderRadius: 12, padding: "10px 12px",
                 display: "grid", gap: 8, gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", alignItems: "center" }}>
@@ -12452,8 +12504,9 @@ function FechamentoEscritorioTela({ lancs, linhas, fechamentos, mes, aoTrocarMes
   const faturasDoMes = modoTodas ? ((unificado && unificado.faturas) || []).filter((f) => f && (f.temArquivo || (f.linhasVicke || []).length || f.lancamentoDaFatura)) : [];
   const faturasAbertas = faturasDoMes.filter((f) => !f.jaFechada);
   const linhasBanco = res ? (res.noBancoSemPar || []).filter((m) => !ehDebitoDeFatura(m)) : [];
-  const duvidasN = res ? (res.casados || []).filter((c) => c && c.lancamento && !casamentoCerto(c) && !c.lancamento.conferido
-    && !((c.lancamento.origem || {}).parte === "recebido-eng")).length : 0;
+  // por linha do banco: a nota dividida em contas é uma dúvida só
+  const duvidasN = res ? new Set((res.casados || []).filter((c) => c && c.lancamento && !casamentoCerto(c) && !c.lancamento.conferido
+    && !((c.lancamento.origem || {}).parte === "recebido-eng")).map((c) => c.extrato)).size : 0;
   const semBancoN = res ? (res.contabilizadoSemPar || []).length : 0;
   // marcados "fora da conta" à mão: sem par no banco nem no cartão
   const semContrapartida = lancamentosSemContrapartida(lancs, mes);
@@ -15947,6 +16000,8 @@ function FinanceiroEscritorio({ data, save, onReload, vista, aoIrPara }) {
     const raiz = ehParteEng(l) && l.parDe ? l.parDe : l.id;
     const juntos = lancs.filter((x) => x && x.id !== l.id && !String(x.extratoId || "").trim()
       && ((x.id === raiz && (x.origem || {}).parte === "recebido") || (x.parDe === raiz && ehParteEng(x))));
+    // a nota da obra dividida em contas também: vai inteira para a linha
+    juntos.push(...outrasPartesDaNota(lancs, l));
     const novos = [marcar(l)].concat(juntos.map(marcar));
     setOcupado("Confirmando…");
     try {
