@@ -231,7 +231,7 @@ function IcSelo({ conf, aoVer }) {
     <div data-ic-selo={conf.naoConferido ? "sem" : conf.graves ? "grave" : n ? "leve" : "ok"} style={{ marginTop: 8, borderTop: "1px solid #dbe7ff", paddingTop: 6, fontSize: 12.5, lineHeight: 1.45, color: conf.graves ? "#b91c1c" : "#1f2937" }}>
       <span style={{ fontWeight: 600 }}>{conf.naoConferido ? "Não conferido" : conf.graves ? `Conferência: ${icPl(conf.graves, "diferença grave", "diferenças graves")}` : n ? `Conferência: ${icPl(n, "diferença pequena", "diferenças pequenas")}` : "Conferido: o desenho bate com o arquivo"}</span>
       <span style={{ display: "block", color: "#6b7280", fontSize: 12 }}>{conf.naoConferido ? conf.naoConferido : r ? `Paredes ${icPct(r.paredeOkM2, r.paredeM2)} · lajes e pisos ${icPct(r.lajeOkM2, r.lajeM2)} · portas e janelas ${r.esquadriasOk} de ${r.esquadrias}` : ""}</span>
-      {n > 0 && aoVer && <button type="button" data-ic-ver="1" onClick={aoVer} style={{ marginTop: 4, background: "none", border: "none", padding: 0, color: "#0474f4", fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>Ver as diferenças</button>}
+      {aoVer && (n > 0 || icPecasDe(conf)) && <button type="button" data-ic-ver="1" onClick={aoVer} style={{ marginTop: 4, background: "none", border: "none", padding: 0, color: "#0474f4", fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>{n > 0 ? "Ver as diferenças" : "Ver lado a lado em 3D"}</button>}
     </div>
   );
 }
@@ -325,7 +325,7 @@ function IcJanela({ conf, pavimentos, isMobile, aoFechar, aoSeguir, aoRefazer })
           <button type="button" style={{ ...bt, flexShrink: 0 }} onClick={aoFechar}>Fechar</button>
         </div>
         <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: isMobile ? "column" : "row" }}>
-          <div style={{ ...(isMobile ? { height: "46%", flexShrink: 0, borderBottom: "1px solid #e5e7eb" } : { flex: 1, minWidth: 0 }) }}>
+          <div style={{ ...(isMobile ? { height: itens.length ? "46%" : "82%", flexShrink: 0, borderBottom: "1px solid #e5e7eb" } : { flex: 1, minWidth: 0 }) }}>
             {pecas ? <IcVista pecas={pecas} pavimentos={pavs} itens={itens} foco={foco} aoFocar={setFoco} isMobile={isMobile} />
               : <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, textAlign: "center", fontSize: 13, color: "#6b7280", lineHeight: 1.5 }}>As imagens lado a lado aparecem logo depois de importar. Para vê-las de novo, importe o arquivo outra vez em Arquivos IFC.</div>}
           </div>
@@ -336,7 +336,7 @@ function IcJanela({ conf, pavimentos, isMobile, aoFechar, aoSeguir, aoRefazer })
                 <span style={{ minWidth: 0 }}><span style={{ display: "block", fontSize: 13.5, fontWeight: 600, color: "#111827" }}>{i.titulo}</span><span style={{ display: "block", fontSize: 12.5, color: "#4b5563", lineHeight: 1.45, overflowWrap: "anywhere" }}>{i.texto}</span></span>
               </button>))}
             {conf.total > itens.length && <div style={{ padding: "10px 14px", fontSize: 12, color: "#6b7280" }}>E mais {icPl(conf.total - itens.length, "diferença", "diferenças")}.</div>}
-            {!itens.length && <div style={{ padding: 16, fontSize: 13, color: "#4b5563" }}>Nenhuma diferença.</div>}
+            {!itens.length && <div style={{ padding: 16, fontSize: 13, color: "#4b5563", lineHeight: 1.5 }}>Nenhuma diferença. As duas vistas giram juntas: arraste para girar, {isMobile ? "use dois dedos para mover e aproximar" : "use a roda para aproximar e o botão direito para mover"}.</div>}
           </div>
         </div>
         <div style={{ padding: isMobile ? "10px 14px" : "12px 18px", borderTop: "1px solid #e5e7eb", display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", justifyContent: "flex-end" }}>

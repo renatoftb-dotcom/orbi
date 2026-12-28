@@ -117662,7 +117662,7 @@ function IcSelo({ conf, aoVer }) {
     <div data-ic-selo={conf.naoConferido ? "sem" : conf.graves ? "grave" : n ? "leve" : "ok"} style={{ marginTop: 8, borderTop: "1px solid #dbe7ff", paddingTop: 6, fontSize: 12.5, lineHeight: 1.45, color: conf.graves ? "#b91c1c" : "#1f2937" }}>
       <span style={{ fontWeight: 600 }}>{conf.naoConferido ? "Não conferido" : conf.graves ? `Conferência: ${icPl(conf.graves, "diferença grave", "diferenças graves")}` : n ? `Conferência: ${icPl(n, "diferença pequena", "diferenças pequenas")}` : "Conferido: o desenho bate com o arquivo"}</span>
       <span style={{ display: "block", color: "#6b7280", fontSize: 12 }}>{conf.naoConferido ? conf.naoConferido : r ? `Paredes ${icPct(r.paredeOkM2, r.paredeM2)} · lajes e pisos ${icPct(r.lajeOkM2, r.lajeM2)} · portas e janelas ${r.esquadriasOk} de ${r.esquadrias}` : ""}</span>
-      {n > 0 && aoVer && <button type="button" data-ic-ver="1" onClick={aoVer} style={{ marginTop: 4, background: "none", border: "none", padding: 0, color: "#0474f4", fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>Ver as diferenças</button>}
+      {aoVer && (n > 0 || icPecasDe(conf)) && <button type="button" data-ic-ver="1" onClick={aoVer} style={{ marginTop: 4, background: "none", border: "none", padding: 0, color: "#0474f4", fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>{n > 0 ? "Ver as diferenças" : "Ver lado a lado em 3D"}</button>}
     </div>
   );
 }
@@ -117756,7 +117756,7 @@ function IcJanela({ conf, pavimentos, isMobile, aoFechar, aoSeguir, aoRefazer })
           <button type="button" style={{ ...bt, flexShrink: 0 }} onClick={aoFechar}>Fechar</button>
         </div>
         <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: isMobile ? "column" : "row" }}>
-          <div style={{ ...(isMobile ? { height: "46%", flexShrink: 0, borderBottom: "1px solid #e5e7eb" } : { flex: 1, minWidth: 0 }) }}>
+          <div style={{ ...(isMobile ? { height: itens.length ? "46%" : "82%", flexShrink: 0, borderBottom: "1px solid #e5e7eb" } : { flex: 1, minWidth: 0 }) }}>
             {pecas ? <IcVista pecas={pecas} pavimentos={pavs} itens={itens} foco={foco} aoFocar={setFoco} isMobile={isMobile} />
               : <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, textAlign: "center", fontSize: 13, color: "#6b7280", lineHeight: 1.5 }}>As imagens lado a lado aparecem logo depois de importar. Para vê-las de novo, importe o arquivo outra vez em Arquivos IFC.</div>}
           </div>
@@ -117767,7 +117767,7 @@ function IcJanela({ conf, pavimentos, isMobile, aoFechar, aoSeguir, aoRefazer })
                 <span style={{ minWidth: 0 }}><span style={{ display: "block", fontSize: 13.5, fontWeight: 600, color: "#111827" }}>{i.titulo}</span><span style={{ display: "block", fontSize: 12.5, color: "#4b5563", lineHeight: 1.45, overflowWrap: "anywhere" }}>{i.texto}</span></span>
               </button>))}
             {conf.total > itens.length && <div style={{ padding: "10px 14px", fontSize: 12, color: "#6b7280" }}>E mais {icPl(conf.total - itens.length, "diferença", "diferenças")}.</div>}
-            {!itens.length && <div style={{ padding: 16, fontSize: 13, color: "#4b5563" }}>Nenhuma diferença.</div>}
+            {!itens.length && <div style={{ padding: 16, fontSize: 13, color: "#4b5563", lineHeight: 1.5 }}>Nenhuma diferença. As duas vistas giram juntas: arraste para girar, {isMobile ? "use dois dedos para mover e aproximar" : "use a roda para aproximar e o botão direito para mover"}.</div>}
           </div>
         </div>
         <div style={{ padding: isMobile ? "10px 14px" : "12px 18px", borderTop: "1px solid #e5e7eb", display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", justifyContent: "flex-end" }}>
@@ -121514,7 +121514,7 @@ function tpPontosDaCasa(paredes, areas, { interfone = true, roteador = true, for
       const g = +it.ang || 0, u = { x: -Math.sin(g), y: Math.cos(g) }, n = { x: Math.cos(g), y: Math.sin(g) };
       for (let s = 0.3; s <= 1.5; s += 0.1) for (const sg of [1, -1]) {
         const q = { x: it.x + u.x * s * sg, y: it.y + u.y * s * sg }, f = { x: q.x + n.x * 0.1, y: q.y + n.y * 0.1 };
-        if (!tpDentroPoli(f, amb.pts) || !tpFaceLivre(paredes, q, g, 1.1) || altos.some((c) => tpDentroPoli(f, c)) || caixas().some((o) => Math.hypot(o.x - q.x, o.y - q.y) < 0.28)) continue;
+        if (!tpDentroPoli(f, amb.pts) || !tpFaceLivre(paredes, q, g, 1.1) || tpAtrasDaPorta(paredes, q, g) || altos.some((c) => tpDentroPoli(f, c)) || caixas().some((o) => Math.hypot(o.x - q.x, o.y - q.y) < 0.28)) continue;
         por(q, g, "media", itens, { amb: amb.id, ...ex }); return true;
       }
     }
@@ -121523,7 +121523,7 @@ function tpPontosDaCasa(paredes, areas, { interfone = true, roteador = true, for
     amb.pts.forEach((A, k) => {
       const B = amb.pts[(k + 1) % amb.pts.length], L = Math.hypot(B.x - A.x, B.y - A.y); if (L < 0.4) return; const u = { x: (B.x - A.x) / L, y: (B.y - A.y) / L }; let n = { x: -u.y, y: u.x }; if (!tpDentroPoli({ x: (A.x + B.x) / 2 + n.x * 0.05, y: (A.y + B.y) / 2 + n.y * 0.05 }, amb.pts)) n = { x: u.y, y: -u.x };
       const g = Math.atan2(n.y, n.x);
-      for (let s = 0.2; s <= L - 0.2 + 1e-9; s += 0.1) { const q = { x: A.x + u.x * s, y: A.y + u.y * s }, d = Math.hypot(q.x - ref.x, q.y - ref.y); if ((best && d >= best.d) || !tpFaceLivre(paredes, q, g, 1.1) || altos.some((c) => tpDentroPoli({ x: q.x + n.x * 0.1, y: q.y + n.y * 0.1 }, c)) || caixas().some((o) => Math.hypot(o.x - q.x, o.y - q.y) < 0.28)) continue; best = { d, q, g }; }
+      for (let s = 0.2; s <= L - 0.2 + 1e-9; s += 0.1) { const q = { x: A.x + u.x * s, y: A.y + u.y * s }, d = Math.hypot(q.x - ref.x, q.y - ref.y); if ((best && d >= best.d) || !tpFaceLivre(paredes, q, g, 1.1) || tpAtrasDaPorta(paredes, q, g) || altos.some((c) => tpDentroPoli({ x: q.x + n.x * 0.1, y: q.y + n.y * 0.1 }, c)) || caixas().some((o) => Math.hypot(o.x - q.x, o.y - q.y) < 0.28)) continue; best = { d, q, g }; }
     });
     if (best) { por(best.q, best.g, "media", itens, { amb: amb.id || null, ...ex }); return true; }
     return false;
@@ -121917,6 +121917,55 @@ function tpPortaEntrada(amb, paredes, areas) {
   const boa = ps.filter((pt) => { const c = { x: pt.w.a.x + pt.uw.x * pt.o.x, y: pt.w.a.y + pt.uw.y * pt.o.x }, d = (pt.w.t || 0.14) / 2 + 0.15, o2 = ambs.find((a) => tpDentroPoli({ x: c.x - pt.nr.x * d, y: c.y - pt.nr.y * d }, a.pts)); return !o2 || !T.includes(tpComodoDoNome(o2.nome || "")); });
   return boa[0] || ps[0] || null;
 }
+// O ponto da parede fica atrás da folha de uma porta aberta? (folha a 90° encostada nela)
+function tpAtrasDaPorta(paredes, q, ang) {
+  const n = { x: Math.cos(ang), y: Math.sin(ang) };
+  for (const w of paredes || []) {
+    const L = tpLen(w); if (!L || !(w.ab || []).length) continue;
+    const u = { x: (w.b.x - w.a.x) / L, y: (w.b.y - w.a.y) / L }, s = (q.x - w.a.x) * u.x + (q.y - w.a.y) * u.y, d = -(q.x - w.a.x) * u.y + (q.y - w.a.y) * u.x, hw = (w.t || 0.14) / 2, vira = n.x * u.x + n.y * u.y;
+    if (Math.abs(vira) < 0.9) continue;   // só a parede em que a folha encosta
+    for (const o of w.ab) {
+      if (!tpGiro(o.tipo)) continue; const h = (o.larg || 0.8) / 2, dl = d * (o.lado || 1) - hw;
+      const folhas = o.tipo === "porta_giro2" ? [[o.x - h, 1, h], [o.x + h, -1, h]] : [[(o.mao || 1) > 0 ? o.x - h : o.x + h, (o.mao || 1) > 0 ? 1 : -1, 2 * h]];
+      if (folhas.some(([sh, dir, r]) => vira * dir > 0 && dl > -0.02 && dl < r + 0.05 && (sh - s) * dir > -0.05 && (sh - s) * dir < 0.35)) return true;
+    }
+  }
+  return false;
+}
+// Lugar livre para mais uma tomada comum: a parede mais longe das que já existem,
+// nunca atrás da porta aberta. (atras = aceita atrás da porta, se não sobrar outro)
+function tpLugarDeTomada(amb, paredes, { alt, altos, box, caixas, ref, atras = false }) {
+  const pts = amb.pts, n = pts.length; let best = null;
+  for (let k = 0; k < n; k++) {
+    const A = pts[k], B = pts[(k + 1) % n], L = Math.hypot(B.x - A.x, B.y - A.y); if (L < 0.5) continue;
+    const u = { x: (B.x - A.x) / L, y: (B.y - A.y) / L }, m = { x: (A.x + B.x) / 2, y: (A.y + B.y) / 2 }; let nr = { x: -u.y, y: u.x }; if (!tpDentroPoli({ x: m.x + nr.x * 0.05, y: m.y + nr.y * 0.05 }, pts)) nr = { x: u.y, y: -u.x };
+    const ang = Math.atan2(nr.y, nr.x);
+    for (let s = 0.25; s <= L - 0.25 + 1e-9; s += 0.1) {
+      const q = { x: A.x + u.x * s, y: A.y + u.y * s }, dq = { x: q.x + nr.x * 0.1, y: q.y + nr.y * 0.1 };
+      if (altos.some((c) => tpDentroPoli(dq, c)) || !tpFaceLivre(paredes, q, ang, TP_TOM_ALT[alt].h, 0.15) || caixas.some((o) => Math.hypot(o.x - q.x, o.y - q.y) < 0.3)) continue;
+      if (box && Math.min(...tpPecaContorno(box).map((p, i, c) => tpDistSeg(q, p, c[(i + 1) % c.length]))) < 0.6) continue;
+      if (!atras && tpAtrasDaPorta(paredes, q, ang)) continue;
+      const d = (ref.length ? Math.min(...ref.map((o) => Math.hypot(o.x - q.x, o.y - q.y))) : 0) - 0.02 * Math.abs(s - L / 2);
+      if (!best || d > best.d) best = { d, q, ang };
+    }
+  }
+  return best;
+}
+// Projetos já lançados: a tomada do mínimo da norma que ficou atrás da porta muda de
+// parede; sai, se o cômodo já cumpre o mínimo sem ela. Uma vez só (pt = já conferida).
+function tpTirarDaPorta(areas, paredes) {
+  let l = areas, n = 0;
+  for (const t of areas) {
+    if (t.tipo !== "tomada" || t.pt || !/^tm/.test(t.id || "") || t.alt === "alta" || Object.keys(t.itens || {}).filter((k) => t.itens[k]).join() !== "t10" || t.itens.t10 > 1 || !tpAtrasDaPorta(paredes, t, +t.ang || 0)) continue;
+    const amb = l.find((a) => a.tipo === "ambiente" && a.id && a.id === t.amb && a.pts && a.pts.length >= 3); if (!amb) continue;
+    const pecas = l.filter((a) => a.tipo === "peca" && tpDentroPoli(tpCentro(tpPecaContorno(a)), amb.pts)); if (pecas.some((p) => TP_TOMADA_DA_PECA[p.peca] && tpAtendePeca(t, p, paredes))) continue;
+    const resto = l.filter((a) => a !== t), doAmb = resto.filter((a) => a.amb === amb.id && (a.tipo === "tomada" ? !a.chuveiro && !a.dentro && tpItensDe(a).some(tpEhTomada) : a.tipo === "interruptor" && a.tom));
+    if (doAmb.length >= tpMinTomadas(amb)) { l = resto; n++; continue; }
+    const b = tpLugarDeTomada(amb, paredes, { alt: t.alt || "baixa", altos: pecas.filter((p) => ["guarda_roupa", "geladeira", "chuveiro"].includes(p.peca)).map(tpPecaContorno), box: pecas.find((p) => p.peca === "chuveiro"), caixas: resto.filter((a) => ["tomada", "interruptor", "quadro"].includes(a.tipo)), ref: doAmb });
+    l = l.map((a) => (a !== t ? a : b ? { ...t, x: Math.round(b.q.x * 1000) / 1000, y: Math.round(b.q.y * 1000) / 1000, ang: Math.round(b.ang * 1e6) / 1e6, pt: 1 } : { ...t, pt: 1 })); if (b) n++;
+  }
+  return { areas: n || l !== areas ? l : areas, n };
+}
 // Mínimo de pontos de tomada do cômodo (NBR 5410, 9.5.2.2)
 function tpMinTomadas(amb) {
   const id = tpComodoDoNome(amb.nome || ""), P = tpPerimPoli(amb.pts), A = tpAreaPoli(amb.pts);
@@ -122004,21 +122053,10 @@ function tpLancarTomadas(amb, paredes, areas) {
   const min = tpMinTomadas(amb), conta = () => itens.filter((a) => !a.chuveiro && !a.dentro && tpItensDe(a).some(tpEhTomada)).length + Object.keys(tom).length;
   const altos = de("guarda_roupa", "geladeira", "chuveiro").map(tpPecaContorno), alt = pia && !cama ? "media" : "baixa";
   while (conta() < min) {
-    let best = null; const n = pts.length, ref = [...itens, ...its.filter((i) => tom[i.id])];
-    for (let k = 0; k < n; k++) {
-      const A = pts[k], B = pts[(k + 1) % n], L = Math.hypot(B.x - A.x, B.y - A.y); if (L < 0.5) continue;
-      const u = { x: (B.x - A.x) / L, y: (B.y - A.y) / L }, m = { x: (A.x + B.x) / 2, y: (A.y + B.y) / 2 }; let nr = { x: -u.y, y: u.x }; if (!tpDentroPoli({ x: m.x + nr.x * 0.05, y: m.y + nr.y * 0.05 }, pts)) nr = { x: u.y, y: -u.x };
-      const ang = Math.atan2(nr.y, nr.x);
-      for (let s = 0.25; s <= L - 0.25 + 1e-9; s += 0.1) {
-        const q = { x: A.x + u.x * s, y: A.y + u.y * s }, dq = { x: q.x + nr.x * 0.1, y: q.y + nr.y * 0.1 };
-        if (altos.some((c) => tpDentroPoli(dq, c)) || !tpFaceLivre(paredes, q, ang, TP_TOM_ALT[alt].h, 0.15) || outras().some((o) => Math.hypot(o.x - q.x, o.y - q.y) < 0.3)) continue;
-        if (box && Math.min(...tpPecaContorno(box).map((p, i, c) => tpDistSeg(q, p, c[(i + 1) % c.length]))) < 0.6) continue;
-        const d = (ref.length ? Math.min(...ref.map((o) => Math.hypot(o.x - q.x, o.y - q.y))) : 0) - 0.02 * Math.abs(s - L / 2);
-        if (!best || d > best.d) best = { d, q, ang };
-      }
-    }
+    const op = { alt, altos, box, caixas: outras(), ref: [...itens, ...its.filter((i) => tom[i.id])] }; let best = tpLugarDeTomada(amb, paredes, op);
+    if (!best && (best = tpLugarDeTomada(amb, paredes, { ...op, atras: true }))) avisos.push("tomada atrás da porta aberta: não sobrou outra parede livre");
     if (!best) { avisos.push(`faltam ${min - conta()} para o mínimo da NBR 5410`); break; }
-    por(alt, { t10: 1 }, best.q, best.ang);
+    por(alt, { t10: 1 }, best.q, best.ang, { pt: 1 });
   }
   return { itens, tom, avisos, min, pontos: conta() };
 }
@@ -122035,7 +122073,7 @@ function tpLancarQuadro(paredes, areas) {
       const ang = Math.atan2(nr.y, nr.x);
       for (let s = 0.3; s <= L - 0.3 + 1e-9; s += 0.1) {
         const q = { x: A.x + u.x * s, y: A.y + u.y * s }, fora = { x: q.x - nr.x * 0.35, y: q.y - nr.y * 0.35 };
-        if (![-0.22, 0, 0.22].every((e) => tpFaceLivre(paredes, { x: q.x + u.x * e, y: q.y + u.y * e }, ang, 1.5))) continue;
+        if (![-0.22, 0, 0.22].every((e) => tpFaceLivre(paredes, { x: q.x + u.x * e, y: q.y + u.y * e }, ang, 1.5) && !tpAtrasDaPorta(paredes, { x: q.x + u.x * e, y: q.y + u.y * e }, ang))) continue;
         if (ambs.some((b) => b !== a && WC.includes(tpComodoDoNome(b.nome || "")) && tpDentroPoli(fora, b.pts)) || altos.some((c) => tpDentroPoli({ x: q.x + nr.x * 0.1, y: q.y + nr.y * 0.1 }, c)) || caixas.some((o) => Math.hypot(o.x - q.x, o.y - q.y) < 0.4)) continue;
         const nota = -L - 0.3 * Math.abs(s - L / 2);   // a parede mais curta (o fundo do corredor), no meio dela
         if (!best || nota > best.nota) best = { nota, q, ang };
@@ -122875,7 +122913,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     const k = plantaLum + "|" + pavAtivo; if (autoLum.current.split(";").includes(k)) return; autoLum.current += ";" + k;
     if (plantaLum === "forro") lancarLuminotecnico(false, true);
     else if (areas.some(tpEhLuzInt) && !areas.some((a) => ["tomada", "quadro", "ar"].includes(a.tipo))) lancarEletrica(false);
-    else { const aN = tpNumerarComandos(areas), lv = letrasLivresDe(aN), g = tpAtualizarRegras(aN, lv, paredes), ven = tpVentiladoresPadrao(g.areas, paredes, lv), r = semArNoCortineiro(g.n || ven.n ? ven.areas : areas), ap = tpCompletarTomadas(r.areas, paredes), pc = ap.areas.some((a) => a.tipo === "tomada") ? pontosDaCasa(ap.areas, true) : { l: ap.areas, n: 0 }; if (r.n || g.n || pc.n || ven.n || ap.n) { mudar(null, pc.l); avisar(`${ap.n ? `Pus ${ap.n} tomada${ap.n > 1 ? "s" : ""} que faltava${ap.n > 1 ? "m" : ""}: ${[...new Set(ap.lista.filter((q) => q.nova).map((q) => tpPecaDef(q.peca.peca).nome.toLowerCase()))].join(", ")}. ` : ""}${ven.n ? `Ventilador com luz em ${ven.n} cômodo${ven.n > 1 ? "s" : ""}. ` : ""}${pc.n ? `Lancei ${pc.n} ponto${pc.n > 1 ? "s" : ""} da casa (interfone, roteador e tomadas de fora). ` : ""}${r.n ? `Tirei ${r.n > 1 ? `${r.n} ares-condicionados` : "o ar-condicionado"} de cima do cortineiro. ` : ""}${g.n ? `Atualizei ${g.n} cômodo${g.n > 1 ? "s" : ""} pelas regras novas. ` : ""}${isMobile ? "" : "Ctrl+Z desfaz."}`.trim()); } }
+    else { const aN = tpNumerarComandos(areas), lv = letrasLivresDe(aN), g = tpAtualizarRegras(aN, lv, paredes), ven = tpVentiladoresPadrao(g.areas, paredes, lv), r = semArNoCortineiro(g.n || ven.n ? ven.areas : areas), dp = tpTirarDaPorta(r.areas, paredes), ap = tpCompletarTomadas(dp.areas, paredes), pc = ap.areas.some((a) => a.tipo === "tomada") ? pontosDaCasa(ap.areas, true) : { l: ap.areas, n: 0 }; if (r.n || g.n || pc.n || ven.n || ap.n || dp.n) { mudar(null, pc.l); avisar(`${dp.n ? `Tirei ${dp.n > 1 ? `${dp.n} tomadas` : "1 tomada"} de trás da porta. ` : ""}${ap.n ? `Pus ${ap.n} tomada${ap.n > 1 ? "s" : ""} que faltava${ap.n > 1 ? "m" : ""}: ${[...new Set(ap.lista.filter((q) => q.nova).map((q) => tpPecaDef(q.peca.peca).nome.toLowerCase()))].join(", ")}. ` : ""}${ven.n ? `Ventilador com luz em ${ven.n} cômodo${ven.n > 1 ? "s" : ""}. ` : ""}${pc.n ? `Lancei ${pc.n} ponto${pc.n > 1 ? "s" : ""} da casa (interfone, roteador e tomadas de fora). ` : ""}${r.n ? `Tirei ${r.n > 1 ? `${r.n} ares-condicionados` : "o ar-condicionado"} de cima do cortineiro. ` : ""}${g.n ? `Atualizei ${g.n} cômodo${g.n > 1 ? "s" : ""} pelas regras novas. ` : ""}${isMobile ? "" : "Ctrl+Z desfaz."}`.trim()); } }
   }, [emLum, plantaLum, pavAtivo]);
   const trocarPlanta = (id) => { setPlantaLum(id); setSel([]); trocarFerramenta("selecionar"); };
   const trocarSubfase = (id) => { setSubfase(id); setSel([]); trocarFerramenta("selecionar"); if (id === "luminotecnico" && etapa !== "executivo") setEtapa("executivo"); };
