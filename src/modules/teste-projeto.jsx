@@ -3715,6 +3715,23 @@ function tpCompletarTomadas(areas, paredes, repor = false) {
   }
   return { areas: novas.length ? [...areas.map((a) => (repor && a.semTom ? { ...a, semTom: undefined } : a)), ...novas] : areas, n: novas.length, lista };
 }
+// O ponto q, na face da parede virada para ang, dá mesmo para fora da casa? O vão da
+// porta e a espessura das paredes não são de cômodo nenhum, então olha em volta também.
+function tpDaParaFora(q, ang, ambs, paredes) {
+  const n = { x: Math.cos(ang), y: Math.sin(ang) };
+  for (const d of [0.05, 0.2, 0.5, 1]) for (const e of [-0.35, 0, 0.35]) {
+    const p = { x: q.x + n.x * d - n.y * e, y: q.y + n.y * d + n.x * e }; if (ambs.some((a) => tpDentroPoli(p, a.pts))) return false;
+    if (d <= 0.2 && (paredes || []).some((w) => tpLen(w) && !tpSoPortao(w) && tpDistSeg(p, w.a, w.b) < (w.t || 0.14) / 2 - 0.005)) return false;
+  }
+  return true;
+}
+// Tomada externa já lançada que caiu no vão de uma porta: sai, e o lado dela ganha
+// outra no lugar certo. Uma vez só (pt = já conferida).
+function tpAcertarExternas(areas, paredes) {
+  const ambs = areas.filter((a) => a.tipo === "ambiente" && a.pts && a.pts.length >= 3 && !a.aberto), ruim = areas.filter((t) => t.tipo === "tomada" && t.externa && !t.pt && !tpDaParaFora(t, +t.ang || 0, ambs, paredes)); if (!ruim.length) return { areas, n: 0 };
+  const l = areas.filter((a) => !ruim.includes(a)), lado = (a) => Math.round((+a.ang || 0) / (Math.PI / 2)) & 3, ja = new Set(l.filter((a) => a.externa).map(lado));
+  return { areas: [...l, ...tpPontosDaCasa(paredes, l, { interfone: false, roteador: false }).filter((a) => !ja.has(lado(a)))], n: ruim.length };
+}
 // Pontos da casa, um só de cada: interfone (sala ou cozinha) e roteador (tomada e
 // fibra, na rouparia ou na circulação), ao lado do interruptor da porta; e, no
 // térreo, uma tomada baixa por lado da casa, na parede de fora.
@@ -3758,13 +3775,13 @@ function tpPontosDaCasa(paredes, areas, { interfone = true, roteador = true, for
         const n = { x: -u.y * sg, y: u.x * sg }, ang = Math.atan2(n.y, n.x), chave = Math.round(ang / (Math.PI / 2)) & 3;
         for (let k = 0; k <= L / 2 - 0.4; k += 0.1) { let ok = false;
           for (const e of [1, -1]) { const s = L / 2 + k * e, q = P(s, sg, h);
-            if (!tem(s, -sg) || tem(s, sg) || !tpFaceLivre(paredes, q, ang, 0.3, 0.15)) continue;
+            if (!tem(s, -sg) || !tpDaParaFora(q, ang, ambs, paredes) || !tpFaceLivre(paredes, q, ang, 0.3, 0.15)) continue;
             const r = tpRaioParede(paredes, P(s, sg, h + 0.03), n, 3); if (r != null && r < 0.7) continue;   // na divisa: sem passagem
             if (!melhor.has(chave) || melhor.get(chave).L < L) melhor.set(chave, { L, q, ang }); ok = true; break; }
           if (ok) break; }
       }
     }
-    for (const m of melhor.values()) por(m.q, m.ang, "baixa", { t10: 1 }, { amb: null, externa: true });
+    for (const m of melhor.values()) por(m.q, m.ang, "baixa", { t10: 1 }, { amb: null, externa: true, pt: 1 });
   }
   return out;
 }
@@ -5126,7 +5143,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     const k = plantaLum + "|" + pavAtivo; if (autoLum.current.split(";").includes(k)) return; autoLum.current += ";" + k;
     if (plantaLum === "forro") lancarLuminotecnico(false, true);
     else if (areas.some(tpEhLuzInt) && !areas.some((a) => ["tomada", "quadro", "ar"].includes(a.tipo))) lancarEletrica(false);
-    else { const aN = tpNumerarComandos(areas), lv = letrasLivresDe(aN), g = tpAtualizarRegras(aN, lv, paredes), ven = tpVentiladoresPadrao(g.areas, paredes, lv), r = semArNoCortineiro(g.n || ven.n ? ven.areas : areas), dp = tpTirarDaPorta(r.areas, paredes), ap = tpCompletarTomadas(dp.areas, paredes), pc = ap.areas.some((a) => a.tipo === "tomada") ? pontosDaCasa(ap.areas, true) : { l: ap.areas, n: 0 }; if (r.n || g.n || pc.n || ven.n || ap.n || dp.n) { mudar(null, pc.l); avisar(`${dp.n ? `Tirei ${dp.n > 1 ? `${dp.n} tomadas` : "1 tomada"} de trás da porta. ` : ""}${ap.n ? `Pus ${ap.n} tomada${ap.n > 1 ? "s" : ""} que faltava${ap.n > 1 ? "m" : ""}: ${[...new Set(ap.lista.filter((q) => q.nova).map((q) => tpPecaDef(q.peca.peca).nome.toLowerCase()))].join(", ")}. ` : ""}${ven.n ? `Ventilador com luz em ${ven.n} cômodo${ven.n > 1 ? "s" : ""}. ` : ""}${pc.n ? `Lancei ${pc.n} ponto${pc.n > 1 ? "s" : ""} da casa (interfone, roteador e tomadas de fora). ` : ""}${r.n ? `Tirei ${r.n > 1 ? `${r.n} ares-condicionados` : "o ar-condicionado"} de cima do cortineiro. ` : ""}${g.n ? `Atualizei ${g.n} cômodo${g.n > 1 ? "s" : ""} pelas regras novas. ` : ""}${isMobile ? "" : "Ctrl+Z desfaz."}`.trim()); } }
+    else { const aN = tpNumerarComandos(areas), lv = letrasLivresDe(aN), g = tpAtualizarRegras(aN, lv, paredes), ven = tpVentiladoresPadrao(g.areas, paredes, lv), r = semArNoCortineiro(g.n || ven.n ? ven.areas : areas), ep = tpAcertarExternas(r.areas, paredes), dq = tpTirarDaPorta(ep.areas, paredes), dp = { areas: dq.areas, n: dq.n + ep.n }, ap = tpCompletarTomadas(dp.areas, paredes), pc = ap.areas.some((a) => a.tipo === "tomada") ? pontosDaCasa(ap.areas, true) : { l: ap.areas, n: 0 }; if (r.n || g.n || pc.n || ven.n || ap.n || dp.n) { mudar(null, pc.l); avisar(`${dp.n ? `Tirei ${dp.n > 1 ? `${dp.n} tomadas` : "1 tomada"} do vão da porta. ` : ""}${ap.n ? `Pus ${ap.n} tomada${ap.n > 1 ? "s" : ""} que faltava${ap.n > 1 ? "m" : ""}: ${[...new Set(ap.lista.filter((q) => q.nova).map((q) => tpPecaDef(q.peca.peca).nome.toLowerCase()))].join(", ")}. ` : ""}${ven.n ? `Ventilador com luz em ${ven.n} cômodo${ven.n > 1 ? "s" : ""}. ` : ""}${pc.n ? `Lancei ${pc.n} ponto${pc.n > 1 ? "s" : ""} da casa (interfone, roteador e tomadas de fora). ` : ""}${r.n ? `Tirei ${r.n > 1 ? `${r.n} ares-condicionados` : "o ar-condicionado"} de cima do cortineiro. ` : ""}${g.n ? `Atualizei ${g.n} cômodo${g.n > 1 ? "s" : ""} pelas regras novas. ` : ""}${isMobile ? "" : "Ctrl+Z desfaz."}`.trim()); } }
   }, [emLum, plantaLum, pavAtivo]);
   const trocarPlanta = (id) => { setPlantaLum(id); setSel([]); trocarFerramenta("selecionar"); };
   const trocarSubfase = (id) => { setSubfase(id); setSel([]); trocarFerramenta("selecionar"); if (id === "luminotecnico" && etapa !== "executivo") setEtapa("executivo"); };
