@@ -121809,7 +121809,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   // subfase do Executivo: Arquitetura (o desenho) ou Luminotécnico (só luz e interruptores se editam)
   const [subfase, setSubfase] = useState(() => (projeto.subfase === "luminotecnico" ? "luminotecnico" : "arquitetura"));
   const emLum = etapa === "executivo" && subfase === "luminotecnico";
-  const lumVisivel = (a) => tpEhLum(a) && (plantaLumRef.current !== "forro" || a.tipo === "luz" || a.tipo === "ar");
+  const lumVisivel = (a) => tpEhLum(a) && (plantaLumRef.current !== "forro" || (a.tipo === "luz" && a.tipoLuz !== "espelho") || a.tipo === "ar");   // o LED do espelho é ponto de parede: só na de interruptores
   const plantaLumRef = useRef("forro");
   const [ocultos, setOcultos] = useState(TP_SEM_OCULTOS);
   const [fasesAberto, setFasesAberto] = useState(false); // trilho: menu Fases aberto
@@ -124597,8 +124597,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       ctx.setLineDash([]);
       const fT = fonteAnot(2.2, 8, 12), tipoTecla = tpTiposTecla(areas), prumada = new Map();
       // caixas: símbolos de cada uma e, onde se sobrepõem, quanto afastar
-      const Rs = Math.max(6.5 * dpr, 0.07 * v.s), passoS = Rs * 2.25, chaveCx = (a) => [Math.round(a.x * 20), Math.round(a.y * 20), Math.round(Math.cos(+a.ang || 0)), Math.round(Math.sin(+a.ang || 0))].join("|"), ehCaixa = (a) => a.tipo === "interruptor" || a.tipo === "tomada";
-      const simDe = (a, fant) => [...(a.tipo === "interruptor" ? letras(a).map((c) => ({ c, k: fant ? "simples" : tipoTecla(a, c) })) : []), ...(a.tipo === "interruptor" ? (a.tom ? [{ m: "t10", alt: a.tom }] : []) : tpItensDe(a).map((m) => ({ m, alt: a.alt || "baixa" })))], colsDe = (n) => (n <= 3 ? n : Math.ceil(n / 2));
+      const Rs = Math.max(6.5 * dpr, 0.07 * v.s), passoS = Rs * 2.25, chaveCx = (a) => [Math.round(a.x * 20), Math.round(a.y * 20), Math.round(Math.cos(+a.ang || 0)), Math.round(Math.sin(+a.ang || 0))].join("|"), ehLed = (a) => a.tipo === "luz" && a.tipoLuz === "espelho", ehCaixa = (a) => a.tipo === "interruptor" || a.tipo === "tomada" || ehLed(a);
+      const simDe = (a, fant) => ehLed(a) ? [{ esp: true, alt: "alta" }, ...(a.cmd ? [{ tag: String(a.cmd) }] : [])] : [...(a.tipo === "interruptor" ? letras(a).map((c) => ({ c, k: fant ? "simples" : tipoTecla(a, c) })) : []), ...(a.tipo === "interruptor" ? (a.tom ? [{ m: "t10", alt: a.tom }] : []) : tpItensDe(a).map((m) => ({ m, alt: a.alt || "baixa" })))], colsDe = (n) => (n <= 3 ? n : Math.ceil(n / 2));
       let afasta = { g: new Map(), e: new Map() }; simbLum.current = { R: Rs / v.s, m: new Map() };
       if (!forro) {
         const kA = [Rs / v.s, fT / v.s, cotasLuz, pavAtivo].map((q) => (typeof q === "number" ? q.toFixed(4) : q)).join("|"), cA = afastaLum.current;
@@ -124609,7 +124609,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
             const g = +a.ang || 0, n = { x: Math.cos(g), y: Math.sin(g) }, t = { x: -n.y, y: n.x };
             if (ehCaixa(a)) {
               const k = chaveCx(a), sim = simDe(a), cols = colsDe(sim.length); if (!gs.has(k)) gs.set(k, { x: a.x, y: a.y, n, t, s: [], nv: 0 }); const q = gs.get(k);
-              sim.forEach((_, z) => { const li = Math.floor(z / cols), na = Math.min(cols, sim.length - li * cols); q.s.push({ e: ((z % cols) - (na - 1) / 2) * ps, d: R * 1.7 + (li + q.nv) * ps, fio: li + q.nv === 0 }); });
+              sim.forEach((sq, z) => { const li = Math.floor(z / cols), na = Math.min(cols, sim.length - li * cols); q.s.push({ e: ((z % cols) - (na - 1) / 2) * ps, d: R * 1.7 + (li + q.nv) * ps, fio: li + q.nv === 0 && !sq.tag }); });
               q.nv += Math.ceil(sim.length / Math.max(1, cols));
             } else if (a.tipo === "ar" || a.tipo === "quadro") {
               const m = a.tipo === "ar" ? (+a.larg || 0.85) / 2 : Math.max(0.2, 15 * dpr / v.s), pr = a.tipo === "ar" ? TP_AR_PROF : Math.max(0.1, 8 * dpr / v.s), c = { x: a.x + n.x * pr / 2, y: a.y + n.y * pr / 2 }, h = Math.max(0, m - pr / 2);
@@ -124639,7 +124639,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       for (const { a, i, fantasma, soFio } of [...lums.filter((q) => q.a.tipo === "ar"), ...lums.filter((q) => ehCaixa(q.a)).map((q) => ({ ...q, soFio: true })), ...lums.filter((q) => q.a.tipo !== "ar"), ...prev]) {
         const marc = i >= 0 && marcadas.has("a" + i), cor = fantasma || marc ? TP_AZUL : COR_L, [x, y] = T(a); etqDe = i;
         ctx.font = `600 ${fT}px system-ui, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.strokeStyle = cor; ctx.fillStyle = cor;
-        if (a.tipo === "luz") {
+        if (a.tipo === "luz" && !ehLed(a)) {
           const t = a.tipoLuz || "plafon", r = px(t === "plafon" || t === "painel" ? 0.14 : 0.08);
           if (a.nicho && a.larg && !forro) { const [x2, y2] = T({ x: a.x2, y: a.y2 }); etq(a.cmd, (x + x2) / 2 + Math.cos(+a.ang || 0) * fT * 1.3, (y + y2) / 2 + Math.sin(+a.ang || 0) * fT * 1.3); continue; }
           if (a.nicho && a.larg) continue;
@@ -124674,7 +124674,6 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
           if (t === "spot") circ(x, y, r);
           else if (t === "duplo") { circ(x - r * 1.05, y, r); circ(x + r * 1.05, y, r); }
           else if (t === "solo") { ctx.lineWidth = 1.5 * dpr; ctx.fillStyle = AM; ctx.fillRect(x - r * 1.2, y - r * 1.2, r * 2.4, r * 2.4); ctx.strokeRect(x - r * 1.2, y - r * 1.2, r * 2.4, r * 2.4); circ(x, y, r * 0.7); }
-          else if (t === "espelho") { const g = a.ang != null ? +a.ang : -Math.PI / 2, m = Math.max(0.15, (+a.comp || 0.6) / 2), e = Math.max(0.05, 4 * dpr / v.s), Q = (p, d) => ({ x: a.x - Math.sin(g) * p + Math.cos(g) * d, y: a.y + Math.cos(g) * p + Math.sin(g) * d }); caminho([Q(-m, 0), Q(m, 0), Q(m, e), Q(-m, e)]); ctx.fillStyle = marc ? "#eef5ff" : AM; ctx.fill(); ctx.strokeStyle = cor; ctx.lineWidth = 1.2 * dpr; ctx.stroke(); }
           else if (t === "painel") { ctx.lineWidth = 1.6 * dpr; ctx.fillStyle = marc ? "#eef5ff" : AM; ctx.fillRect(x - r, y - r, r * 2, r * 2); ctx.strokeRect(x - r, y - r, r * 2, r * 2); }
           else if (t === "arandela") { const g = a.ang != null ? +a.ang : -Math.PI / 2; ctx.beginPath(); ctx.arc(x, y, r * 1.2, g - Math.PI / 2, g + Math.PI / 2); ctx.closePath(); ctx.fillStyle = AM; ctx.fill(); ctx.lineWidth = 1.5 * dpr; ctx.stroke(); }
           else { ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fillStyle = marc ? "#eef5ff" : AM; ctx.fill(); ctx.lineWidth = 1.6 * dpr; ctx.stroke();
@@ -124700,9 +124699,10 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
           sim.forEach((q, k) => {
             const lin = Math.floor(k / cols) + nv, naLinha = Math.min(cols, sim.length - Math.floor(k / cols) * cols), e = ((k % cols) - (naLinha - 1) / 2) * passo, d = R * 1.7 + lin * passo, cx = x + t.x * (e + ae) + n.x * (d + ad), cy = y + t.y * (e + ae) + n.y * (d + ad);
             if (!fantasma && !soFio) simbLum.current.m.get(i).push({ x: (cx - v.ox) / v.s, y: (cy - v.oy) / v.s });
+            if (q.tag) { if (!soFio) etq(q.tag, cx, cy); return; }   // LED do espelho: o número do comando ao lado
             if ((soFio || fantasma) && Math.floor(k / cols) === 0) {
               // afastado: a linha de chamada sai do ponto na parede e chega na borda do símbolo
-              const x0 = x + (nv ? t.x * ae + n.x * (ad + nv * passo) : 0), y0 = y + (nv ? t.y * ae + n.y * (ad + nv * passo) : 0), lf = Math.hypot(cx - x0, cy - y0) || 1, tri = !q.c && tpEhTomada(q.m), rx = foi && !nv && !tri ? (cx - x0) / lf * R : n.x * R * (tri ? 0.8 : 1), ry = foi && !nv && !tri ? (cy - y0) / lf * R : n.y * R * (tri ? 0.8 : 1);
+              const x0 = x + (nv ? t.x * ae + n.x * (ad + nv * passo) : 0), y0 = y + (nv ? t.y * ae + n.y * (ad + nv * passo) : 0), lf = Math.hypot(cx - x0, cy - y0) || 1, tri = q.esp || (!q.c && tpEhTomada(q.m)), rx = foi && !nv && !tri ? (cx - x0) / lf * R : n.x * R * (tri ? 0.8 : 1), ry = foi && !nv && !tri ? (cy - y0) / lf * R : n.y * R * (tri ? 0.8 : 1);
               ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(cx - rx, cy - ry); ctx.strokeStyle = INK; ctx.lineWidth = 0.8 * dpr; ctx.stroke(); }
             if (soFio) return;
             ctx.strokeStyle = INK; ctx.lineWidth = 1.1 * dpr;
@@ -124711,11 +124711,11 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
               if (q.k === "intermediario") { ctx.beginPath(); ctx.arc(cx, cy, R, Math.PI / 2, Math.PI * 1.5); ctx.closePath(); ctx.fillStyle = INK; ctx.fill(); }
               ctx.font = `700 ${R * (q.c.length > 2 ? 0.8 : 1.05)}px system-ui, sans-serif`; if (q.k === "intermediario") { ctx.lineWidth = 2.2 * dpr; ctx.lineJoin = "round"; ctx.strokeStyle = "#fff"; ctx.strokeText(q.c, cx, cy + 0.5 * dpr); }
               ctx.fillStyle = q.k === "paralelo" ? "#fff" : INK; ctx.fillText(q.c, cx, cy + 0.5 * dpr);
-            } else if (tpEhTomada(q.m)) {
-              const A = [cx + n.x * R, cy + n.y * R], B = [cx - n.x * R * 0.8 + t.x * R, cy - n.y * R * 0.8 + t.y * R], C = [cx - n.x * R * 0.8 - t.x * R, cy - n.y * R * 0.8 - t.y * R], M = [(B[0] + C[0]) / 2, (B[1] + C[1]) / 2];
+            } else if (q.esp || tpEhTomada(q.m)) {
+              const rot = q.esp ? "LED" : TP_MODULOS[q.m].rot, A = [cx + n.x * R, cy + n.y * R], B = [cx - n.x * R * 0.8 + t.x * R, cy - n.y * R * 0.8 + t.y * R], C = [cx - n.x * R * 0.8 - t.x * R, cy - n.y * R * 0.8 - t.y * R], M = [(B[0] + C[0]) / 2, (B[1] + C[1]) / 2];
               const tri = (l) => { ctx.beginPath(); l.forEach(([p, w], z) => (z ? ctx.lineTo(p, w) : ctx.moveTo(p, w))); ctx.closePath(); };
               tri([A, B, C]); ctx.fillStyle = q.alt === "alta" ? INK : "#fff"; ctx.fill(); if (q.alt === "media") { tri([A, B, M]); ctx.fillStyle = INK; ctx.fill(); } tri([A, B, C]); ctx.stroke();
-              if (TP_MODULOS[q.m].rot) { ctx.font = `700 ${R * 0.72}px system-ui, sans-serif`; const lx = cx - n.x * R * 0.3, ly = cy - n.y * R * 0.3; ctx.lineWidth = 2 * dpr; ctx.lineJoin = "round"; ctx.strokeStyle = "rgba(255,255,255,0.95)"; ctx.strokeText(TP_MODULOS[q.m].rot, lx, ly); ctx.fillStyle = "#dc2626"; ctx.fillText(TP_MODULOS[q.m].rot, lx, ly); }
+              if (rot) { ctx.font = `700 ${R * 0.72}px system-ui, sans-serif`; const lx = cx - n.x * R * 0.3, ly = cy - n.y * R * 0.3; ctx.lineWidth = 2 * dpr; ctx.lineJoin = "round"; ctx.strokeStyle = "rgba(255,255,255,0.95)"; ctx.strokeText(rot, lx, ly); ctx.fillStyle = "#dc2626"; ctx.fillText(rot, lx, ly); }
             } else {
               ctx.fillStyle = "#fff"; ctx.fillRect(cx - R * 0.85, cy - R * 0.85, R * 1.7, R * 1.7); ctx.fillStyle = INK; ctx.fillRect(cx - R * 0.85, cy - R * 0.85, R * 0.5, R * 1.7); ctx.strokeRect(cx - R * 0.85, cy - R * 0.85, R * 1.7, R * 1.7);
               ctx.font = `700 ${R}px system-ui, sans-serif`; ctx.fillText(TP_MODULOS[q.m].rot, cx + R * 0.25, cy + 0.5 * dpr);
@@ -125857,7 +125857,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     ws.sort((a, b) => a[0] - b[0]).forEach(([, k]) => out.push(k));
     const kc = cotaNoPonto(d); if (kc) out.push(kc);
     // luminotécnico (só na subfase dele): ponto de luz e interruptor por cima de tudo
-    if (emLum) { const lz = []; areas.forEach((a, i) => { if (lumVisivel(a)) { const eA = a.tipo === "ar" ? { x: -Math.sin(+a.ang || 0) * (a.larg || 0.85) / 2, y: Math.cos(+a.ang || 0) * (a.larg || 0.85) / 2 } : null, dd = eA ? Math.max(0, distSeg({ x: p.x - Math.cos(+a.ang || 0) * TP_AR_PROF / 2, y: p.y - Math.sin(+a.ang || 0) * TP_AR_PROF / 2 }, { x: a.x - eA.x, y: a.y - eA.y }, { x: a.x + eA.x, y: a.y + eA.y })) : tpNaParede(a) ? Math.min(distSeg(p, a, { x: a.x + Math.cos(+a.ang || 0) * 13 * (window.devicePixelRatio || 1) / vista.current.s, y: a.y + Math.sin(+a.ang || 0) * 13 * (window.devicePixelRatio || 1) / vista.current.s }), ...(simbLum.current.m.get(i) || []).map((q) => Math.max(0, Math.hypot(p.x - q.x, p.y - q.y) - simbLum.current.R))) : a.x2 != null ? distSeg(p, a, { x: a.x2, y: a.y2 }) : Math.hypot(p.x - a.x, p.y - a.y); if (dd <= (a.tipo === "luz" ? 0.16 : 0.1) + tol) lz.push([dd, "a" + i]); } }); lz.sort((a, b) => b[0] - a[0]).forEach(([, k]) => out.unshift(k)); }
+    if (emLum) { const lz = []; areas.forEach((a, i) => { if (lumVisivel(a)) { const eA = a.tipo === "ar" ? { x: -Math.sin(+a.ang || 0) * (a.larg || 0.85) / 2, y: Math.cos(+a.ang || 0) * (a.larg || 0.85) / 2 } : null, dd = eA ? Math.max(0, distSeg({ x: p.x - Math.cos(+a.ang || 0) * TP_AR_PROF / 2, y: p.y - Math.sin(+a.ang || 0) * TP_AR_PROF / 2 }, { x: a.x - eA.x, y: a.y - eA.y }, { x: a.x + eA.x, y: a.y + eA.y })) : tpNaParede(a) || (a.tipo === "luz" && a.tipoLuz === "espelho") ? Math.min(distSeg(p, a, { x: a.x + Math.cos(+a.ang || 0) * 13 * (window.devicePixelRatio || 1) / vista.current.s, y: a.y + Math.sin(+a.ang || 0) * 13 * (window.devicePixelRatio || 1) / vista.current.s }), ...(simbLum.current.m.get(i) || []).map((q) => Math.max(0, Math.hypot(p.x - q.x, p.y - q.y) - simbLum.current.R))) : a.x2 != null ? distSeg(p, a, { x: a.x2, y: a.y2 }) : Math.hypot(p.x - a.x, p.y - a.y); if (dd <= (a.tipo === "luz" ? 0.16 : 0.1) + tol) lz.push([dd, "a" + i]); } }); lz.sort((a, b) => b[0] - a[0]).forEach(([, k]) => out.unshift(k)); }
     // peças (louças, bancadas) ficam por cima das linhas de separação e do piso
     areas.forEach((a, i) => { if (a.tipo === "peca" && tpDentroPoli(p, tpPecaContorno(a))) out.push("a" + i); });
     const sp = []; areas.forEach((a, i) => { if (a.tipo === "separador" && a.pts && a.pts.length === 2) { const dd = distSeg(p, a.pts[0], a.pts[1]); if (dd <= tol) sp.push([dd, "a" + i]); } });
@@ -126572,7 +126572,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       const novo = ferramenta === "luz" ? { tipo: "luz", id, tipoLuz: tl, x: f.x, y: f.y, ...(f.naParede ? { ang: f.ang } : {}), va: TP_TIPOS_LUZ[tl].va, cmd: String(cmd).split(",")[0], amb: am ? am.a.id || null : null }
         : { tipo: "interruptor", id, x: f.x, y: f.y, ang: f.ang, cmd, paralelo: false, amb: am ? am.a.id || null : null };
       mudar(null, [...areas, novo]); setPreviaLum(null);
-      avisar(`${ferramenta === "luz" ? "Ponto de luz" : "Interruptor"} "${cmd}"${am ? ` em ${am.a.nome || "ambiente"}` : ""}${ferramenta === "interruptor" && !f.naParede ? " (sem parede perto)" : ""}. Clique para pôr outro; Esc volta a selecionar.`);
+      avisar(`${ferramenta === "luz" ? "Ponto de luz" : "Interruptor"} "${cmd}"${am ? ` em ${am.a.nome || "ambiente"}` : ""}${ferramenta === "interruptor" && !f.naParede ? " (sem parede perto)" : ""}. ${ferramenta === "luz" && tl === "espelho" ? " Aparece na planta de interruptores e tomadas." : ""} Clique para pôr outro; Esc volta a selecionar.`);
       return;
     }
     if (ferramenta === "peca") {
@@ -129848,7 +129848,7 @@ function TpSimboloLuz({ tipo }) {
       {tipo === "duplo" && [alvo(7.7), alvo(18.3)]}
       {tipo === "plafon" && <g fill="#f0dc6e" stroke={c} strokeWidth="1.4"><circle cx="13" cy="10" r="7.5" /><path d="M5.5 10h15M13 2.5v9" /></g>}
       {tipo === "solo" && <g><rect x="7" y="4" width="12" height="12" fill="#f0dc6e" stroke={c} strokeWidth="1.5" />{alvo(13, 3.6)}</g>}
-      {tipo === "espelho" && <g><path d="M2 5h22" stroke={c} strokeWidth="2.4" /><rect x="5" y="6.5" width="16" height="5" fill="#f0dc6e" stroke={c} strokeWidth="1.3" /></g>}
+      {tipo === "espelho" && <g><path d="M13 3l7.5 13h-15z" fill="#111827" /><text x="13" y="14.6" textAnchor="middle" fontSize="5.6" fontWeight="700" fill="#fff">LED</text></g>}
       {tipo === "painel" && <rect x="5.5" y="2.5" width="15" height="15" fill="#f0dc6e" stroke={c} strokeWidth="1.5" />}
       {tipo === "arandela" && <path d="M6 13a7 7 0 0 1 14 0z" fill="#f0dc6e" stroke={c} strokeWidth="1.5" />}
       {tipo === "fita" && <path d="M2 10h22" stroke="#b59a00" strokeWidth="2.4" strokeDasharray="6 3" />}
