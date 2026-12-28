@@ -121052,6 +121052,59 @@ function tpCotasEletrica(areas, paredes) {
   linha((areas || []).filter((a) => ["interruptor", "tomada", "quadro"].includes(a.tipo)), false); linha((areas || []).filter((a) => a.tipo === "ar"), true);
   return out;
 }
+// Símbolos que se sobrepõem na planta de interruptores e tomadas: cada caixa
+// (as da mesma prumada juntas) fica no lugar padrão se estiver livre; se bate em
+// outra caixa, luz, número ou parede, afasta e a linha de chamada estica até o
+// ponto, no menor desvio que resolve. Medidas em metros (R = raio do símbolo).
+// grupos: [{ x, y, n, t, s: [{ e, d, fio }] }] (e = ao longo da parede, d = para dentro)
+// luzes: [{ x, y, r }] · barras: [{ a, b, r, w }] (w = quanto incomoda, 1 = não pode)
+// etiquetas: [{ c: [{ x, y }], hw, hh }] (números das luzes; c = lugares possíveis, o padrão primeiro)
+// → { grupos: [{ e, d }], etiquetas: [{ x, y } | null] }
+function tpAfastarSimbolos({ grupos, luzes = [], barras = [], etiquetas = [], paredes = [], R, passo }) {
+  const alc = passo * 9, D = (p, q) => Math.hypot(p.x - q.x, p.y - q.y), sob = (d, m) => (d < m ? 1 - d / m : 0);
+  const caixaD = (p, c, et) => Math.hypot(Math.max(0, Math.abs(p.x - c.x) - et.hw), Math.max(0, Math.abs(p.y - c.y) - et.hh));
+  const lado = (p, a, b) => (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x), cruza = (a, b, c, d) => (lado(a, c, d) > 0) !== (lado(b, c, d) > 0) && (lado(c, a, b) > 0) !== (lado(d, a, b) > 0);
+  const pos = (g, m) => g.s.map((q) => ({ x: g.x + g.t.x * (q.e + m.e) + g.n.x * (q.d + m.d), y: g.y + g.t.y * (q.e + m.e) + g.n.y * (q.d + m.d), fio: q.fio }));
+  const mov = grupos.map(() => ({ e: 0, d: 0 })), P = grupos.map((g, i) => pos(g, mov[i])), et0 = etiquetas.map((e) => ({ ...e, p: e.c[0] }));
+  const perto = grupos.map((g) => ({ g: grupos.map((h, j) => j).filter((j) => grupos[j] !== g && D(g, grupos[j]) < alc * 1.6), l: luzes.filter((l) => D(l, g) < alc), b: barras.filter((b) => tpDistSeg(g, b.a, b.b) < alc), e: et0.filter((e) => D(e.p, g) < alc), w: paredes.filter((w) => w.a && w.b && tpDistSeg(g, w.a, w.b) < alc) }));
+  // duro = sobreposição de verdade; o resto só desempata
+  const custo = (i, m) => {
+    const g = grupos[i], v = perto[i], S = pos(g, m), o = { x: g.x + g.n.x * 0.03, y: g.y + g.n.y * 0.03 }; let duro = 0, leve = 0.13 * m.d / passo + 0.17 * Math.abs(m.e) / passo;
+    S.forEach((p, k) => {
+      for (const j of v.g) { const h = grupos[j]; for (const q of P[j]) { const c = sob(D(p, q), 2.08 * R); if (c) duro += 0.5 + 3 * c; if (q.fio && sob(tpDistSeg(p, h, q), R)) duro += 0.6; if (p.fio && sob(tpDistSeg(q, o, p), R)) duro += 0.6; if (p.fio && q.fio && cruza(o, p, h, q)) leve += 0.3; } }
+      for (const l of v.l) { const c = sob(D(p, l), R * 1.05 + l.r); if (c) duro += 0.4 + 2 * c; if (p.fio && sob(tpDistSeg(l, o, p), l.r)) leve += 0.12; }
+      for (const b of v.b) { const c = sob(tpDistSeg(p, b.a, b.b), R + b.r); if (c) { if (b.w >= 1) duro += 0.4 + 2 * c; else leve += b.w * (0.5 + c); } }
+      for (const e of v.e) if (caixaD(p, e.p, e) < R) leve += 0.35;
+      for (const w of v.w) { if (tpDistSeg(p, w.a, w.b) < (w.t || 0.14) / 2 + R * 0.95) duro += 1.5; if (cruza(o, p, w.a, w.b)) duro += 4; }
+      if (p.fio) S.forEach((q, z) => { if (z !== k && sob(tpDistSeg(q, o, p), R * 0.9)) leve += 0.5; });
+    });
+    return { duro, tot: duro * 3 + leve };
+  };
+  const cand = []; for (let d = 0; d <= 4; d += 0.5) for (let e = -3; e <= 3; e += 0.5) if (Math.hypot(d, e) * passo <= Math.max(1, passo)) cand.push({ e: e * passo, d: d * passo });   // no máximo 1 m: de longe, linha comprida confunde mais
+  const ordem = grupos.map((_, i) => i).sort((a, b) => grupos[a].s.length - grupos[b].s.length || a - b);
+  for (let volta = 0; volta < 4; volta++) { let mudou = false;
+    for (const i of ordem) {
+      const c0 = custo(i, mov[i]); if (c0.duro < 0.01) continue;
+      let m = mov[i], c = c0.tot; for (const q of cand) { const k = custo(i, q).tot; if (k < c - 0.05) { c = k; m = q; } }
+      if (m !== mov[i]) { mov[i] = m; P[i] = pos(grupos[i], m); mudou = true; }
+    }
+    if (!mudou) break;
+  }
+  // números das luzes: o primeiro lugar livre em volta delas
+  const S = P.flat(), fios = P.flatMap((l, i) => l.filter((q) => q.fio).map((q) => [grupos[i], q])), postas = [];
+  const saida = et0.map((e, i) => {
+    let m = 0, c = Infinity;
+    e.c.forEach((p, k) => { let v = 0.04 * k; const L = e.hw + e.hh + R * 2;
+      for (const q of S) if (caixaD(q, p, e) < R) v += 1; for (const l of luzes) if (caixaD(l, p, e) < l.r * 0.9) v += 1;
+      for (const q of postas) if (Math.abs(q.p.x - p.x) < q.hw + e.hw && Math.abs(q.p.y - p.y) < q.hh + e.hh) v += 1;
+      for (const [a, b] of fios) if (D(a, p) < alc && tpDistSeg(p, a, b) < e.hh) v += 0.4;
+      for (const b of barras) if (b.w >= 1 && tpDistSeg(p, b.a, b.b) < L && tpDistSeg(p, b.a, b.b) < b.r + e.hh) v += 0.6; else if (b.w < 1 && b.r && tpDistSeg(p, b.a, b.b) < b.r + e.hh) v += 0.15;
+      for (const w of paredes) if (w.a && w.b && tpDistSeg(p, w.a, w.b) < (w.t || 0.14) / 2 + e.hh * 0.8) v += 0.5;
+      if (v < c - 1e-9) { c = v; m = k; } });
+    postas.push({ ...e, p: e.c[m] }); return m ? e.c[m] : null;
+  });
+  return { grupos: mov, etiquetas: saida };
+}
 // Quantitativo elétrico (tabelas da PE-07): módulos, tomadas por altura,
 // caixas 2 × 4 (até 3 módulos) e 4 × 4 (até 6), quadro e ar-condicionado
 function tpQuantEletrica(listas) {
@@ -121261,6 +121314,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   const alcasEsq = useRef([]);                     // quadradinhos das pontas da esquadria selecionada (px do canvas)
   const ambientesFeitos = useRef(null);
   const sepAnterior = useRef(null);               // linhas de separação da última vez (nome volta ao centro se mudarem)          // último par (paredes → ambientes) já calculado no arraste
+  const afastaLum = useRef(null);                 // símbolos afastados na planta de interruptores (cache)
+  const simbLum = useRef({ R: 0, m: new Map() }); // onde ficou cada símbolo, para o clique
   const escGrips = useRef([]);                    // puxadores da escada selecionada (px do canvas)
   const pegCache = useRef(null);                  // contorno da casa da última planta desenhada
   const rotulosEsq = useRef([]);                  // rótulos das esquadrias (código + medidas), px do canvas
@@ -123954,9 +124009,48 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       }
       ctx.setLineDash([]);
       const fT = fonteAnot(2.2, 8, 12), tipoTecla = tpTiposTecla(areas), prumada = new Map();
-      const etq = (txt, cx, cy) => { if (!txt) return; ctx.font = `600 ${fT * 0.9}px system-ui, sans-serif`; const w = ctx.measureText(txt).width + fT * 0.7, h = fT * 1.25; ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(cx - w / 2, cy - h / 2, w, h, fT * 0.35); else ctx.rect(cx - w / 2, cy - h / 2, w, h); ctx.fillStyle = "#fff"; ctx.fill(); ctx.strokeStyle = "#ea580c"; ctx.lineWidth = 0.9 * dpr; ctx.stroke(); ctx.fillStyle = "#9a3412"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(txt, cx, cy + 0.5 * dpr); };
-      for (const { a, i, fantasma } of [...lums.filter((q) => q.a.tipo === "ar"), ...lums.filter((q) => q.a.tipo !== "ar"), ...prev]) {   // o ar por baixo das caixas
-        const marc = i >= 0 && marcadas.has("a" + i), cor = fantasma || marc ? TP_AZUL : COR_L, [x, y] = T(a);
+      // caixas: símbolos de cada uma e, onde se sobrepõem, quanto afastar
+      const Rs = Math.max(6.5 * dpr, 0.07 * v.s), passoS = Rs * 2.25, chaveCx = (a) => [Math.round(a.x * 20), Math.round(a.y * 20), Math.round(Math.cos(+a.ang || 0)), Math.round(Math.sin(+a.ang || 0))].join("|"), ehCaixa = (a) => a.tipo === "interruptor" || a.tipo === "tomada";
+      const simDe = (a, fant) => [...(a.tipo === "interruptor" ? letras(a).map((c) => ({ c, k: fant ? "simples" : tipoTecla(a, c) })) : []), ...(a.tipo === "interruptor" ? (a.tom ? [{ m: "t10", alt: a.tom }] : []) : tpItensDe(a).map((m) => ({ m, alt: a.alt || "baixa" })))], colsDe = (n) => (n <= 3 ? n : Math.ceil(n / 2));
+      let afasta = { g: new Map(), e: new Map() }; simbLum.current = { R: Rs / v.s, m: new Map() };
+      if (!forro) {
+        const kA = [Rs / v.s, fT / v.s, cotasLuz, pavAtivo].map((q) => (typeof q === "number" ? q.toFixed(4) : q)).join("|"), cA = afastaLum.current;
+        if (cA && cA.areas === areas && cA.paredes === paredes && cA.k === kA) afasta = cA.v;
+        else {
+          const R = Rs / v.s, ps = passoS / v.s, F = fT / v.s, gs = new Map(), luzes = [], barras = [], ets = [], etI = [];
+          for (const { a, i } of lums) {
+            const g = +a.ang || 0, n = { x: Math.cos(g), y: Math.sin(g) }, t = { x: -n.y, y: n.x };
+            if (ehCaixa(a)) {
+              const k = chaveCx(a), sim = simDe(a), cols = colsDe(sim.length); if (!gs.has(k)) gs.set(k, { x: a.x, y: a.y, n, t, s: [], nv: 0 }); const q = gs.get(k);
+              sim.forEach((_, z) => { const li = Math.floor(z / cols), na = Math.min(cols, sim.length - li * cols); q.s.push({ e: ((z % cols) - (na - 1) / 2) * ps, d: R * 1.7 + (li + q.nv) * ps, fio: li + q.nv === 0 }); });
+              q.nv += Math.ceil(sim.length / Math.max(1, cols));
+            } else if (a.tipo === "ar" || a.tipo === "quadro") {
+              const m = a.tipo === "ar" ? (+a.larg || 0.85) / 2 : Math.max(0.2, 15 * dpr / v.s), pr = a.tipo === "ar" ? TP_AR_PROF : Math.max(0.1, 8 * dpr / v.s), c = { x: a.x + n.x * pr / 2, y: a.y + n.y * pr / 2 }, h = Math.max(0, m - pr / 2);
+              barras.push({ a: { x: c.x - t.x * h, y: c.y - t.y * h }, b: { x: c.x + t.x * h, y: c.y + t.y * h }, r: pr / 2, w: 1 });
+            } else if (a.tipo === "luz") {
+              const tl = a.tipoLuz || "plafon", txt = tl === "ventilador" ? [a.cmd, a.cmdV].filter(Boolean).join(" · ") : String(a.cmd || ""), hw = txt.length * F * 0.27 + F * 0.4, hh = F * 0.66; let c;
+              if (tpLuzLinear(tl) || (a.nicho && a.larg)) {
+                const b = { x: a.x2 ?? a.x, y: a.y2 ?? a.y }, w = a.nicho && a.larg ? { x: n.x * F * 1.3, y: n.y * F * 1.3 } : tl === "perfil" ? { x: 0, y: F } : a.ang != null ? { x: n.x * F, y: n.y * F } : { x: 0, y: F };
+                if (!a.nicho) barras.push({ a: { x: a.x, y: a.y }, b, r: 0.01, w: 0.2 });
+                c = [0.5, 0.35, 0.65, 0.2, 0.8, 0.05, 0.95].map((f) => ({ x: a.x + (b.x - a.x) * f + w.x, y: a.y + (b.y - a.y) * f + w.y }));
+              } else {
+                const rl = px(tl === "plafon" ? 0.14 : tl === "ventilador" ? 0.11 : 0.08) / v.s, dl = tl === "duplo" ? rl * 1.05 : 0; (dl ? [-dl, dl] : [0]).forEach((k) => luzes.push({ x: a.x + k, y: a.y, r: rl }));
+                const y1 = rl + F, x1 = dl + rl + hw + F * 0.3; c = [[0, y1], [0, -y1], [x1, 0], [-x1, 0], [x1, y1], [-x1, y1], [x1, -y1], [-x1, -y1]].map(([p, q]) => ({ x: a.x + p, y: a.y + q }));
+                if (tl === "arandela" && a.ang != null) c.unshift({ x: a.x + n.x * y1, y: a.y + n.y * y1 });
+              }
+              if (txt) { ets.push({ c, hw, hh }); etI.push(i); }
+            }
+          }
+          for (const c of cotasL) { const k = c.ar ? Math.max(0.3, 20 * dpr / v.s) : Math.max(0.5, 38 * dpr / v.s); if (c.d * v.s < 16 * dpr) continue; const a = { x: c.a.x + c.lado.x * k, y: c.a.y + c.lado.y * k }, b = { x: c.b.x + c.lado.x * k, y: c.b.y + c.lado.y * k }, sg = c.outroLado ? -1 : 1, m = { x: (a.x + b.x) / 2 + c.lado.x * F * 0.7 * sg, y: (a.y + b.y) / 2 + c.lado.y * F * 0.7 * sg }; barras.push({ a, b, r: 0, w: 0.04 }, { a: m, b: m, r: F * 0.8, w: 0.15 }); }
+          const ks = [...gs.keys()], out = tpAfastarSimbolos({ grupos: [...gs.values()], luzes, barras, etiquetas: ets, paredes, R, passo: ps });
+          afasta = { g: new Map(ks.map((k, z) => [k, out.grupos[z]])), e: new Map(etI.map((i, z) => [i, out.etiquetas[z]])) };
+          afastaLum.current = { areas, paredes, k: kA, v: afasta };
+        }
+      }
+      let etqDe = -1; const etq = (txt, cx, cy) => { if (!txt) return; const oE = afasta.e.get(etqDe); if (oE) [cx, cy] = T(oE); ctx.font = `600 ${fT * 0.9}px system-ui, sans-serif`; const w = ctx.measureText(txt).width + fT * 0.7, h = fT * 1.25; ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(cx - w / 2, cy - h / 2, w, h, fT * 0.35); else ctx.rect(cx - w / 2, cy - h / 2, w, h); ctx.fillStyle = "#fff"; ctx.fill(); ctx.strokeStyle = "#ea580c"; ctx.lineWidth = 0.9 * dpr; ctx.stroke(); ctx.fillStyle = "#9a3412"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(txt, cx, cy + 0.5 * dpr); };
+      // o ar por baixo das caixas; as linhas de chamada antes dos símbolos, para não riscar nenhum
+      for (const { a, i, fantasma, soFio } of [...lums.filter((q) => q.a.tipo === "ar"), ...lums.filter((q) => ehCaixa(q.a)).map((q) => ({ ...q, soFio: true })), ...lums.filter((q) => q.a.tipo !== "ar"), ...prev]) {
+        const marc = i >= 0 && marcadas.has("a" + i), cor = fantasma || marc ? TP_AZUL : COR_L, [x, y] = T(a); etqDe = i;
         ctx.font = `600 ${fT}px system-ui, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.strokeStyle = cor; ctx.fillStyle = cor;
         if (a.tipo === "luz") {
           const t = a.tipoLuz || "plafon", r = px(t === "plafon" ? 0.14 : 0.08);
@@ -124002,14 +124096,19 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         } else {
           // caixa: uma bolinha por tecla (branca = simples, preta = paralelo, meia = intermediário,
           // com o número do comando) e um triângulo por tomada (branco = baixa, meio = média, preto = alta)
-          const g = +a.ang || 0, n = { x: Math.cos(g), y: Math.sin(g) }, t = { x: -n.y, y: n.x }, INK = fantasma || marc ? TP_AZUL : "#111827", R = Math.max(6.5 * dpr, 0.07 * v.s), passo = R * 2.25;
-          const sim = [...(a.tipo === "interruptor" ? letras(a).map((c) => ({ c, k: fantasma ? "simples" : tipoTecla(a, c) })) : []), ...(a.tipo === "interruptor" ? (a.tom ? [{ m: "t10", alt: a.tom }] : []) : tpItensDe(a).map((m) => ({ m, alt: a.alt || "baixa" })))];
-          const cols = sim.length <= 3 ? sim.length : Math.ceil(sim.length / 2), chave = [Math.round(a.x * 20), Math.round(a.y * 20), Math.round(n.x), Math.round(n.y)].join("|"), nv = fantasma ? 0 : prumada.get(chave) || 0;
+          const g = +a.ang || 0, n = { x: Math.cos(g), y: Math.sin(g) }, t = { x: -n.y, y: n.x }, INK = fantasma || marc ? TP_AZUL : "#111827", R = Rs, passo = passoS;
+          const sim = simDe(a, fantasma), cols = colsDe(sim.length), chave = chaveCx(a) + (soFio ? "f" : ""), nv = fantasma ? 0 : prumada.get(chave) || 0, af = (!fantasma && afasta.g.get(chaveCx(a))) || { e: 0, d: 0 }, foi = af.e || af.d, ae = af.e * v.s, ad = af.d * v.s;
+          if (!fantasma) simbLum.current.m.set(i, []);
           if (!fantasma) prumada.set(chave, nv + Math.ceil(sim.length / Math.max(1, cols)));
           ctx.beginPath(); ctx.arc(x, y, 1.8 * dpr, 0, 7); ctx.fillStyle = INK; ctx.fill();
           sim.forEach((q, k) => {
-            const lin = Math.floor(k / cols) + nv, naLinha = Math.min(cols, sim.length - Math.floor(k / cols) * cols), e = ((k % cols) - (naLinha - 1) / 2) * passo, d = R * 1.7 + lin * passo, cx = x + t.x * e + n.x * d, cy = y + t.y * e + n.y * d;
-            if (Math.floor(k / cols) === 0) { ctx.beginPath(); ctx.moveTo(x + n.x * nv * passo, y + n.y * nv * passo); ctx.lineTo(cx - n.x * R, cy - n.y * R); ctx.strokeStyle = INK; ctx.lineWidth = 0.8 * dpr; ctx.stroke(); }
+            const lin = Math.floor(k / cols) + nv, naLinha = Math.min(cols, sim.length - Math.floor(k / cols) * cols), e = ((k % cols) - (naLinha - 1) / 2) * passo, d = R * 1.7 + lin * passo, cx = x + t.x * (e + ae) + n.x * (d + ad), cy = y + t.y * (e + ae) + n.y * (d + ad);
+            if (!fantasma && !soFio) simbLum.current.m.get(i).push({ x: (cx - v.ox) / v.s, y: (cy - v.oy) / v.s });
+            if ((soFio || fantasma) && Math.floor(k / cols) === 0) {
+              // afastado: a linha de chamada sai do ponto na parede e chega na borda do símbolo
+              const x0 = x + (nv ? t.x * ae + n.x * (ad + nv * passo) : 0), y0 = y + (nv ? t.y * ae + n.y * (ad + nv * passo) : 0), lf = Math.hypot(cx - x0, cy - y0) || 1, tri = !q.c && tpEhTomada(q.m), rx = foi && !nv && !tri ? (cx - x0) / lf * R : n.x * R * (tri ? 0.8 : 1), ry = foi && !nv && !tri ? (cy - y0) / lf * R : n.y * R * (tri ? 0.8 : 1);
+              ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(cx - rx, cy - ry); ctx.strokeStyle = INK; ctx.lineWidth = 0.8 * dpr; ctx.stroke(); }
+            if (soFio) return;
             ctx.strokeStyle = INK; ctx.lineWidth = 1.1 * dpr;
             if (q.c) {
               ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.fillStyle = q.k === "paralelo" ? INK : "#fff"; ctx.fill(); ctx.stroke();
@@ -125139,7 +125238,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     ws.sort((a, b) => a[0] - b[0]).forEach(([, k]) => out.push(k));
     const kc = cotaNoPonto(d); if (kc) out.push(kc);
     // luminotécnico (só na subfase dele): ponto de luz e interruptor por cima de tudo
-    if (emLum) { const lz = []; areas.forEach((a, i) => { if (lumVisivel(a)) { const eA = a.tipo === "ar" ? { x: -Math.sin(+a.ang || 0) * (a.larg || 0.85) / 2, y: Math.cos(+a.ang || 0) * (a.larg || 0.85) / 2 } : null, dd = eA ? Math.max(0, distSeg({ x: p.x - Math.cos(+a.ang || 0) * TP_AR_PROF / 2, y: p.y - Math.sin(+a.ang || 0) * TP_AR_PROF / 2 }, { x: a.x - eA.x, y: a.y - eA.y }, { x: a.x + eA.x, y: a.y + eA.y })) : tpNaParede(a) ? distSeg(p, a, { x: a.x + Math.cos(+a.ang || 0) * 13 * (window.devicePixelRatio || 1) / vista.current.s, y: a.y + Math.sin(+a.ang || 0) * 13 * (window.devicePixelRatio || 1) / vista.current.s }) : a.x2 != null ? distSeg(p, a, { x: a.x2, y: a.y2 }) : Math.hypot(p.x - a.x, p.y - a.y); if (dd <= (a.tipo === "luz" ? 0.16 : 0.1) + tol) lz.push([dd, "a" + i]); } }); lz.sort((a, b) => a[0] - b[0]).forEach(([, k]) => out.unshift(k)); }
+    if (emLum) { const lz = []; areas.forEach((a, i) => { if (lumVisivel(a)) { const eA = a.tipo === "ar" ? { x: -Math.sin(+a.ang || 0) * (a.larg || 0.85) / 2, y: Math.cos(+a.ang || 0) * (a.larg || 0.85) / 2 } : null, dd = eA ? Math.max(0, distSeg({ x: p.x - Math.cos(+a.ang || 0) * TP_AR_PROF / 2, y: p.y - Math.sin(+a.ang || 0) * TP_AR_PROF / 2 }, { x: a.x - eA.x, y: a.y - eA.y }, { x: a.x + eA.x, y: a.y + eA.y })) : tpNaParede(a) ? Math.min(distSeg(p, a, { x: a.x + Math.cos(+a.ang || 0) * 13 * (window.devicePixelRatio || 1) / vista.current.s, y: a.y + Math.sin(+a.ang || 0) * 13 * (window.devicePixelRatio || 1) / vista.current.s }), ...(simbLum.current.m.get(i) || []).map((q) => Math.max(0, Math.hypot(p.x - q.x, p.y - q.y) - simbLum.current.R))) : a.x2 != null ? distSeg(p, a, { x: a.x2, y: a.y2 }) : Math.hypot(p.x - a.x, p.y - a.y); if (dd <= (a.tipo === "luz" ? 0.16 : 0.1) + tol) lz.push([dd, "a" + i]); } }); lz.sort((a, b) => b[0] - a[0]).forEach(([, k]) => out.unshift(k)); }
     // peças (louças, bancadas) ficam por cima das linhas de separação e do piso
     areas.forEach((a, i) => { if (a.tipo === "peca" && tpDentroPoli(p, tpPecaContorno(a))) out.push("a" + i); });
     const sp = []; areas.forEach((a, i) => { if (a.tipo === "separador" && a.pts && a.pts.length === 2) { const dd = distSeg(p, a.pts[0], a.pts[1]); if (dd <= tol) sp.push([dd, "a" + i]); } });
