@@ -380,6 +380,8 @@ teste("Conferência dos aparelhos: geladeira, fogão, máquina… sempre com tom
   const l1 = T.tpLancarTomadas(k, P(), [k, pi, fo]).itens.filter((a) => a.x > 1.1), c = T.tpCompletarTomadas([k, ge, pi, fo, ...l1], P()); assert.ok(c.n === 1 && atras(c.areas, ge).length === 1 && c.lista.every((q) => q.ok), JSON.stringify(c.lista));
   // janela atrás, na altura da média: vai baixa, ainda atrás da geladeira
   const j = [{ id: "j", tipo: "janela_correr", x: 0.67, larg: 1.2, alt: 1.2, peit: 1 }], l2 = T.tpLancarTomadas(k, P(j), [k, ge, pi, fo]).itens; assert.ok(atras(l2, ge).some((a) => a.alt === "baixa" && a.itens.t20), JSON.stringify(l2));
+  // desenhada virada (porta na parede) ou 10 cm afastada: vale a parede em que encosta
+  for (const gv of [{ ...ge, y: 0.72, ang: -Math.PI / 2 }, { ...ge, y: 0.1 }]) { const v = T.tpCompletarTomadas([k, gv, pi, fo, ...l1], P()); assert.ok(v.n === 1 && atras(v.areas, ge).length === 1, JSON.stringify(v.lista)); assert.strictEqual(T.tpCompletarTomadas(v.areas, P()).n, 0); }
   // apagada pelo usuário: aparece na conferência e só volta pelo Lançar
   const ap = [k, { ...ge, semTom: 1 }, pi, fo, ...l1], d = T.tpCompletarTomadas(ap, P()); assert.ok(d.n === 0 && d.lista.some((q) => q.peca.peca === "geladeira" && !q.ok)); assert.strictEqual(T.tpCompletarTomadas(ap, P(), true).n, 1);
 });
@@ -398,16 +400,18 @@ teste("Ar-condicionado nunca sobre o cortineiro: na sala vai para a parede later
   const m = T.tpTirarArDoCortineiro([s, sofa, velho], pw, l), v = m.areas.find((a) => a.id === "v"); assert.ok(m.n === 1 && Math.abs(v.x - 5) < 1e-6 && Math.abs(v.y - 2) < 1e-6 && v.rg, JSON.stringify(m));
   assert.strictEqual(T.tpTirarArDoCortineiro([s, sofa, { ...velho, rg: 2 }], pw, l).n, 0); assert.strictEqual(T.tpTirarArDoCortineiro([s, sofa, { ...velho, x: 1.5, y: 0, ang: Math.PI / 2 }], pw, l).n, 0);
 });
-teste("Interruptores e tomadas: símbolos sobrepostos se afastam e a linha de chamada estica; o que está livre não se mexe", () => {
+teste("Interruptores e tomadas: símbolos sobrepostos trocam de arranjo antes de puxar linha, sempre perto do ponto; as luminárias não empurram as caixas", () => {
   const R = 0.12, passo = 0.27, w = [{ a: { x: 0, y: 0 }, b: { x: 6, y: 0 }, t: 0.14 }], cx = (x, k = 1) => ({ x, y: 0.07, n: { x: 0, y: 1 }, t: { x: -1, y: 0 }, s: Array.from({ length: k }, (_, i) => ({ e: (i - (k - 1) / 2) * passo, d: R * 1.7, fio: true })) });
   const pos = (gs, o) => gs.flatMap((g, i) => g.s.map((q) => ({ i, x: g.x + g.t.x * (q.e + o[i].e) + g.n.x * (q.d + o[i].d), y: g.y + g.t.y * (q.e + o[i].e) + g.n.y * (q.d + o[i].d) })));
   const limpo = (l) => l.every((p, a) => l.every((q, b) => b <= a || p.i === q.i || Math.hypot(p.x - q.x, p.y - q.y) >= 2 * R));
   const livres = [cx(1), cx(3, 3)], a = T.tpAfastarSimbolos({ grupos: livres, paredes: w, R, passo }); assert.ok(a.grupos.every((m) => !m.e && !m.d), JSON.stringify(a));
-  for (const gs of [[cx(2), cx(2.05)], [cx(2, 2), cx(2.3)], [cx(1.6, 3), cx(2, 2), cx(2.4, 3)]]) {
+  // porta (2 teclas) e espelho (tecla + tomada) a 0,30 m: cada um vira fila, sem linha de chamada
+  const fila = (g) => ({ ...g, alt: [g.s.map((_, k) => ({ e: 0, d: R * 1.7 + k * passo, fio: !k }))] }), of = T.tpAfastarSimbolos({ grupos: [fila(cx(2, 2)), fila(cx(2.3, 2))], paredes: w, R, passo }); assert.ok(of.grupos.some((m) => m.v === 1) && of.grupos.every((m) => Math.hypot(m.e, m.d) <= passo * 0.51), JSON.stringify(of));
+  for (const gs of [[cx(2), cx(2.05)], [cx(2, 2), cx(2.3)]]) {
     const o = T.tpAfastarSimbolos({ grupos: gs, paredes: w, R, passo }), p = pos(gs, o.grupos); assert.ok(limpo(p), JSON.stringify([o, p])); assert.ok(p.every((q) => q.y > 0.07 + R * 0.9)); }
-  // spot no caminho: a caixa sai de cima; o número da luz procura um lado livre
+  // spot no caminho: a caixa fica no lugar, por cima; o número da luz procura um lado livre
   const g1 = [cx(2)], lz = { x: 2, y: 0.3, r: 0.08 }, o = T.tpAfastarSimbolos({ grupos: g1, luzes: [lz], etiquetas: [{ c: [{ x: 2, y: 0.5 }, { x: 2, y: 0.12 }, { x: 2.3, y: 0.3 }, { x: 1.7, y: 0.3 }], hw: 0.1, hh: 0.08 }], paredes: w, R, passo }), q = pos(g1, o.grupos)[0];
-  assert.ok(Math.hypot(q.x - lz.x, q.y - lz.y) >= R + lz.r, JSON.stringify(o)); const e = o.etiquetas[0] || { x: 2, y: 0.5 }; assert.ok(Math.hypot(Math.max(0, Math.abs(q.x - e.x) - 0.1), Math.max(0, Math.abs(q.y - e.y) - 0.08)) >= R, JSON.stringify([o, q]));
+  assert.ok(!o.grupos[0].e && !o.grupos[0].d, JSON.stringify(o)); const e = o.etiquetas[0] || { x: 2, y: 0.5 }; assert.ok(Math.hypot(Math.max(0, Math.abs(q.x - e.x) - 0.1), Math.max(0, Math.abs(q.y - e.y) - 0.08)) >= R, JSON.stringify([o, q]));
 });
 teste("Luminotécnico: distribuir num trecho ou área, cotas dos pontos e quantitativo", () => {
   const perto = (x, y) => Math.abs(x - y) < 2e-3;
