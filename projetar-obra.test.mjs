@@ -257,16 +257,17 @@ teste("Planta do forro: cortineiro (20 cm, 25 cm de cada lado, fora a fora), nic
   let l = ponto(sem, box), pb = l.filter((x) => x.grupo === "vb").pop(); assert.ok(perto(pb.x, 2.15) && perto(pb.y, 0.99), JSON.stringify(pb));
   // só com janela na parede dos sanitários o chuveiro vai para a contrária, e o ponto para o lado dos sanitários
   assert.strictEqual(T.tpDuchaBox(box, vaso, jc).lado, contra); l = ponto(jc, box); pb = l.filter((x) => x.grupo === "vb").pop(); assert.ok(perto(pb.x, 2.15) && perto(pb.y, 0.31), JSON.stringify(pb));
-  // nicho na parede lateral ao chuveiro, dentro dela, de fora a fora; com janela ali, na da frente
+  // nicho na parede lateral ao chuveiro, dentro dela, de fora a fora; com janela ali continua nela, abaixo do peitoril
   let ni = T.tpNichoBox(box, vaso, sem); assert.ok(perto(comp(ni), 1.3) && ni.p1.x > 2.6 && ni.larg <= 0.1, JSON.stringify(ni));
   assert.strictEqual(T.tpNichoBox({ ...box, ducha: contra }, vaso, sem).p1.x, ni.p1.x);   // muda o lado do chuveiro, a lateral é a mesma
-  const nf = T.tpNichoBox(box, vaso, jf); assert.ok(perto(comp(nf), 0.9) && nf.p1.y > 1.3, JSON.stringify(nf));
+  const jp = (p) => jf.map((w) => ({ ...w, ab: (w.ab || []).map((o) => ({ ...o, peit: p })) })), nf = [1.5, 1.2, 0.3].map((p) => T.tpNichoBox(box, vaso, jp(p)));
+  assert.ok(nf[0].p1.x === ni.p1.x && nf[0].base === 1.1 && nf[1].p1.x === ni.p1.x && nf[1].base === 0.85 && nf[2].p1.y > 1.3, JSON.stringify(nf));   // janela baixa demais: na da frente
   const nd = T.tpNichoBox({ ...box, ducha: "fundo" }, vaso, sem); assert.ok(perto(comp(nd), 0.9), JSON.stringify(nd));   // chuveiro no fundo: numa das laterais
   // nicho lançado em frente (regra velha) vai sozinho para a lateral; mexido à mão, fica
   { const ve = T.tpNichoBox(box, vaso, sem, true), bw = { tipo: "ambiente", id: "bw", nome: "Banheiro", pts: [{ x: 0, y: 0 }, { x: 2.6, y: 0 }, { x: 2.6, y: 1.3 }, { x: 0, y: 1.3 }] }, fv = { tipo: "luz", tipoLuz: "fita", nicho: true, id: "nv", x: ve.p1.x, y: ve.p1.y, x2: ve.p2.x, y2: ve.p2.y, larg: ve.larg, ang: ve.ang, cmd: "2", amb: "bw" };
     assert.ok(perto(comp(ve), 0.9) && ve.p1.y > 1.3 && !ve.rg);
     const m = T.tpCompletarFitas(bw, sem, [bw, box, vaso, fv], () => "9"); assert.ok(m.tirar.join() === "nv" && m.novas.length === 1 && m.novas[0].x > 2.6 && m.novas[0].cmd === "2", JSON.stringify(m));
-    for (const x of [{ ...fv, x2: fv.x2 - 0.1 }, { ...fv, rg: 2 }, m.novas[0]]) assert.strictEqual(T.tpCompletarFitas(bw, sem, [bw, box, vaso, x], () => "9").tirar.length, 0); }
+    for (const x of [{ ...fv, x2: fv.x2 - 0.1 }, { ...fv, rg: 3 }, m.novas[0]]) assert.strictEqual(T.tpCompletarFitas(bw, sem, [bw, box, vaso, x], () => "9").tirar.length, 0); }
   // cortineiro apagado pelo usuário: abrir a planta não repõe; o botão Lançar repõe
   { const am = { ...amb(5, 3), semFita: [[2.5, 0.1]] }, pj = cx(5, 3, [[J(2.5, 1.5)]]), lz = { tipo: "luz", tipoLuz: "spot", id: "s", x: 1, y: 1, cmd: "a", amb: "q" };
     assert.strictEqual(T.tpCompletarFitas(am, pj, [am, lz], () => "z", true).novas.length, 0); assert.strictEqual(T.tpCompletarFitas(am, pj, [am, lz], () => "z").novas.length, 1); }

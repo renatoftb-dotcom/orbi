@@ -120402,22 +120402,28 @@ function tpDuchaBox(box, vaso, paredes) {
   return { lado, janelaFundo, vasoLado, tem, janela };
 }
 // Nicho iluminado do box: dentro da parede, de fora a fora, na parede lateral
-// ao chuveiro (nunca em frente a ele, nem atrás). Se ela tem janela ou não
-// existe, na da frente; por último, na do chuveiro. rg = versão da regra.
+// ao chuveiro, mesmo que ela tenha janela: aí o nicho desce para caber abaixo
+// do peitoril. Só com janela baixa demais vai para a da frente. rg = versão da regra.
 // antes = a regra velha (em frente ao chuveiro), para achar e refazer os antigos.
 function tpNichoBox(box, vaso, paredes, antes = false) {
   const { L, P } = tpPecaDims(box), D = tpDuchaBox(box, vaso, paredes), g = +box.ang || 0, sg = D.lado === "D" ? 1 : -1, r3 = (x) => Math.round(x * 1000) / 1000;
   let p1, p2, ang;
   const livre = (x) => D.tem(x) && !D.janela(x), noFundo = D.lado === "fundo", vz = D.vasoLado || 1;
-  // chuveiro no fundo: a lateral longe do vaso, depois a outra
+  // peitoril mais baixo das janelas no trecho do nicho (99 = sem janela)
+  const peitoril = (a, b) => { const c = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, cm = Math.hypot(b.x - a.x, b.y - a.y) || 1, e = { x: (b.x - a.x) / cm, y: (b.y - a.y) / cm }; let pt = 99;
+    for (const w of paredes || []) { const Lw = tpLen(w); if (!Lw) continue; const uw = { x: (w.b.x - w.a.x) / Lw, y: (w.b.y - w.a.y) / Lw }; if (Math.abs(uw.x * e.y - uw.y * e.x) > 0.02 || Math.abs(Math.abs((c.x - w.a.x) * uw.y - (c.y - w.a.y) * uw.x) - (w.t || 0.14) / 2) > 0.12) continue;
+      for (const o of w.ab || []) if (tpEsq(o.tipo).cat === "J" && Math.abs((w.a.x + uw.x * o.x - c.x) * uw.x + (w.a.y + uw.y * o.x - c.y) * uw.y) < cm / 2 + (o.larg || 0) / 2 - 0.05) pt = Math.min(pt, o.peit || 0); }
+    return pt; };
+  const lado = (x) => (x ? [tpPecaPonto(box, x * L / 2, 0), tpPecaPonto(box, x * L / 2, P)] : [tpPecaPonto(box, -L / 2, 0), tpPecaPonto(box, L / 2, 0)]), cabe = (x) => peitoril(...lado(x)) >= 0.75;
+  // chuveiro no fundo: a lateral longe do vaso, depois a outra (sem janela primeiro)
   const s2 = antes ? (!noFundo && livre(-sg) ? -sg : !D.janelaFundo || noFundo ? 0 : sg)
-    : noFundo ? (livre(-vz) ? -vz : livre(vz) ? vz : 0) : !D.janelaFundo ? 0 : livre(-sg) ? -sg : sg;
+    : noFundo ? (livre(-vz) ? -vz : livre(vz) ? vz : [-vz, vz].find((x) => D.tem(x) && cabe(x)) || 0) : cabe(0) ? 0 : livre(-sg) ? -sg : sg;
   if (!s2) { p1 = tpPecaPonto(box, -L / 2, 0); p2 = tpPecaPonto(box, L / 2, 0); ang = g; }
   else { p1 = tpPecaPonto(box, s2 * L / 2, 0); p2 = tpPecaPonto(box, s2 * L / 2, P); ang = g - s2 * Math.PI / 2; }
   // fundo de 10 cm, deixando pelo menos 4 cm de parede atrás
   const m = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 }, par = (paredes || []).filter((w) => tpLen(w) && Math.abs(tpDistSeg(m, w.a, w.b) - (w.t || 0.14) / 2) < 0.06)[0];
   const larg = r3(Math.max(0.05, Math.min(0.1, (par ? par.t || 0.14 : 0.14) - 0.04))), d = -larg / 2, R = (p) => ({ x: r3(p.x + Math.cos(ang) * d), y: r3(p.y + Math.sin(ang) * d) });
-  return { p1: R(p1), p2: R(p2), ang: Math.round(ang * 1e6) / 1e6, larg, altN: 0.3, base: 1.1, ...(antes ? {} : { rg: 2 }) };
+  return { p1: R(p1), p2: R(p2), ang: Math.round(ang * 1e6) / 1e6, larg, altN: 0.3, base: antes ? 1.1 : r3(Math.max(0.4, Math.min(1.1, peitoril(p1, p2) - 0.35))), ...(antes ? {} : { rg: 3 }) };
 }
 // Arandelas nos muros (paredes fora da cobertura): do lado da casa, no máximo
 // 2,50 m entre elas (passou, entra mais uma), pontas com metade do espaçamento;
@@ -120533,7 +120539,7 @@ function tpCompletarFitas(amb, paredes, areas, letra, respeitar = false) {
   const daRegraVelha = (marca, f) => marca === "cortineiro" && f.larg === TP_PROF_CORTINEIRO && antes.some(({ p1, p2 }) => perto(p1, f.x, f.y) && perto(p2, f.x2, f.y2)) && !segs.cortineiro.some(({ p1, p2 }) => perto(p1, f.x, f.y) && perto(p2, f.x2, f.y2));
   // nicho da regra velha (em frente ao chuveiro), sem ajuste à mão: vai para a lateral
   const vasoN = pecas.find((a) => a.peca === "vaso"), nAntes = box ? [box, { ...box, ducha: "E" }, { ...box, ducha: "D" }].map((b) => tpNichoBox(b, vasoN, paredes, true)) : [];
-  const nichoVelho = (f) => f.nicho && !f.rg && nAntes.some(({ p1, p2 }) => perto(p1, f.x, f.y) && perto(p2, f.x2, f.y2)) && !segs.nicho.some(({ p1, p2 }) => perto(p1, f.x, f.y) && perto(p2, f.x2, f.y2));
+  const nichoVelho = (f) => f.nicho && f.rg !== 3 && nAntes.some(({ p1, p2 }) => perto(p1, f.x, f.y) && perto(p2, f.x2, f.y2)) && !segs.nicho.some(({ p1, p2 }) => perto(p1, f.x, f.y) && perto(p2, f.x2, f.y2));
   for (const marca of ["armario", "cortineiro", "nicho"]) {
     const doTipo = todas.filter((f) => f[marca]), velhas = marca === "armario" ? [] : doTipo.filter((f) => (f.larg == null && (segs[marca].length || (marca === "cortineiro" && tpSemCortineiro(amb)))) || daRegraVelha(marca, f) || (marca === "nicho" && nichoVelho(f)));
     if (marca === "nicho" && !doTipo.length) continue;   // sem nicho hoje: foi apagado de propósito, ou o box veio depois
