@@ -2,7 +2,7 @@
 import { readFileSync } from "fs";
 import assert from "assert";
 const src = readFileSync(new URL("./src/modules/ifc-import.jsx", import.meta.url), "utf-8");
-const M = new Function(src + "\nreturn { tpLerIfc, ifcLerEntidades, ifcSeparadores, ifcTipoTelha, ifcInclinacao, ifcTipoPortao, ifcModeloPortao, ifcMaterialPortao };")();
+const M = new Function(src + "\nreturn { tpLerIfc, ifcLerEntidades, ifcSeparadores, ifcTipoTelha, ifcInclinacao, ifcTipoPortao, ifcModeloPortao, ifcMaterialPortao, ifcSuperficieDeCima, ifcComFuros, ifcFaceMenos, ifcFecharLinhas, ifcAreaPoli, ifcDentro };")();
 let ok = 0, falhou = 0;
 const t = (nome, fn) => { try { fn(); ok++; } catch (e) { falhou++; console.log("FALHOU:", nome, "\n ", e.message); } };
 
@@ -27,25 +27,26 @@ function casa(opts = {}) {
   const pavs = opts.pavs || [{ z: 0, h: 2800 }, { z: 2900, h: 2700 }];
   pavs.forEach((pv, k) => {
     const plSt = lp(plSite, ax3(pt3(0, 0, pv.z)));
-    const st = ent(`IFCBUILDINGSTOREY('s${k}',$,'Piso ${k}',$,$,${plSt},$,$,.ELEMENT.,${pv.z}.)`);
+    const st = ent(`IFCBUILDINGSTOREY('s${k}',$,'${pv.nome || `Piso ${k}`}',$,$,${plSt},$,$,.ELEMENT.,${pv.z}.)`);
     const els = [];
-    const parede = (x0, y0, x1, y1) => {
+    const parede = (x0, y0, x1, y1, z = 0, h = pv.h, nome = "Parede", esp = 140) => {
       const Lw = Math.hypot(x1 - x0, y1 - y0), dx = ((x1 - x0) / Lw).toFixed(6), dy = ((y1 - y0) / Lw).toFixed(6);
-      const pl = lp(plSt, ax3(pt3(x0, y0, 0), dir3(0, 0, 1), dir3(dx, dy, 0)));
+      const pl = lp(plSt, ax3(pt3(x0, y0, z), dir3(0, 0, 1), dir3(dx, dy, 0)));
       const eixo = ent(`IFCPOLYLINE((${pt2(0, 0)},${pt2(Lw, 0)}))`);
       const repA = ent(`IFCSHAPEREPRESENTATION($,'Axis','Curve2D',(${eixo}))`);
-      const perf = ent(`IFCRECTANGLEPROFILEDEF(.AREA.,$,${ent(`IFCAXIS2PLACEMENT2D(${pt2(Lw / 2, 0)},$)`)},${Lw}.,140.)`);
-      const sol = ent(`IFCEXTRUDEDAREASOLID(${perf},${ax3(pt3(0, 0, 0))},${dir3(0, 0, 1)},${pv.h}.)`);
+      const perf = ent(`IFCRECTANGLEPROFILEDEF(.AREA.,$,${ent(`IFCAXIS2PLACEMENT2D(${pt2(Lw / 2, 0)},$)`)},${Lw}.,${esp}.)`);
+      const sol = ent(`IFCEXTRUDEDAREASOLID(${perf},${ax3(pt3(0, 0, 0))},${dir3(0, 0, 1)},${h}.)`);
       const repB = ent(`IFCSHAPEREPRESENTATION($,'Body','SweptSolid',(${sol}))`);
-      const w = ent(`IFCWALLSTANDARDCASE('w',$,'Parede',$,$,${pl},${ent(`IFCPRODUCTDEFINITIONSHAPE($,$,(${repA},${repB}))`)},$)`);
+      const w = ent(`IFCWALLSTANDARDCASE('w',$,'${nome}',$,$,${pl},${ent(`IFCPRODUCTDEFINITIONSHAPE($,$,(${repA},${repB}))`)},$)`);
       els.push(w); return { w, pl, Lw };
     };
     const sul = parede(0, 0, 6000, 0); parede(6000, 0, 6000, 4000); const norte = parede(6000, 4000, 0, 4000); parede(0, 4000, 0, 0);
+    for (const x of pv.mais || []) parede(...x);
     if (k === 0) {
       // abertura: caixa em coordenadas da parede (x ao longo do eixo, y atravessa, z para cima)
-      const abertura = (host, x0, larg, z0, alt, fill) => {
+      const abertura = (host, x0, larg, z0, alt, fill, prof = 400) => {
         const pl = lp(host.pl, ax3(pt3(x0, -200, z0)));
-        const perf = ent(`IFCRECTANGLEPROFILEDEF(.AREA.,$,${ent(`IFCAXIS2PLACEMENT2D(${pt2(larg / 2, 200)},$)`)},${larg}.,400.)`);
+        const perf = ent(`IFCRECTANGLEPROFILEDEF(.AREA.,$,${ent(`IFCAXIS2PLACEMENT2D(${pt2(larg / 2, prof / 2)},$)`)},${larg}.,${prof}.)`);
         const sol = ent(`IFCEXTRUDEDAREASOLID(${perf},${ax3(pt3(0, 0, 0))},${dir3(0, 0, 1)},${alt}.)`);
         const op = ent(`IFCOPENINGELEMENT('o',$,$,$,$,${pl},${ent(`IFCPRODUCTDEFINITIONSHAPE($,$,(${ent(`IFCSHAPEREPRESENTATION($,'Body','SweptSolid',(${sol}))`)}))`)},$,.OPENING.)`);
         ent(`IFCRELVOIDSELEMENT('v',$,$,$,${host.w},${op})`);
@@ -53,6 +54,8 @@ function casa(opts = {}) {
       };
       abertura(sul, 1000, 800, 0, 2100, (pl) => `IFCDOOR('d',$,'Porta',$,$,${pl},$,$,2100.,800.,.DOOR.,.SINGLE_SWING_LEFT.,$)`);
       abertura(norte, 2500, 1200, 1100, 1000, (pl) => `IFCWINDOW('j',$,'Janela',$,$,${pl},$,$,1000.,1200.,.WINDOW.,.SINGLE_PANEL.,$)`);
+      if (opts.nicho) abertura(norte, 4500, 600, 1200, 600, null, 200); // de −200 a 0: entra só até o meio da parede
+      if (opts.swing) abertura(sul, 3000, 900, 0, 2100, (pl) => `IFCDOOR('d2',$,'Porta de Giro Lisa',$,$,${pl},$,$,2100.,900.,.DOOR.,.DOUBLE_SWING_LEFT.,$)`);
       // laje: contorno externo, face de baixo em 2800
       const pts = [[-70, -70], [6070, -70], [6070, 4070], [-70, 4070], [-70, -70]].map(([x, y]) => pt2(x, y)).join(",");
       const perfL = ent(`IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,${ent(`IFCPOLYLINE((${pts}))`)})`);
@@ -122,6 +125,40 @@ t("níveis do Revit a menos de 2 m (rua, térreo) são um pavimento só: térrea
   const r = M.tpLerIfc(casa({ pavs: [{ z: 0, h: 2800 }, { z: 400, h: 2700 }] }));
   assert.strictEqual(r.pavimentos.length, 1); assert.strictEqual(r.pavimentos[0].paredes.length, 8);
   assert.strictEqual(r.quantidades.tipologia, "Térrea");
+});
+t("platibanda fica na altura do arquivo e nível de cobertura não vira pavimento (LCarvalho)", () => {
+  // térreo com platibanda a 3,00 m; "N3-COBERTURA" com as 4 paredes da torre (2,50 m), sem porta
+  const r = M.tpLerIfc(casa({ pavs: [{ z: 0, h: 2800, mais: [[0, 0, 6000, 0, 3000, 700]] }, { z: 2900, h: 2500, nome: "N3-COBERTURA" }] }));
+  assert.ok(!r.erro, r.erro); assert.strictEqual(r.pavimentos.length, 1, "térrea"); const p = r.pavimentos[0];
+  assert.strictEqual(p.paredes.length, 4, "só as paredes de piso"); assert.ok(p.paredes.every((w) => w.h === 2.8));
+  const s = p.areas.filter((a) => a.tipo === "solido"); assert.ok(s.length === 5 && s.every((a) => a.uso === "parede"), JSON.stringify(s));
+  const pl = s.find((a) => a.cota === 3); assert.ok(pl && pl.esp === 0.7, JSON.stringify(pl));
+  assert.ok(s.filter((a) => a.cota === 2.9 && a.esp === 2.5).length === 4, "torre em 2,90");
+  assert.ok(r.avisos.some((a) => /N3-COBERTURA/.test(a)), JSON.stringify(r.avisos));
+  assert.ok(!p.areas.some((a) => a.tipo === "contrapiso"), "a laje de cobertura não vira contrapiso de cima");
+  // um segundo pavimento de verdade continua pavimento
+  assert.strictEqual(M.tpLerIfc(casa()).pavimentos.length, 2);
+});
+t("nicho não é vão; vai e vem é porta de uma folha; revestimento e contenção não são alvenaria", () => {
+  const r = M.tpLerIfc(casa({ swing: true, nicho: true, pavs: [{ z: 0, h: 2800, mais: [[0, -150, 6000, -150, 0, 2800, "REVESTIMENTO PEDRA", 60], [0, -3000, 6000, -3000, -1500, 1300, "parede de contencao", 200], [0, -2000, 3000, -2000, -1500, 1400, "PAREDE PISCINA", 200]] }] }));
+  const p = r.pavimentos[0], abs = p.paredes.flatMap((w) => w.ab || []); assert.strictEqual(p.paredes.length, 4);
+  assert.strictEqual(abs.filter((o) => o.tipo === "porta_giro").length, 2); assert.ok(!abs.some((o) => o.tipo === "porta_giro2"));
+  assert.ok(!abs.some((o) => o.tipo === "vao"), JSON.stringify(abs)); assert.ok(r.avisos.some((a) => /nicho/.test(a)));
+  assert.deepStrictEqual(p.areas.filter((a) => a.tipo === "solido").map((a) => [a.uso, a.cota]).sort(), [["contencao", -1.5], ["piscina", -1.5], ["revestimento", 0]]);
+  assert.ok(Math.abs(r.quantidades.revestimentoM2 - 16.8) < 0.01, r.quantidades.revestimentoM2);
+});
+t("malha: contorno verdadeiro com furo (rua em volta do lote), não a casca convexa", () => {
+  const z = (x) => -0.1 * x, F = (l) => ({ pts: l.map(([x, y]) => [x, y, z(x)]), furos: [] });
+  // anel 10 × 10 com miolo 4 × 4 aberto, em 8 faces
+  const xs = [0, 3, 7, 10], faces = []; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) if (i !== 1 || j !== 1) faces.push(F([[xs[i], xs[j]], [xs[i + 1], xs[j]], [xs[i + 1], xs[j + 1]], [xs[i], xs[j + 1]]]));
+  const s = M.ifcSuperficieDeCima(faces); assert.strictEqual(s.contornos.length, 1); assert.strictEqual(s.contornos[0].furos.length, 1); assert.ok(Math.abs(s.area - 84) < 1e-9);
+  const P = M.ifcComFuros(s.contornos[0].pts, s.contornos[0].furos); assert.ok(Math.abs(M.ifcAreaPoli(P) - 84) < 1e-9, "área sem o miolo");
+  assert.ok(!M.ifcDentro([5, 5.01], P) && M.ifcDentro([1.5, 5.01], P) && M.ifcDentro([8.5, 1.3], P));
+  // terreno com o buraco da piscina, e a divisa em linhas soltas (uma ao contrário)
+  const f = M.ifcFaceMenos([[0, 0, 0], [10, 0, 1], [10, 10, 1], [0, 10, 0]], [[2, 2], [5, 2], [5, 4], [2, 4]]);
+  assert.ok(Math.abs(f.reduce((t, q) => t + M.ifcAreaPoli(q), 0) - 94) < 1e-6); assert.ok(f.every((q) => q.every((p) => Math.abs(p[2] - p[0] / 10) < 1e-9)), "altura interpolada");
+  assert.ok(Math.abs(M.ifcAreaPoli(M.ifcFecharLinhas([[[0, 0], [10, 0]], [[10, 20], [10, 0]], [[10, 20], [0, 20]], [[0, 20], [0, 0]]])) - 200) < 1e-9);
+  assert.strictEqual(M.ifcFecharLinhas([[[0, 0], [10, 0]], [[10, 20], [0, 20]]]), null);
 });
 t("fase só com muros (demolir): mede sem desenhar", () => {
   const txt = casa({ pavs: [{ z: 0, h: 1600 }] });

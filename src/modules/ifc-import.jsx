@@ -144,7 +144,12 @@ function ifcSolido(m, v, M) {
     const dw = ifcAplicarDir(P, D);
     return { base, topo, pts: [...base, ...topo], extr: { prof, vertical: Math.abs(dw[2]) > 0.98 * prof, dw } };
   }
-  if (e.t === "IFCBOOLEANCLIPPINGRESULT" || e.t === "IFCBOOLEANRESULT") return ifcSolido(m, e.a[1], M);
+  if (e.t === "IFCBOOLEANCLIPPINGRESULT" || e.t === "IFCBOOLEANRESULT") {
+    const b = ifcSolido(m, e.a[1], M), h = m.get(e.a[2]), pl = h && /HALFSPACE/.test(h.t) ? m.get(h.a[0]) : null;
+    // corte por um plano inclinado (calçada em rampa): guarda o plano, para saber a altura de verdade
+    if (b && pl && pl.t === "IFCPLANE") { const Q = ifcMul(M, m.ax3(pl.a[0])); if (Math.abs(Q[8]) > 0.2) return { ...b, cortes: [...(b.cortes || []), { o: [Q[9], Q[10], Q[11]], n: [Q[2], Q[5], Q[8]] }] }; }
+    return b;
+  }
   if (e.t === "IFCMAPPEDITEM") {
     const src = m.get(e.a[0]), tgt = m.get(e.a[1]); if (!src) return null;
     let T = m.ax3(src.a[0]);
@@ -176,8 +181,83 @@ function ifcForma(m, prod, idxRep = 6, idxPlac = 5) {
   return r;
 }
 
+// ---------- superfícies: o que o IFC guarda como malha (rua, calçada, lote) ----------
+// Faces de um IfcFacetedBrep, já no mundo: cada uma com o contorno de fora
+function ifcFacesDoBrep(m, v, M) {
+  const e = m.get(v); if (!e || e.t !== "IFCFACETEDBREP") return null;
+  const casca = m.get(e.a[0]); if (!casca) return null; const faces = [];
+  for (const fr of casca.a[0] || []) {
+    const f = m.get(fr); if (!f) continue; let fora = null; const furos = [];
+    for (const br of f.a[0] || []) {
+      const b = m.get(br), lp = b && m.get(b.a[0]); if (!lp || lp.t !== "IFCPOLYLOOP") continue;
+      let pts = (lp.a[0] || []).map((p) => ifcAplicar(M, m.pt(p))); if (b.a[1] && b.a[1].e === "F") pts = pts.reverse();
+      if (pts.length < 3) continue; if (b.t === "IFCFACEOUTERBOUND" || !fora) fora = pts; else furos.push(pts);
+    }
+    if (fora) faces.push({ pts: fora, furos });
+  }
+  return faces.length ? faces : null;
+}
+function ifcNormal(pts) { let x = 0, y = 0, z = 0; for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; x += (a[1] - b[1]) * (a[2] + b[2]); y += (a[2] - b[2]) * (a[0] + b[0]); z += (a[0] - b[0]) * (a[1] + b[1]); } const n = Math.hypot(x, y, z) || 1; return [x / n, y / n, z / n]; }
+const ifcAreaSinal = (P) => { let A = 0; for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length]; A += p[0] * q[1] - q[0] * p[1]; } return A / 2; };
+// faces de cima (as que olham para o céu) → { faces, contornos: [{ pts, furos }], area }.
+// O contorno é a borda: o lado que uma face não divide com outra.
+function ifcSuperficieDeCima(faces) {
+  const cima = faces.filter((f) => ifcNormal(f.pts)[2] > 0.2); if (!cima.length) return null;
+  const k = (p) => Math.round(p[0] * 1000) + "," + Math.round(p[1] * 1000), arestas = new Map(), pt = new Map();
+  let area = 0;
+  for (const f of cima) { area += Math.abs(ifcAreaSinal(f.pts)); for (const h of f.furos) area -= Math.abs(ifcAreaSinal(h));
+    for (const L of [f.pts, ...f.furos]) for (let i = 0; i < L.length; i++) {
+      const a = L[i], b = L[(i + 1) % L.length], ka = k(a), kb = k(b); if (ka === kb) continue; pt.set(ka, a); pt.set(kb, b);
+      const volta = kb + "|" + ka; if (arestas.get(volta) > 0) arestas.set(volta, arestas.get(volta) - 1); else arestas.set(ka + "|" + kb, (arestas.get(ka + "|" + kb) || 0) + 1);
+    } }
+  const sai = new Map(); for (const [ar, n] of arestas) if (n > 0) { const [a, b] = ar.split("|"); sai.set(a, [...(sai.get(a) || []), b]); }
+  const voltas = [];
+  for (const ini of [...sai.keys()]) while ((sai.get(ini) || []).length) {
+    const P = [ini]; let at = sai.get(ini).pop(), n = 0;
+    while (at !== ini && n++ < 20000) { P.push(at); const l = sai.get(at); if (!l || !l.length) { at = null; break; } at = l.pop(); }
+    if (at === ini && P.length >= 3) voltas.push(P.map((q) => pt.get(q)));
+  }
+  const fora = voltas.filter((P) => ifcAreaSinal(P) > 0.05).map((pts) => ({ pts, furos: [] }));
+  for (const h of voltas.filter((P) => ifcAreaSinal(P) < -0.05)) { const dono = fora.find((o) => ifcDentro(ifcPontoInterno(h), o.pts)); if (dono) dono.furos.push(h); }
+  const total = fora.reduce((t, o) => t + ifcAreaSinal(o.pts) + o.furos.reduce((u, h) => u + ifcAreaSinal(h), 0), 0);
+  return { faces: cima, area, contornos: Math.abs(total - area) <= Math.max(0.3, area * 0.03) ? fora : null };
+}
+// contorno com furos → um contorno só, ligado por um corte (a área e o "dentro" continuam certos)
+function ifcComFuros(pts, furos) {
+  let P = pts.slice(); if (ifcAreaSinal(P) < 0) P.reverse();
+  for (const h0 of furos || []) {
+    const h = h0.slice(); if (ifcAreaSinal(h) > 0) h.reverse(); let mi = 0, mj = 0, dm = Infinity;
+    P.forEach((p, i) => h.forEach((q, j) => { const d = Math.hypot(p[0] - q[0], p[1] - q[1]); if (d < dm) { dm = d; mi = i; mj = j; } }));
+    P = [...P.slice(0, mi + 1), ...h.slice(mj), ...h.slice(0, mj + 1), ...P.slice(mi)];
+  }
+  return P;
+}
+// tira de uma face (convexa) o que cai dentro de um contorno convexo Q: devolve os pedaços de fora
+function ifcFaceMenos(face, Q0) {
+  const Q = ifcAreaSinal(Q0) < 0 ? Q0.slice().reverse() : Q0, fora = []; let resto = face;
+  const corta = (P, a, b, dentro) => { const d = (p) => ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])) * (dentro ? 1 : -1), out = [];
+    P.forEach((p, i) => { const q = P[(i + 1) % P.length], dp = d(p), dq = d(q); if (dp >= 0) out.push(p); if ((dp >= 0) !== (dq >= 0)) { const s = dp / (dp - dq); out.push([0, 1, 2].map((c) => p[c] + (q[c] - p[c]) * s)); } });
+    return out.length >= 3 && Math.abs(ifcAreaSinal(out)) > 1e-5 ? out : null; };
+  for (let i = 0; i < Q.length && resto; i++) { const a = Q[i], b = Q[(i + 1) % Q.length], f = corta(resto, a, b, false); if (f) fora.push(f); resto = corta(resto, a, b, true); }
+  return resto ? fora : [face];
+}
+// linhas soltas (a divisa do lote do Revit) → o contorno fechado, ou null
+function ifcFecharLinhas(ls) {
+  const s = ls.filter((l) => l.length >= 2).map((l) => l.slice()); if (!s.length) return null;
+  let P = s.shift(); const D = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  while (s.length) { const f = P[P.length - 1], i = s.findIndex((l) => D(l[0], f) < 0.05 || D(l[l.length - 1], f) < 0.05); if (i < 0) return null; const l = s.splice(i, 1)[0]; P = P.concat((D(l[0], f) < 0.05 ? l : l.reverse()).slice(1)); }
+  if (D(P[0], P[P.length - 1]) > 0.05) return null; P = P.slice(0, -1); return P.length >= 3 ? P : null;
+}
+// o que é cada peça que não é parede de piso, contrapiso nem laje
+const ifcSemAcento = (s) => String(s || "").toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+const IFC_RUA = /\brua\b|asfalt|\bpista\b|leito carrocavel|meio.?fio|sarjeta|\bvia\b/, IFC_GRAMA = /\bgrama|gramado|\bjardi[mn]|vegetac|canteiro/, IFC_PISCINA = /piscina|\bpool\b|\bspa\b|hidromassagem/;
+const IFC_CONTENCAO = /conten|arrimo/, IFC_REVEST = /revest|painel|marcenaria|moledo|granito|marmore|ripado|brise|lambri|madeira|pastilha/;
+const IFC_LOTE = /topogr|toposol|terreno|\blote\b/, IFC_ENTORNO = /entorno|vizinh/, IFC_CALCADA = /calcada|passeio|externo|paver|intertrav|deck|rampa|patio/;
+// "áreas" do Revit (quadro de áreas da prefeitura) exportadas como IfcSpace: não são cômodos
+const IFC_AREA_LEGAL = /permeavel|construida|a construir|projecao|\blote\b|terreno|ocupac|paver|existente \d|area bruta|computavel|recuo/;
+
 // ---------- montagem do projeto ----------
-const IFC_DOOR_CORRER = /SLIDING|CORRER/i, IFC_DOOR_DUPLA = /DOUBLE/i;
+const IFC_DOOR_CORRER = /SLIDING|CORRER/i, IFC_DOOR_DUPLA = /DOUBLE_DOOR/i; // DOUBLE_SWING é vai e vem, de uma folha só
 function tpLerIfc(txt, opcoes = {}) {
   const m = ifcModelo(txt), avisos = [], E = m.E;
   if (!E.size) return { erro: "O arquivo não parece um IFC (não achei a seção de dados)." };
@@ -319,6 +399,14 @@ function tpLerIfc(txt, opcoes = {}) {
     return ifcDecodificar([e && e.a[2], tp && tp.a[2], matDe.get(id), tp && matDe.get(tp.id), pai != null && matDe.get(pai)].filter(Boolean).join(" | ")).replace(/(:\d+)+(?=\s|$|\|)/g, "");
   };
   const lajes = [], telhadosIfc = [];
+  // peças em malha: as faces de cima, já no mundo
+  const superficieDe = (prod) => {
+    const M = m.placement(prod.a[5]), pds = m.get(prod.a[6]); if (!pds) return null; let faces = [];
+    for (const rv of pds.a[2] || []) { const rep = m.get(rv); if (!rep || String(rep.a[1] || "").toLowerCase() !== "body") continue; for (const it of rep.a[3] || []) { const f = ifcFacesDoBrep(m, it, M); if (f) faces = faces.concat(f); } }
+    return faces.length ? ifcSuperficieDeCima(faces) : null;
+  };
+  const furosDaLaje = new Map();
+  for (const op of m.porTipo("IFCOPENINGELEMENT")) { const h = voids.get(op.id), he = h != null ? E.get(h) : null; if (!he || !/SLAB|PROXY|GEOGRAPHIC|SITE/.test(he.t)) continue; const f = ifcForma(m, op); if (f.body && f.body.base && f.body.base.length >= 3 && f.body.extr && f.body.extr.vertical) furosDaLaje.set(h, [...(furosDaLaje.get(h) || []), f.body.base.map((p) => [p[0], p[1]])]); }
   let telhados = 0, telhadosM2 = 0;
   for (const s of m.porTipo("IFCSLAB")) {
     const pre = (s.a[8] && s.a[8].e) || ""; const f = ifcForma(m, s); if (!f.body) continue;
@@ -329,9 +417,20 @@ function tpLerIfc(txt, opcoes = {}) {
       telhadosIfc.push({ id: s.id, pts: f.body.pts, nome: textoDe(s.id), grupo: ifcDecodificar(String(s.a[2] || "")).replace(/(:\d+)+$/, "") });
       continue;
     }
-    const zs = f.body.pts.map((p) => p[2]), z0 = Math.min(...zs), z1 = Math.max(...zs);
+    const zs = f.body.pts.map((p) => p[2]), z0 = Math.min(...zs), z1 = Math.max(...zs), dados = { id: s.id, z0, z1, base: preT === "BASESLAB", nome: textoDe(s.id) };
+    const sup = f.body.base ? null : superficieDe(s);
+    if (sup && sup.contornos && sup.contornos.length) {
+      // malha (rua, calçada): o contorno verdadeiro, com os furos, e a superfície inclinada
+      const zc = sup.faces.flatMap((q) => q.pts.map((p) => p[2])), incl = Math.max(...zc) - Math.min(...zc) > 0.05;
+      for (const o of sup.contornos) if (ifcAreaPoli(o.pts) >= 0.3) lajes.push({ ...dados, pts: ifcComFuros(o.pts.map((p) => [p[0], p[1]]), o.furos.map((h) => h.map((p) => [p[0], p[1]]))), z1: Math.max(...o.pts.map((p) => p[2])), ...(incl ? { faces: sup.faces.map((q) => q.pts).filter((q) => sup.contornos.length < 2 || ifcDentro(ifcPontoInterno(q), o.pts)) } : {}) });
+      continue;
+    }
     const cont = f.body.base && f.body.base.length >= 3 ? f.body.base : ifcCascaConvexa(f.body.pts);
-    lajes.push({ id: s.id, pts: cont.map((p) => [p[0], p[1]]), z0, z1, base: preT === "BASESLAB", nome: textoDe(s.id) });
+    // furos da laje (shaft, escada, piscina): o vão ligado a ela, de 0,30 m² para cima
+    const furos = (furosDaLaje.get(s.id) || []).filter((h) => ifcAreaPoli(h) >= 0.3 && h.every((p) => ifcDentro(p, cont)));
+    let faces = null;
+    if (f.body.cortes && f.body.base) { const topo = cont.map((p) => [p[0], p[1], Math.min(z1, ...f.body.cortes.map((c) => c.o[2] - ((p[0] - c.o[0]) * c.n[0] + (p[1] - c.o[1]) * c.n[1]) / c.n[2]))]); if (topo.every((p) => p[2] > z0 - 0.5) && Math.max(...topo.map((p) => p[2])) - Math.min(...topo.map((p) => p[2])) > 0.05) faces = [topo]; }
+    lajes.push({ ...dados, pts: ifcComFuros(cont.map((p) => [p[0], p[1]]), furos), ...(faces ? { faces, z1: Math.max(...faces[0].map((p) => p[2])) } : {}) });
   }
   // telhado modelado direto no IfcRoof (sem peças de laje dentro): a geometria do próprio telhado
   { const comPecas = new Set(); for (const [, pai] of paiAg) comPecas.add(pai);
@@ -352,6 +451,24 @@ function tpLerIfc(txt, opcoes = {}) {
     const cont = f.body.base && f.body.base.length >= 3 ? f.body.base.map((p) => [p[0], p[1]]) : null;
     const ponto = cont ? ifcPontoInterno(cont) : (() => { const c = f.body.pts.reduce((s, p) => [s[0] + p[0], s[1] + p[1]], [0, 0]); return [c[0] / f.body.pts.length, c[1] / f.body.pts.length]; })();
     espacos.push({ id: sp.id, nome, ponto, cont, z0, st: storeyDe(sp.id, z0) });
+  }
+
+  // quadro de áreas do Revit no lugar dos cômodos: sai, e o aviso diz o que falta
+  let areasLegais = espacos.filter((e) => IFC_AREA_LEGAL.test(ifcSemAcento(e.nome)));
+  if (areasLegais.length >= espacos.length / 2) areasLegais = espacos.slice(); // o arquivo só tem o quadro de áreas: garagem e piscina dele também não são cômodos
+  else areasLegais.push(...espacos.filter((e) => /^piscina/.test(ifcSemAcento(e.nome)) && !areasLegais.includes(e)));
+  if (areasLegais.length) {
+    for (const e of areasLegais) espacos.splice(espacos.indexOf(e), 1);
+    avisos.push(`${areasLegais.length} ${areasLegais.length > 1 ? "áreas do quadro de áreas" : "área do quadro de áreas"} (${[...new Set(areasLegais.map((e) => e.nome))].slice(0, 4).join(", ")}) não ${areasLegais.length > 1 ? "são cômodos e ficaram" : "é cômodo e ficou"} de fora. Para os cômodos virem com nome, ponha "Ambientes" no Revit e exporte de novo com eles.`);
+  }
+
+  // ----- revestimento e painel modelados como parede (pedra, granito, marcenaria) -----
+  // finos: não são alvenaria. Com porta dentro, continua no desenho como painel.
+  const comPorta = new Set(aberturas.filter((a) => a.el).map((a) => a.w.id));
+  for (const w of paredesIfc) {
+    if (w.pele || w.soPortao) continue; const t = Math.max(...w.trechos.map((x) => x.t)), txt = `${w.nome} ${textoDe(w.id)}`, nomeW = ifcSemAcento(w.nome);
+    if (IFC_DRYWALL.test(txt) || !(t <= 0.075 || (t <= 0.12 && IFC_REVEST.test(nomeW)))) continue;
+    if (comPorta.has(w.id)) w.painel = true; else w.revest = true;
   }
 
   // ----- quantidades: tudo o que veio no arquivo, sem o filtro do desenho -----
@@ -377,23 +494,39 @@ function tpLerIfc(txt, opcoes = {}) {
 
   // ----- pavimentos com parede -----
   // pavimento só com paredes baixas (fundação, platibanda do telhado) não vira pavimento
-  const usadosSt0 = storeys.filter((s) => paredesIfc.filter((w) => w.st === s && !w.pele && w.z1 - w.z0 >= 1.8).length >= 3).sort((a, b) => a.z - b.z);
+  const comInteiras = storeys.filter((s) => paredesIfc.filter((w) => w.st === s && !w.pele && !w.revest && w.z1 - w.z0 >= 1.8).length >= 3).sort((a, b) => a.z - b.z);
+  // nível de cobertura (torre da caixa d'água, platibanda): tem parede alta, mas
+  // ninguém entra — sem porta e sem ambiente. As peças dele vão, na altura
+  // delas, para o pavimento de baixo.
+  const coberturas = comInteiras.filter((s, k) => k > 0 && IFC_NAO_PAVIMENTO.test(ifcSemAcento(s.nome)) && !aberturas.some((a) => a.w.st === s && a.el && a.el.t === "IFCDOOR") && !espacos.some((e) => e.st === s));
+  if (coberturas.length) avisos.push(`${coberturas.map((s) => `"${s.nome}"`).join(" e ")} ${coberturas.length > 1 ? "são níveis" : "é nível"} de cobertura (sem porta nem ambiente): não ${coberturas.length > 1 ? "viraram" : "virou"} pavimento; platibanda e torre entraram na altura do arquivo.`);
+  const usadosSt0 = comInteiras.filter((s) => !coberturas.includes(s));
   // níveis a menos de 2 m um do outro (rua, calçada, térreo do Revit) são um
   // pavimento só: as paredes (e o resto) do nível de cima vão para o de baixo
   const usadosSt = [];
   for (const s of usadosSt0) {
     const base = usadosSt[usadosSt.length - 1];
     if (base && s.z - base.z < 2.0) {
-      for (const w of paredesIfc) if (w.st === s) w.st = base;
+      for (const w of paredesIfc) if (w.st === s) { w.stOrig = s; w.st = base; }
       for (const e of espacos) if (e.st === s) e.st = base;
       continue;
     }
     usadosSt.push(s);
   }
-  // paredes de pavimento descartado: vão para o pavimento mais perto se a base estiver a até 1 m dele
-  for (const w of paredesIfc) if (!usadosSt.includes(w.st)) { const alvo = usadosSt.reduce((b, s) => (Math.abs(s.z - w.z0) <= 1.0 && (!b || Math.abs(s.z - w.z0) < Math.abs(b.z - w.z0)) ? s : b), null); if (alvo && w.z1 - w.z0 >= 1.8) w.st = alvo; }
-  const baixas = paredesIfc.filter((w) => !usadosSt.includes(w.st)).length;
-  if (baixas) avisos.push(`${baixas} ${baixas > 1 ? "paredes baixas (fundação ou platibanda) ficaram" : "parede baixa (fundação ou platibanda) ficou"} de fora, num pavimento sem parede inteira.`);
+  // parede de nível que não virou pavimento (calçada, cobertura): vai para o
+  // pavimento logo abaixo da base dela; abaixo de todos, para o primeiro
+  if (usadosSt.length) for (const w of paredesIfc) if (!usadosSt.includes(w.st)) w.st = usadosSt.filter((s) => s.z <= w.z0 + 0.5).pop() || usadosSt[0];
+  // o que cada parede é no desenho: parede de piso, ou peça na altura do arquivo
+  const foraDoDesenho = [];
+  for (const w of paredesIfc) {
+    if (!usadosSt.length || w.pele || w.soPortao) continue;
+    const piso = Math.max(w.st.z, w.stOrig && w.stOrig.z - w.st.z < 2.0 && usadosSt0.includes(w.stOrig) ? w.stOrig.z : w.st.z), nomeW = ifcSemAcento(w.nome);
+    if (IFC_PISCINA.test(nomeW)) w.uso = "piscina";
+    else if (w.revest) w.uso = "revestimento";
+    else if (w.z1 <= piso + 0.1) { if (IFC_CONTENCAO.test(nomeW)) w.uso = "contencao"; else { w.uso = "fora"; foraDoDesenho.push(w); } }
+    else if (w.z0 > piso + 0.3 && !w.painel && !(w.z0 < piso + 1.5 && comPorta.has(w.id))) w.uso = "parede";
+  }
+  if (foraDoDesenho.length) avisos.push(`${foraDoDesenho.length} ${foraDoDesenho.length > 1 ? "paredes enterradas (fundação) ficaram" : "parede enterrada (fundação) ficou"} de fora: a fundação é lançada pelo Projetar.`);
   if (!usadosSt.length) {
     // fase da reforma só com muros, portas ou pisos: não dá desenho, mas dá medida
     if (opcoes.aceitarSemPavimento && (quantidades.paredes || quantidades.portas + quantidades.janelas + quantidades.portoes || quantidades.pisosM2 || quantidades.forroM2 || quantidades.revestimentoM2))
@@ -415,15 +548,35 @@ function tpLerIfc(txt, opcoes = {}) {
   const cg = Math.cos(-giro), sg = Math.sin(-giro), cx = tf ? tf.cx : (x0 + x1) / 2, cy = tf ? tf.cy : (y0 + y1) / 2, r3 = (v) => Math.round(v * 1000) / 1000;
   const P = (q) => { const dx = q[0] - cx, dy = q[1] - cy; return { x: r3(dx * cg - dy * sg), y: r3(-(dx * sg + dy * cg)) }; };
   if (giro && !tf) avisos.push(`A planta estava girada ${String(Math.round(giro * 1800 / Math.PI) / 10).replace(".", ",")}° no arquivo: entrou alinhada com os eixos.`);
+  const nichos = new Set(), medidas = { lajes: 0, pisos: 0 };
   const novoId = () => "e" + Math.random().toString(36).slice(2, 9);
+  // caixa da obra (paredes, sem os muros baixos): a calçada do vizinho fica fora dela
+  let ox0 = Infinity, oy0 = Infinity, ox1 = -Infinity, oy1 = -Infinity;
+  for (const w of paredesIfc) if (!w.uso) for (const tr of w.trechos) for (const q of [tr.a, tr.b].map(P)) { ox0 = Math.min(ox0, q.x); ox1 = Math.max(ox1, q.x); oy0 = Math.min(oy0, q.y); oy1 = Math.max(oy1, q.y); }
+  const longeDaObra = (lj) => { let n = 0, d = 0; const Q = lj.pts.map(P).map((q) => [q.x, q.y]), xs = Q.map((q) => q[0]), ys = Q.map((q) => q[1]), a0 = Math.min(...xs), a1 = Math.max(...xs), b0 = Math.min(...ys), b1 = Math.max(...ys);
+    for (let i = 0; i < 16; i++) for (let j = 0; j < 16; j++) { const q = [a0 + (i + 0.5) * (a1 - a0) / 16, b0 + (j + 0.5) * (b1 - b0) / 16]; if (!ifcDentro(q, Q)) continue; n++; if (q[0] > ox0 - 4 && q[0] < ox1 + 4 && q[1] > oy0 - 4 && q[1] < oy1 + 4) d++; }
+    return n > 0 && d / n < 0.35; };
+  const fundosPiscina = lajes.filter((l) => IFC_PISCINA.test(ifcSemAcento(l.nome.split("|")[0]))).map((l) => l.pts);
+  const lote = ifcLoteDoArquivo(m, { superficieDe, furosDaLaje, paredes: paredesIfc });
+  const pilaresSoltos = m.porTipo("IFCCOLUMN").map((c) => { const f = ifcForma(m, c); if (!f.body) return null; const zs = f.body.pts.map((p) => p[2]), pts = f.body.base && f.body.base.length >= 3 ? f.body.base : ifcCascaConvexa(f.body.pts), ce = pts.reduce((t, p) => [t[0] + p[0] / pts.length, t[1] + p[1] / pts.length], [0, 0]);
+    if (paredesIfc.some((w) => w.trechos.some((tr) => ifcDistSeg(ce, tr.a, tr.b) < tr.t / 2 + 0.1))) return null; return { id: c.id, pts, z0: Math.min(...zs), z1: Math.max(...zs), nome: ifcDecodificar(String(c.a[2] || "")) }; }).filter(Boolean);
   const pavimentos = usadosSt.map((st, k) => {
-    const prox = usadosSt[k + 1], ws = paredesIfc.filter((w) => w.st === st), paredes = [];
+    const prox = usadosSt[k + 1], wsTodas = paredesIfc.filter((w) => w.st === st), ws = wsTodas.filter((w) => !w.uso), paredes = [];
     const nivel = r3(st.z - z00);
     for (const w of ws) {
       // a parede do Revit costuma descer abaixo do piso (até o baldrame): no
       // Projetar ela começa no piso do pavimento, e o peitoril conta dali
       const base = Math.max(w.z0, st.z), h = r3(Math.max(0.3, w.z1 - base)), idCurva = w.curva ? "c" + w.id : null;
-      for (const tr of w.trechos) paredes.push({ a: P(tr.a), b: P(tr.b), t: r3(tr.t), h, ...(idCurva ? { curva: idCurva } : {}), ...(w.soPortao ? { soPortao: true } : {}), _ifc: w.id, _z0: base });
+      for (const tr of w.trechos) paredes.push({ a: P(tr.a), b: P(tr.b), t: r3(tr.t), h, ...(idCurva ? { curva: idCurva } : {}), ...(w.soPortao || w.painel ? { soPortao: true } : {}), ...(w.painel ? { painel: true } : {}), _ifc: w.id, _z0: base });
+    }
+    // peças que não são parede de piso: cada trecho na altura do arquivo, sem os vãos
+    const altas = wsTodas.filter((w) => w.uso && w.uso !== "fora").flatMap((w) => w.trechos.map((tr) => ({ w, uso: w.uso, a: P(tr.a), b: P(tr.b), t: tr.t, z0: w.z0, z1: w.z1, vaos: [] })));
+    for (const h of altas) { h.L = Math.hypot(h.b.x - h.a.x, h.b.y - h.a.y); h.ux = (h.b.x - h.a.x) / (h.L || 1); h.uy = (h.b.y - h.a.y) / (h.L || 1); }
+    const naAlta = (h, q) => [(q.x - h.a.x) * h.ux + (q.y - h.a.y) * h.uy, -(q.x - h.a.x) * h.uy + (q.y - h.a.y) * h.ux];
+    for (const ab of aberturas) for (const h of altas) if (h.w === ab.w) {
+      const ss = ab.f.body.pts.map((p) => naAlta(h, P(p))), s0 = Math.max(0, Math.min(...ss.map((x) => x[0]))), s1 = Math.min(h.L, Math.max(...ss.map((x) => x[0]))), n0 = Math.min(...ss.map((x) => x[1])), n1 = Math.max(...ss.map((x) => x[1]));
+      if (s1 - s0 < 0.05 || Math.min(n1, h.t / 2) - Math.max(n0, -h.t / 2) < 0.7 * h.t) continue;
+      const zs = ab.f.body.pts.map((p) => p[2]); h.vaos.push([s0, s1, Math.min(...zs), Math.max(...zs)]);
     }
     // cantos que não se encontram (eixo curto ou longo de um lado): leva a
     // ponta até o cruzamento com o eixo da outra, se estiver perto
@@ -462,8 +615,19 @@ function tpLerIfc(txt, opcoes = {}) {
           paredes.push(nova); pw = nova; L = sB - sA; ss = ss.map((s) => s - sA);
         }
       }
-      let s0 = Math.max(0, Math.min(...ss)), s1 = Math.min(L, Math.max(...ss)); const zz0 = Math.min(...zs), zz1 = Math.min(Math.max(...zs), pw._z0 + pw.h);
+      let s0 = Math.max(0, Math.min(...ss)), s1 = Math.min(L, Math.max(...ss));
+      // esquadria mais alta que a parede dela: a parede de cima (mesmo eixo) é a
+      // continuação — a de baixo sobe até o topo dela e a peça de cima cede o trecho
+      if (ab.el && Math.max(...zs) > pw._z0 + pw.h + 0.1) for (const h of altas) {
+        if (h.uso !== "parede" || Math.abs(h.z0 - (pw._z0 + pw.h)) > 0.15) continue; const A = naAlta(h, pw.a), B = naAlta(h, pw.b), sa = Math.min(A[0], B[0]), sb = Math.max(A[0], B[0]);
+        const v0 = naAlta(h, { x: pw.a.x + ux * s0, y: pw.a.y + uy * s0 })[0], v1 = naAlta(h, { x: pw.a.x + ux * s1, y: pw.a.y + uy * s1 })[0];
+        if (Math.abs(A[1]) > 0.12 || Math.abs(B[1]) > 0.12 || Math.min(v0, v1) < -0.15 || Math.max(v0, v1) > h.L + 0.15) continue;
+        pw.h = r3(h.z1 - pw._z0); h.vaos.push([Math.max(0, sa), Math.min(h.L, sb), h.z0, h.z1]); break;
+      }
+      const zz0 = Math.max(pw._z0, Math.min(...zs)), zz1 = Math.min(Math.max(...zs), pw._z0 + pw.h);
       if (s1 - s0 < 0.2 || zz1 - zz0 < 0.2) continue;
+      // nicho (não atravessa a parede): não é vão
+      if (!ab.el) { const ns = pts.map((p) => { const q = P(p); return -(q.x - pw.a.x) * uy + (q.y - pw.a.y) * ux; }); if (Math.min(Math.max(...ns), pw.t / 2) - Math.max(Math.min(...ns), -pw.t / 2) < 0.7 * pw.t) { nichos.add(ab.op && ab.op.id); continue; } }
       const el = ab.el, nomeEl = el ? `${el.a[2] || ""} ${el.a[4] || ""}` : "", tipoEl = el ? tipoDe.get(ab.elId) : null;
       // operação: enums da porta/janela (IFC4: OperationType) e do estilo/tipo (IFC2x3: IfcDoorStyle.OperationType)
       const enums = (x) => (x ? x.a.filter((v) => v && v.e).map((v) => v.e).join(" ") : "");
@@ -474,9 +638,9 @@ function tpLerIfc(txt, opcoes = {}) {
       let tipo;
       if (!el) tipo = "vao";
       // portão (garagem, basculante, de correr de lote, de abrir): pelo nome, a operação e a largura
-      else if (el.t === "IFCDOOR" && (/PORT[ÃA]O|GATE|GARAG|GRADE|GRADIL/i.test(txtEl) || w0SoPortao(ab))) tipo = ifcTipoPortao(`${txtEl} ${opTipo}`, larg);
-      else if (el.t === "IFCDOOR") tipo = IFC_DOOR_CORRER.test(opTipo + " " + txtEl) ? "porta_correr" : folhas === 1 || /PIVOT/i.test(txtEl) ? "porta_giro" : folhas === 2 || IFC_DOOR_DUPLA.test(opTipo) || larg > 1.2 ? "porta_giro2" : "porta_giro";
-      else tipo = /MAXIM|BASCUL|AWNING|TOPHUNG/i.test(opTipo + " " + txtEl) ? "maxim_ar" : /FIX/i.test(opTipo + " " + txtEl) ? "fixo" : "janela_correr";
+      else if (el.t === "IFCDOOR" && (/PORT[ÃAÇ]O|\bPRT\b|GATE|GARAG|GRADE|GRADIL/i.test(txtEl) || w0SoPortao(ab))) tipo = ifcTipoPortao(`${txtEl} ${opTipo}`, larg);
+      else if (el.t === "IFCDOOR") tipo = IFC_DOOR_CORRER.test(opTipo + " " + txtEl) || /CAMAR|FOLDING|SANFON/i.test(opTipo + " " + txtEl) ? "porta_correr" : folhas === 1 || /PIVOT/i.test(txtEl) ? "porta_giro" : folhas === 2 || IFC_DOOR_DUPLA.test(opTipo) || larg > 1.2 ? "porta_giro2" : "porta_giro";
+      else tipo = /MAXIM|M[ÁA]XIMO|BASCUL|AWNING|TOPHUNG/i.test(opTipo + " " + txtEl) ? "maxim_ar" : /FIX/i.test(opTipo + " " + txtEl) ? "fixo" : "janela_correr";
       const opcFolhas = { porta_correr: [2, 3, 4, 6], janela_correr: [2, 3, 4], maxim_ar: [1, 2, 3], fixo: [1, 2, 3], portao_giro: [1, 2] }[tipo];
       const portao = tipo.startsWith("portao") ? { modelo: ifcModeloPortao(txtEl), ...(tipo === "portao_giro" ? { folhas: folhas === 1 || folhas === 2 ? folhas : larg > 1.3 ? 2 : 1 } : tipo === "portao_correr" && folhas === 2 ? { folhas: 2 } : {}) } : null;
       // para que lado a porta abre: eixo y local da porta em relação à normal da parede
@@ -490,13 +654,46 @@ function tpLerIfc(txt, opcoes = {}) {
     // lajes: a que tem a face de baixo entre 1,5 m acima deste piso e o piso de cima
     const areas = [];
     const pisosNivel = [];
+    const soltos = [];
     for (const lj of lajes) {
-      const rel = lj.z0 - st.z, topoPav = prox ? prox.z - st.z : Infinity;
+      const rel = lj.z0 - st.z, topoPav = prox ? prox.z - st.z : Infinity, nm = ifcSemAcento(lj.nome.split("|")[0]);
+      // rua, grama e fundo de piscina têm a peça delas; calçada longe da obra é do entorno
+      const uso = IFC_PISCINA.test(nm) || fundosPiscina.some((P2) => ifcDentro(ifcPontoInterno(lj.pts), P2)) ? "piscina" : IFC_RUA.test(nm) ? "rua" : IFC_GRAMA.test(nm) ? "grama" : rel < 1.5 && longeDaObra(lj) ? "entorno" : null;
+      if (uso) { if (usadosSt.filter((s) => s.z <= lj.z0 + 0.5).pop() === st || (k === 0 && lj.z0 + 0.5 < st.z)) soltos.push({ lj, uso }); continue; }
+      // calçada e piso de fora abaixo (ou em rampa) do nível da casa: também é piso
+      if (k === 0 && rel < 0.6 && lj.z1 - st.z < 1.6 && IFC_CALCADA.test(nm)) { pisosNivel.push(lj); continue; }
       // piso no nível do pavimento (contrapiso, laje de piso, acabamento, calçada): vira contrapiso
       if (lj.base || Math.abs(lj.z1 - st.z) <= 0.6) { if (lj.z1 - st.z > -0.6 && lj.z1 < (prox ? prox.z : Infinity) - 1) pisosNivel.push(lj); continue; }
-      if (rel < 1.5 || rel > topoPav + 0.3) continue;
+      // laje mais alta que o piso de cima (pé-direito duplo): fica com o pavimento de baixo se nenhum outro a pega
+      if (rel < 1.5 || (rel > topoPav + 0.3 && lj.z0 - prox.z >= 1.5) || (rel > topoPav + 0.6 && Math.abs(lj.z1 - prox.z) <= 0.6)) continue;
+      const A = ifcAreaPoli(lj.pts); medidas.lajes += A; lj.entrou = true;
       areas.push({ tipo: "laje", pts: lj.pts.map(P), esp: r3(Math.max(0.06, lj.z1 - lj.z0)), cota: r3(rel), ...(faseDe(lj.id) || {}) });
     }
+    // peças na altura do arquivo (tipo "solido"): cota = face de baixo, esp = altura
+    const malhaDe = (faces, pts0) => {
+      const v = [], ix = new Map(), f = faces.slice(0, 3000).map((F) => F.map((p) => { const q = P(p), c = `${q.x},${q.y},${r3(p[2] - st.z)}`; if (!ix.has(c)) { ix.set(c, v.length); v.push([q.x, q.y, r3(p[2] - st.z)]); } return ix.get(c); }).filter((x, i, l) => x !== l[(i + 1) % l.length])).filter((F) => F.length >= 3);
+      const p0 = P(pts0[0]); return { v, f, ref: [p0.x, p0.y, pts0.length] }; // ref: se o contorno for editado, a malha deixa de valer
+    };
+    const solido = (uso, pts, z0, z1, nome, id, mais) => areas.push({ tipo: "solido", uso, pts, cota: r3(z0 - st.z), esp: r3(Math.max(0.01, z1 - z0)), ...(nome ? { nomeIfc: String(nome).replace(/(:\d+)+$/, "").slice(0, 80) } : {}), ...(mais || {}), ...(faseDe(id) || {}) });
+    for (const { lj, uso } of soltos) solido(uso, lj.pts.map(P), lj.z0, lj.z1, lj.nome.split("|")[0].trim(), lj.id, lj.faces ? { malha: malhaDe(lj.faces, lj.pts) } : null);
+    for (const h of altas) {
+      // com vão: a peça é cortada em faixas, e cada faixa fica só com o que é cheio
+      const xs = [...new Set([0, h.L, ...h.vaos.flatMap((v) => [v[0], v[1]])])].sort((a, b) => a - b), nm = ifcDecodificar(h.w.nome);
+      let ult = null; const pecas = [];
+      for (let i = 0; i + 1 < xs.length; i++) {
+        const x0 = xs[i], x1 = xs[i + 1]; if (x1 - x0 < 0.01) continue; let cheio = [[h.z0, h.z1]];
+        for (const v of h.vaos) if (v[0] <= x0 + 1e-6 && v[1] >= x1 - 1e-6) cheio = cheio.flatMap(([a, b]) => (v[3] <= a || v[2] >= b ? [[a, b]] : [[a, v[2]], [v[3], b]].filter(([c, d]) => d - c > 0.02)));
+        const ch = JSON.stringify(cheio); if (ult && ult.ch === ch) { ult.x1 = x1; continue; } ult = { x0, x1, cheio, ch }; pecas.push(ult);
+      }
+      for (const pc of pecas) for (const [a, b] of pc.cheio) {
+        const q = (s, n) => ({ x: r3(h.a.x + h.ux * s - h.uy * n), y: r3(h.a.y + h.uy * s + h.ux * n) }), m2 = h.t / 2;
+        if (pc.x1 - pc.x0 >= 0.02) solido(h.uso, [q(pc.x0, -m2), q(pc.x1, -m2), q(pc.x1, m2), q(pc.x0, m2)], a, b, nm, h.w.id);
+      }
+    }
+    // o lote: a divisa do arquivo e a superfície do terreno
+    if (k === 0 && lote) areas.push({ tipo: "terreno", pts: lote.pts.map(P), ...(lote.faces.length ? { malha: malhaDe(lote.faces, lote.pts) } : {}) });
+    // pilar solto (não some dentro de parede): só para ver; a estrutura é lançada no Projetar
+    for (const pl of pilaresSoltos) if ((usadosSt.filter((s) => s.z <= pl.z0 + 0.5).pop() || usadosSt[0]) === st) solido("pilar", pl.pts.map(P), pl.z0, pl.z1, pl.nome, pl.id);
     // pisos sobrepostos (laje de piso e o acabamento por cima): fica um só — a
     // estrutura/contrapiso primeiro; o acabamento vai como nome
     { const estr = (x) => /estrutura|laje|concreto|contrapiso|radier|regulariz/i.test(x.nome || "") ? 0 : 1;
@@ -514,7 +711,10 @@ function tpLerIfc(txt, opcoes = {}) {
         if (tot && dentro / tot >= 0.8) { if (achado && limpo && !achado.acabamento) achado.acabamento = limpo; continue; }
         // acabamento do Projetar (o do piso externo): porcelanato/cerâmica, deck ou pedra
         const nmP = (o.lj.nome || "").toLowerCase(), acabP = /porcelan|cer[aâ]mic|cotto|eliane|portobello|ladrilho|revestimento cer/.test(nmP) ? "porcelanato" : /deck|madeira/.test(nmP) ? "deck" : /pedra|granito|miracema|ard[oó]sia|basalto|seixo|m[aá]rmore/.test(nmP) ? "pedra" : null;
-        const c = { tipo: "contrapiso", pts: o.pts, esp: r3(Math.min(0.2, Math.max(0.03, o.lj.z1 - o.lj.z0))), ...(limpo ? { acabamento: limpo } : {}), ...(acabP ? { acab: acabP } : {}), ...(faseDe(o.lj.id) || {}) };
+        // fora do nível da casa (calçada em rampa, varanda mais baixa): na cota do arquivo
+        const dz = o.lj.z1 - st.z, alt = o.lj.faces ? { cota: r3(dz), malha: malhaDe(o.lj.faces, o.lj.pts) } : Math.abs(dz) > 0.06 ? { cota: r3(dz) } : {};
+        medidas.pisos += A; o.lj.entrou = true;
+        const c = { tipo: "contrapiso", pts: o.pts, ...alt, esp: r3(Math.min(0.2, Math.max(0.03, o.lj.z1 - o.lj.z0))), ...(limpo ? { acabamento: limpo } : {}), ...(acabP ? { acab: acabP } : {}), ...(faseDe(o.lj.id) || {}) };
         feitos.push(c); areas.push(c);
       } }
     // a "Área" do esquema de áreas do Revit (o terreno inteiro, milhares de m²) não é cômodo
@@ -523,6 +723,8 @@ function tpLerIfc(txt, opcoes = {}) {
     // dela (convexa) e uma água na direção em que ela desce, com a inclinação
     // do arquivo — é a área coberta, que é a área construída. Fica no
     // pavimento mais alto abaixo dela.
+    const paraBeiral = [...paredes, ...altas.filter((h) => h.uso === "parede").map((h) => ({ a: h.a, b: h.b, t: h.t, h: h.z1 - h.z0, _z0: h.z0 }))];
+    const cascas = telhadosIfc.map((o) => { const zz = o.pts.map((p) => p[2]); return { id: o.id, pts: ifcCascaConvexa(o.pts).map((p) => { const q = P(p); return [q.x, q.y]; }), zmin: Math.min(...zz), zmax: Math.max(...zz) }; });
     for (const tl of telhadosIfc) {
       const zs = tl.pts.map((p) => p[2]), zmin = Math.min(...zs);
       const sob = usadosSt.filter((s) => s.z <= zmin - 1.0).pop(); if (sob !== st) continue;
@@ -553,7 +755,9 @@ function tpLerIfc(txt, opcoes = {}) {
         let nx = -uy, ny = ux; if ((cen.x - q.x) * nx + (cen.y - q.y) * ny < 0) { nx = -nx; ny = -ny; }
         const zBorda = zPlano((q.x + w2.x) / 2, (q.y + w2.y) / 2);
         let melhor = Infinity, naBorda = false;
-        for (const pw of paredes) {
+        // logo além da borda ainda é laje, ou outra água (cumeeira): sem beiral
+        { const qf = { x: (q.x + w2.x) / 2 - nx * 0.15, y: (q.y + w2.y) / 2 - ny * 0.15 }; if (areas.some((l) => l.tipo === "laje" && ifcDentro([qf.x, qf.y], l.pts.map((z) => [z.x, z.y]))) || cascas.some((c) => c.id !== tl.id && c.zmax > zBorda - 0.3 && c.zmin < zBorda + 0.3 && ifcDentro([qf.x, qf.y], c.pts))) return 0; }
+        for (const pw of paraBeiral) {
           const Lp = Math.hypot(pw.b.x - pw.a.x, pw.b.y - pw.a.y); if (Lp < 0.3) continue;
           if (Math.abs(((pw.b.x - pw.a.x) * uy - (pw.b.y - pw.a.y) * ux) / Lp) > 0.1) continue; // paralela
           const sa = (pw.a.x - q.x) * ux + (pw.a.y - q.y) * uy, sb = (pw.b.x - q.x) * ux + (pw.b.y - q.y) * uy;
@@ -629,6 +833,14 @@ function tpLerIfc(txt, opcoes = {}) {
   if (portoesSoltos) avisos.push(`${portoesSoltos} ${pl(portoesSoltos, "portão sem parede (entre pilares) entrou", "portões sem parede (entre pilares) entraram")} numa linha só do portão (não conta como alvenaria nem muro).`);
   if (semParede) avisos.push(`${semParede} ${pl(semParede, "abertura sem parede ligada ficou", "aberturas sem parede ligada ficaram")} de fora.`);
   if (peles) avisos.push(`${peles} ${pl(peles, "pele de vidro entrou", "peles de vidro entraram")} como parede fina com vidro fixo.`);
+  if (nichos.size) avisos.push(`${nichos.size} ${pl(nichos.size, "nicho (não atravessa a parede) não virou vão", "nichos (não atravessam a parede) não viraram vão")}.`);
+  // conferência: o que o arquivo tem e o que entrou no desenho
+  const sol = pavimentos.flatMap((p) => p.areas.filter((a) => a.tipo === "solido")), nUso = (u) => sol.filter((a) => a.uso === u).length, r2c = (v) => Math.round(v * 100) / 100;
+  { const nm = [["parede", "platibanda ou parede alta"], ["piscina", "piscina"], ["contencao", "contenção"], ["revestimento", "revestimento"], ["rua", "rua"], ["grama", "grama"], ["entorno", "calçada do entorno"], ["pilar", "pilar solto"]].filter(([u]) => nUso(u)).map(([, n]) => n);
+    if (nm.length) avisos.push(`Na altura do arquivo, fora das paredes e do contrapiso: ${nm.join(", ")}. Platibanda e parede alta contam como alvenaria; o resto só aparece no desenho.`); }
+  const lajesFora = lajes.filter((l) => !l.entrou && !sol.length ? true : !l.entrou && l.z0 - z00 >= 1.5), foraM2 = lajesFora.reduce((t, l) => t + ifcAreaPoli(l.pts), 0);
+  const conferencia = { paredesArquivo: paredesIfc.length, paredesFora: paredesIfc.filter((w) => w.uso === "fora").length, lajesM2: r2c(medidas.lajes), pisosM2: r2c(medidas.pisos), lajesForaM2: r2c(foraM2) };
+  if (foraM2 > 0.5) avisos.push(`Confira: ${lajesFora.length} ${pl(lajesFora.length, "laje do arquivo não entrou", "lajes do arquivo não entraram")} no desenho (${String(r2c(foraM2)).replace(".", ",")} m²).`);
   if (telhados) {
     const rot = { "Cobertura de Vidro": "vidro", "Telha Barro Portuguesa": "cerâmica", "Telha Barro Americana": "cerâmica americana", "Telha Americana Concreto": "concreto", "Telha Plana Concreto": "concreto plana", "Telha Fibrocimento 6mm": "fibrocimento", "Telha Fibrocimento 8mm": "fibrocimento 8 mm", "Telha Metálica Termoacústica": "metálica termoacústica", "Telha Metálica Simples": "metálica" };
     const ids = [...inclGrupo.entries()].map(([g, v]) => `${g.replace(/^Telhado b[aá]sico:/i, "")}: ${rot[v.telha] || v.telha}${v.por === "inclinação" ? " (pela inclinação; o arquivo não diz o material)" : ""}`);
@@ -637,10 +849,34 @@ function tpLerIfc(txt, opcoes = {}) {
   { const nCp = pavimentos.reduce((s, p) => s + p.areas.filter((a) => a.tipo === "contrapiso").length, 0); if (nCp) avisos.push(`Pisos: ${nCp} ${nCp > 1 ? "entraram" : "entrou"} como contrapiso (o interno e o externo o Projetar separa pela cobertura), com o acabamento do arquivo.`); }
   const nEst = m.porTipo("IFCCOLUMN", "IFCBEAM", "IFCFOOTING", "IFCMEMBER").length; if (nEst) avisos.push(`Pilares e vigas do arquivo (${nEst}) não entram: a estrutura é lançada pelo Projetar.`);
   if (m.porTipo("IFCSTAIR", "IFCSTAIRFLIGHT").length) avisos.push("Escada não entra: insira a escada no Projetar.");
-  const descartados = storeys.length - usadosSt0.length; if (descartados > 0) avisos.push(`${descartados} pavimento${descartados > 1 ? "s" : ""} do arquivo sem paredes inteiras ${descartados > 1 ? "ficaram" : "ficou"} de fora.`);
+  const descartados = storeys.length - comInteiras.length; if (descartados > 0) avisos.push(`${descartados} pavimento${descartados > 1 ? "s" : ""} do arquivo sem paredes inteiras ${descartados > 1 ? "não viraram" : "não virou"} pavimento.`);
   // o projeto do arquivo (IfcProject): fases da mesma obra exportadas do mesmo modelo têm o mesmo
   const prj = m.porTipo("IFCPROJECT")[0], projetoIfc = prj && prj.a[0] ? String(prj.a[0]) : "";
-  return { pavimentos, resumo, avisos, escala: m.esc, quantidades, transf: { giro, cx, cy }, ...(faseEx ? { faseExistente: faseEx } : {}), ...(projetoIfc ? { projetoIfc } : {}) };
+  return { pavimentos, resumo, avisos, escala: m.esc, quantidades, conferencia, transf: { giro, cx, cy }, ...(faseEx ? { faseExistente: faseEx } : {}), ...(projetoIfc ? { projetoIfc } : {}) };
+}
+// O lote: a divisa ("Propriedade" do Revit, em linhas) e a superfície do sólido
+// topográfico (ou do IfcSite), sem o entorno e sem o buraco da piscina.
+function ifcLoteDoArquivo(m, { superficieDe, furosDaLaje, paredes }) {
+  let pts = null; const faces = [], tops = [];
+  for (const e of m.porTipo("IFCBUILDINGELEMENTPROXY", "IFCGEOGRAPHICELEMENT", "IFCSITE")) {
+    const nm = ifcSemAcento(ifcDecodificar(String(e.a[2] || ""))); if (IFC_ENTORNO.test(nm)) continue;
+    if (/^propriedade|^property line|divisa/.test(nm)) {
+      const M = m.placement(e.a[5]), pds = m.get(e.a[6]); if (!pds) continue; const ls = [];
+      for (const rv of pds.a[2] || []) { const rep = m.get(rv); for (const it of (rep && rep.a[3]) || []) { const g = m.get(it); if (!g) continue; for (const c of /CURVESET|GEOMETRICSET/.test(g.t) ? g.a[0] || [] : [it]) { const l = ifcCurva(m, c, 8); if (l.length >= 2) ls.push(l.map((p) => { const q = ifcAplicar(M, [p[0], p[1], 0]); return [q[0], q[1]]; })); } } }
+      const P = ifcFecharLinhas(ls); if (P && (!pts || ifcAreaPoli(P) > ifcAreaPoli(pts))) pts = P;
+      continue;
+    }
+    if (e.t !== "IFCSITE" && !IFC_LOTE.test(nm)) continue;
+    const sup = superficieDe(e); if (!sup) continue; tops.push(sup);
+    let fs = sup.faces.filter((f) => !f.furos.length).map((f) => f.pts);
+    for (const h of furosDaLaje.get(e.id) || []) fs = fs.flatMap((f) => ifcFaceMenos(f, ifcCascaConvexa(h)));
+    faces.push(...fs);
+  }
+  if (!pts) { const c = tops.flatMap((s) => s.contornos || []).sort((a, b) => ifcAreaPoli(b.pts) - ifcAreaPoli(a.pts))[0]; if (c) pts = c.pts.map((p) => [p[0], p[1]]); }
+  if (!pts || ifcAreaPoli(pts) < 30) return null;
+  // confere: o lote tem de conter a obra (metade ou mais das paredes)
+  let n = 0, d = 0; for (const w of paredes || []) for (const tr of w.trechos) { n++; if (ifcDentro([(tr.a[0] + tr.b[0]) / 2, (tr.a[1] + tr.b[1]) / 2], pts)) d++; }
+  return n && d / n >= 0.5 ? { pts, faces: faces.length <= 3000 ? faces : [] } : null;
 }
 // inclinação (m/m) do plano que passa pelos pontos (mínimos quadrados)
 function ifcInclinacao(pts) {
@@ -739,7 +975,8 @@ function ifcQuantidadesDoModelo({ m, E, storeys, paredesIfc, aberturas, lajes, e
       if (!(L > 0.05 && h > 0.05)) continue;
       const bruta = L * h, liquida = Math.max(0, bruta - (vaosDe.get(w.id) || 0));
       q.paredes++; q.paredesM += L; q.paredesBrutoM2 += bruta;
-      if (IFC_DRYWALL.test((matNome.get(w.id) || "") + " " + w.nome)) q.drywallM2 += liquida;
+      if (w.revest || w.painel) { q.paredes--; q.paredesM -= L; q.paredesBrutoM2 -= bruta; q.revestimentoM2 += liquida; }
+      else if (IFC_DRYWALL.test((matNome.get(w.id) || "") + " " + w.nome)) q.drywallM2 += liquida;
       else { q.paredesM2 += liquida; if (h < 1.8) { q.murosM2 += liquida; q.muros++; } }
     }
     for (const el of m.porTipo("IFCDOOR", "IFCWINDOW")) {

@@ -107,7 +107,20 @@ const TP_AREA_TIPOS = {
   tomada: { nome: "Tomada", esp: 0, cor3d: 0xffffff },
   quadro: { nome: "Quadro de energia", esp: 0, cor3d: 0xffffff },
   ar: { nome: "Ar-condicionado", esp: 0, cor3d: 0xffffff },
+  solido: { nome: "Peça do arquivo", esp: 0, cor3d: 0xe5e1d8 },
 };
+// Peça do IFC que não é parede de piso, contrapiso nem laje: fica na altura do
+// arquivo (cota = face de baixo, esp = altura). Só a "parede" (platibanda,
+// parede da torre, viga de fachada) conta no orçamento, como alvenaria.
+const TP_SOLIDOS = {
+  parede: { nome: "Platibanda / parede alta", cor3d: 0xe5e1d8 }, piscina: { nome: "Piscina", cor3d: 0x9cd3ee }, contencao: { nome: "Contenção", cor3d: 0xb9b6ae },
+  revestimento: { nome: "Revestimento", cor3d: 0xa9a297 }, rua: { nome: "Rua", cor3d: 0xb4b8be }, grama: { nome: "Grama", cor3d: 0xc7d3c0 },
+  entorno: { nome: "Calçada do entorno", cor3d: 0xe1e3e6 }, pilar: { nome: "Pilar do arquivo", cor3d: 0xc4c9d0 },
+};
+const tpSolido = (a) => TP_SOLIDOS[a && a.uso] || { nome: "Peça do arquivo", cor3d: 0xe5e1d8 };
+const tpForaDoLote = (a) => a.tipo === "solido" && (a.uso === "rua" || a.uso === "entorno");
+// a superfície em malha (rua, calçada, terreno) vale enquanto o contorno for o do arquivo
+const tpMalhaVale = (a) => !!(a && a.malha && a.malha.f && a.malha.f.length && a.pts && a.malha.ref && a.pts.length === a.malha.ref[2] && Math.hypot(a.pts[0].x - a.malha.ref[0], a.pts[0].y - a.malha.ref[1]) < 0.002);
 const tpEhPoli = (f) => f === "contrapiso" || f === "laje" || f === "telhado" || f === "terreno";
 // Área exata da união de polígonos (contorno simples): fatias verticais entre
 // todos os x de vértices e cruzamentos de arestas; dentro de cada fatia o
@@ -748,7 +761,7 @@ function tpGabaritoDaObra(paredes, pegada) {
 // Muro: parede fora da cobertura (laje ou telhado). Sem cobertura no desenho,
 // não dá para separar — tudo é parede da casa.
 function tpEhMuro(w, cobPolys) {
-  if (!cobPolys || !cobPolys.length) return false;
+  if (!cobPolys || !cobPolys.length || w.alta || w.painel) return false;
   // o meio e um ponto de cada lado (fora da espessura): a laje desenhada no eixo
   // ou na face da parede de fora conta como coberta do lado de dentro
   const L = tpLen(w) || 1, nx = -(w.b.y - w.a.y) / L, ny = (w.b.x - w.a.x) / L, d = (w.t || 0) / 2 + 0.05;
@@ -783,7 +796,7 @@ function tpDesenhoParaObra(paredes, areas0, coberturaRef, paredesRef, refeitos) 
   const portas = { interna: 0, banheiro: 0, externa: 0, metros: 0, metrosBanheiro: 0 };
   const BANHO = new Set(["wc", "wcSuite", "wcSuiteMaster", "lavabo", "lavaboLazer"]);
   const ambs = areas.filter((a) => a.tipo === "ambiente" && a.pts && a.pts.length >= 3);
-  for (const w of paredes) {
+  for (const w of [...paredes, ...tpParedesAltas(areas)]) {
     const L = tpLen(w); if (!L) continue;
     // m² LÍQUIDO: comprimento no eixo × altura menos os vãos de portas/janelas
     const vaos = tpAbsVisiveis(w).reduce((t, o) => t + o.larg * Math.max(0, Math.min(o.alt, (w.h || 0) - (o.peit || 0))), 0);
@@ -792,7 +805,7 @@ function tpDesenhoParaObra(paredes, areas0, coberturaRef, paredesRef, refeitos) 
     if (tpSoPortao(w)) continue; // só o portão: entra em Portões, não em paredes/muro
     // muro (fora da cobertura) vai para o bloco Muro de divisa, não para as paredes da casa
     if (tpEhMuro(w, cobPolys)) { muro.n++; muro.L += L; muro.A += L * (w.h || 0); continue; }
-    const externa = fora({ x: mx + nx * d, y: my + ny * d }) || fora({ x: mx - nx * d, y: my - ny * d });
+    const externa = w.alta || fora({ x: mx + nx * d, y: my + ny * d }) || fora({ x: mx - nx * d, y: my - ny * d });
     if (externa) { m2Ext += m2; nExt++; } else m2Int += m2;
     for (const o of tpAbsVisiveis(w)) {
       const te = tpEsq(o.tipo);
@@ -805,7 +818,7 @@ function tpDesenhoParaObra(paredes, areas0, coberturaRef, paredesRef, refeitos) 
     }
     const cm = (w.t || 0) * 100;
     if (cm <= 16.5) m15 += m2; else if (cm <= 22.5) m20 += m2; else m25 += m2;
-    perim += L;
+    if (!w.alta) perim += L;
   }
   // Piso e rodapé por ambiente: área e perímetro internos do próprio desenho;
   // toda abertura sem peitoril (porta, vão de passagem) interrompe o rodapé
@@ -1717,7 +1730,7 @@ function tpClassificarQtd(paredes, areas0, opts = {}) {
     const vaos = tpAbsVisiveis(w).reduce((s, o) => s + o.larg * Math.max(0, Math.min(o.alt, (w.h || 0) - (o.peit || 0))), 0), m2 = Math.max(0, bruto - vaos);
     if (fw === "demolir") pus("p" + i, "demolir", `Demolir parede — ${f2(bruto)} m²`, 1, true);
     else if (fw === "existente") pus("p" + i, null, "Parede existente", 0, false, FORA_EX);
-    else if (tpSoPortao(w)) pus("p" + i, null, "Linha só do portão", 0, false, "não é alvenaria nem muro: o portão entra em Portões");
+    else if (tpSoPortao(w)) pus("p" + i, null, w.painel ? "Painel (marcenaria ou revestimento)" : "Linha só do portão", 0, false, w.painel ? "painel: não é alvenaria" : "não é alvenaria nem muro: o portão entra em Portões");
     else if (tpEhMuro(w, cob)) pus("p" + i, "muro", `Muro de divisa — ${f2(L)} × ${f2(w.h || 0)} m = ${f2(bruto)} m²`, bruto, true);
     else { const cm = (w.t || 0) * 100, fx = cm <= 16.5 ? 15 : cm <= 22.5 ? 20 : 25; pus("p" + i, "alvenaria", `Alvenaria ${fx} cm — ${f2(m2)} m² (sem os vãos)`, m2, true); }
     for (const o of tpAbsVisiveis(w)) {
@@ -1752,6 +1765,14 @@ function tpClassificarQtd(paredes, areas0, opts = {}) {
       const c = cpAmb.get(i);
       if (c) { if (sobCob(c.pts)) pus(`${k}|contrapiso`, "cpInt", `Contrapiso — ${nome}: ${f2(c.area)} m², ${Math.round(c.esp * 100)} cm`, c.area, true);
         else pus(`${k}|contrapiso`, null, `Contrapiso — ${nome}`, 0, false, "fora da cobertura: não entra no contrapiso interno"); }
+      return;
+    }
+    if (a.tipo === "solido") {
+      const nm = tpSolido(a).nome; if (a.uso !== "parede") { pus(k, null, nm, 0, false, "vem do arquivo só para ver: não é orçado aqui"); return; }
+      const md = tpMedidasSolido(a), cm = md.t * 100, fx = cm <= 16.5 ? 15 : cm <= 22.5 ? 20 : 25, m2 = md.L * (a.esp || 0);
+      if (fa === "demolir") pus(k, "demolir", `Demolir ${nm.toLowerCase()} — ${f2(m2)} m²`, 1, true);
+      else if (fa === "existente") pus(k, null, `${nm} existente`, 0, false, FORA_EX);
+      else pus(k, "alvenaria", `${nm} ${fx} cm — ${f2(md.L)} × ${f2(a.esp || 0)} m = ${f2(m2)} m²`, m2, true);
       return;
     }
     if (a.tipo === "terreno") { pus(k, null, "Terreno", 0, false, "terreno: não é orçado"); return; }
@@ -2322,6 +2343,16 @@ const TP_ETAPAS_PROJETO = [
   { id: "executivo", rotulo: "Executivo" },
 ];
 const TP_SEM_OCULTOS = { paredes: [], areas: [], aberturas: [] };
+// comprimento e espessura da peça em planta: o lado maior e a largura dele
+function tpMedidasSolido(a) {
+  const pts = (a && a.pts) || []; if (pts.length < 3) return null; let u = null, m = 0;
+  pts.forEach((p, k) => { const q = pts[(k + 1) % pts.length], l = Math.hypot(q.x - p.x, q.y - p.y); if (l > m) { m = l; u = { x: (q.x - p.x) / l, y: (q.y - p.y) / l }; } }); if (!u) return null;
+  const s = pts.map((p) => p.x * u.x + p.y * u.y), n = pts.map((p) => -p.x * u.y + p.y * u.x), s0 = Math.min(...s), s1 = Math.max(...s), n0 = Math.min(...n), n1 = Math.max(...n), nm = (n0 + n1) / 2;
+  const P = (sv) => ({ x: u.x * sv - u.y * nm, y: u.y * sv + u.x * nm });
+  return { a: P(s0), b: P(s1), L: s1 - s0, t: Math.round((n1 - n0) * 1000) / 1000 };
+}
+// as peças "parede" como paredes, para as contas de alvenaria
+function tpParedesAltas(areas) { return (areas || []).filter((a) => a && a.tipo === "solido" && a.uso === "parede").map((a) => { const m = tpMedidasSolido(a); return m ? { a: m.a, b: m.b, t: m.t, h: a.esp || 0, alta: true, ...(a.fase ? { fase: a.fase } : {}), ...(a.demolir ? { demolir: true } : {}) } : null; }).filter(Boolean); }
 function tpFaseEl(x) { return x && x.fase === "nova" ? "nova" : "existente"; }
 // cada fase mostra só os elementos dela: Existente = o que existe hoje;
 // Demolição = só o que sai; Construção = só o novo; Final = o que fica + o novo
@@ -2418,7 +2449,7 @@ function tpQuantidadesDasFases(pavs) {
   const r = { demolir: z(), construir: z() };
   const area = (pts) => { let A = 0; for (let i = 0; i < pts.length; i++) { const q = pts[i], s = pts[(i + 1) % pts.length]; A += q.x * s.y - s.x * q.y; } return Math.abs(A) / 2; };
   for (const d of pavs || []) {
-    for (const w of d.paredes || []) {
+    for (const w of [...(d.paredes || []).filter((w) => !w.painel), ...tpParedesAltas(d.areas)]) {
       const L = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y), vaos = (w.ab || []).reduce((s, o) => s + (o.larg || 0) * Math.max(0, Math.min(o.alt || 0, (w.h || 0) - (o.peit || 0))), 0);
       const alvo = tpFaseEl(w) === "nova" ? r.construir : w.demolir ? r.demolir : null;
       if (alvo) { alvo.paredes++; alvo.paredesM += L; alvo.paredesM2 += Math.max(0, L * (w.h || 0) - vaos); }
@@ -2542,7 +2573,7 @@ function tpMemorialReforma(pavs) {
       const antes = uniao((a) => tpFaseEl(a) !== "nova"), depois = uniao((a) => !a.demolir), tudo = uniao(() => true);
       aNova += Math.max(0, tudo - antes); aDem += Math.max(0, tudo - depois); aExist += Math.max(0, antes + depois - tudo);
     }
-    for (const w of d.paredes || []) {
+    for (const w of [...(d.paredes || []), ...tpParedesAltas(d.areas)]) {
       const L = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y); if (L < 0.01) continue;
       const vaos = (w.ab || []).reduce((s, o) => s + (o.larg || 0) * Math.max(0, Math.min(o.alt || 0, (w.h || 0) - (o.peit || 0))), 0);
       const liq = Math.max(0, L * (w.h || 0) - vaos), t = cm(w.t), nova = tpFaseEl(w) === "nova";
@@ -2670,6 +2701,8 @@ function tpTabelasDesenho(paredes, areas, coberturaRef) {
     g.idx.push(i); g.L += L; g.A += A; porT.set(t, g);
   });
   const idxAreas = (tipo) => areas.map((a, i) => ({ a, i })).filter(({ a }) => a.tipo === tipo && ok(a));
+  const altas = { idx: [], L: 0, A: 0 };
+  areas.forEach((a, i) => { if (a.tipo !== "solido" || a.uso !== "parede") return; const md = tpMedidasSolido(a); if (!md) return; altas.idx.push(i); altas.L += md.L; altas.A += md.L * (a.esp || 0); });
   const lajes = idxAreas("laje").map(({ a, i }) => { const A = tpAreaPoli(a.pts); return { i, area: A, esp: a.esp || 0.1, vol: A * (a.esp || 0.1) }; });
   const cob = cobertos.map((a) => a.pts), pegada = an.pegada || [];
   const cps = idxAreas("contrapiso").map(({ a, i }) => ({ i, area: tpAreaPoli(a.pts), esp: a.esp || 0.05, tipo: tpTipoContrapiso(a.pts, pegada, cob),
@@ -2679,7 +2712,7 @@ function tpTabelasDesenho(paredes, areas, coberturaRef) {
     return { i, telha: tpTelha(a.telha).rotulo, proj: g ? g.areaProjecao : tpAreaPoli(a.pts), real: g ? g.areaReal : tpAreaPoli(a.pts), pct }; });
   const escadas = idxAreas("escada").map(({ a, i }) => { let q = null; try { q = tpQuantEscada(a); } catch (e) { q = null; } return { i, degraus: q ? q.degraus : 0, concreto: q ? q.concreto : 0, forma: q ? q.forma : "" }; });
   const areaLajes = tpUniaoArea(lajes.map((l) => areas[l.i].pts));
-  return {
+  return { altas,
     paredes: [...porT.values()].sort((x, y) => x.t - y.t), muros: { ...muros, altura: muros.L ? muros.A / muros.L : 0 },
     lajes, cpAmbientes: tpContrapisosAmbientes(areas), cpInterno: cps.filter((c) => c.tipo === "interno"), cpExterno: cps.filter((c) => c.tipo !== "interno"), telhados, escadas,
     coberta: an.coberta, terreno: an.terreno, forro: { laje: areaLajes, semLaje: Math.max(0, an.coberta - areaLajes) },
@@ -4560,7 +4593,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   const selO = sel.filter((k) => k[0] === "o").map((k) => tpAcharAbertura(paredes, k.slice(1))).filter(Boolean);
   // seleção por tipo (como o "Selecionar todas as instâncias" do Revit):
   // na vista = o que aparece na planta agora; tudo = o pavimento inteiro
-  const CATS_SEL = [["parede", "Paredes"], ["porta", "Portas"], ["janela", "Janelas"], ["vao", "Vãos"], ["contrapiso", "Contrapisos"], ["laje", "Lajes"], ["telhado", "Telhados"], ["terreno", "Terrenos"], ["ambiente", "Ambientes"], ["escada", "Escadas"], ["peca", "Peças"], ["luz", "Pontos de luz"], ["interruptor", "Interruptores"], ["cota", "Cotas"], ["separador", "Separadores"]];
+  const CATS_SEL = [["parede", "Paredes"], ["porta", "Portas"], ["janela", "Janelas"], ["vao", "Vãos"], ["contrapiso", "Contrapisos"], ["laje", "Lajes"], ["telhado", "Telhados"], ["terreno", "Terrenos"], ["solido", "Peças do arquivo"], ["ambiente", "Ambientes"], ["escada", "Escadas"], ["peca", "Peças"], ["luz", "Pontos de luz"], ["interruptor", "Interruptores"], ["cota", "Cotas"], ["separador", "Separadores"]];
   const todasChavesEm = (ps, ars) => [...ps.map((_, i) => "p" + i), ...ars.map((_, i) => "a" + i), ...ps.flatMap((w) => (w.ab || []).map((o) => "o" + o.id))];
   const aberturaEm = (k, ps) => { for (const w of ps) { const o = (w.ab || []).find((x) => "o" + x.id === k); if (o) return { w, o }; } return null; };
   const catDaChaveEm = (k, ps, ars) => {
@@ -5504,7 +5537,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
 
   // ---------- vista da planta ----------
   const limites = () => {
-    const pts = [...paredes.flatMap((w) => [w.a, w.b]), ...areas.flatMap((a) => a.pts || (a.tipo === "escada" ? tpEscadaGeo(a).contorno : a.tipo === "peca" ? tpPecaContorno(a) : []))];
+    const pts = [...paredes.flatMap((w) => [w.a, w.b]), ...areas.filter((a) => !tpForaDoLote(a)).flatMap((a) => a.pts || (a.tipo === "escada" ? tpEscadaGeo(a).contorno : a.tipo === "peca" ? tpPecaContorno(a) : []))];
     if (!pts.length) return { x0: 0, y0: 0, x1: 12, y1: 9 };
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const p of pts) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); }
@@ -5972,7 +6005,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     const ordem = areas.map((a, i) => i).sort((i, j) => (areas[i].tipo === "laje") - (areas[j].tipo === "laje"));
     for (const i of ordem) {
       const a = areas[i], marc = marcadas.has("a" + i);
-      if (!a.pts || a.pts.length < 3 || a.tipo === "telhado" || a.tipo === "terreno" || a.tipo === "ambiente") continue;
+      if (!a.pts || a.pts.length < 3 || a.tipo === "telhado" || a.tipo === "terreno" || a.tipo === "ambiente" || a.tipo === "solido") continue;
       caminho(a.pts);
       if (a.tipo === "laje") {
         // sem véu azul por cima do piso (deixava o porcelanato acinzentado); só selecionada
@@ -6062,6 +6095,16 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       if (!g.convexo) { ctx.fillStyle = "#b45309"; ctx.fillText("contorno com canto para dentro: divida em dois telhados", cx, cy + 38 * dpr); }
     });
 
+    // peças do arquivo: platibanda e parede alta em projeção (tracejado, estão
+    // acima do corte da planta); rua, piscina e o resto só com o contorno
+    areas.forEach((a, i) => {
+      if (a.tipo !== "solido" || !a.pts || a.pts.length < 3) return;
+      const marc = marcadas.has("a" + i), alta = a.uso === "parede";
+      caminho(a.pts);
+      if (marc || a.uso === "piscina" || a.uso === "pilar") { ctx.fillStyle = marc ? "rgba(4,116,244,0.14)" : a.uso === "pilar" ? "#c4c9d0" : "rgba(4,116,244,0.10)"; ctx.fill(); }
+      if (alta && !marc) contornoLivre(a.pts);
+      ctx.setLineDash(alta && !marc ? [6 * dpr, 4 * dpr] : []); ctx.strokeStyle = marc ? TP_AZUL : tpForaDoLote(a) ? "#d1d5db" : "#6b7280"; ctx.lineWidth = (marc ? 2.5 : 1) * dpr; ctx.stroke(); ctx.setLineDash([]);
+    });
     // separadores de ambiente: linha fina tracejada (não é parede)
     areas.forEach((a, i) => {
       if (a.tipo !== "separador" || !a.pts || a.pts.length !== 2) return;
@@ -7207,7 +7250,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                 if (!a.nicho) barras.push({ a: { x: a.x, y: a.y }, b, r: 0.01, w: 0.2 });
                 c = [0.5, 0.35, 0.65, 0.2, 0.8, 0.05, 0.95].map((f) => ({ x: a.x + (b.x - a.x) * f + w.x, y: a.y + (b.y - a.y) * f + w.y }));
               } else {
-                const rl = px(tl === "plafon" || tl === "painel" ? 0.14 : tl === "ventilador" ? 0.11 : 0.08) / v.s, dl = tl === "duplo" ? rl * 1.05 : 0; (dl ? [-dl, dl] : [0]).forEach((k) => luzes.push({ x: a.x + k, y: a.y, r: rl }));
+                const rl = px(tl === "plafon" || tl === "painel" ? 0.14 : tl === "ventilador" ? Math.max(0.08, (+a.diam || 1.3) * 0.14) : 0.08) / v.s, dl = tl === "duplo" ? rl * 1.05 : 0; (dl ? [-dl, dl] : [0]).forEach((k) => luzes.push({ x: a.x + k, y: a.y, r: rl }));
                 const y1 = rl + F, x1 = dl + rl + hw + F * 0.3; c = [[0, y1], [0, -y1], [x1, 0], [-x1, 0], [x1, y1], [-x1, y1], [x1, -y1], [-x1, -y1]].map(([p, q]) => ({ x: a.x + p, y: a.y + q }));
                 if (tpLuzNaParede(tl) && a.ang != null) c.unshift({ x: a.x + n.x * y1, y: a.y + n.y * y1 });
               }
@@ -7236,9 +7279,16 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
             continue;
           }
           if (t === "ventilador") {
-            const R = (+a.diam || 1.3) / 2 * v.s; ctx.setLineDash([4 * dpr, 4 * dpr]); ctx.lineWidth = 1 * dpr; ctx.beginPath(); ctx.arc(x, y, R, 0, 7); ctx.stroke(); ctx.setLineDash([]);
-            for (let k = 0; k < 3; k++) { ctx.save(); ctx.translate(x, y); ctx.rotate(k * 2 * Math.PI / 3 - Math.PI / 2); ctx.beginPath(); ctx.ellipse(R * 0.57, 0, R * 0.4, R * 0.11, 0, 0, 7); ctx.fillStyle = marc ? "#eef5ff" : AM; ctx.fill(); ctx.lineWidth = 1.2 * dpr; ctx.stroke(); ctx.restore(); }
-            const rv = px(0.11); ctx.beginPath(); ctx.arc(x, y, rv, 0, 7); ctx.fillStyle = marc ? "#eef5ff" : AM; ctx.fill(); ctx.lineWidth = 1.6 * dpr; ctx.stroke(); ctx.beginPath(); ctx.arc(x, y, rv * 0.4, 0, 7); ctx.fillStyle = cor; ctx.fill();
+            // pás com um lado reto e o outro abaulado, ponta arredondada e motor liso (padrão das pranchas); o giro só aparece selecionado
+            const R = (+a.diam || 1.3) / 2 * v.s, rv = Math.max(px(0.08), R * 0.28); ctx.lineJoin = "round"; ctx.fillStyle = marc || fantasma ? "#eef5ff" : AM; ctx.strokeStyle = cor;
+            if (marc || fantasma) { ctx.setLineDash([4 * dpr, 4 * dpr]); ctx.lineWidth = 1 * dpr; ctx.beginPath(); ctx.arc(x, y, R, 0, 7); ctx.stroke(); ctx.setLineDash([]); }
+            for (let k = 0; k < 3; k++) {
+              ctx.save(); ctx.translate(x, y); ctx.rotate(k * 2 * Math.PI / 3); ctx.lineWidth = 1 * dpr; ctx.beginPath();
+              ctx.moveTo(R * 0.24, -R * 0.07); ctx.lineTo(R * 0.94, -R * 0.07); ctx.quadraticCurveTo(R, -R * 0.065, R, -R * 0.01); ctx.quadraticCurveTo(R * 0.99, R * 0.05, R * 0.9, R * 0.1); ctx.bezierCurveTo(R * 0.72, R * 0.24, R * 0.48, R * 0.24, R * 0.24, R * 0.1); ctx.closePath(); ctx.fill(); ctx.stroke();
+              if (R > 22 * dpr) { ctx.lineWidth = 0.7 * dpr; ctx.beginPath(); ctx.moveTo(R * 0.31, -R * 0.07); ctx.lineTo(R * 0.31, R * 0.07); ctx.stroke(); }
+              ctx.restore();
+            }
+            ctx.beginPath(); ctx.arc(x, y, rv, 0, 7); ctx.fill(); ctx.lineWidth = 1 * dpr; ctx.stroke(); ctx.fillStyle = cor; ctx.lineJoin = "miter";
             if (!forro) etq([a.cmd, a.cmdV].filter(Boolean).join(" · "), x, y + rv + fT);
             continue;
           }
@@ -7349,7 +7399,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     const b = limites(), cx = (b.x0 + b.x1) / 2, cz = (b.y0 + b.y1) / 2;
     T.centro = { cx, cz };
     const tam = Math.max(12, Math.ceil(Math.max(b.x1 - b.x0, b.y1 - b.y0) + 6));
-    const grade = new THREE.GridHelper(tam, tam, 0xd1d5db, 0xeef0f3); grade.position.y = -0.001; T.group.add(grade);
+    const grade = new THREE.GridHelper(tam, tam, 0xd1d5db, 0xeef0f3); grade.position.y = -0.001; if (!areas.some((a) => a.tipo === "terreno" && tpMalhaVale(a))) T.group.add(grade); // terreno com o relevo do arquivo dispensa a grade
     const marcadas0 = new Set(exp ? [] : sel);
     // cada pavimento num grupo no seu nível; só o ativo fica selecionável
     // filtro: "semTel" tira os telhados (pavimento escolhido); "soTel" deixa só eles (Cobertura)
@@ -7400,6 +7450,22 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     });
     areas.forEach((a, i) => {
       if (!a.pts || a.pts.length < 3 || a.tipo === "telhado" || a.tipo === "ambiente") return;
+      // rua, calçada e terreno do arquivo: a superfície de verdade, com a inclinação
+      if (tpMalhaVale(a)) {
+        const pos = [], lin = [], marcM = marcadas.has("a" + i), V = a.malha.v, usos = new Map();
+        for (const f of a.malha.f) {
+          const q = f.map((k) => V[k]), tri = f.length === 3 ? [[0, 1, 2]] : THREE.ShapeUtils.triangulateShape(q.map((p) => new THREE.Vector2(p[0], -p[1])), []);
+          for (const t3 of tri) for (const k of t3) pos.push(q[k][0] - cx, q[k][2], q[k][1] - cz);
+          f.forEach((k, z) => { const k2 = f[(z + 1) % f.length], c = k < k2 ? k + "|" + k2 : k2 + "|" + k; usos.set(c, (usos.get(c) || 0) + 1); });
+        }
+        for (const [c, n] of usos) if (n === 1) for (const k of c.split("|")) lin.push(V[k][0] - cx, V[k][2] + 0.005, V[k][1] - cz);
+        const gm = new THREE.BufferGeometry(); gm.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); gm.computeVertexNormals();
+        const mm = new THREE.Mesh(gm, new THREE.MeshLambertMaterial({ color: marcM ? 0x8dbbff : a.tipo === "terreno" ? 0xc7d3c0 : a.tipo === "solido" ? tpSolido(a).cor3d : TP_AREA_TIPOS[a.tipo].cor3d, side: THREE.DoubleSide }));
+        mm.userData.chave = "a" + i; G.add(mm);
+        const gl = new THREE.BufferGeometry(); gl.setAttribute("position", new THREE.Float32BufferAttribute(lin, 3));
+        const ll = new THREE.LineSegments(gl, new THREE.LineBasicMaterial({ color: marcM ? 0x0474f4 : 0x9ca3af })); ll.userData.de = "a" + i; G.add(ll);
+        return;
+      }
       const shape = new THREE.Shape(a.pts.map((p) => new THREE.Vector2(p.x - cx, -(p.y - cz))));
       // piso externo que envolve a casa: furo na pegada (face de fora das paredes)
       if (a.tipo === "contrapiso") {
@@ -7413,7 +7479,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       }
       const g = new THREE.ExtrudeGeometry(shape, { depth: Math.max(0.01, a.esp || 0.05), bevelEnabled: false });
       const marc = marcadas.has("a" + i);
-      const mat = new THREE.MeshLambertMaterial({ color: marc ? 0x8dbbff : TP_AREA_TIPOS[a.tipo].cor3d, transparent: a.tipo === "laje" && !marc, opacity: a.tipo === "laje" && !marc ? 0.85 : 1 });
+      const mat = new THREE.MeshLambertMaterial({ color: marc ? 0x8dbbff : a.tipo === "solido" ? tpSolido(a).cor3d : TP_AREA_TIPOS[a.tipo].cor3d, transparent: a.tipo === "laje" && !marc, opacity: a.tipo === "laje" && !marc ? 0.85 : 1 });
       const mesh = new THREE.Mesh(g, mat);
       mesh.rotation.x = -Math.PI / 2; mesh.position.y = a.tipo === "terreno" ? -0.03 : (a.cota || 0);
       if (a.tipo === "terreno") { mesh.scale.z = 0.02 / Math.max(0.01, a.esp || 0.05); mesh.material.color.set(marc ? 0x8dbbff : 0xc7d3c0); }
@@ -7493,7 +7559,9 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       const contornoV = [new THREE.Vector2(-h, 0)];
       const furos = [];
       for (const o of vis) {
-        const e0 = o.x - o.larg / 2, e1 = o.x + o.larg / 2, z0 = o.peit || 0, z1 = topoDe(o);
+        const e0 = o.x - o.larg / 2, e1 = o.x + o.larg / 2, z1 = topoDe(o);
+        // vidro logo em cima da porta: 1 cm de parede entre os dois vãos (encostados, o recorte se perdia num triângulo)
+        const z0 = (o.peit || 0) + ((o.peit || 0) > 0.005 && vis.some((q) => q !== o && Math.abs(topoDe(q) - (o.peit || 0)) < 0.01 && q.x - q.larg / 2 < e1 && q.x + q.larg / 2 > e0) ? 0.01 : 0);
         if (z1 <= z0 + 1e-3) continue;
         if (z0 < 0.005) contornoV.push(new THREE.Vector2(e0, 0), new THREE.Vector2(e0, z1), new THREE.Vector2(e1, z1), new THREE.Vector2(e1, 0));
         else furos.push(new THREE.Path([new THREE.Vector2(e0, z0), new THREE.Vector2(e1, z0), new THREE.Vector2(e1, z1), new THREE.Vector2(e0, z1)]));
@@ -7677,7 +7745,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         cortesTel.push({ sa: x0, sb: x1, za: p.nivel + g.z(P(x0)), zb: p.nivel + g.z(P(x1)), al: { pav: p.id, key: "a" + ia } });
       }
     }
-    let zMax = 3; for (const p of pavs) { zMax = Math.max(zMax, p.nivel + Math.max(0, ...(p.paredes || []).map((w) => w.h || 0)) + 0.3); }
+    let zMax = 3; for (const p of pavs) { zMax = Math.max(zMax, p.nivel + Math.max(0, ...(p.paredes || []).map((w) => w.h || 0), ...(p.areas || []).filter((a) => a.tipo === "solido" && a.uso === "parede").map((a) => (a.cota || 0) + (a.esp || 0))) + 0.3); }
     for (const t of cortesTel) zMax = Math.max(zMax, t.za + 0.3, t.zb + 0.3);
     // estrutura no corte (opção do painel Estrutura): pilares, vigas, baldrames,
     // blocos/sapatas e o começo das estacas (com quebra)
@@ -7803,6 +7871,11 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
           for (const [x0, x1] of partes) ret(x0, x1, zb, ze, a.tipo === "laje" ? "#3f3f3f" : "#bdbdbd", "#111827", 1, { pav: p.id, key: "a" + ia });
         }
       }
+    }
+    // platibanda, parede alta e outras peças do arquivo cortadas
+    for (const p of pavs) for (const [ia, a] of (p.areas || []).entries()) {
+      if (a.tipo !== "solido" || !a.pts || a.pts.length < 3 || a.malha || a.uso === "rua" || a.uso === "entorno") continue;
+      for (const [x0, x1] of tpIntervalosLinha(a.pts, a0, u, n)) ret(x0, x1, p.nivel + (a.cota || 0), p.nivel + (a.cota || 0) + (a.esp || 0.01), a.uso === "parede" ? "#6b7280" : "#d1d5db", "#111827", 1, { pav: p.id, key: "a" + ia });
     }
     // 3) escadas cortadas: cada degrau atravessado vira um bloco até a altura dele
     for (const p of pavs) for (const [ie, e] of (p.areas || []).entries()) {
@@ -8352,11 +8425,11 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   const descricaoDaChave = (k) => {
     if (!k) return "";
     const fz = (el) => (ehReforma ? ` · ${el.demolir ? "a demolir" : tpFaseEl(el) === "nova" ? "nova" : "existente"}` : "");
-    if (k[0] === "p") { const w = paredes[+k.slice(1)]; return w ? `Parede${tpSoPortao(w) ? " (linha do portão)" : ""} ${Math.round((w.t || 0) * 100)} cm · ${tpFmt(tpLen(w))} m${fz(w)}` : ""; }
+    if (k[0] === "p") { const w = paredes[+k.slice(1)]; return w ? `Parede${w.painel ? " (painel)" : tpSoPortao(w) ? " (linha do portão)" : ""} ${Math.round((w.t || 0) * 100)} cm · ${tpFmt(tpLen(w))} m${fz(w)}` : ""; }
     if (k[0] === "o") { const r = tpAcharAbertura(paredes, k.slice(1)); if (!r) return ""; const te = tpEsq(r.o.tipo), cod = quadro.codigoDe.get(r.o.id); return `${te.rotulo}${cod ? " " + cod : ""} · ${tpFmt(r.o.larg)} × ${tpFmt(r.o.alt)} m${fz(r.o)}`; }
     if (k[0] === "a") { const a = areas[+k.slice(1)]; if (!a) return "";
-      const nome = { ambiente: a.nome || "Ambiente", laje: "Laje", contrapiso: "Contrapiso", telhado: "Telhado", terreno: "Terreno", separador: "Linha de separação", cota: "Cota", escada: "Escada", peca: tpPecaDef(a.peca).nome, luz: `Ponto de luz ${a.cmd || ""}`, interruptor: `Interruptor ${a.cmd || ""}`, tomada: `${tpItensDe(a).map((k) => TP_MODULOS[k].nome).join(" + ")}, ${(TP_TOM_ALT[a.alt] || TP_TOM_ALT.baixa).nome.toLowerCase()}`, quadro: "Quadro de energia", ar: "Ar-condicionado" }[a.tipo] || a.tipo;
-      const area = a.pts && a.pts.length >= 3 && a.tipo !== "escada" ? ` · ${tpFmt(tpAreaPoli(a.pts))} m²` : "";
+      const nome = { ambiente: a.nome || "Ambiente", laje: "Laje", contrapiso: "Contrapiso", telhado: "Telhado", terreno: "Terreno", solido: tpSolido(a).nome, separador: "Linha de separação", cota: "Cota", escada: "Escada", peca: tpPecaDef(a.peca).nome, luz: `Ponto de luz ${a.cmd || ""}`, interruptor: `Interruptor ${a.cmd || ""}`, tomada: `${tpItensDe(a).map((k) => TP_MODULOS[k].nome).join(" + ")}, ${(TP_TOM_ALT[a.alt] || TP_TOM_ALT.baixa).nome.toLowerCase()}`, quadro: "Quadro de energia", ar: "Ar-condicionado" }[a.tipo] || a.tipo;
+      const mdS = a.tipo === "solido" && a.uso === "parede" ? tpMedidasSolido(a) : null, area = mdS ? ` · ${tpFmt(mdS.L)} × ${tpFmt(a.esp || 0)} m, base em ${tpFmt(a.cota || 0)} m` : a.pts && a.pts.length >= 3 && a.tipo !== "escada" ? ` · ${tpFmt(tpAreaPoli(a.pts))} m²` : "";
       return `${nome}${a.tipo === "ambiente" ? "" : ""}${area}${a.tipo === "cota" || a.tipo === "separador" ? "" : fz(a)}`; }
     if (k.startsWith("eM:")) { const r = pecaTelhadoDaChave(k); return r && r.pc ? `${ROT_PECA_TELHADO[r.pc.tipo] || "Peça do telhado"} ${r.pc.sec.aco ? r.pc.sec.nome : String(r.pc.sec.nome || "").replace(/^\S+\s/, "") + " cm"} · ${tpFmt(r.pc.comp)} m` : "Estrutura do telhado"; }
     if (k[0] === "e") return `Estrutura ${k.replace(/^e(BL:|ES:)?/, "").split(":")[0]}`;
@@ -9676,7 +9749,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         <div style={{ fontSize: 13, fontWeight: 600, color: "#111827", marginBottom: 8 }}>
           {selO.length && sel.length === selO.length ? (selO.length === 1 ? `${tpEsq(selO[0].o.tipo).rotulo} · ${quadro.codigoDe.get(selO[0].o.id) || ""}` : `${selO.length} esquadrias`)
             : selP.length && !selA.length && sel.length === selP.length ? (selP.length === 1 ? "Parede" : `${selP.length} paredes`)
-            : selA.length && !selP.length ? (selA.length === 1 ? (areas[selA[0]].tipo === "peca" ? tpPecaDef(areas[selA[0]].peca).nome : areas[selA[0]].tipo === "luz" ? (areas[selA[0]].cortineiro ? { nome: "Cortineiro com LED" } : areas[selA[0]].nicho ? { nome: "Nicho iluminado" } : TP_TIPOS_LUZ[areas[selA[0]].tipoLuz || "plafon"] || TP_TIPOS_LUZ.plafon).nome : TP_AREA_TIPOS[areas[selA[0]].tipo].nome) : `${selA.length} áreas`)
+            : selA.length && !selP.length ? (selA.length === 1 ? (areas[selA[0]].tipo === "solido" ? tpSolido(areas[selA[0]]).nome : areas[selA[0]].tipo === "peca" ? tpPecaDef(areas[selA[0]].peca).nome : areas[selA[0]].tipo === "luz" ? (areas[selA[0]].cortineiro ? { nome: "Cortineiro com LED" } : areas[selA[0]].nicho ? { nome: "Nicho iluminado" } : TP_TIPOS_LUZ[areas[selA[0]].tipoLuz || "plafon"] || TP_TIPOS_LUZ.plafon).nome : TP_AREA_TIPOS[areas[selA[0]].tipo].nome) : `${selA.length} áreas`)
             : sel.every((k) => k[0] === "x") ? (sel.length === 1 && cortes[+sel[0].slice(1)] ? `Corte ${tpNomeCorte(cortes[+sel[0].slice(1)])}` : `${sel.length} cortes`)
             : sel.every((k) => k[0] === "l") ? (sel.length === 1 ? "Comprimento da parede" : `${sel.length} comprimentos`)
             : sel.every((k) => k[0] === "e") ? (sel.length === 1 ? (() => { const id = sel[0].slice(1); if (id.startsWith("M:")) { const x = pecaTelhadoDaChave(sel[0]); return x && x.pc ? (x.pc.tipo === "espigao" && x.pc.rincao ? "Rincão" : ROT_PECA_TELHADO[x.pc.tipo] || "Peça do telhado") : "Peça do telhado"; } if (id.startsWith("BL:")) { const f = ((estDescida || {}).fundacao || []).find((x) => x.id === id.slice(3)); return f && f.soBroca ? `Broca ${id.slice(3)} (mureta)` : `${f && f.sapata ? "Sapata" : "Bloco"} do ${id.slice(3)}`; }
@@ -10349,7 +10422,20 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
             </div>
           );
         })()}
-        {selA.length > 0 && !selP.length && !(selA.length === 1 && ["telhado", "ambiente", "separador", "cota", "escada", "peca", "luz", "interruptor", "tomada", "quadro", "ar"].includes(areas[selA[0]].tipo)) && (
+        {selA.length > 0 && !selP.length && selA.every((i) => areas[i].tipo === "solido") && (() => {
+          const igual = (f) => { const v = selA.map((i) => f(areas[i])); return v.every((x) => Math.abs(x - v[0]) < 1e-6) ? v[0] : null; }, paredes1 = selA.every((i) => areas[i].uso === "parede"), malha = selA.some((i) => tpMalhaVale(areas[i]));
+          const md = selA.length === 1 && paredes1 ? tpMedidasSolido(areas[selA[0]]) : null;
+          return (
+            <div data-tp-solido="1" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+              {md && <TpCampo id="tp-sol-comp" rotulo="Comprimento (m)" valor={md.L} somenteLeitura onConfirmar={() => {}} />}
+              {md && <TpCampo id="tp-sol-esp" rotulo="Espessura (cm)" casas={0} valor={Math.round(md.t * 100)} somenteLeitura onConfirmar={() => {}} />}
+              {!malha && <TpCampo id="tp-sol-base" rotulo="Base (m)" min={-50} valor={igual((a) => a.cota || 0)} onConfirmar={(v) => editarAreas(selA, (a) => ({ ...a, cota: v }))} />}
+              {!malha && <TpCampo id="tp-sol-alt" rotulo="Altura (m)" valor={igual((a) => a.esp || 0)} onConfirmar={(v) => editarAreas(selA, (a) => ({ ...a, esp: v }))} />}
+              <div style={{ gridColumn: "1 / -1", fontSize: 11.5, color: "#4b5563", lineHeight: 1.4 }}>{paredes1 ? "Começa acima do piso: aparece tracejada na planta e conta como alvenaria no orçamento." : "Veio do arquivo IFC, só para ver no desenho. Não entra no orçamento."}</div>
+            </div>
+          );
+        })()}
+        {selA.length > 0 && !selP.length && !selA.some((i) => areas[i].tipo === "solido") && !(selA.length === 1 && ["telhado", "ambiente", "separador", "cota", "escada", "peca", "luz", "interruptor", "tomada", "quadro", "ar"].includes(areas[selA[0]].tipo)) && (
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
             {selA.length === 1 && <div style={{ gridColumn: "1 / -1", fontSize: 11.5, color: "#4b5563", lineHeight: 1.4, background: "#eef5ff", borderRadius: 6, padding: "6px 8px" }}>Para mudar o contorno, arraste na planta os quadrados (cantos) ou as bolinhas (lados).</div>}
             {selA.length === 1 && <TpCampo id="tp-a-area" rotulo={furadoArea(areas[selA[0]]) ? "Área sem a casa (m²)" : "Área (m²)"} valor={areaLiquida(areas[selA[0]])} somenteLeitura onConfirmar={() => {}} />}
@@ -11449,9 +11535,10 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         const total = (rot, val) => <div style={{ ...linhaQ, fontWeight: 600 }}><span>{rot}</span><span style={numQ}>{val}</span></div>;
         const m2 = (x) => `${tpFmt(x)} m²`, soma = (l, k = "area") => l.reduce((s, x) => s + (x[k] || 0), 0);
         return (<>
-          {(T.paredes.length > 0 || T.muros.idx.length > 0) && dobra("tpar", "Paredes", m2(soma(T.paredes, "A")), (<div data-tp-tab="paredes">
+          {(T.paredes.length > 0 || T.muros.idx.length > 0) && dobra("tpar", "Paredes", m2(soma(T.paredes, "A") + T.altas.A), (<div data-tp-tab="paredes">
             {T.paredes.map((g) => linha("t" + g.t, `Alvenaria ${g.t} cm`, `${g.idx.length} parede${g.idx.length > 1 ? "s" : ""} · ${tpFmt(g.L)} m`, m2(g.A), g.idx.map((i) => "p" + i)))}
-            {total("Paredes da casa", m2(soma(T.paredes, "A")))}
+            {T.altas.idx.length > 0 && linha("altas", "Platibanda e parede alta", `${T.altas.idx.length} trecho${T.altas.idx.length > 1 ? "s" : ""} · ${tpFmt(T.altas.L)} m`, m2(T.altas.A), T.altas.idx.map((i) => "a" + i))}
+            {total("Paredes da casa", m2(soma(T.paredes, "A") + T.altas.A))}
             {T.muros.idx.length > 0 && linha("muro", "Muro (fora da cobertura)", `${T.muros.idx.length} trecho${T.muros.idx.length > 1 ? "s" : ""} · ${tpFmt(T.muros.L)} m × ${tpFmt(T.muros.altura)} m`, m2(T.muros.A), T.muros.idx.map((i) => "p" + i))}
             {orc(`Paredes — 15 cm ${m2(te.m2Parede15 || 0)} · 20 cm ${m2(te.m2Parede20 || 0)} · 25 cm ${m2(te.m2Parede25 || 0)} (internas ${m2(ar.m2ParedesInternas || 0)}, externas ${m2(ar.m2ParedesExternas || 0)})${ex.muroDivisa ? `; Muro de divisa ${tpFmt(ex.muroDivisa.comprimento)} m × ${tpFmt(ex.muroDivisa.altura)} m` : ""}. Chapisco, reboco e pintura saem dessas áreas.`)}
           </div>))}
@@ -12395,7 +12482,7 @@ function TpSimboloLuz({ tipo }) {
       {tipo === "arandela" && <path d="M6 13a7 7 0 0 1 14 0z" fill="#f0dc6e" stroke={c} strokeWidth="1.5" />}
       {tipo === "fita" && <path d="M2 10h22" stroke="#b59a00" strokeWidth="2.4" strokeDasharray="6 3" />}
       {tipo === "perfil" && <g><rect x="2" y="7.5" width="22" height="5" fill="#f0dc6e" stroke={c} strokeWidth="1.4" /><path d="M2 10h22" stroke={c} /></g>}
-      {tipo === "ventilador" && <g fill="#f0dc6e" stroke={c} strokeWidth="1.2">{[0, 120, 240].map((g) => <ellipse key={g} cx="13" cy="5" rx="2" ry="4" transform={`rotate(${g} 13 10)`} />)}<circle cx="13" cy="10" r="2.4" fill={c} /></g>}
+      {tipo === "ventilador" && <g fill="#f0dc6e" stroke={c} strokeWidth="0.9" strokeLinejoin="round">{[0, 120, 240].map((g) => <path key={g} d="M15.2 9.3h6.3q.6 0 .6.6q-.1.5-1 1q-1.6 1.3-3.6 1.2q-1.3-.1-2.3-1.2z" transform={`rotate(${g} 13 10)`} />)}<circle cx="13" cy="10" r="2.6" /></g>}
       {tipo === "interruptor" && <circle cx="13" cy="10" r="4" fill={c} />}
       {tipo === "paralelo" && <g><circle cx="13" cy="10" r="3.6" fill={c} /><circle cx="13" cy="10" r="7" fill="none" stroke={c} strokeWidth="1.3" /></g>}
     </svg>

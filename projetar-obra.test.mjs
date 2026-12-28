@@ -10,7 +10,7 @@ const raiz = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(raiz, "src", "modules", "teste-projeto.jsx"), "utf8");
 const corte = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); if (i < 0 || j < 0) throw new Error("Marcador não encontrado: " + (i < 0 ? a : b)); return src.slice(i, j); };
 const puro = corte("const TP_AZUL", "let _tpThreePromise") + "\n" + corte("// Geometria de polígonos", "// Editor em tela cheia.");
-const T_ = new Function("useState", "useRef", "useEffect", puro + "\nreturn { tpSemRepetidas, tpTiposTecla, tpNumerarComandos, tpFaceLivre, tpMinTomadas, tpLancarTomadas, tpLancarQuadro, tpLancarAr, tpAtualizarRegras, tpVentiladoresPadrao, tpEspelhoLed, tpTomadasGuardaRoupa, tpLuzEscada, tpPontosDaCasa, tpTirarArDoCortineiro, tpCotasEletrica, tpAfastarSimbolos, tpQuantEletrica, tpLinhasDeLuz, tpTrocarLinha, tpArandelasCasa, tpAjustarNaParede, tpForaAFora, tpDuchaBox, tpNichoBox, tpArandelasMuros, tpLinhaParaPerfil, tpPerfilParaLinha, tpTrocarVentilador, tpCortineiros, tpCompletarFitas, tpDistribuirLuz, tpCotasLuz, tpQuantLuz, tpCalculoBase, tpLancarLuminotecnico, tpVaIluminacao, tpEncaixarNaFace, tpEsticarPeca, tpPecaVao, tpAjustarPecasVao, tpSugerirPecas, tpConvexosSobrepoem, tpEncaixarPeca, tpPecaContorno, tpPecaDims, tpPecaBlocos, tpPecaTracos, tpPecaPedeTexto, TP_PECAS, tpEscadaGeo, tpAvisosEscada, tpDesempenhoAPP, tpPeDireito, tpCargaAr, tpRumo, tpAmbienteComAr, TP_AR, tpDesenhoParaObra, tpDesenhoParaObraPavs, tpMesclarProjetoObra, tpSoNova, tpMatrizReforma, tpAssinaturaDesenho, tpMemorialReforma, tpAreaBruta, tpTabelasDesenho, tpAmbientesRepetidos, tpAmbientesValidos, tpContrapisosAmbientes, tpDetectarAmbiente, tpPegadaConstruida, tpParedesUnidas, tpAtualizarCotasLivres, tpAnguloCota, tpMedidaCota, tpTelhadoGeo, tpQuadroEsquadrias, tpSoPortao, tpClassificarQtd };")(() => [], () => ({}), () => {});
+const T_ = new Function("useState", "useRef", "useEffect", puro + "\nreturn { tpParedesAltas, tpMedidasSolido, tpMalhaVale, tpSemRepetidas, tpTiposTecla, tpNumerarComandos, tpFaceLivre, tpMinTomadas, tpLancarTomadas, tpLancarQuadro, tpLancarAr, tpAtualizarRegras, tpVentiladoresPadrao, tpEspelhoLed, tpTomadasGuardaRoupa, tpLuzEscada, tpPontosDaCasa, tpTirarArDoCortineiro, tpCotasEletrica, tpAfastarSimbolos, tpQuantEletrica, tpLinhasDeLuz, tpTrocarLinha, tpArandelasCasa, tpAjustarNaParede, tpForaAFora, tpDuchaBox, tpNichoBox, tpArandelasMuros, tpLinhaParaPerfil, tpPerfilParaLinha, tpTrocarVentilador, tpCortineiros, tpCompletarFitas, tpDistribuirLuz, tpCotasLuz, tpQuantLuz, tpCalculoBase, tpLancarLuminotecnico, tpVaIluminacao, tpEncaixarNaFace, tpEsticarPeca, tpPecaVao, tpAjustarPecasVao, tpSugerirPecas, tpConvexosSobrepoem, tpEncaixarPeca, tpPecaContorno, tpPecaDims, tpPecaBlocos, tpPecaTracos, tpPecaPedeTexto, TP_PECAS, tpEscadaGeo, tpAvisosEscada, tpDesempenhoAPP, tpPeDireito, tpCargaAr, tpRumo, tpAmbienteComAr, TP_AR, tpDesenhoParaObra, tpDesenhoParaObraPavs, tpMesclarProjetoObra, tpSoNova, tpMatrizReforma, tpAssinaturaDesenho, tpMemorialReforma, tpAreaBruta, tpTabelasDesenho, tpAmbientesRepetidos, tpAmbientesValidos, tpContrapisosAmbientes, tpDetectarAmbiente, tpPegadaConstruida, tpParedesUnidas, tpAtualizarCotasLivres, tpAnguloCota, tpMedidaCota, tpTelhadoGeo, tpQuadroEsquadrias, tpSoPortao, tpClassificarQtd };")(() => [], () => ({}), () => {});
 const T = T_;
 
 const testes = []; let falhas = 0; const teste = (n, f) => testes.push([n, f]);
@@ -19,6 +19,19 @@ const ret = (x0, y0, x1, y1) => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y:
 // casa 6×4 dentro de um lote 10×20 fechado por muros
 const casa = [W(0, 0, 6, 0), W(6, 0, 6, 4), W(6, 4, 0, 4), W(0, 4, 0, 0)];
 const muros = [W(-2, -8, 8, -8, { h: 2.2 }), W(8, -8, 8, 12, { h: 2.2 }), W(8, 12, -2, 12, { h: 2.2 }), W(-2, 12, -2, -8, { h: 2.2 })];
+
+teste("Platibanda do IFC (peça na altura dela): conta como alvenaria da casa, sem perímetro nem muro; piscina, rua e revestimento não contam", () => {
+  const laje = { tipo: "laje", pts: ret(0, 0, 6, 4), esp: 0.1, cota: 2.8 }, plat = { tipo: "solido", uso: "parede", pts: ret(0, -0.1, 6, 0.1), cota: 3, esp: 0.7 };
+  const rua = { tipo: "solido", uso: "rua", pts: ret(-20, -20, 20, -10), cota: -1, esp: 0.2 }, pis = { tipo: "solido", uso: "piscina", pts: ret(0, 6, 5, 6.2), cota: -1.5, esp: 1.4 };
+  const base = T.tpDesenhoParaObra(casa, [laje]).projeto, c = T.tpDesenhoParaObra(casa, [laje, plat, rua, pis]).projeto;
+  assert.ok(Math.abs(c.arquitetura.m2ParedesTotal - base.arquitetura.m2ParedesTotal - 4.2) < 0.02, `${base.arquitetura.m2ParedesTotal} → ${c.arquitetura.m2ParedesTotal}`);
+  assert.strictEqual(c.terreo.m2Parede20, 4.2); assert.strictEqual(c.terreo.perimetroParedes, base.terreo.perimetroParedes); assert.strictEqual(c.arquitetura.areaConstruida, base.arquitetura.areaConstruida);
+  const q = T.tpClassificarQtd(casa, [laje, plat, rua, pis]); assert.strictEqual(q.cls.get("a1").etapa, "alvenaria"); assert.ok(!q.cls.get("a2").conta && !q.cls.get("a3").conta);
+  // painel de marcenaria com porta: fica no desenho, fora da alvenaria
+  const pn = T.tpDesenhoParaObra([...casa, W(2, 0, 2, 4, { soPortao: true, painel: true, t: 0.05 })], [laje]).projeto; assert.strictEqual(pn.arquitetura.m2ParedesTotal, base.arquitetura.m2ParedesTotal);
+  // a malha vale enquanto o contorno for o do arquivo
+  const m = { ...rua, malha: { v: [[0, 0, 0]], f: [[0, 0, 0]], ref: [-20, -20, 4] } }; assert.ok(T.tpMalhaVale(m)); assert.ok(!T.tpMalhaVale({ ...m, pts: ret(-19, -20, 20, -10) }));
+});
 
 teste("Peças fixas: encostam na face da parede do lado do clique, de frente para o cômodo, sem passar da ponta", () => {
   const w = [W(0, 0, 4, 0)];                       // parede de 4 m em y = 0, 14 cm
