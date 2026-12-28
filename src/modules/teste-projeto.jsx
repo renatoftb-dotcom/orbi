@@ -2697,71 +2697,59 @@ function tpTabelasDesenho(paredes, areas, coberturaRef) {
 const TP_PECA_GRUPOS = [["banheiro", "Banheiro"], ["cozinha", "Cozinha"], ["lavanderia", "Lavanderia"], ["quarto", "Quarto (mobília)"], ["sala", "Sala e jantar (mobília)"], ["garagem", "Garagem"], ["outros", "Outros"]];
 const TP_PECAS = [
   { id: "vaso", nome: "Vaso sanitário", grupo: "banheiro", L: 0.38, P: 0.68,
-    d2: [["ret", -0.19, 0, 0.19, 0.18], ["elipse", 0, 0.43, 0.17, 0.23]],
     d3: [[-0.19, 0, 0.19, 0.18, 0.38, 0.78], [-0.17, 0.18, 0.17, 0.66, 0, 0.4]],
     pede: { af: 1, esg: 100 } },
   { id: "lavatorio", nome: "Lavatório com bancada", grupo: "banheiro", L: 0.8, P: 0.5, variavel: ["L", "P"], min: 0.45, minP: 0.4,
-    d2: [["elipse", 0, 0.27, 0.2, 0.14], ["circ", 0, 0.07, 0.025]],
     d3: [["L", 0, "P", 0.82, 0.85, 0xd1d5db]],
     pede: { af: 1, esg: 40, tug: 1 } },
   { id: "chuveiro", nome: "Chuveiro (box)", grupo: "banheiro", L: 0.9, P: 0.9, variavel: ["L", "P"], enc: 1.4, min: 0.7,
-    d2: [["x"], ["circ", 0, "meio", 0.04]],
     d3: [["L", 0, "P", 0, 0.02, 0xcbd5e1], ["L", "P-", "P", 0, 1.9, 0xbfdbfe, 0.35]],
     pede: { af: 1, aq: 1, esg: 40, tue: 5500 } },
   { id: "pia", nome: "Pia com bancada", grupo: "cozinha", L: 1.5, P: 0.6, variavel: ["L", "P"], min: 0.9, minP: 0.55,
-    d2: [["ret", -0.25, 0.08, 0.25, 0.46], ["circ", 0, 0.05, 0.025]],
     d3: [["L", 0, "P-5", 0.1, 0.87, 0xe5e7eb], ["L", 0, "P", 0.87, 0.9, 0x9ca3af]],
     pede: { af: 1, aq: 1, esg: 50, gordura: 1, tug: 2 } },
   { id: "fogao", nome: "Fogão", grupo: "cozinha", L: 0.6, P: 0.65,
-    d2: [["circ", -0.14, 0.2, 0.08], ["circ", 0.14, 0.2, 0.08], ["circ", -0.14, 0.45, 0.08], ["circ", 0.14, 0.45, 0.08]],
     d3: [["L", 0, "P", 0, 0.85, 0xf3f4f6]],
     pede: { gas: 1, tug: 1 } },
   { id: "geladeira", nome: "Geladeira", grupo: "cozinha", L: 0.7, P: 0.72,
-    d2: [["diag"]],
     d3: [["L", 0, "P", 0, 1.8, 0xf3f4f6]],
     pede: { tug: 1 } },
   { id: "tanque", nome: "Tanque", grupo: "lavanderia", L: 0.55, P: 0.55,
-    d2: [["ret", -0.21, 0.06, 0.21, 0.46]],
     d3: [["L", 0, "P", 0, 0.85, 0xf9fafb]],
     pede: { af: 1, esg: 40 } },
   { id: "maquina", nome: "Máquina de lavar", grupo: "lavanderia", L: 0.6, P: 0.65,
-    d2: [["circ", 0, 0.36, 0.2]],
     d3: [["L", 0, "P", 0, 0.9, 0xf3f4f6]],
     pede: { af: 1, esg: 50, tug: 1 } },
   { id: "bancada", nome: "Bancada", grupo: "outros", L: 1.2, P: 0.6, variavel: ["L", "P"], min: 0.4,
-    d2: [],
     d3: [["L", 0, "P", 0.87, 0.9, 0x9ca3af]],
     pede: {} },
   // Mobília (layout): não entra no orçamento; serve para posicionar luz e
   // tomadas. "solta" = no meio do cômodo (clique = centro); "aereo" = acima
   // da bancada (tracejado na planta, não ocupa o piso).
   { id: "armario_aereo", nome: "Armário aéreo", grupo: "cozinha", L: 1.2, P: 0.35, variavel: ["L"], min: 0.4, aereo: true, mob: true,
-    d2: [["diag"]], d3: [["L", 0, "P", 1.5, 2.2, 0xd6d3d1]], pede: {} },
+    d3: [["L", 0, "P", 1.5, 2.2, 0xd6d3d1]], pede: {} },
   { id: "ilha", nome: "Ilha / península", grupo: "cozinha", L: 1.8, P: 0.9, variavel: ["L", "P"], min: 0.8, solta: true, mob: true,
-    d2: [], d3: [["L", 0, "P", 0, 0.9, 0xe7e5e4]], pede: {} },
+    d3: [["L", 0, "P", 0, 0.9, 0xe7e5e4]], pede: {} },
   { id: "cama_casal", nome: "Cama de casal", grupo: "quarto", L: 1.58, P: 1.98, variavel: ["L", "P"], min: 1.2, mob: true,
-    d2: [["ret", -0.79, 0, 0.79, 0.06], ["ret", -0.68, 0.12, -0.06, 0.42], ["ret", 0.06, 0.12, 0.68, 0.42], ["ret", -0.79, 0.55, 0.79, 0.6]],
     d3: [["L", 0, "P", 0, 0.5, 0xf5f5f4], ["L", 0, 0.06, 0, 1.0, 0xa8a29e]], pede: {} },
   { id: "cama_solteiro", nome: "Cama de solteiro", grupo: "quarto", L: 0.88, P: 1.88, variavel: ["L", "P"], min: 0.78, mob: true,
-    d2: [["ret", -0.44, 0, 0.44, 0.06], ["ret", -0.34, 0.12, 0.34, 0.42], ["ret", -0.44, 0.55, 0.44, 0.6]],
     d3: [["L", 0, "P", 0, 0.5, 0xf5f5f4], ["L", 0, 0.06, 0, 0.9, 0xa8a29e]], pede: {} },
   { id: "criado", nome: "Criado-mudo", grupo: "quarto", L: 0.45, P: 0.4, mob: true,
-    d2: [["circ", 0, "meio", 0.08]], d3: [["L", 0, "P", 0, 0.55, 0xd6d3d1]], pede: {} },
+    d3: [["L", 0, "P", 0, 0.55, 0xd6d3d1]], pede: {} },
   { id: "guarda_roupa", nome: "Guarda-roupa", grupo: "quarto", L: 2.0, P: 0.6, variavel: ["L", "P"], min: 1.0, frente: 0.6, mob: true,
-    d2: [["diag"]], d3: [["L", 0, "P", 0, 2.4, 0xd6d3d1]], pede: {} },
+    d3: [["L", 0, "P", 0, 2.4, 0xd6d3d1]], pede: {} },
   { id: "escrivaninha", nome: "Mesa de estudo", grupo: "quarto", L: 1.2, P: 0.5, variavel: ["L", "P"], min: 0.6, mob: true,
-    d2: [], d3: [["L", 0, "P", 0.72, 0.75, 0xd6d3d1]], pede: {} },
+    d3: [["L", 0, "P", 0.72, 0.75, 0xd6d3d1]], pede: {} },
   { id: "sofa", nome: "Sofá", grupo: "sala", L: 2.2, P: 0.9, variavel: ["L", "P"], min: 1.4, mob: true,
-    d2: [["ret", "-L", 0, "L", 0.2], ["ret", "-L", 0.2, "-L+", "P"], ["ret", "L-", 0.2, "L", "P"]],
     d3: [["L", 0, "P", 0, 0.45, 0xa8a29e], ["L", 0, 0.2, 0, 0.85, 0x78716c]], pede: {} },
   { id: "mesa_canto", nome: "Mesa de canto", grupo: "sala", L: 0.5, P: 0.5, mob: true,
-    d2: [["circ", 0, "meio", 0.06]], d3: [["L", 0, "P", 0, 0.55, 0xd6d3d1]], pede: {} },
+    d3: [["L", 0, "P", 0, 0.55, 0xd6d3d1]], pede: {} },
   { id: "rack", nome: "Rack com TV", grupo: "sala", L: 1.8, P: 0.45, variavel: ["L", "P"], min: 0.9, mob: true,
-    d2: [["ret", "-tv", 0.02, "tv", 0.07]], d3: [["L", 0, "P", 0, 0.5, 0xd6d3d1], ["tv", 0.02, 0.07, 0.9, 1.6, 0x1f2937]], pede: {} },
+    d3: [["L", 0, "P", 0, 0.5, 0xd6d3d1], ["tv", 0.02, 0.07, 0.9, 1.6, 0x1f2937]], pede: {} },
   { id: "mesa_jantar", nome: "Mesa de jantar", grupo: "sala", L: 1.6, P: 0.9, variavel: ["L", "P"], min: 0.8, solta: true, mob: true,
-    d2: [["cadeiras"]], d3: [["L", 0, "P", 0, 0.75, 0xa8a29e]], pede: {} },
+    d3: [["L", 0, "P", 0, 0.75, 0xa8a29e]], pede: {} },
   { id: "carro", nome: "Carro", grupo: "garagem", L: 1.8, P: 4.5, solta: true, mob: true,
-    d2: [["ret", -0.75, 1.1, 0.75, 1.7], ["ret", -0.75, 3.3, 0.75, 3.8]], d3: [["L", 0, "P", 0, 1.45, 0x94a3b8]], pede: {} },
+    d3: [["L", 0, "P", 0, 1.45, 0x94a3b8]], pede: {} },
 ];
 const tpPecaDef = (id) => TP_PECAS.find((p) => p.id === id) || TP_PECAS[0];
 // medidas da peça (as variáveis vêm da própria peça)
@@ -2777,6 +2765,87 @@ function tpPecaPonto(a, la, lb) {
 function tpPecaContorno(a) {
   const { L, P } = tpPecaDims(a);
   return [tpPecaPonto(a, -L / 2, 0), tpPecaPonto(a, L / 2, 0), tpPecaPonto(a, L / 2, P), tpPecaPonto(a, -L / 2, P)];
+}
+// Desenho das peças em planta, no padrão das pranchas do escritório: traço fino,
+// contorno um pouco mais forte, cantos arredondados, sem retângulo em volta.
+// Coordenadas locais (a lateral, b da parede para frente). Cada traço:
+// { p: [[a, b]…], fecha, cheio (fundo branco), fino (detalhe), tom (cor cheia), trac }
+// ducha = parede do chuveiro no box ("fundo" | "E" | "D").
+function tpPecaTracos(a, ducha = "fundo") {
+  const { L, P } = tpPecaDims(a), id = tpPecaDef(a.peca).id, m = L / 2, out = [];
+  const arco = (cx, cy, ra, rb, t0, t1, n) => Array.from({ length: n + 1 }, (_, k) => { const t = t0 + (t1 - t0) * k / n; return [cx + Math.cos(t) * ra, cy + Math.sin(t) * rb]; });
+  const ret = (x0, y0, x1, y1, ro = 0, op = {}) => { const q = Math.min(ro, (x1 - x0) / 2, (y1 - y0) / 2), H = Math.PI / 2;
+    out.push({ p: q > 0.001 ? [...arco(x1 - q, y1 - q, q, q, 0, H, 5), ...arco(x0 + q, y1 - q, q, q, H, 2 * H, 5), ...arco(x0 + q, y0 + q, q, q, 2 * H, 3 * H, 5), ...arco(x1 - q, y0 + q, q, q, 3 * H, 4 * H, 5)] : [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], fecha: true, ...op }); };
+  const el = (cx, cy, ra, rb = ra, op = {}) => out.push({ p: arco(cx, cy, ra, rb, 0, 2 * Math.PI, 32), fecha: true, ...op }), lin = (p, op = {}) => out.push({ p, fino: true, ...op });
+  const B = { cheio: true }, F = { fino: true }, BF = { cheio: true, fino: true };
+  const torneira = (x, y, c = 0.13) => { ret(x - 0.035, y, x + 0.035, y + 0.035, 0.008, BF); ret(x - 0.014, y + 0.015, x + 0.014, y + c, 0.012, BF); };
+  // cadeira com encosto: (x, y) = centro do assento, d = para onde fica o encosto
+  const cadeira = (x, y, dx, dy) => { const c = 0.22, e = 0.055; ret(x - c, y - c, x + c, y + c, 0.07, B);
+    if (dx) ret(dx > 0 ? x + c - e : x - c - 0.01, y - c, dx > 0 ? x + c + 0.01 : x - c + e, y + c, 0.027, BF); else ret(x - c, dy > 0 ? y + c - e : y - c - 0.01, x + c, dy > 0 ? y + c + 0.01 : y - c + e, 0.027, BF); };
+  const bancada = () => { ret(-m, 0, m, P, 0, B); lin([[-m, 0.02], [m, 0.02]]); };
+  if (id === "vaso") {
+    ret(-m, 0, m, 0.17, 0.02, B);
+    out.push({ p: [[-0.18, 0.17], [-0.18, 0.46], ...arco(0, 0.46, 0.18, P - 0.46, Math.PI, 0, 16), [0.18, 0.17]], fecha: true, cheio: true });
+    for (const s of [-1, 1]) ret(s * 0.085 - 0.014, 0.13, s * 0.085 + 0.014, 0.215, 0.01, BF);
+  } else if (id === "lavatorio") {
+    bancada(); const cb = Math.max(0.2, Math.min(0.3, P - 0.19)), ra = Math.min(0.22, m - 0.06), rb = Math.min(0.155, P / 2 - 0.05);
+    el(0, cb, ra, rb, B); el(0, cb, ra - 0.03, rb - 0.03, F); el(0, cb, 0.018, 0.018, F); torneira(0, 0.045, cb - 0.09);
+  } else if (id === "chuveiro") {
+    ret(-m, 0, m, P, 0, B); lin([[-m, P - 0.02], [m, P - 0.02]]);   // vidro
+    const c = 0.11, d = 0.34, sg = ducha === "D" ? 1 : -1;
+    if (ducha === "fundo") { ret(-0.012, 0, 0.012, d, 0, BF); ret(-c, d - c, c, d + c, 0, B); ret(-0.014, d - c, 0.014, d + 0.02, 0.01, BF); ret(-0.04, 0, 0.04, 0.02, 0, BF); }
+    else { const x = sg * m, y = P / 2, X = (u) => x - sg * u, R = (u0, u1, y0, y1, op) => ret(Math.min(X(u0), X(u1)), y0, Math.max(X(u0), X(u1)), y1, 0, op); R(0, d, y - 0.012, y + 0.012, BF); R(d - c, d + c, y - c, y + c, B); R(d - c, d + 0.02, y - 0.014, y + 0.014, BF); R(0, 0.02, y - 0.04, y + 0.04, BF); }
+    const rx = (ducha === "E" ? -1 : 1) * (m - 0.12), ry = ducha === "fundo" ? 0.12 : 0.12; ret(rx - 0.065, ry - 0.065, rx + 0.065, ry + 0.065, 0, BF); el(rx, ry, 0.045, 0.045, F);   // ralo
+  } else if (id === "pia") {
+    bancada(); const y0 = 0.1, y1 = Math.min(0.5, P - 0.07), ym = y0 + (y1 - y0) * 0.36;
+    const cuba = (x0, x1, r) => { ret(x0, y0, x1, y1, 0.015, B); const cx = (x0 + x1) / 2; for (const q of [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]) { const D = Math.hypot(q[0] - cx, q[1] - ym) || 1; lin([[q[0], q[1]], [cx + (q[0] - cx) * r / D, ym + (q[1] - ym) * r / D]]); } el(cx, ym, r, r, F); };
+    if (L >= 1.2) { cuba(-0.3, 0.09, 0.045); cuba(0.11, 0.3, 0.04); torneira(-0.105, 0.04, 0.19); } else { cuba(-0.25, 0.25, 0.045); torneira(0, 0.04, 0.19); }
+  } else if (id === "fogao") {
+    ret(-m, 0, m, P, 0.01, B); ret(-m + 0.03, 0.05, m - 0.03, P - 0.04, 0.015, F);
+    for (const [x, y] of [[-0.145, 0.19], [0.145, 0.19], [-0.145, 0.42], [0.145, 0.42]]) { el(x, y, 0.07, 0.07, F); el(x, y, 0.035, 0.035, F); for (const [u, w] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) lin([[x + u * 0.045, y + w * 0.045], [x + u * 0.095, y + w * 0.095]]); }
+    for (let k = -2; k <= 2; k++) el(k * 0.06, P - 0.085, 0.017, 0.017, F);
+  } else if (id === "geladeira") {
+    ret(-m, 0, m, P - 0.05, 0.01, B); ret(-m, P - 0.05, m, P, 0.012, B); ret(m - 0.075, P, m - 0.05, P + 0.025, 0.006, BF); lin([[-m + 0.03, 0.03], [m - 0.03, 0.03], [m - 0.03, P - 0.08], [-m + 0.03, P - 0.08], [-m + 0.03, 0.03]]);
+  } else if (id === "tanque") {
+    ret(-m, 0, m, P, 0.04, B); ret(-m + 0.04, 0.07, m - 0.04, P * 0.56, 0.05, F); el(0, P * 0.33, 0.035, 0.035, F); el(0, P * 0.33, 0.015, 0.015, F);
+    for (let k = 0; k < 5; k++) lin([[-m + 0.08, P * 0.65 + k * 0.032], [m - 0.08, P * 0.65 + k * 0.032]]); torneira(0, 0.015, 0.11);
+  } else if (id === "maquina") {
+    ret(-m, 0, m, P, 0.03, B); lin([[-m, 0.11], [m, 0.11]]); el(-m + 0.09, 0.057, 0.025, 0.025, F); ret(0, 0.035, m - 0.06, 0.08, 0.008, F); el(0, P * 0.58, 0.21, 0.21, F); el(0, P * 0.58, 0.165, 0.165, F); el(0, P * 0.58, 0.04, 0.04, F);
+  } else if (id === "bancada") bancada();
+  else if (id === "armario_aereo") { ret(-m, 0, m, P, 0, { trac: true }); lin([[-m, P], [m, 0]], { trac: true }); }
+  else if (id === "ilha") { ret(-m, 0, m, P, 0.015, B); ret(-m + 0.03, 0.03, m - 0.03, P - 0.03, 0.01, F); }
+  else if (id === "cama_casal" || id === "cama_solteiro") {
+    ret(-m, 0, m, 0.06, 0.012, B); ret(-m + 0.01, 0.06, m - 0.01, P, 0.06, B);
+    const n = id === "cama_casal" ? 2 : 1, w = Math.min(0.68, (L - 0.12) / n - 0.04);
+    for (let k = 0; k < n; k++) { const cx = (k - (n - 1) / 2) * (L - 0.06) / n; ret(cx - w / 2, 0.11, cx + w / 2, 0.49, 0.07, BF); ret(cx - w / 2 + 0.035, 0.145, cx + w / 2 - 0.035, 0.455, 0.05, F); }
+    // colcha: dobra perto dos travesseiros e manta no pé
+    lin([[-m + 0.01, 0.6], [m - 0.01, 0.6]]); lin([[-m + 0.01, 0.74], [m - 0.01, 0.74]]); lin([[-m + 0.01, 0.74], [-m + 0.13, 0.6]]);
+    ret(-m - 0.015, P * 0.7, m + 0.015, P * 0.88, 0.012, BF); for (const f of [0.735, 0.845]) lin([[-m - 0.015, P * f], [m + 0.015, P * f]]);
+  } else if (id === "criado" || id === "mesa_canto") {
+    const q = id === "criado" ? 0.012 : 0.06; ret(-m, 0, m, P, q, B); ret(-m + 0.025, 0.025, m - 0.025, P - 0.025, Math.max(0.006, q - 0.02), F); el(0, P / 2, 0.095, 0.095, BF); el(0, P / 2, 0.035, 0.035, F);
+  } else if (id === "guarda_roupa") { ret(-m, 0, m, P, 0, B); lin([[-m, P - 0.025], [m, P - 0.025]]); const n = Math.max(2, Math.round(L / 0.8)); for (let k = 1; k < n; k++) lin([[-m + L * k / n, P - 0.025], [-m + L * k / n, P]]); lin([[-m, P - 0.025], [m, 0]]); }
+  else if (id === "escrivaninha") { cadeira(0, P + 0.08, 0, 1); ret(-m, 0, m, P, 0.01, B); ret(-0.17, 0.12, 0.17, Math.min(0.35, P - 0.08), 0.01, F); }
+  else if (id === "sofa") {
+    const br = 0.17, en = 0.2, n = Math.max(1, Math.round((L - 2 * br) / 0.65)), w = (L - 2 * br) / n;
+    ret(-m, 0, m, P, 0.07, B);
+    for (let k = 0; k < n; k++) { const x = -m + br + w * k; ret(x + 0.008, 0.36, x + w - 0.008, P - 0.02, 0.05, F); ret(x + 0.015, en - 0.04, x + w - 0.015, 0.38, 0.06, BF); }
+    ret(-m, 0, m, en - 0.05, 0.05, B); for (const s of [-1, 1]) ret(s < 0 ? -m : m - br, 0.05, s < 0 ? -m + br : m, P, 0.055, B);
+  } else if (id === "rack") { ret(-m, 0, m, P, 0.008, B); const n = Math.max(2, Math.round(L / 0.6)), tv = Math.min(L - 0.1, 1.25) / 2; lin([[-m, P - 0.025], [m, P - 0.025]]); for (let k = 1; k < n; k++) lin([[-m + L * k / n, P - 0.025], [-m + L * k / n, P]]); ret(-0.2, 0.03, 0.2, 0.17, 0.01, F); ret(-tv, 0.035, tv, 0.075, 0.005, { tom: "#374151", fino: true }); }
+  else if (id === "mesa_jantar") {
+    // cadeiras um pouco embaixo do tampo: uma a cada 60 cm e uma em cada cabeceira
+    const n = Math.max(1, Math.floor(L / 0.6)); for (let k = 0; k < n; k++) { const x = -m + L * (k + 0.5) / n; cadeira(x, -0.1, 0, -1); cadeira(x, P + 0.1, 0, 1); }
+    if (P >= 0.8) { cadeira(-m - 0.1, P / 2, -1, 0); cadeira(m + 0.1, P / 2, 1, 0); }
+    ret(-m, 0, m, P, 0.03, B); ret(-m + 0.03, 0.03, m - 0.03, P - 0.03, 0.02, F);
+  } else if (id === "carro") {
+    for (const s of [-1, 1]) ret(s < 0 ? -m - 0.09 : m - 0.06, 1.42, s < 0 ? -m + 0.06 : m + 0.09, 1.55, 0.04, B);   // retrovisores
+    const lado = [[0.55, 0.02], [0.76, 0.16], [m - 0.02, 0.5], [m, 1.2], [m, 3.5], [m - 0.03, 4.1], [0.72, 4.42], [0.5, P]];
+    out.push({ p: [[-0.3, 0], [0.3, 0], ...lado, ...[...lado].reverse().map(([x, y]) => [-x, y])], fecha: true, cheio: true, curva: true });
+    const vidro = (q) => out.push({ p: q, fecha: true, fino: true });
+    vidro([[-0.7, 1.35], [-0.35, 1.2], [0.35, 1.2], [0.7, 1.35], [0.58, 1.95], [-0.58, 1.95]]); vidro([[-0.56, 3.35], [0.56, 3.35], [0.66, 3.85], [0.3, 3.95], [-0.3, 3.95], [-0.66, 3.85]]);
+    for (const s of [-1, 1]) { vidro([[s * 0.78, 1.5], [s * 0.65, 2.0], [s * 0.65, 3.3], [s * 0.77, 3.7]]); lin([[s * 0.65, 2.65], [s * 0.8, 2.65]]); lin([[s * 0.5, 0.1], [s * 0.6, 1.2]]); lin([[s * 0.42, 0.09], [s * 0.72, 0.28]]); lin([[s * 0.45, 4.38], [s * 0.72, 4.2]]); }
+    ret(-0.4, 2.15, 0.4, 2.75, 0.05, F);
+  } else ret(-m, 0, m, P, 0, B);
+  return out;
 }
 // texto do que a peça pede (painel)
 function tpPecaPedeTexto(a) {
@@ -6075,36 +6144,26 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     };
     if (pavAbaixo) for (const e of ((visDe(dadosPav[pavAbaixo.id]) || {}).areas || [])) if (e.tipo === "escada") desenharEscada(e, false, true);
     areas.forEach((e, i) => { if (e.tipo === "escada") desenharEscada(e, marcadas.has("a" + i), false); });
-    // peças fixas (louças, bancadas, chuveiro…): contorno e símbolo em planta
+    // peças fixas e mobília: traços de tpPecaTracos (de longe, os detalhes miúdos somem)
     const desenharPeca = (a, marc, fantasma) => {
-      const cor = fantasma || marc ? TP_AZUL : "#374151", P0 = (la, lb) => tpPecaPonto(a, la, lb), { L, P } = tpPecaDims(a);
-      const reta = (q1, q2) => { const [x1, y1] = T(q1), [x2, y2] = T(q2); ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); };
-      const def = tpPecaDef(a.peca), tv = Math.min(L - 0.1, 1.25) / 2;
-      const nv = (x) => (typeof x !== "string" ? x : { "-L": -L / 2, L: L / 2, "-L+": -L / 2 + 0.2, "L-": L / 2 - 0.2, P, "-tv": -tv, tv }[x] ?? 0);
-      if (def.aereo) ctx.setLineDash([5 * dpr, 4 * dpr]);
-      caminho(tpPecaContorno(a)); ctx.fillStyle = marc ? "rgba(4,116,244,0.08)" : fantasma ? "rgba(4,116,244,0.06)" : def.aereo ? "rgba(255,255,255,0.35)" : "rgba(255,255,255,0.95)"; ctx.fill();
-      ctx.strokeStyle = cor; ctx.lineWidth = 1.2 * dpr; ctx.stroke(); ctx.lineWidth = 0.9 * dpr;
-      for (const q of def.d2 || []) {
-        if (q[0] === "ret") { caminho([P0(nv(q[1]), nv(q[2])), P0(nv(q[3]), nv(q[2])), P0(nv(q[3]), nv(q[4])), P0(nv(q[1]), nv(q[4]))]); ctx.stroke(); }
-        else if (q[0] === "cadeiras") {
-          // cadeiras em volta da mesa: uma a cada 60 cm nos lados compridos e uma em cada cabeceira
-          const n = Math.max(1, Math.floor(L / 0.6)), c = 0.21, cad = (ca, cb) => { caminho([P0(ca - c, cb - c), P0(ca + c, cb - c), P0(ca + c, cb + c), P0(ca - c, cb + c)]); ctx.stroke(); };
-          for (let k = 0; k < n; k++) { const ca = -L / 2 + L * (k + 0.5) / n; cad(ca, -0.08 - c); cad(ca, P + 0.08 + c); }
-          if (P >= 0.8) { cad(-L / 2 - 0.08 - c, P / 2); cad(L / 2 + 0.08 + c, P / 2); }
-        }
-        else if (def.id === "chuveiro" && q[0] === "circ") {
-          // o chuveiro encostado na parede dele
-          const am = areas.find((x) => x.tipo === "ambiente" && x.pts && x.pts.length >= 3 && tpDentroPoli(P0(0, P / 2), x.pts)), vs = am && areas.find((x) => x.tipo === "peca" && x.peca === "vaso" && tpDentroPoli(tpCentro(tpPecaContorno(x)), am.pts)), ld = tpDuchaBox(a, vs, paredes).lado;
-          const c = ld === "fundo" ? P0(0, 0.18) : P0((ld === "D" ? 1 : -1) * (L / 2 - 0.18), P / 2), [cx, cy] = T(c); ctx.beginPath(); ctx.arc(cx, cy, 0.09 * v.s, 0, 7); ctx.fillStyle = "#fff"; ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.arc(cx, cy, 0.03 * v.s, 0, 7); ctx.stroke();
-        }
-        else if (q[0] === "elipse" || q[0] === "circ") {
-          const ra = q[3], rb = q[0] === "circ" ? q[3] : q[4], cb = q[2] === "meio" ? P / 2 : q[2], pts = [];
-          for (let k = 0; k < 24; k++) { const t = k / 24 * 2 * Math.PI; pts.push(P0(q[1] + Math.cos(t) * ra, cb + Math.sin(t) * rb)); }
-          caminho(pts); ctx.stroke();
-        } else if (q[0] === "x") { reta(P0(-L / 2, 0), P0(L / 2, P)); reta(P0(L / 2, 0), P0(-L / 2, P)); }
-        else if (q[0] === "diag") reta(P0(-L / 2, P), P0(L / 2, 0));
+      const azul = fantasma || marc, fundo = marc ? "#eef5ff" : fantasma ? "rgba(238,245,255,0.8)" : "#fff"; let ld = "fundo";
+      if (a.peca === "chuveiro") {
+        // o chuveiro encostado na parede dele
+        const am = areas.find((x) => x.tipo === "ambiente" && x.pts && x.pts.length >= 3 && tpDentroPoli(tpPecaPonto(a, 0, tpPecaDims(a).P / 2), x.pts)), vs = am && areas.find((x) => x.tipo === "peca" && x.peca === "vaso" && tpDentroPoli(tpCentro(tpPecaContorno(x)), am.pts));
+        ld = tpDuchaBox(a, vs, paredes).lado;
       }
-      ctx.setLineDash([]);
+      ctx.lineJoin = "round";
+      for (const q of tpPecaTracos(a, ld)) {
+        const l = q.p.map(([x, y]) => T(tpPecaPonto(a, x, y))), xs = l.map((z) => z[0]), ys = l.map((z) => z[1]);
+        if (q.fino && !q.tom && Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) < 4 * dpr) continue;
+        ctx.beginPath();
+        if (q.curva) { const n = l.length, meio = (i, j) => [(l[i][0] + l[j][0]) / 2, (l[i][1] + l[j][1]) / 2]; ctx.moveTo(...meio(n - 1, 0)); for (let i = 0; i < n; i++) ctx.quadraticCurveTo(l[i][0], l[i][1], ...meio(i, (i + 1) % n)); }
+        else l.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+        if (q.fecha) ctx.closePath();
+        if (q.cheio || q.tom) { ctx.fillStyle = q.tom && !azul ? q.tom : q.tom ? TP_AZUL : fundo; ctx.fill(); }
+        ctx.setLineDash(q.trac ? [5 * dpr, 4 * dpr] : []); ctx.strokeStyle = azul ? TP_AZUL : q.fino ? "#8b929c" : "#4b5563"; ctx.lineWidth = (q.fino ? 0.7 : 1.1) * dpr; ctx.stroke();
+      }
+      ctx.setLineDash([]); ctx.lineJoin = "miter";
     };
     areas.forEach((a, i) => { if (a.tipo === "peca") desenharPeca(a, marcadas.has("a" + i), false); });
     // peça selecionada sozinha: quadradinhos nos lados (largura) e na frente (fundo) das que mudam de medida
