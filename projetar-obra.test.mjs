@@ -10,7 +10,7 @@ const raiz = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(raiz, "src", "modules", "teste-projeto.jsx"), "utf8");
 const corte = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); if (i < 0 || j < 0) throw new Error("Marcador não encontrado: " + (i < 0 ? a : b)); return src.slice(i, j); };
 const puro = corte("const TP_AZUL", "let _tpThreePromise") + "\n" + corte("// Geometria de polígonos", "// Editor em tela cheia.");
-const T_ = new Function("useState", "useRef", "useEffect", puro + "\nreturn { tpCortineiros, tpCompletarFitas, tpDistribuirLuz, tpCotasLuz, tpQuantLuz, tpCalculoBase, tpLancarLuminotecnico, tpVaIluminacao, tpEncaixarNaFace, tpEsticarPeca, tpPecaVao, tpAjustarPecasVao, tpSugerirPecas, tpConvexosSobrepoem, tpEncaixarPeca, tpPecaContorno, tpPecaDims, tpPecaBlocos, tpPecaPedeTexto, TP_PECAS, tpEscadaGeo, tpAvisosEscada, tpDesempenhoAPP, tpPeDireito, tpCargaAr, tpRumo, tpAmbienteComAr, TP_AR, tpDesenhoParaObra, tpDesenhoParaObraPavs, tpMesclarProjetoObra, tpSoNova, tpMatrizReforma, tpAssinaturaDesenho, tpMemorialReforma, tpAreaBruta, tpTabelasDesenho, tpAmbientesRepetidos, tpAmbientesValidos, tpContrapisosAmbientes, tpDetectarAmbiente, tpPegadaConstruida, tpParedesUnidas, tpAtualizarCotasLivres, tpAnguloCota, tpMedidaCota, tpTelhadoGeo, tpQuadroEsquadrias, tpSoPortao, tpClassificarQtd };")(() => [], () => ({}), () => {});
+const T_ = new Function("useState", "useRef", "useEffect", puro + "\nreturn { tpAjustarNaParede, tpForaAFora, tpDuchaBox, tpNichoBox, tpArandelasMuros, tpLinhaParaPerfil, tpPerfilParaLinha, tpTrocarVentilador, tpCortineiros, tpCompletarFitas, tpDistribuirLuz, tpCotasLuz, tpQuantLuz, tpCalculoBase, tpLancarLuminotecnico, tpVaIluminacao, tpEncaixarNaFace, tpEsticarPeca, tpPecaVao, tpAjustarPecasVao, tpSugerirPecas, tpConvexosSobrepoem, tpEncaixarPeca, tpPecaContorno, tpPecaDims, tpPecaBlocos, tpPecaPedeTexto, TP_PECAS, tpEscadaGeo, tpAvisosEscada, tpDesempenhoAPP, tpPeDireito, tpCargaAr, tpRumo, tpAmbienteComAr, TP_AR, tpDesenhoParaObra, tpDesenhoParaObraPavs, tpMesclarProjetoObra, tpSoNova, tpMatrizReforma, tpAssinaturaDesenho, tpMemorialReforma, tpAreaBruta, tpTabelasDesenho, tpAmbientesRepetidos, tpAmbientesValidos, tpContrapisosAmbientes, tpDetectarAmbiente, tpPegadaConstruida, tpParedesUnidas, tpAtualizarCotasLivres, tpAnguloCota, tpMedidaCota, tpTelhadoGeo, tpQuadroEsquadrias, tpSoPortao, tpClassificarQtd };")(() => [], () => ({}), () => {});
 const T = T_;
 
 const testes = []; let falhas = 0; const teste = (n, f) => testes.push([n, f]);
@@ -157,6 +157,67 @@ teste("Box e bancada de parede a parede: largura entre as paredes dos lados e ac
   assert.ok(Math.abs(es.larg - 1.25) < 1e-6 && Math.abs(es.x - 0.775) < 1e-6, JSON.stringify(es));
   // sem parede de um dos lados: não ajusta
   assert.strictEqual(T.tpPecaVao([W(-t, -t, 3, -t)], { tipo: "peca", peca: "bancada", x: 1, y: 0.07, ang: Math.PI / 2 }), null);
+});
+
+teste("Planta do forro: cortineiro (20 cm, 15 cm de cada lado, fora a fora), nicho, ponto do box, arandelas nos muros, perfil e ventilador", () => {
+  const h = 0.07, perto = (x, y) => Math.abs(x - y) < 2e-3, comp = (c) => Math.hypot((c.p2 || { x: c.x2 }).x - (c.p1 || c).x, (c.p2 || { y: c.y2 }).y - (c.p1 || c).y);
+  const cx = (X, Y, ab) => [W(-h, -h, X + h, -h, { ab: ab[0] || [] }), W(X + h, -h, X + h, Y + h, { ab: ab[1] || [] }), W(X + h, Y + h, -h, Y + h, { ab: ab[2] || [] }), W(-h, Y + h, -h, -h, { ab: ab[3] || [] })];
+  const J = (x, larg, tipo = "janela_correr", m = {}) => ({ id: "j" + x, tipo, x: x + h, larg, alt: 1.2, peit: 1, ...m }), amb = (X, Y, nome = "Quarto", id = "q") => ({ tipo: "ambiente", id, nome, pts: ret(0, 0, X, Y) });
+  // parede de 5 m, janela de 1,50 no meio: 1,80 de cortineiro, 0,20 de largura, encostado na parede
+  let c = T.tpCortineiros(ret(0, 0, 5, 3), cx(5, 3, [[J(2.5, 1.5)]]), [], amb(5, 3));
+  assert.ok(c.length === 1 && perto(comp(c[0]), 1.8) && c[0].larg === 0.2 && perto(c[0].p1.y, 0.1) && perto(Math.min(c[0].p1.x, c[0].p2.x), 1.6), JSON.stringify(c));
+  // parede de 2,80: sobram 0,50 de cada lado → fora a fora; com criado no canto, não
+  const p28 = cx(2.8, 3, [[J(1.4, 1.5)]]), a28 = amb(2.8, 3); c = T.tpCortineiros(a28.pts, p28, [a28], a28); assert.ok(perto(comp(c[0]), 2.8), JSON.stringify(c));
+  c = T.tpCortineiros(a28.pts, p28, [a28, { tipo: "peca", peca: "criado", id: "k", x: 0.23, y: 0, ang: Math.PI / 2 }], a28); assert.ok(perto(comp(c[0]), 1.8), JSON.stringify(c));
+  // só um lado perto: não vai fora a fora
+  c = T.tpCortineiros(ret(0, 0, 5, 3), cx(5, 3, [[J(1, 1.2)]]), [], amb(5, 3)); assert.ok(perto(comp(c[0]), 1.5), JSON.stringify(c));
+  // porta-balcão (correr) para a varanda leva; do lado da varanda não; para outro cômodo não; porta de madeira de 2 folhas não
+  const pv = cx(4, 3, [[J(2, 2, "porta_correr")]]), sala = amb(4, 3, "Sala"), vr = { tipo: "ambiente", id: "v", nome: "Varanda", pts: ret(0, -2.14, 4, -0.14) };
+  assert.strictEqual(T.tpCortineiros(sala.pts, pv, [sala, vr], sala).length, 1); assert.strictEqual(T.tpCortineiros(vr.pts, pv, [sala, vr], vr).length, 0);
+  assert.strictEqual(T.tpCortineiros(sala.pts, pv, [sala, { ...vr, nome: "Closet" }], sala).length, 0);
+  assert.strictEqual(T.tpCortineiros(sala.pts, cx(4, 3, [[J(2, 1.6, "porta_giro2", { mat: "madeira" })]]), [sala], sala).length, 0); assert.strictEqual(T.tpCortineiros(sala.pts, cx(4, 3, [[J(2, 1.6, "porta_giro2", { mat: "aluminio" })]]), [sala], sala).length, 1);
+  // medidas à mão: continua encostado na parede e centrado; o fora a fora vai de face a face
+  let f = { tipo: "luz", tipoLuz: "fita", cortineiro: true, x: 1.6, y: 0.1, x2: 3.4, y2: 0.1, ang: Math.PI / 2, larg: 0.2 };
+  let g = T.tpAjustarNaParede(f, { larg: 0.3, comp: 2 }); assert.ok(perto(g.y, 0.15) && perto(g.x, 1.5) && perto(g.x2, 3.5) && g.larg === 0.3, JSON.stringify(g));
+  g = T.tpForaAFora(f, cx(5, 3, [])); assert.ok(perto(g.x, 0) && perto(g.x2, 5) && perto(g.y, 0.1), JSON.stringify(g));
+  // cortineiro do jeito antigo (parede inteira, sem medidas) é refeito com a mesma letra
+  const vel = { tipo: "luz", tipoLuz: "fita", id: "old", cortineiro: true, x: 0.05, y: 0.1, x2: 4.95, y2: 0.1, cmd: "k", amb: "q" }, cp = T.tpCompletarFitas(amb(5, 3), cx(5, 3, [[J(2.5, 1.5)]]), [amb(5, 3), vel], () => "z");
+  assert.ok(cp.tirar.join() === "old" && cp.novas.length === 1 && cp.novas[0].cmd === "k" && perto(comp(cp.novas[0]), 1.8) && !Object.keys(cp.cmds).length, JSON.stringify(cp));
+  assert.strictEqual(T.tpCompletarFitas(amb(5, 3), cx(5, 3, [[J(2.5, 1.5)]]), [amb(5, 3), ...cp.novas], () => "z").novas.length, 0);
+
+  // banheiro 2,60 × 1,30 (o da prancha): sanitários na parede de cima, box de 0,90 no fundo, à direita
+  const wc = { tipo: "ambiente", id: "w", nome: "WC", pts: ret(0, 0, 2.6, 1.3) }, vaso = { tipo: "peca", id: "v", peca: "vaso", x: 1.3, y: 0, ang: Math.PI / 2 }, box = { tipo: "peca", id: "b", peca: "chuveiro", x: 2.6, y: 0.65, ang: Math.PI, larg: 1.3, prof: 0.9 };
+  let n = 0; const let_ = () => "abcdefghijklmnopqrstuvwxyz"[n++ % 26], ponto = (pw, bx) => T.tpLancarLuminotecnico(wc, pw, [wc, vaso, bx], let_).luzes;
+  const sem = cx(2.6, 1.3, []), jf = cx(2.6, 1.3, [[], [J(0.65, 0.6, "maxim_ar")]]);
+  assert.strictEqual(T.tpDuchaBox(box, vaso, sem).lado, "fundo");
+  // janela no fundo: o chuveiro vai para a parede dos sanitários (em cima) e o ponto alinha com o do vaso (longe dele)
+  const D = T.tpDuchaBox(box, vaso, jf); assert.ok(D.janelaFundo && D.lado === (D.vasoLado > 0 ? "D" : "E"), JSON.stringify(D));
+  let l = ponto(jf, box), pb = l.filter((x) => x.grupo === "vb").pop(); assert.ok(perto(pb.x, 2.15) && perto(pb.y, 0.99), JSON.stringify(pb));
+  // chuveiro na parede contrária (embaixo): o ponto passa para o lado dos sanitários
+  l = ponto(jf, { ...box, ducha: D.lado === "D" ? "E" : "D" }); pb = l.filter((x) => x.grupo === "vb").pop(); assert.ok(perto(pb.x, 2.15) && perto(pb.y, 0.31), JSON.stringify(pb));
+  // nicho: dentro da parede do fundo, de fora a fora; com janela no fundo, na parede contrária ao chuveiro
+  let ni = T.tpNichoBox(box, vaso, sem); assert.ok(perto(comp(ni), 1.3) && ni.p1.x > 2.6 && ni.larg <= 0.1 && perto(ni.p1.x, 2.6 + ni.larg / 2), JSON.stringify(ni));
+  ni = T.tpNichoBox(box, vaso, jf); assert.ok(perto(comp(ni), 0.9) && ni.p1.y > 1.3 && perto(Math.sin(ni.ang), -1), JSON.stringify(ni));
+  g = T.tpAjustarNaParede({ tipoLuz: "fita", nicho: true, x: ni.p1.x, y: ni.p1.y, x2: ni.p2.x, y2: ni.p2.y, ang: ni.ang, larg: ni.larg }, { larg: 0.06 }); assert.ok(perto(g.y, 1.33), JSON.stringify(g));
+
+  // muros: 10 × 20 em volta da casa; até 2,50 m entre arandelas, viradas para dentro; o portão divide o trecho
+  const laje = { tipo: "laje", id: "l", pts: ret(0, 0, 6, 4) }; let m = T.tpArandelasMuros([...casa, ...muros], [laje], "m").luzes; const vao = 9.86;
+  const fr = m.filter((x) => perto(x.y, -8 + h)).map((x) => x.x).sort((p, q) => p - q);
+  assert.ok(fr.length === Math.ceil(vao / 2.5) && fr.every((x, i) => !i || x - fr[i - 1] <= 2.5 + 1e-6) && perto(fr[0] - (-2 + h), vao / fr.length / 2) && m.every((x) => x.altura === 2 && x.x > -2 && x.x < 8 && x.y > -8 && x.y < 12), JSON.stringify(m));
+  m = T.tpArandelasMuros([...casa, { ...muros[0], h: 1.8, ab: [{ id: "g", tipo: "portao_correr", x: 5, larg: 3, alt: 1.8 }] }, ...muros.slice(1)], [laje], "m").luzes.filter((x) => perto(x.y, -8 + h)); assert.ok(m.every((x) => Math.abs(x.x - 3) > 1.5 && x.altura === 1.6), JSON.stringify(m));
+  assert.ok(T.tpArandelasMuros(casa, [], "m").semCobertura);
+
+  // linha de spots ↔ perfil, dentro de uma malha 4 × 2: pega a linha mais comprida e devolve os mesmos pontos
+  const mal = [0, 1].flatMap((j) => [0, 1, 2, 3].map((i) => ({ tipo: "luz", tipoLuz: "spot", id: `s${j}${i}`, x: 1 + i * 1.5, y: 1 + j * 1.2, cmd: "a", amb: "q", grupo: "g", va: 10 })));
+  const pf = T.tpLinhaParaPerfil(mal, mal[1]); assert.ok(pf.areas.length === 5 && perto(Math.abs(pf.perfil.x2 - pf.perfil.x), 4.5) && pf.perfil.nSpots === 4 && pf.perfil.va === 68, JSON.stringify(pf.perfil));
+  const vt = T.tpPerfilParaLinha(pf.areas, pf.perfil); assert.ok(vt.length === 8 && mal.every((s) => vt.some((q) => perto(q.x, s.x) && perto(q.y, s.y))));
+  const ct = T.tpCotasLuz([amb(8, 3), pf.perfil], cx(8, 3, [])); assert.deepStrictEqual(ct.map((x) => +x.d.toFixed(2)), [4.5, 1, 1]);
+
+  // ventilador: a luz fica na mesma letra e o motor ganha tecla nas caixas que acendem o ponto; volta sem deixar resto
+  const ar0 = [{ tipo: "luz", tipoLuz: "plafon", id: "p", x: 1, y: 1, va: 60, cmd: "a", amb: "q" }, { tipo: "interruptor", id: "i", cmd: "a,b", amb: "q" }, { tipo: "interruptor", id: "o", cmd: "c", amb: "x" }];
+  const vn = T.tpTrocarVentilador(ar0, ["p"], true, () => "m"); assert.ok(vn[0].tipoLuz === "ventilador" && vn[0].cmdV === "m" && vn[0].cmd === "a" && vn[1].cmd === "a,b,m" && vn[2].cmd === "c", JSON.stringify(vn));
+  assert.deepStrictEqual(T.tpTrocarVentilador(vn, ["p"], false, () => "z"), ar0);
+  const Q = T.tpQuantLuz([[{ ...amb(5, 3), forroTipo: "madeira" }, ...cp.novas, ...vn]]); assert.ok(Q.cortineiros.n === 1 && Q.cortineiros.metros === 1.8 && Q.forros.madeira === 15 && Q.pontos === 1, JSON.stringify(Q));
 });
 
 teste("Luminotécnico: distribuir num trecho ou área, cotas dos pontos e quantitativo", () => {
