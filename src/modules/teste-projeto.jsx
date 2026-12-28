@@ -3095,15 +3095,17 @@ function tpMalhaBase(r) {
   return xs.flatMap((x) => ys.map((y) => ({ x: r.x0 + x, y: r.y0 + y })));
 }
 // Cortineiros de um cômodo: nas janelas e portas-balcão que dão para fora, 0,20 m
-// de largura e 0,25 m além da esquadria de cada lado (lavanderia não leva). Vai de fora a fora
+// de largura e 0,25 m além da esquadria de cada lado (ver TP_SEM_CORTINEIRO). Vai de fora a fora
 // quando as duas paredes dos lados estão a até 0,60 m da ponta e não há móvel
 // nesse canto. Não entra no guarda-roupa. → [{ p1, p2, ang, larg }] (p1→p2 =
 // eixo do cortineiro; ang = para dentro do cômodo)
 const TP_PROF_CORTINEIRO = 0.2, TP_SOBRA_CORTINEIRO = 0.25, TP_CORT_PAREDE_PERTO = 0.6;
 const tpAmbienteExterno = (a) => /^(varanda|sacada|terraco|area gourmet|espaco gourmet|gourmet|area de lazer|lazer|churrasqueira|jardim|quintal|piscina|garagem|area externa|externo|patio|corredor externo|circulacao externa)/.test(tpBaseNomeAmbiente((a || {}).nome || "").toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
-function tpCortineiros(pts, paredes, areas = [], amb = null, sobra = TP_SOBRA_CORTINEIRO) {
+const TP_SEM_CORTINEIRO = ["lavanderia", "wc", "wcSuite", "wcSuiteMaster", "lavabo", "lavaboLazer", "garagem"];
+const tpSemCortineiro = (amb) => !!amb && TP_SEM_CORTINEIRO.includes(tpComodoDoNome(amb.nome || ""));
+function tpCortineiros(pts, paredes, areas = [], amb = null, sobra = TP_SOBRA_CORTINEIRO, todos = false) {
   const n = pts.length, out = [], larg = TP_PROF_CORTINEIRO;
-  if (sobra === TP_SOBRA_CORTINEIRO && amb && tpComodoDoNome(amb.nome || "") === "lavanderia") return out;
+  if (!todos && tpSemCortineiro(amb)) return out;
   const ehVao = (o) => tpEsq(o.tipo).cat === "J" || o.tipo === "porta_correr" || (o.tipo === "porta_giro2" && o.mat && o.mat !== "madeira");
   const ambs = areas.filter((a) => a.tipo === "ambiente" && a.pts && a.pts.length >= 3 && a !== amb && !(amb && a.id && a.id === amb.id));
   const pecas = areas.filter((a) => a.tipo === "peca" && tpDentroPoli(tpCentro(tpPecaContorno(a)), pts));
@@ -3163,9 +3165,9 @@ function tpForaAFora(a, paredes, areas = []) {
   return { ...a, x: r3(m.x - u.x * d1), y: r3(m.y - u.y * d1), x2: r3(m.x + u.x * d2), y2: r3(m.y + u.y * d2), va: tpVaLinear("fita", d1 + d2) };
 }
 // Em que parede fica o chuveiro do box: "fundo" (a de trás), "E" ou "D" (os
-// lados: E = lateral −, D = lateral +). Automático (como na prancha PE-08): no
-// box de canto a canto, a parede do lado contrário aos sanitários; se ela tem
-// janela, a dos sanitários. Sem parede dos dois lados, a do fundo.
+// lados: E = lateral −, D = lateral +). Automático: no box de canto a
+// canto, a parede dos sanitários (onde passa o encanamento); só vai para a
+// contrária se a dos sanitários tem janela. Sem parede do lado, a do fundo.
 // box.ducha fixa à mão. → { lado, janelaFundo, vasoLado, tem, janela }
 function tpDuchaBox(box, vaso, paredes) {
   const { L, P } = tpPecaDims(box), g = +box.ang || 0, u = { x: Math.cos(g), y: Math.sin(g) }, v = { x: -u.y, y: u.x }, meio = tpPecaPonto(box, 0, P / 2);
@@ -3182,7 +3184,7 @@ function tpDuchaBox(box, vaso, paredes) {
   const nome = (sg) => (sg > 0 ? "D" : "E");
   let lado = ["fundo", "E", "D"].includes(box.ducha) ? box.ducha : "fundo";
   const janela = (sg) => janelaEm(tpPecaPonto(box, sg * L / 2, P / 2), v, P / 2);
-  if (!box.ducha && ((tem(1) && tem(-1) && vasoLado) || janelaFundo)) { const pref = -vasoLado || 1, l = [pref, -pref].filter(tem), livre = l.find((x) => !janela(x)); lado = livre ? nome(livre) : l.length && janelaFundo ? nome(l[0]) : "fundo"; }
+  if (!box.ducha && ((tem(1) && tem(-1) && vasoLado) || janelaFundo)) { const pref = vasoLado || 1, l = [pref, -pref].filter(tem), livre = l.find((x) => !janela(x)); lado = livre ? nome(livre) : l.length && janelaFundo ? nome(l[0]) : "fundo"; }
   return { lado, janelaFundo, vasoLado, tem, janela };
 }
 // Nicho iluminado do box: dentro da parede, de fora a fora, na parede em
@@ -3306,15 +3308,18 @@ function tpCompletarFitas(amb, paredes, areas, letra) {
   const pecas = (areas || []).filter((a) => a.tipo === "peca" && tpDentroPoli(tpCentro(tpPecaContorno(a)), pts)), box = pecas.find((a) => a.peca === "chuveiro");
   const segs = { armario: pecas.filter((a) => a.peca === "armario_aereo").map((a) => { const [p1, p2] = tpFitaArmario(a); return { p1, p2 }; }),
     cortineiro: tpCortineiros(pts, paredes, areas, amb), nicho: box ? [tpNichoBox(box, pecas.find((a) => a.peca === "vaso"), paredes)] : [] };
-  // cortineiro da regra anterior (0,15 m de sobra), ainda sem ajuste à mão: refeito
-  const antes = tpCortineiros(pts, paredes, areas, amb, 0.15), perto = (p, x, y) => Math.hypot(p.x - x, p.y - y) < 0.004;
+  // cortineiro das regras anteriores (0,15 m de sobra; banheiro, garagem e
+  // lavanderia), ainda sem ajuste à mão: refeito ou retirado
+  const antes = [0.15, TP_SOBRA_CORTINEIRO].flatMap((x) => tpCortineiros(pts, paredes, areas, amb, x, true)), perto = (p, x, y) => Math.hypot(p.x - x, p.y - y) < 0.004;
   const daRegraVelha = (marca, f) => marca === "cortineiro" && f.larg === TP_PROF_CORTINEIRO && antes.some(({ p1, p2 }) => perto(p1, f.x, f.y) && perto(p2, f.x2, f.y2)) && !segs.cortineiro.some(({ p1, p2 }) => perto(p1, f.x, f.y) && perto(p2, f.x2, f.y2));
   for (const marca of ["armario", "cortineiro", "nicho"]) {
-    const doTipo = todas.filter((f) => f[marca]), velhas = marca === "armario" ? [] : doTipo.filter((f) => (f.larg == null && segs[marca].length) || daRegraVelha(marca, f));
+    const doTipo = todas.filter((f) => f[marca]), velhas = marca === "armario" ? [] : doTipo.filter((f) => (f.larg == null && (segs[marca].length || (marca === "cortineiro" && tpSemCortineiro(amb)))) || daRegraVelha(marca, f));
     if (marca === "nicho" && !doTipo.length) continue;   // sem nicho hoje: foi apagado de propósito, ou o box veio depois
     const ficam = todas.filter((f) => !velhas.includes(f) && (marca === "armario" ? !f.nicho && !f.cortineiro : f[marca]));
     const fs = segs[marca].filter(({ p1, p2 }) => { const m = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 }; return !ficam.some((f) => tpDistSeg(m, { x: f.x, y: f.y }, { x: f.x2, y: f.y2 }) < 0.2); });
-    tirar.push(...velhas.map((f) => f.id)); if (!fs.length) continue;
+    tirar.push(...velhas.map((f) => f.id));
+    // saiu e nada entrou no lugar: a tecla dele sai dos interruptores do cômodo
+    if (!fs.length) { for (const c of new Set(velhas.map((f) => f.cmd))) if (!(areas || []).some((a) => a.tipo === "luz" && !tirar.includes(a.id) && (a.cmd === c || a.cmdV === c))) for (const it of doAmb) if (it.tipo === "interruptor") { const l = String(cmds[it.id] ?? it.cmd ?? "").split(",").filter(Boolean); if (l.includes(c) && l.length > 1) cmds[it.id] = l.filter((x) => x !== c).join(","); } continue; }
     const l = doTipo.length ? doTipo[0].cmd : letra();
     fs.forEach(({ p1, p2, ...ex }) => novas.push({ tipo: "luz", id: "lz" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), tipoLuz: "fita", x: r3(p1.x), y: r3(p1.y), x2: r3(p2.x), y2: r3(p2.y), va: tpVaLinear("fita", Math.hypot(p2.x - p1.x, p2.y - p1.y)), cmd: l, amb: amb.id || null, [marca]: true, ...ex }));
     if (!doTipo.length) for (const it of doAmb) if (it.tipo === "interruptor" && !it.cabeceira && !it.mesa) cmds[it.id] = [cmds[it.id] || it.cmd, l].filter(Boolean).join(",");
@@ -3378,7 +3383,7 @@ function tpLancarLuminotecnico(amb, paredes, areas, letra) {
         const dx = qv.x - box.x, dy = qv.y - box.y, va = -dx * ub.y + dy * ub.x, vb = dx * ub.x + dy * ub.y;
         if (Lb >= Pb - 1e-6) { if (Math.abs(va) < Lb / 2 - 0.15) la = va; } else if (vb > 0.15 && vb < Pb - 0.15) lb = vb;
       }
-      // chuveiro na parede contrária à dos sanitários (janela no lugar dele):
+      // chuveiro na parede contrária à dos sanitários (há janela na deles):
       // o ponto passa para o lado dos sanitários, sempre oposto ao chuveiro
       const du = tpDuchaBox(box, vaso, paredes), sgD = du.lado === "D" ? 1 : du.lado === "E" ? -1 : 0;
       if (sgD && du.vasoLado && sgD !== du.vasoLado) la = -la;
@@ -4377,24 +4382,24 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     if (base.some((a) => a.tipo === "ambiente" && !a.id)) base = base.map((a) => (a.tipo === "ambiente" && !a.id ? { ...a, id: tpNovoIdAmb() } : a));
     const usadas = new Set(base.filter(tpEhLum).flatMap(tpLetrasDe));
     const letra = () => { let l = [...TP_LETRAS_CMD].find((c) => !usadas.has(c)); if (!l) { let k = 1; while (usadas.has("z" + k)) k++; l = "z" + k; } usadas.add(l); return l; };
-    let feitos = 0, fitasN = 0; const cmdsIt = {}, tirar = [];
+    let feitos = 0, fitasN = 0, tirados = 0; const cmdsIt = {}, tirar = [];
     for (const a of base) {
       if (a.tipo !== "ambiente" || !a.pts || a.pts.length < 3 || a.aberto) continue;
       if (base.some((x) => tpEhLuzInt(x) && x.amb === a.id)) {   // já tem luz: só as fitas que faltam
-        const c = tpCompletarFitas(a, paredes, base, letra); novos.push(...c.novas); Object.assign(cmdsIt, c.cmds); fitasN += c.novas.length; tirar.push(...c.tirar); continue;
+        const c = tpCompletarFitas(a, paredes, base, letra); novos.push(...c.novas); Object.assign(cmdsIt, c.cmds); fitasN += c.novas.length; tirar.push(...c.tirar); tirados += Math.max(0, c.tirar.length - c.novas.length); continue;
       }
       const r = tpLancarLuminotecnico(a, paredes, [...base, ...novos], letra);
       novos.push(...r.luzes, ...r.interruptores); feitos++;
       if (r.semPorta) semPorta.push(a.nome || "ambiente");
     }
     if (tirar.length) base = base.filter((x) => !(x.tipo === "luz" && tirar.includes(x.id)));
-    if (fitasN) base = base.map((x) => (x.tipo === "interruptor" && cmdsIt[x.id] ? { ...x, cmd: cmdsIt[x.id] } : x));
+    if (Object.keys(cmdsIt).length) base = base.map((x) => (x.tipo === "interruptor" && cmdsIt[x.id] ? { ...x, cmd: cmdsIt[x.id] } : x));
     if (novos.length || refazer || tirar.length || base !== areas) mudar(null, [...base, ...novos]);
     // pia sem armário aéreo em cima: não há onde pôr a fita da bancada
     const semAereo = base.filter((a) => a.tipo === "ambiente" && a.pts && a.pts.length >= 3 && ["pia", "armario_aereo"].map((id) => base.some((x) => x.tipo === "peca" && x.peca === id && tpDentroPoli(tpCentro(tpPecaContorno(x)), a.pts))).join() === "true,false").map((a) => a.nome || "ambiente");
-    const txtFitas = `${fitasN ? `${feitos ? " Também completei" : "Completei"} ${fitasN} fita${fitasN > 1 ? "s" : ""} de LED (cortineiro, nicho e armário aéreo) onde já havia luz.` : ""}${semAereo.length ? ` Pia sem armário aéreo (sem fita na bancada): ${semAereo.join(", ")}.` : ""}`;
+    const txtFitas = `${fitasN ? `${feitos ? " Também completei" : "Completei"} ${fitasN} fita${fitasN > 1 ? "s" : ""} de LED (cortineiro, nicho e armário aéreo) onde já havia luz.` : ""}${tirados ? ` Retirei ${tirados} cortineiro${tirados > 1 ? "s" : ""} de banheiro, lavanderia ou garagem.` : ""}${semAereo.length ? ` Pia sem armário aéreo (sem fita na bancada): ${semAereo.join(", ")}.` : ""}`;
     const semMob = base.filter((a) => a.tipo === "ambiente" && a.pts && TP_PECAS_POR_COMODO[tpComodoDoNome(a.nome || "")] && !base.some((x) => x.tipo === "peca" && tpDentroPoli(tpCentro(tpPecaContorno(x)), a.pts))).map((a) => a.nome || "ambiente");
-    avisar(feitos ? `Lancei ${novos.filter((x) => x.tipo === "luz").length - fitasN} pontos de luz e ${novos.filter((x) => x.tipo === "interruptor").length} interruptores em ${feitos} cômodo${feitos > 1 ? "s" : ""}, pelas regras do escritório.${semMob.length ? ` Sem mobília (pontos na área livre, confira): ${semMob.join(", ")}.` : ""}${semPorta.length ? ` Sem porta desenhada, ponha o interruptor à mão: ${semPorta.join(", ")}.` : ""}${txtFitas} Ctrl+Z desfaz.` : fitasN ? `${txtFitas} Ctrl+Z desfaz.` : `Todos os cômodos com nome já têm luz.${txtFitas} Use Refazer para lançar de novo.`);
+    avisar(feitos ? `Lancei ${novos.filter((x) => x.tipo === "luz").length - fitasN} pontos de luz e ${novos.filter((x) => x.tipo === "interruptor").length} interruptores em ${feitos} cômodo${feitos > 1 ? "s" : ""}, pelas regras do escritório.${semMob.length ? ` Sem mobília (pontos na área livre, confira): ${semMob.join(", ")}.` : ""}${semPorta.length ? ` Sem porta desenhada, ponha o interruptor à mão: ${semPorta.join(", ")}.` : ""}${txtFitas} Ctrl+Z desfaz.` : fitasN || tirados ? `${txtFitas} Ctrl+Z desfaz.` : `Todos os cômodos com nome já têm luz.${txtFitas} Use Refazer para lançar de novo.`);
   };
   // arandelas nos muros: refaz as que já existem (as postas à mão ficam)
   const lancarArandelas = () => {
@@ -11022,7 +11027,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         <div data-tp-lum-opcoes="1" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 6 }}>
           <button data-tp-lum-lancar="1" onClick={() => lancarLuminotecnico(false)} style={{ ...btn, minHeight: 32, fontSize: 12.5, background: TP_AZUL, borderColor: TP_AZUL, color: "#fff" }}>Lançar nos cômodos</button>
           <button data-tp-lum-refazer="1" onClick={() => lancarLuminotecnico(true)} style={{ ...btn, minHeight: 30, fontSize: 12.5 }}>Refazer (apaga e lança de novo)</button>
-          <div style={{ fontSize: 11.5, color: "#4b5563", lineHeight: 1.4 }}>Pelas regras do escritório, usando a mobília: cálculo base (pontas com metade do espaçamento, no máximo 2,00 m), spots na área de circulação, ponto no centro do quarto e da mesa, spots na frente do guarda-roupa e sobre os criados, spot duplo da sala, banheiro pelo lavatório, vaso e box, fita no nicho, sob o armário aéreo e em todo cortineiro (janelas e portas-balcão, 25 cm além de cada lado; lavanderia não leva). No cômodo que já tem luz, só completa as fitas que faltam.</div>
+          <div style={{ fontSize: 11.5, color: "#4b5563", lineHeight: 1.4 }}>Pelas regras do escritório, usando a mobília: cálculo base (pontas com metade do espaçamento, no máximo 2,00 m), spots na área de circulação, ponto no centro do quarto e da mesa, spots na frente do guarda-roupa e sobre os criados, spot duplo da sala, banheiro pelo lavatório, vaso e box, fita no nicho, sob o armário aéreo e em todo cortineiro (janelas e portas-balcão, 25 cm além de cada lado; banheiro, lavanderia e garagem não levam). No cômodo que já tem luz, só completa as fitas que faltam.</div>
           {plantaLum === "forro" && ferramenta === "selecionar" && (() => { const q = pontosQuarto(), com = q.length > 0 && q.every((x) => x.tipoLuz === "ventilador"); return (<>
             <button data-tp-lum-arandelas="1" onClick={lancarArandelas} style={{ ...btn, minHeight: 30, fontSize: 12.5 }}>Arandelas nos muros</button>
             <button data-tp-lum-arandelas-casa="1" onClick={lancarArandelasCasa} style={{ ...btn, minHeight: 30, fontSize: 12.5 }}>Arandelas nas paredes de fora</button>

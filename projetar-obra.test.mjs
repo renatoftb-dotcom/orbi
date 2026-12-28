@@ -243,21 +243,25 @@ teste("Planta do forro: cortineiro (20 cm, 25 cm de cada lado, fora a fora), nic
   const j5 = cx(5, 3, [[J(2.5, 1.5)]]), v15 = { ...f, id: "v15", cmd: "k", amb: "q" }, r15 = T.tpCompletarFitas(amb(5, 3), j5, [amb(5, 3), v15], () => "z");
   assert.ok(r15.tirar.join() === "v15" && perto(comp(r15.novas[0]), 2), JSON.stringify(r15));
   assert.strictEqual(T.tpCompletarFitas(amb(5, 3), j5, [amb(5, 3), { ...v15, x: 1.5, x2: 3.6 }], () => "z").tirar.length, 0);
-  assert.strictEqual(T.tpCortineiros(ret(0, 0, 5, 3), j5, [], amb(5, 3, "Lavanderia")).length, 0);
+  for (const nm of ["Lavanderia", "Banheiro", "WC Suíte", "Lavabo", "Garagem"]) assert.strictEqual(T.tpCortineiros(ret(0, 0, 5, 3), j5, [], amb(5, 3, nm)).length, 0, nm);
+  // os que já entraram em banheiro e garagem saem, com a tecla deles; o ajustado à mão fica
+  const bn = amb(5, 3, "Banheiro"), v25 = { ...f, id: "v25", cmd: "3", amb: "q", x: 1.5, x2: 3.5 }, itb = { tipo: "interruptor", id: "ib", cmd: "1,3", amb: "q" }, sai = T.tpCompletarFitas(bn, j5, [bn, v25, itb, { tipo: "luz", tipoLuz: "spot", id: "s", x: 1, y: 1, cmd: "1", amb: "q" }], () => "9");
+  assert.ok(sai.tirar.join() === "v25" && !sai.novas.length && sai.cmds.ib === "1", JSON.stringify(sai)); assert.strictEqual(T.tpCompletarFitas(bn, j5, [bn, { ...v25, x2: 3.7 }, itb], () => "9").tirar.length, 0);
 
   // banheiro 2,60 × 1,30 (o da prancha): sanitários na parede de cima, box de 0,90 no fundo, à direita
   const wc = { tipo: "ambiente", id: "w", nome: "WC", pts: ret(0, 0, 2.6, 1.3) }, vaso = { tipo: "peca", id: "v", peca: "vaso", x: 1.3, y: 0, ang: Math.PI / 2 }, box = { tipo: "peca", id: "b", peca: "chuveiro", x: 2.6, y: 0.65, ang: Math.PI, larg: 1.3, prof: 0.9 };
   let n = 0; const let_ = () => "abcdefghijklmnopqrstuvwxyz"[n++ % 26], ponto = (pw, bx) => T.tpLancarLuminotecnico(wc, pw, [wc, vaso, bx], let_).luzes;
-  const sem = cx(2.6, 1.3, []), jf = cx(2.6, 1.3, [[], [J(0.65, 0.6, "maxim_ar")]]), jb = cx(2.6, 1.3, [[], [], [J(0.45, 0.6, "maxim_ar")]]);
-  // como na PE-08: chuveiro na parede contrária aos sanitários (embaixo) e o ponto do lado deles, na largura do box
-  const D = T.tpDuchaBox(box, vaso, sem), ladoVaso = D.vasoLado > 0 ? "D" : "E", contra = D.vasoLado > 0 ? "E" : "D"; assert.ok(D.vasoLado && D.lado === contra && T.tpDuchaBox(box, vaso, jf).lado === contra, JSON.stringify(D));
-  let l = ponto(sem, box), pb = l.filter((x) => x.grupo === "vb").pop(); assert.ok(perto(pb.x, 2.15) && perto(pb.y, 0.31), JSON.stringify(pb));
-  // janela nessa parede: o chuveiro passa para a dos sanitários e o ponto para o outro lado
-  assert.strictEqual(T.tpDuchaBox(box, vaso, jb).lado, ladoVaso); l = ponto(jb, box); pb = l.filter((x) => x.grupo === "vb").pop(); assert.ok(perto(pb.x, 2.15) && perto(pb.y, 0.99), JSON.stringify(pb));
+  const sem = cx(2.6, 1.3, []), jf = cx(2.6, 1.3, [[], [J(0.65, 0.6, "maxim_ar")]]), jc = cx(2.6, 1.3, [[J(2.15, 0.6, "maxim_ar")]]);
+  // chuveiro na parede dos sanitários (em cima), com ou sem janela no fundo; o ponto fica do lado oposto, na largura do box
+  const D = T.tpDuchaBox(box, vaso, sem), ladoVaso = D.vasoLado > 0 ? "D" : "E", contra = D.vasoLado > 0 ? "E" : "D"; assert.ok(D.vasoLado && D.lado === ladoVaso && T.tpDuchaBox(box, vaso, jf).lado === ladoVaso, JSON.stringify(D));
+  let l = ponto(sem, box), pb = l.filter((x) => x.grupo === "vb").pop(); assert.ok(perto(pb.x, 2.15) && perto(pb.y, 0.99), JSON.stringify(pb));
+  // só com janela na parede dos sanitários o chuveiro vai para a contrária, e o ponto para o lado dos sanitários
+  assert.strictEqual(T.tpDuchaBox(box, vaso, jc).lado, contra); l = ponto(jc, box); pb = l.filter((x) => x.grupo === "vb").pop(); assert.ok(perto(pb.x, 2.15) && perto(pb.y, 0.31), JSON.stringify(pb));
   // nicho em frente ao chuveiro, dentro da parede, de fora a fora; com janela ali, na do fundo
-  let ni = T.tpNichoBox(box, vaso, sem); assert.ok(perto(comp(ni), 0.9) && ni.p1.y < 0 && ni.larg <= 0.1 && perto(ni.p1.y, -ni.larg / 2) && perto(Math.sin(ni.ang), 1), JSON.stringify(ni));
-  ni = T.tpNichoBox(box, vaso, jb); assert.ok(perto(comp(ni), 1.3) && ni.p1.x > 2.6, JSON.stringify(ni));
-  ni = T.tpNichoBox({ ...box, ducha: ladoVaso }, vaso, sem); assert.ok(ni.p1.y > 1.3 && perto(Math.sin(ni.ang), -1), JSON.stringify(ni));
+  let ni = T.tpNichoBox(box, vaso, sem); assert.ok(perto(comp(ni), 0.9) && ni.p1.y > 1.3 && ni.larg <= 0.1 && perto(ni.p1.y, 1.3 + ni.larg / 2) && perto(Math.sin(ni.ang), -1), JSON.stringify(ni));
+  ni = T.tpNichoBox(box, vaso, jc); assert.ok(perto(comp(ni), 1.3) && ni.p1.x > 2.6, JSON.stringify(ni));
+  ni = T.tpNichoBox({ ...box, ducha: contra }, vaso, sem); assert.ok(ni.p1.y < 0 && perto(Math.sin(ni.ang), 1), JSON.stringify(ni));
+  ni = T.tpNichoBox(box, vaso, sem);
   g = T.tpAjustarNaParede({ tipoLuz: "fita", nicho: true, x: ni.p1.x, y: ni.p1.y, x2: ni.p2.x, y2: ni.p2.y, ang: ni.ang, larg: ni.larg }, { larg: 0.06 }); assert.ok(perto(g.y, 1.33), JSON.stringify(g));
 
   // muros: 10 × 20 em volta da casa; até 2,50 m entre arandelas, viradas para dentro; o portão divide o trecho
@@ -345,7 +349,7 @@ teste("Luminotécnico pelas regras do escritório: cálculo base, quarto, banhei
   assert.ok(Math.abs((vl.x - vz.x) * vv.x + (vl.y - vz.y) * vv.y) < 1e-6, JSON.stringify(vl));
   // box: o spot fica no centro da largura (lado menor) e, no comprido, alinhado com o do vaso
   for (const [bx, larg, prof, vaso, qx, qy] of [
-    [{ x: 2, y: 0.65, ang: Math.PI }, 1.3, 0.9, { x: 1, y: 0, ang: Math.PI / 2 }, 1.55, 0.31],        // box no fundo, sanitários em cima: chuveiro embaixo, ponto do lado dos sanitários (PE-08)
+    [{ x: 2, y: 0.65, ang: Math.PI }, 1.3, 0.9, { x: 1, y: 0, ang: Math.PI / 2 }, 1.55, 0.99],        // box no fundo, sanitários em cima: chuveiro na mesma parede, ponto do lado oposto
     [{ x: 1.55, y: 0, ang: Math.PI / 2 }, 0.9, 1.3, { x: 0.8, y: 0, ang: Math.PI / 2 }, 1.55, 0.99],  // chuveiro na parede do vaso, box fundo
     [{ x: 2, y: 0.65, ang: Math.PI }, 1.3, 0.9, null, 1.55, 0.65]]) {                                 // sem vaso: centro do box
     const bw2 = ps(2, 1.3, []), wc2 = { tipo: "ambiente", id: "w2", nome: "WC", pts: ret(0, 0, 2, 1.3) };
