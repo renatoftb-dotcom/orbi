@@ -3016,19 +3016,59 @@ function iniciaisDaListaDeSelecao(titulo) {
 }
 // ── ListaDeSelecao: fim da parte pura ─────────────────
 
+// A barra de procurar: a mesma nas listas (obras, clientes) e nas telas que
+// têm os próprios cartões (Portal de cotação). Quem usa filtra a lista.
+function BarraProcurar({ valor, aoMudar, placeholder, isMobile, aoTeclar }) {
+  const [focada, setFocada] = useState(false);
+  const refBusca = useRef(null);
+  useEffect(function () {
+    if (!isMobile && refBusca.current) { try { refBusca.current.focus({ preventScroll: true }); } catch (e) { /* sem foco */ } }
+  }, []);
+  function teclas(e) {
+    if (aoTeclar) aoTeclar(e);
+    else if (e.key === "Escape") aoMudar("");
+  }
+  return (
+    <div data-vk-barra-procurar style={{ minWidth: 0 }}>
+      {/* A moldura é a da pílula: o campo de dentro não ganha a borda, o
+          halo nem a altura mínima que a regra geral dos campos dá. */}
+      <style>{`
+        [data-vk-barra-procurar] input[data-vk-lista-busca],
+        [data-vk-barra-procurar] input[data-vk-lista-busca]:hover,
+        [data-vk-barra-procurar] input[data-vk-lista-busca]:focus {
+          border: none !important; box-shadow: none !important; outline: none !important; min-height: 0 !important;
+        }`}</style>
+      <div onClick={function () { if (refBusca.current) refBusca.current.focus(); }}
+        style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12, cursor: "text",
+        border: "1.5px solid " + (focada ? "rgba(4,116,244,0.55)" : "rgba(38,36,33,0.14)"),
+        borderRadius: 999, background: "#fff", padding: isMobile ? "12px 16px" : "11px 18px",
+        transition: "border-color .15s, box-shadow .15s",
+        boxShadow: focada ? "0 0 0 4px rgba(4,116,244,0.10)" : "0 1px 2px rgba(38,36,33,0.04)" }}>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"
+          style={{ color: focada ? "#0474f4" : "#9ca3af", flexShrink: 0 }}><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></svg>
+        <input ref={refBusca} data-vk-lista-busca value={valor} onChange={function (e) { aoMudar(e.target.value); }}
+          onFocus={function () { setFocada(true); }} onBlur={function () { setFocada(false); }} onKeyDown={teclas}
+          placeholder={placeholder || "Procurar…"} aria-label={placeholder || "Procurar"}
+          style={{ flex: 1, minWidth: 0, border: "none", outline: "none", background: "transparent",
+            fontFamily: "inherit", fontSize: isMobile ? 16 : 14.5, color: "#111827" }} />
+        {valor ? (
+          <button type="button" onClick={function () { aoMudar(""); if (refBusca.current) refBusca.current.focus(); }} title="Limpar"
+            style={{ border: "none", background: "rgba(38,36,33,0.06)", color: "#4b5563", cursor: "pointer", fontFamily: "inherit",
+              fontSize: 14, lineHeight: 1, width: 24, height: 24, borderRadius: 999, flexShrink: 0 }}>×</button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 // itens: [{ id, titulo, subtitulo?, etiqueta?, busca?, apagado?, acoes? }]
 function ListaDeSelecao({ itens, aoEscolher, placeholder, vazio, isMobile, topo, nomeDoItem }) {
   const [busca, setBusca] = useState("");
-  const [focada, setFocada] = useState(false);
   const [ativo, setAtivo] = useState(-1);
-  const refBusca = useRef(null);
   const ordenados = useMemo(function () { return ordemDaListaDeSelecao(itens); }, [itens]);
   const vistos = filtrarListaDeSelecao(ordenados, busca);
   const procurando = !!buscaNormal(busca);
   useEffect(function () { setAtivo(procurando && vistos.length ? 0 : -1); }, [busca]);
-  useEffect(function () {
-    if (!isMobile && refBusca.current) { try { refBusca.current.focus({ preventScroll: true }); } catch (e) { /* sem foco */ } }
-  }, []);
   function escolher(it) { if (it && !it.apagado && aoEscolher) aoEscolher(it); }
   function teclas(e) {
     if (e.key === "ArrowDown") { e.preventDefault(); setAtivo(function (i) { return Math.min(vistos.length - 1, i + 1); }); }
@@ -3045,33 +3085,7 @@ function ListaDeSelecao({ itens, aoEscolher, placeholder, vazio, isMobile, topo,
   let letraAnterior = "";
   return (
     <div data-vk-lista-selecao style={{ maxWidth: VK_PAGINA_MAX, minWidth: 0 }}>
-      {/* A moldura é a da pílula: o campo de dentro não ganha a borda, o
-          halo nem a altura mínima que a regra geral dos campos dá. */}
-      <style>{`
-        [data-vk-lista-selecao] input[data-vk-lista-busca],
-        [data-vk-lista-selecao] input[data-vk-lista-busca]:hover,
-        [data-vk-lista-selecao] input[data-vk-lista-busca]:focus {
-          border: none !important; box-shadow: none !important; outline: none !important; min-height: 0 !important;
-        }`}</style>
-      <div onClick={function () { if (refBusca.current) refBusca.current.focus(); }}
-        style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12, cursor: "text",
-        border: "1.5px solid " + (focada ? "rgba(4,116,244,0.55)" : "rgba(38,36,33,0.14)"),
-        borderRadius: 999, background: "#fff", padding: isMobile ? "12px 16px" : "11px 18px",
-        transition: "border-color .15s, box-shadow .15s",
-        boxShadow: focada ? "0 0 0 4px rgba(4,116,244,0.10)" : "0 1px 2px rgba(38,36,33,0.04)" }}>
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"
-          style={{ color: focada ? "#0474f4" : "#9ca3af", flexShrink: 0 }}><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></svg>
-        <input ref={refBusca} data-vk-lista-busca value={busca} onChange={function (e) { setBusca(e.target.value); }}
-          onFocus={function () { setFocada(true); }} onBlur={function () { setFocada(false); }} onKeyDown={teclas}
-          placeholder={placeholder || "Procurar…"}
-          style={{ flex: 1, minWidth: 0, border: "none", outline: "none", background: "transparent",
-            fontFamily: "inherit", fontSize: isMobile ? 16 : 14.5, color: "#111827" }} />
-        {busca ? (
-          <button type="button" onClick={function () { setBusca(""); if (refBusca.current) refBusca.current.focus(); }} title="Limpar"
-            style={{ border: "none", background: "rgba(38,36,33,0.06)", color: "#4b5563", cursor: "pointer", fontFamily: "inherit",
-              fontSize: 14, lineHeight: 1, width: 24, height: 24, borderRadius: 999, flexShrink: 0 }}>×</button>
-        ) : null}
-      </div>
+      <BarraProcurar valor={busca} aoMudar={setBusca} placeholder={placeholder} isMobile={isMobile} aoTeclar={teclas} />
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 10, flexWrap: "wrap" }}>
         <div style={{ minWidth: 0 }}>{topo || null}</div>
         <div data-vk-lista-contagem style={{ fontSize: 12, color: "#6b7280" }}>

@@ -799,6 +799,7 @@ async function peLiberarObra(p, obra, sim, fornecedor) {
 // ── Escritório: a central do portal ──────────────────────────────
 function PortalEmpreiteirosTela({ data, save, isMobile, onVoltar, onAbrirObra }) {
   const [aba, setAba] = useState("obras");
+  const [busca, setBusca] = useState("");
   const [portais, setPortais] = useState(null);
   const [resumo, setResumo] = useState(null);
   const [erro, setErro] = useState("");
@@ -861,7 +862,7 @@ function PortalEmpreiteirosTela({ data, save, isMobile, onVoltar, onAbrirObra })
   async function criar() {
     if (!novo) return;
     setOcupado("criar"); setErro("");
-    try { const p = await api.portalEmpreiteiros.criar(novo); setPortais((l) => [...(l || []).filter((x) => x.token !== p.token), p]); setNovo(""); setAba("prestadores"); }
+    try { const p = await api.portalEmpreiteiros.criar(novo); setPortais((l) => [...(l || []).filter((x) => x.token !== p.token), p]); setNovo(""); setBusca(""); setAba("prestadores"); }
     catch (e) { setErro(e.message || "Não foi possível criar o link."); }
     setOcupado("");
   }
@@ -888,8 +889,20 @@ function PortalEmpreiteirosTela({ data, save, isMobile, onVoltar, onAbrirObra })
     try { modelo = api.portalEmpreiteiros.modelo3d ? await api.portalEmpreiteiros.modelo3d(o.id) : null; } catch (e) { modelo = null; }
     setPrevia({ obra: o, modelo });
   }
+  // A barra de procurar vale para a aba aberta: obras (nome, cliente, cidade
+  // e prestadores liberados) ou prestadores (nome, categoria e obras dele).
+  const achar = (lista, item) => { const ids = new Set(filtrarListaDeSelecao(lista.map(item), busca).map((x) => x.id)); return lista.filter((x) => ids.has(item(x).id)); };
+  const obrasVistas = achar(obras, (o) => ({ id: o.id, titulo: nomeObra(o), subtitulo: (o.portalEmpreiteiro || {}).titulo,
+    busca: [o.referencia, o.cidade, ...(portais || []).filter((p) => (p.obras || []).includes(o.id)).map((p) => nomeForn(p.fornecedorId))].filter(Boolean).join(" ") }));
+  const portaisVistos = achar(portais || [], (p) => ({ id: p.token, titulo: nomeForn(p.fornecedorId), subtitulo: (fornDe(p.fornecedorId) || {}).categoria,
+    busca: obras.filter((o) => (p.obras || []).includes(o.id)).map(nomeObra).join(" ") }));
+  const aprovarVistos = achar(aAprovar, (f) => ({ id: f.id, titulo: f.nome, subtitulo: f.categoria, busca: [f.cidade, f.estado].filter(Boolean).join(" ") }));
+  const procurando = !!buscaNormal(busca);
+  const [vistos, total, nomeItem] = aba === "obras" ? [obrasVistas.length, obras.length, obras.length === 1 ? "obra" : "obras"]
+    : [portaisVistos.length, (portais || []).length, (portais || []).length === 1 ? "prestador" : "prestadores"];
+  const nadaAchado = <div data-pe-nada style={{ padding: "40px 20px", textAlign: "center", border: "1px dashed rgba(38,36,33,0.18)", borderRadius: 14, background: "#fafafa", color: "#4b5563", fontSize: 13 }}>Nada encontrado para “{busca.trim()}”.</div>;
   const aba_ = (k, t) => (
-    <button onClick={() => setAba(k)} data-pe-aba={k} style={{ padding: "6px 14px", borderRadius: 7, fontSize: 12.5, fontFamily: "inherit", cursor: "pointer", background: "#fff",
+    <button onClick={() => { if (aba !== k) setBusca(""); setAba(k); }} data-pe-aba={k} style={{ padding: "6px 14px", borderRadius: 7, fontSize: 12.5, fontFamily: "inherit", cursor: "pointer", background: "#fff",
       border: "1.5px solid " + (aba === k ? PE_AZUL : "rgba(38,36,33,0.16)"), color: aba === k ? PE_AZUL : "#4b5563", fontWeight: aba === k ? 600 : 400 }}>{t}</button>
   );
 
@@ -900,7 +913,15 @@ function PortalEmpreiteirosTela({ data, save, isMobile, onVoltar, onAbrirObra })
         <h2 style={{ color: "#111827", fontWeight: 700, fontSize: 22, margin: 0, letterSpacing: -0.5 }}>Portal de cotação</h2>
         <div style={{ ...peS.mut, marginTop: 4 }}>Prestadores de serviços — empreiteiros, pintores, eletricistas, serralheiros e os demais do cadastro. Cada um recebe um link só dele, com as obras e as etapas que você liberar. Endereço e dados do proprietário nunca aparecem.</div>
       </div>
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>{aba_("obras", "Obras no portal")}{aba_("prestadores", "Prestadores e links")}</div>
+      <div>
+        <BarraProcurar valor={busca} aoMudar={setBusca} isMobile={isMobile}
+          placeholder={aba === "obras" ? (isMobile ? "Procurar obra ou cliente…" : "Procurar obra pelo nome, cliente, cidade ou prestador…")
+            : (isMobile ? "Procurar prestador…" : "Procurar prestador pelo nome, categoria ou obra…")} />
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>{aba_("obras", "Obras no portal")}{aba_("prestadores", "Prestadores e links")}</div>
+          {portais && <div data-vk-lista-contagem style={{ fontSize: 12, color: "#6b7280" }}>{procurando ? `${vistos} de ${total}` : total} {nomeItem}</div>}
+        </div>
+      </div>
       {erro && <div style={{ ...peS.card, color: "#b91c1c", fontSize: 13 }}>{erro}</div>}
       {aviso && <div style={{ ...peS.card, fontSize: 13, overflowWrap: "anywhere" }}>{aviso}</div>}
       {(portais == null || resumo == null) && !erro && <div style={peS.nota}>Carregando…</div>}
@@ -908,7 +929,8 @@ function PortalEmpreiteirosTela({ data, save, isMobile, onVoltar, onAbrirObra })
       {aba === "obras" && portais && resumo && (
         <div style={{ display: "grid", gap: 12 }} data-pe-obras-portal>
           {!obras.length && <div style={{ ...peS.card, ...peS.mut }}>Nenhuma obra em andamento.</div>}
-          {obras.map((o) => {
+          {obras.length > 0 && !obrasVistas.length && nadaAchado}
+          {obrasVistas.map((o) => {
             const pub = o.portalEmpreiteiro || null;
             const publicada = !!(pub && pub.publicadoEm);
             const fechada = !!(o.decisoesEmpreiteiros && o.decisoesEmpreiteiros.fechadoEm);
@@ -988,10 +1010,10 @@ function PortalEmpreiteirosTela({ data, save, isMobile, onVoltar, onAbrirObra })
               </>
             ) : <div><button style={peS.btnAzul} onClick={gerarConvite} data-pe-gerar-convite>Gerar link de convite</button></div>}
           </div>
-          {aAprovar.length > 0 && (
+          {aprovarVistos.length > 0 && (
             <div style={{ ...peS.card, display: "grid", gap: 8, borderColor: "#fde68a", background: "#fffbeb" }} data-pe-a-aprovar-escritorio>
-              <b style={{ fontSize: 14 }}>Cadastros pelo convite para aprovar ({aAprovar.length})</b>
-              {aAprovar.map((f) => (
+              <b style={{ fontSize: 14 }}>Cadastros pelo convite para aprovar ({aprovarVistos.length})</b>
+              {aprovarVistos.map((f) => (
                 <div key={f.id} style={{ borderTop: "1px solid #fde68a", paddingTop: 6, display: "grid", gap: 4, fontSize: 13 }} data-pe-cadastro={f.id}>
                   <div style={peS.linha}><span><b>{f.nome}</b> <span style={peS.nota}>{f.categoria}</span></span><span style={peS.nota}>{peData(f.cadastradoEm)}</span></div>
                   <div style={peS.nota}>{[f.cnpjCpf, f.telefone, f.email, [f.cidade, f.estado].filter(Boolean).join("/")].filter(Boolean).join(" · ")}{f.pixChave ? ` · PIX ${f.pixChave}` : ""}</div>
@@ -1013,8 +1035,9 @@ function PortalEmpreiteirosTela({ data, save, isMobile, onVoltar, onAbrirObra })
             <button style={peS.btnAzul} disabled={!novo || !!ocupado} onClick={criar} data-pe-criar>{ocupado ? "Gerando…" : "Gerar link"}</button>
           </div>
           {!portais.length && <div style={{ ...peS.card, ...peS.mut }}>Nenhum prestador com link ainda. Escolha um acima.</div>}
+          {procurando && portais.length > 0 && !portaisVistos.length && !aprovarVistos.length && nadaAchado}
           <div style={{ display: "grid", gridTemplateColumns: isMobile ? "minmax(0,1fr)" : "repeat(auto-fill, minmax(360px, 1fr))", gap: 12 }}>
-            {portais.map((p) => {
+            {portaisVistos.map((p) => {
               const f = fornDe(p.fornecedorId) || {};
               const fone = peTelefoneWhats(f);
               const msg = `Olá${f.nome ? ", " + String(f.nome).split(" ")[0] : ""}! Este é o seu link do nosso portal de cotação: nele você vê as obras que liberamos e manda seus orçamentos. ${peLinkDoPortal(p.token)}`;
