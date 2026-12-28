@@ -90,6 +90,88 @@ function peEtapasDoOrcamento(orcamento) {
       itens: e.itens.map((x) => ({ nome: x.nome, unidade: x.unidade, qtd: peR2(x.qtd) })) }));
 }
 
+// ── Ficha da reforma ──
+// O que o prestador precisa saber de uma reforma: o imóvel, os cômodos em que
+// se mexe (só eles), os acabamentos novos e as condições de trabalho. Tudo
+// vai em linhas [rótulo, valor] dentro de "dados"; o rótulo diz em que bloco
+// a linha aparece. Portões, muro, paredes, telhado e esquadrias não entram:
+// já estão nas tabelas Demolição e Construção nova.
+const PE_COMODO = "Cômodo · ";
+// escolhas do escritório (em branco, não aparecem para o prestador)
+const PE_ESCOLHAS_REFORMA = [
+  { rotulo: "Pintura", bloco: "acab", opcoes: ["Só o que é novo", "Os cômodos reformados", "A casa toda", "Não entra"] },
+  { rotulo: "Elétrica", bloco: "acab", opcoes: ["Não mexe", "Parcial: pontos novos e mudanças", "Refazer toda"] },
+  { rotulo: "Hidráulica e esgoto", bloco: "acab", opcoes: ["Não mexe", "Parcial: pontos novos e mudanças", "Refazer toda"] },
+  { rotulo: "Imóvel durante a obra", bloco: "cond", opcoes: ["Vazio", "Ocupado", "Ocupado em parte"] },
+  { rotulo: "Dias e horários", bloco: "cond", opcoes: ["Dias úteis, horário comercial", "Dias úteis e sábado de manhã", "Sem restrição"] },
+  { rotulo: "Acesso e caçamba", bloco: "cond", opcoes: ["Acesso fácil, caçamba no terreno", "Acesso fácil, caçamba na rua", "Acesso difícil, sem lugar para caçamba"] },
+  { rotulo: "Água e energia no local", bloco: "cond", opcoes: ["Água e energia", "Só água", "Só energia", "Não tem"] },
+  { rotulo: "Retirada do entulho", bloco: "cond", opcoes: ["Por conta do prestador", "Por conta do proprietário"] },
+  { rotulo: "Visita antes de orçar", bloco: "cond", opcoes: ["Obrigatória", "Recomendada", "Não precisa"] },
+];
+const PE_ACABAMENTOS_REFORMA = ["Piso novo", "Revestimento de parede novo", "Bancadas novas", "Forro novo", "Soleiras e peitoris"];
+function peBlocoDaLinha(rotulo) {
+  const r = String(rotulo || "");
+  if (r.indexOf(PE_COMODO) === 0) return "comodos";
+  if (PE_ACABAMENTOS_REFORMA.includes(r)) return "acab";
+  const e = PE_ESCOLHAS_REFORMA.find((x) => x.rotulo === r);
+  return e ? e.bloco : "obra";
+}
+// As linhas separadas nos blocos da tela (obra nova só tem o primeiro)
+function peBlocosDosDados(linhas) {
+  const b = { obra: [], comodos: [], acab: [], cond: [] };
+  for (const l of linhas || []) if (l && l[0]) { const k = peBlocoDaLinha(l[0]); b[k].push(k === "comodos" ? [String(l[0]).slice(PE_COMODO.length), l[1]] : l); }
+  return b;
+}
+function peOrdenarDados(linhas) {
+  const ordem = ["obra", "comodos", "acab", "cond"], pos = (r) => { const i = PE_ACABAMENTOS_REFORMA.indexOf(r); return i >= 0 ? i : 100 + PE_ESCOLHAS_REFORMA.findIndex((x) => x.rotulo === r); };
+  return (linhas || []).map((l, i) => ({ l, i, b: ordem.indexOf(peBlocoDaLinha(l && l[0])) }))
+    .sort((x, y) => x.b - y.b || (x.b >= 2 ? pos(x.l[0]) - pos(y.l[0]) : 0) || x.i - y.i).map((x) => x.l);
+}
+function peLinhaDoComodo(c) {
+  const sv = (c.servicos || []).join(" · ");
+  return [PE_COMODO + String(c.nome || "Ambiente").slice(0, 45), [`${peQtd(c.area)} m²`, sv].filter(Boolean).join(" · ").slice(0, 158)];
+}
+// Piso e rodapé dos cômodos marcados: o rodapé é do piso novo, vai na mesma linha
+function peLinhaDoPiso(comodos, produto) {
+  const com = (comodos || []).filter((c) => peNum(c.pisoM2) > 0);
+  const m2 = com.reduce((t, c) => t + peNum(c.pisoM2), 0); if (!(m2 > 0)) return null;
+  const leva = (c) => (typeof rodapePadraoDoComodo === "function" ? rodapePadraoDoComodo(c.comodo, c.nome) : true);
+  const rod = com.filter(leva).reduce((t, c) => t + peNum(c.rodapeM), 0);
+  return ["Piso novo", [`${peQtd(m2)} m²`, produto, rod > 0 ? `mais ${peQtd(rod)} m de rodapé` : ""].filter(Boolean).join(" · ").slice(0, 158)];
+}
+// Marca ou desmarca um cômodo na ficha; o piso acompanha os marcados
+function peDadosComComodo(dados, comodos, nome, sim, produto) {
+  const rot = (c) => peLinhaDoComodo(c)[0], marc = new Set((dados || []).filter((l) => peBlocoDaLinha(l[0]) === "comodos").map((l) => l[0]));
+  const alvo = (comodos || []).find((c) => c.nome === nome); if (!alvo) return dados || [];
+  if (sim) marc.add(rot(alvo)); else marc.delete(rot(alvo));
+  const antes = new Map((dados || []).map((l) => [l[0], l])), escolhidos = (comodos || []).filter((c) => marc.has(rot(c)));
+  const piso = peLinhaDoPiso(escolhidos, produto);
+  return peOrdenarDados([...(dados || []).filter((l) => peBlocoDaLinha(l[0]) !== "comodos" && l[0] !== "Piso novo"),
+    ...escolhidos.map((c) => antes.get(rot(c)) || peLinhaDoComodo(c)), ...(piso ? [piso] : [])]);
+}
+// Escolha do escritório (pintura, imóvel ocupado…): em branco, a linha sai
+function peDadosComEscolha(dados, rotulo, valor) {
+  const resto = (dados || []).filter((l) => l[0] !== rotulo);
+  return peOrdenarDados(valor ? [...resto, [rotulo, valor]] : resto);
+}
+// "Refazer pelo projeto": os números vêm do projeto; as escolhas e os cômodos
+// que o escritório marcou à mão ficam
+function peDadosRefeitos(dados, obra, cliente) {
+  const novos = peDadosDaObra(obra, cliente);
+  if (!(obra && obra.projeto && obra.projeto.tipoObra === "reforma")) return novos;
+  const comodos = (peMemorialDaObra(obra) || {}).comodos || [], produto = peProdutoDoPiso(obra), tinha = new Set((dados || []).map((l) => l && l[0]));
+  let r = novos;
+  for (const c of comodos) if (!c.reforma && tinha.has(peLinhaDoComodo(c)[0])) r = peDadosComComodo(r, comodos, c.nome, true, produto);
+  return peOrdenarDados([...r, ...(dados || []).filter((l) => l && l[1] && PE_ESCOLHAS_REFORMA.some((x) => x.rotulo === l[0]))]);
+}
+function peProdutoDoPiso(obra) {
+  let cp = null;
+  try { if (typeof normalizarProjeto === "function") cp = normalizarProjeto(obra.projeto); } catch (e) { cp = null; }
+  const s = ((cp || (obra && obra.projeto) || {}).pisos || {}).pisoInterno || {};
+  return s.produto || s.formato || "";
+}
+
 // Dados da obra em tabela, lidos do projeto do Orçamento — um resumo que se
 // lê de relance: onde é, o que é, o que se faz (com as metragens) e com que
 // materiais (telha, forro, piso, esquadrias, aquecimento…). Lê o projeto já
@@ -131,7 +213,23 @@ function peDadosDaObra(obra, cliente) {
     add("Área coberta demolida", m2(res.areaDemolida));
   } else add(reforma ? "Área nova (ampliação)" : "Área construída", m2(cp.areaConstruida));
   if (!reforma) add("Pavimentos", cp.tipologia === "Sobrado" ? "2" : "1");
+  if (reforma && memo && memo.casa) {
+    add("Pavimentos", String(memo.casa.pavimentos || 1));
+    if (memo.casa.peDireito > 0) add("Pé-direito", `${peNum(memo.casa.peDireito).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m`);
+  }
   add("Padrão", cp.padrao);
+  // reforma com desenho: só os cômodos em que se mexe e os acabamentos novos
+  if (reforma && memo && memo.doDesenho) {
+    const pi = cp.pisos || {}, com = (memo.comodos || []).filter((c) => c.reforma);
+    for (const c of com) linhas.push(peLinhaDoComodo(c));
+    const piso = peLinhaDoPiso(com, peProdutoDoPiso(obra)); if (piso) linhas.push(piso);
+    const rev = pi.revestimentoInterno; if (rev && peNum(rev.m2) > 0) add("Revestimento de parede novo", junta([m2(rev.m2), rev.produto || rev.formato]));
+    const banc = (Array.isArray(pi.bancadas) ? pi.bancadas : []).filter((b) => peNum(b.comprimento) > 0);
+    if (banc.length) add("Bancadas novas", `${banc.length} · ${m(banc.reduce((s, b) => s + peNum(b.comprimento), 0))}`);
+    const forro = (Array.isArray(cp.forros) ? cp.forros : []).reduce((s, f) => s + peNum(f && f.area), 0);
+    add("Forro novo", m2(forro));
+    return peOrdenarDados(linhas);
+  }
   const amb = cp.ambientes || pr.ambientes || {};
   const n = (k) => Math.max(0, Math.round(peNum(amb[k])));
   const suites = n("suite") + n("suiteMaster");
@@ -237,7 +335,7 @@ function peMemorialDaObra(obra) {
   const lin = (l) => ({ servico: String(l.servico || ""), memorial: String(l.memorial || ""), qtd: peR2(peNum(l.qtd)), un: String(l.un || "") });
   const m = pr.memorialReforma;
   if (m && (Array.isArray(m.demolicao) || Array.isArray(m.construcao))) {
-    return { demolicao: (m.demolicao || []).map(lin).filter((l) => l.servico && l.qtd > 0), construcao: (m.construcao || []).map(lin).filter((l) => l.servico && l.qtd > 0), resumo: m.resumo || null, doDesenho: true };
+    return { demolicao: (m.demolicao || []).map(lin).filter((l) => l.servico && l.qtd > 0), construcao: (m.construcao || []).map(lin).filter((l) => l.servico && l.qtd > 0), resumo: m.resumo || null, casa: m.casa || null, comodos: Array.isArray(m.comodos) ? m.comodos : null, doDesenho: true };
   }
   const ex = pr.existente || {}, dem = [], con = [];
   if (typeof ITENS_EXISTENTE !== "undefined") for (const it of ITENS_EXISTENTE) {
@@ -675,6 +773,17 @@ function PeTabelaDados({ linhas }) {
     </table>
   );
 }
+// A ficha da obra em blocos (na obra nova, um só)
+function PeFicha({ linhas }) {
+  const b = peBlocosDosDados(linhas);
+  const bloco = (t, l) => l.length > 0 && <div data-pe-bloco={t}><div style={{ ...peS.rot, marginTop: 12, marginBottom: 2 }}>{t}</div><PeTabelaDados linhas={l} /></div>;
+  return <>
+    <PeTabelaDados linhas={b.obra} />
+    {bloco("Cômodos reformados", b.comodos)}
+    {bloco("Acabamentos e instalações", b.acab)}
+    {bloco("Condições da obra", b.cond)}
+  </>;
+}
 // tela larga (computador): o portal usa a largura do site; no celular, uma coluna
 function peUseLargo() {
   const [w, setW] = useState(typeof window !== "undefined" ? window.innerWidth : 1200);
@@ -1076,6 +1185,48 @@ function PortalEmpreiteirosTela({ data, save, isMobile, onVoltar, onAbrirObra })
   );
 }
 
+// Reforma: os cômodos em que se mexe (o desenho já marca) e o que só o
+// escritório sabe — instalações, pintura e as condições de trabalho.
+function PeFichaReforma({ pub, memo, produto, isMobile, aoMudar }) {
+  const dados = pub.dados || [], comodos = (memo && memo.comodos) || null;
+  const marcados = new Set(dados.filter((l) => peBlocoDaLinha(l[0]) === "comodos").map((l) => l[0]));
+  const grade = { display: "grid", gridTemplateColumns: isMobile ? "minmax(0,1fr)" : "repeat(3, minmax(0,1fr))", gap: 8 };
+  const campo = (e) => {
+    const v = (dados.find((l) => l[0] === e.rotulo) || [])[1] || "";
+    return (
+      <label key={e.rotulo} style={{ display: "grid", gap: 4 }}><span style={peS.rot}>{e.rotulo}</span>
+        <select data-pe-escolha={e.rotulo} style={{ ...peS.input, width: "100%", minWidth: 0 }} value={v} onChange={(ev) => aoMudar(peDadosComEscolha(dados, e.rotulo, ev.target.value))}>
+          <option value="">Não informar</option>
+          {(v && !e.opcoes.includes(v) ? [v, ...e.opcoes] : e.opcoes).map((o) => <option key={o} value={o}>{o}</option>)}
+        </select></label>
+    );
+  };
+  return (
+    <div data-pe-ficha-reforma style={{ display: "grid", gap: 12 }}>
+      <div>
+        <div style={{ ...peS.rot, marginBottom: 4 }}>Cômodos reformados</div>
+        {!comodos ? <div style={peS.nota}>Abra o desenho desta obra no Projetar uma vez e use "Refazer pelo projeto": os cômodos aparecem aqui.</div>
+          : !comodos.length ? <div style={peS.nota}>O desenho não tem ambientes. Marque os ambientes no Projetar para listar os cômodos.</div> : (
+          <>
+            <div style={{ ...peS.nota, marginBottom: 4 }}>Já vêm marcados os cômodos em que o desenho muda alguma coisa. Marque também os que só trocam louça, revestimento ou pintura.</div>
+            {comodos.map((c) => {
+              const [rot, val] = peLinhaDoComodo(c), sim = marcados.has(rot);
+              return (
+                <label key={c.nome} style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13, padding: "5px 0", borderBottom: "1px solid #f1f2f4", cursor: "pointer" }}>
+                  <input type="checkbox" checked={sim} data-pe-comodo={c.nome} onChange={(e) => aoMudar(peDadosComComodo(dados, comodos, c.nome, e.target.checked, produto))} style={{ marginTop: 2 }} />
+                  <span style={{ flex: 1, minWidth: 0 }}><b style={{ fontWeight: 600 }}>{c.nome}</b> <span style={peS.nota}>{val}</span></span>
+                </label>
+              );
+            })}
+          </>
+        )}
+      </div>
+      <div><div style={{ ...peS.rot, marginBottom: 6 }}>Pintura e instalações</div><div style={grade}>{PE_ESCOLHAS_REFORMA.filter((e) => e.bloco === "acab").map(campo)}</div></div>
+      <div><div style={{ ...peS.rot, marginBottom: 6 }}>Condições da obra</div><div style={grade}>{PE_ESCOLHAS_REFORMA.filter((e) => e.bloco === "cond").map(campo)}</div></div>
+    </div>
+  );
+}
+
 // ── Escritório: o portal dentro da obra ─────────────────────────
 // Janela "Liberar para prestador": primeiro a categoria (empreiteiro,
 // pintor, eletricista…), depois os prestadores dela. Não fecha ao clicar
@@ -1192,6 +1343,7 @@ function PortalEmpreiteiroDaObra({ obra, obras, data, save, onObraAtualizada, is
     setAviso("A obra saiu do portal. Os orçamentos já recebidos continuam aqui.");
   }
   const setCampo = (k, v) => setPub((p) => ({ ...p, [k]: v }));
+  const ehReforma = !!(obra.projeto && obra.projeto.tipoObra === "reforma");
   const setLinha = (i, j, v) => setPub((p) => ({ ...p, dados: p.dados.map((l, k) => (k === i ? (j === 0 ? [v, l[1]] : [l[0], v]) : l)) }));
   const obraComPub = { ...obra, portalEmpreiteiro: obra.portalEmpreiteiro || pub };
   async function liberar(p, sim) {
@@ -1510,10 +1662,10 @@ function PortalEmpreiteiroDaObra({ obra, obras, data, save, onObraAtualizada, is
         <div>
           <div style={{ ...peS.linha, marginBottom: 4 }}><span style={peS.rot}>Dados da obra</span>
             <span style={{ display: "flex", gap: 6 }}>
-              <button style={{ ...peS.btn, padding: "4px 9px", fontSize: 12 }} onClick={() => { setCampo("dados", peDadosDaObra(obra, clienteDaObra)); setCampo("memorial", peMemorialDaObra(obra)); }}>Refazer pelo projeto</button>
+              <button style={{ ...peS.btn, padding: "4px 9px", fontSize: 12 }} onClick={() => { setCampo("dados", peDadosRefeitos(pub.dados, obra, clienteDaObra)); setCampo("memorial", peMemorialDaObra(obra)); }}>Refazer pelo projeto</button>
               <button style={{ ...peS.btn, padding: "4px 9px", fontSize: 12 }} onClick={() => setCampo("dados", [...(pub.dados || []), ["", ""]])}>+ Linha</button>
             </span></div>
-          {(pub.dados || []).map((l, i) => (
+          {(pub.dados || []).map((l, i) => (ehReforma && (peBlocoDaLinha(l[0]) === "comodos" || PE_ESCOLHAS_REFORMA.some((x) => x.rotulo === l[0])) ? null :
             <div key={i} data-pe-dado={i} style={{ display: "grid", gridTemplateColumns: isMobile ? "minmax(0,1fr) auto" : "minmax(0,1fr) minmax(0,1.6fr) auto", gap: 6, marginBottom: isMobile ? 10 : 6, alignItems: "start" }}>
               <input style={{ ...peS.input, padding: "7px 9px", fontSize: 13, fontWeight: isMobile ? 600 : 400 }} value={l[0]} onChange={(e) => setLinha(i, 0, e.target.value)} placeholder="Digite o item" />
               {/* valor longo (telhado, piso, serviços da reforma) quebra em linhas em vez de sumir no campo */}
@@ -1523,10 +1675,11 @@ function PortalEmpreiteiroDaObra({ obra, obras, data, save, onObraAtualizada, is
             </div>
           ))}
         </div>
+        {ehReforma && <PeFichaReforma pub={pub} memo={peMemorialDaObra(obra)} produto={peProdutoDoPiso(obra)} isMobile={isMobile} aoMudar={(d) => setCampo("dados", d)} />}
         {(pub.memorial || peMemorialDaObra(obra)) && (
           <div data-pe-memorial-escritorio style={{ display: "grid", gap: 10 }}>
             <div style={{ ...peS.linha, marginBottom: 0 }}><span style={peS.rot}>Reforma: memorial de execução</span>
-              <button style={{ ...peS.btn, padding: "4px 9px", fontSize: 12 }} onClick={() => { setCampo("memorial", peMemorialDaObra(obra)); setCampo("dados", peDadosDaObra(obra, clienteDaObra)); }}>Refazer pelo projeto</button></div>
+              <button style={{ ...peS.btn, padding: "4px 9px", fontSize: 12 }} onClick={() => { setCampo("memorial", peMemorialDaObra(obra)); setCampo("dados", peDadosRefeitos(pub.dados, obra, clienteDaObra)); }}>Refazer pelo projeto</button></div>
             {!pub.memorial && <div style={{ ...peS.mut, color: "#92400e" }}>Esta publicação ainda não tem o memorial: use "Refazer pelo projeto".</div>}
             {pub.memorial && <>
               <div><div style={{ fontSize: 13, fontWeight: 700, margin: "2px 0 4px" }}>Demolição</div><PeTabelaMemorial linhas={pub.memorial.demolicao} vazio="Nada a demolir." /></div>
@@ -1863,7 +2016,7 @@ function EmpreiteiroObraPublica({ token, obraId, aoVoltar, previa, dadosPrevia, 
         )}
         <div style={{ ...peS.card, ...(d.tem3d ? {} : cheia), ...(largo && d.tem3d ? { gridColumn: 2, gridRow: fechado ? 2 : 1 } : {}) }}>
           <h2 style={peS.h2}>Dados da obra</h2>
-          <PeTabelaDados linhas={ob.dados} />
+          <PeFicha linhas={ob.dados} />
           {(ob.inicioPrevisto || ob.pagamentoProposto || ob.prazoResposta) && <>
             <div style={{ ...peS.rot, marginTop: 12, marginBottom: 2 }}>Prazos e pagamento</div>
             <PeTabelaDados linhas={[

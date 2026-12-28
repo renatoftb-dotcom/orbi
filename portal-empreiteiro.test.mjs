@@ -14,7 +14,7 @@ const M = new Function("_API_URL", arquivo.slice(0, corte) + `
   return { peNum, peNumeroDigitado, peIdDaEtapa, peEtapasDoOrcamento, peDadosDaObra, peTituloPadrao, pePublicacaoInicial,
            peEtapasAtualizadas, pePublicar, peTotais, peOrcamentosEnviados, peComparativo, peEhEmpreiteiro, peTelefoneWhats,
            peEscolhasPadrao, peGruposDaEscolha, peCotacoesDoFechamento, peSomaDias,
-           peEtapaAvulsa, peOficio, peEtapasSugeridas, peContaDoPrestador, pePublicacaoParaPrestador, peOrdemPrestadores, peLinkDoPortal, peDiasParaOPrazo, peMensagemLembrete, peSituacaoParcela, peLinkDoConvite, PE_CATEGORIAS_CONVITE, peMemorialDaObra };`)("");
+           peEtapaAvulsa, peOficio, peEtapasSugeridas, peContaDoPrestador, pePublicacaoParaPrestador, peOrdemPrestadores, peLinkDoPortal, peDiasParaOPrazo, peMensagemLembrete, peSituacaoParcela, peLinkDoConvite, PE_CATEGORIAS_CONVITE, peMemorialDaObra, peBlocosDosDados, peDadosComComodo, peDadosComEscolha, peDadosRefeitos };`)("");
 
 const testes = [];
 const teste = (nome, fn) => testes.push([nome, fn]);
@@ -92,6 +92,35 @@ teste("Reforma no portal: Dados da obra com as áreas e o memorial em Demoliçã
   assert.strictEqual(ob.memorial.construcao.length, 1);
   // obra nova não tem memorial de reforma
   assert.strictEqual(M.peMemorialDaObra({ projeto: { tipologia: "Térrea" } }), null);
+});
+
+teste("Ficha da reforma: só os cômodos em que se mexe, rodapé junto do piso, escolhas do escritório", () => {
+  const comodos = [
+    { nome: "Banheiro", area: 4.2, pisoM2: 4.2, rodapeM: 7.4, servicos: ["piso novo (Porcelanato)"], reforma: true },
+    { nome: "Gourmet", area: 18, pisoM2: 18, rodapeM: 12, servicos: ["piso novo", "parede nova"], reforma: true },
+    { nome: "Dormitório", area: 12, pisoM2: 0, rodapeM: 13, servicos: [], reforma: false }];
+  const obra = { projeto: { tipoObra: "reforma", padrao: "Médio", ambientes: { dormitorio: 1, wc: 1 }, portoes: [{ qtd: 1, largura: 3, altura: 2.5, tipo: "BASCULANTE" }],
+    externa: { muroDivisa: { comprimento: 29, altura: 2 } }, memorialReforma: { demolicao: [], construcao: [], resumo: { areaExistente: 198 }, casa: { pavimentos: 1, peDireito: 2.8 }, comodos } } };
+  const d = M.peDadosDaObra(obra), b = M.peBlocosDosDados(d), v = Object.fromEntries(d);
+  assert.deepStrictEqual(b.comodos, [["Banheiro", "4,2 m² · piso novo (Porcelanato)"], ["Gourmet", "18 m² · piso novo · parede nova"]]);
+  assert.strictEqual(v["Piso novo"], "22,2 m² · mais 19,4 m de rodapé");
+  assert.deepStrictEqual([v["Pavimentos"], v["Pé-direito"]], ["1", "2,80 m"]);
+  for (const r of ["Cômodos", "Rodapé", "Piso interno", "Portões", "Muro de divisa"]) assert.ok(!(r in v), r);
+  // marcar o dormitório (só pintura): entra na ordem do desenho, o piso não muda; desmarcar o gourmet tira o piso dele
+  let e = M.peDadosComComodo(d, comodos, "Dormitório", true, "");
+  assert.deepStrictEqual(M.peBlocosDosDados(e).comodos.map((l) => l[0]), ["Banheiro", "Gourmet", "Dormitório"]);
+  e = M.peDadosComComodo(e, comodos, "Gourmet", false, "");
+  assert.strictEqual(Object.fromEntries(e)["Piso novo"], "4,2 m² · mais 7,4 m de rodapé");
+  // escolhas: entram no bloco delas; em branco saem; "Refazer" mantém as escolhas e o cômodo marcado à mão
+  e = M.peDadosComEscolha(M.peDadosComEscolha(e, "Imóvel durante a obra", "Ocupado"), "Pintura", "A casa toda");
+  assert.deepStrictEqual(M.peBlocosDosDados(e).cond, [["Imóvel durante a obra", "Ocupado"]]);
+  const f = M.peBlocosDosDados(M.peDadosRefeitos(e, obra));
+  assert.deepStrictEqual(f.comodos.map((l) => l[0]), ["Banheiro", "Gourmet", "Dormitório"]);
+  assert.deepStrictEqual([f.acab.map((l) => l[0]), f.cond.length], [["Piso novo", "Pintura"], 1]);
+  assert.ok(!M.peDadosComEscolha(e, "Pintura", "").some((l) => l[0] === "Pintura"));
+  // cabe no que o servidor aceita: 40 linhas, rótulo de 60 e valor de 160
+  const longo = Object.fromEntries(M.peDadosDaObra({ projeto: { ...obra.projeto, memorialReforma: { ...obra.projeto.memorialReforma, comodos: [{ nome: "x".repeat(90), area: 1, servicos: ["y".repeat(300)], reforma: true }] } } }));
+  assert.ok(Object.entries(longo).every(([a, c]) => a.length <= 60 && c.length <= 160));
 });
 
 teste("Número em português: milhar com ponto, decimal com vírgula", () => {

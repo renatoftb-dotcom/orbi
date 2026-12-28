@@ -257,11 +257,20 @@ teste("Planta do forro: cortineiro (20 cm, 25 cm de cada lado, fora a fora), nic
   let l = ponto(sem, box), pb = l.filter((x) => x.grupo === "vb").pop(); assert.ok(perto(pb.x, 2.15) && perto(pb.y, 0.99), JSON.stringify(pb));
   // só com janela na parede dos sanitários o chuveiro vai para a contrária, e o ponto para o lado dos sanitários
   assert.strictEqual(T.tpDuchaBox(box, vaso, jc).lado, contra); l = ponto(jc, box); pb = l.filter((x) => x.grupo === "vb").pop(); assert.ok(perto(pb.x, 2.15) && perto(pb.y, 0.31), JSON.stringify(pb));
-  // nicho em frente ao chuveiro, dentro da parede, de fora a fora; com janela ali, na do fundo
-  let ni = T.tpNichoBox(box, vaso, sem); assert.ok(perto(comp(ni), 0.9) && ni.p1.y > 1.3 && ni.larg <= 0.1 && perto(ni.p1.y, 1.3 + ni.larg / 2) && perto(Math.sin(ni.ang), -1), JSON.stringify(ni));
-  ni = T.tpNichoBox(box, vaso, jc); assert.ok(perto(comp(ni), 1.3) && ni.p1.x > 2.6, JSON.stringify(ni));
-  ni = T.tpNichoBox({ ...box, ducha: contra }, vaso, sem); assert.ok(ni.p1.y < 0 && perto(Math.sin(ni.ang), 1), JSON.stringify(ni));
-  ni = T.tpNichoBox(box, vaso, sem);
+  // nicho na parede lateral ao chuveiro, dentro dela, de fora a fora; com janela ali, na da frente
+  let ni = T.tpNichoBox(box, vaso, sem); assert.ok(perto(comp(ni), 1.3) && ni.p1.x > 2.6 && ni.larg <= 0.1, JSON.stringify(ni));
+  assert.strictEqual(T.tpNichoBox({ ...box, ducha: contra }, vaso, sem).p1.x, ni.p1.x);   // muda o lado do chuveiro, a lateral é a mesma
+  const nf = T.tpNichoBox(box, vaso, jf); assert.ok(perto(comp(nf), 0.9) && nf.p1.y > 1.3, JSON.stringify(nf));
+  const nd = T.tpNichoBox({ ...box, ducha: "fundo" }, vaso, sem); assert.ok(perto(comp(nd), 0.9), JSON.stringify(nd));   // chuveiro no fundo: numa das laterais
+  // nicho lançado em frente (regra velha) vai sozinho para a lateral; mexido à mão, fica
+  { const ve = T.tpNichoBox(box, vaso, sem, true), bw = { tipo: "ambiente", id: "bw", nome: "Banheiro", pts: [{ x: 0, y: 0 }, { x: 2.6, y: 0 }, { x: 2.6, y: 1.3 }, { x: 0, y: 1.3 }] }, fv = { tipo: "luz", tipoLuz: "fita", nicho: true, id: "nv", x: ve.p1.x, y: ve.p1.y, x2: ve.p2.x, y2: ve.p2.y, larg: ve.larg, ang: ve.ang, cmd: "2", amb: "bw" };
+    assert.ok(perto(comp(ve), 0.9) && ve.p1.y > 1.3 && !ve.rg);
+    const m = T.tpCompletarFitas(bw, sem, [bw, box, vaso, fv], () => "9"); assert.ok(m.tirar.join() === "nv" && m.novas.length === 1 && m.novas[0].x > 2.6 && m.novas[0].cmd === "2", JSON.stringify(m));
+    for (const x of [{ ...fv, x2: fv.x2 - 0.1 }, { ...fv, rg: 2 }, m.novas[0]]) assert.strictEqual(T.tpCompletarFitas(bw, sem, [bw, box, vaso, x], () => "9").tirar.length, 0); }
+  // cortineiro apagado pelo usuário: abrir a planta não repõe; o botão Lançar repõe
+  { const am = { ...amb(5, 3), semFita: [[2.5, 0.1]] }, pj = cx(5, 3, [[J(2.5, 1.5)]]), lz = { tipo: "luz", tipoLuz: "spot", id: "s", x: 1, y: 1, cmd: "a", amb: "q" };
+    assert.strictEqual(T.tpCompletarFitas(am, pj, [am, lz], () => "z", true).novas.length, 0); assert.strictEqual(T.tpCompletarFitas(am, pj, [am, lz], () => "z").novas.length, 1); }
+  ni = T.tpNichoBox(box, vaso, sem, true);
   g = T.tpAjustarNaParede({ tipoLuz: "fita", nicho: true, x: ni.p1.x, y: ni.p1.y, x2: ni.p2.x, y2: ni.p2.y, ang: ni.ang, larg: ni.larg }, { larg: 0.06 }); assert.ok(perto(g.y, 1.33), JSON.stringify(g));
 
   // muros: 10 × 20 em volta da casa; até 2,50 m entre arandelas, viradas para dentro; o portão divide o trecho
@@ -557,6 +566,37 @@ teste("Memorial da reforma (portal): demolição e construção nova, serviço p
   assert.ok(c["Telhado em telha metálica simples, inclinação 10%"] > 16); // área real (com a inclinação)
   assert.ok(/3 trechos, 12,00 m, altura média 2,80 m/.test(m.construcao.find((l) => l.servico.startsWith("Alvenaria")).memorial));
   assert.deepStrictEqual(m.resumo, { areaExistente: 24, areaNova: 16, areaDemolida: 0 });
+});
+
+teste("Reforma: cômodo se mede por todas as paredes; só entra na lista o cômodo em que se mexe", () => {
+  // casa 10 × 6 existente: banheiro (0–4) troca o piso, gourmet (4–10 × 0–3) ganha parede e porta, dormitório não muda.
+  // Como no Revit, os três ambientes vêm na fase nova.
+  const ex = { fase: "existente", t: 0.15 };
+  const paredes = [W(0, 0, 10, 0, ex), W(10, 0, 10, 6, ex), W(10, 6, 0, 6, ex), W(0, 6, 0, 0, ex), W(4, 0, 4, 6, ex),
+    W(4, 3, 10, 3, { fase: "nova", t: 0.15, ab: [{ id: "p", tipo: "porta_giro", x: 1.5, larg: 0.8, alt: 2.1, peit: 0, fase: "nova", mat: "madeira" }] })];
+  const amb = (id, nome, x0, y0, x1, y1) => ({ tipo: "ambiente", id, nome, fase: "nova", ponto: { x: (x0 + x1) / 2, y: (y0 + y1) / 2 }, pts: ret(x0 + 0.075, y0 + 0.075, x1 - 0.075, y1 - 0.075) });
+  const areas = [{ tipo: "laje", fase: "existente", pts: ret(0, 0, 10, 6), cota: 2.8, esp: 0.1 }, amb("b", "Banheiro", 0, 0, 4, 6),
+    { tipo: "contrapiso", fase: "nova", acabamento: "Porcelanato", pts: ret(0.075, 0.075, 3.925, 5.925) }, amb("g", "Área gourmet", 4, 0, 10, 3), amb("d", "Dormitório", 4, 3, 10, 6)];
+  const m = T.tpMemorialReforma([{ paredes, areas }]), por = Object.fromEntries(m.comodos.map((c) => [c.nome, c]));
+  assert.deepStrictEqual(por["Banheiro"].servicos, ["piso novo (Porcelanato)"]);
+  assert.strictEqual(por["Banheiro"].rodapeM, 19.4); // 2 × (3,85 + 5,85): as quatro paredes, todas existentes
+  assert.deepStrictEqual(por["Área gourmet"].servicos, ["parede nova", "porta nova"]);
+  assert.deepStrictEqual(m.casa, { pavimentos: 1, peDireito: 2.8 });
+  // sem a parede nova, o dormitório não tem serviço: fica fora da lista mesmo na fase nova
+  const sem = T.tpMemorialReforma([{ paredes: paredes.slice(0, 5), areas: [areas[0], areas[1], areas[2], amb("d", "Dormitório", 4, 0, 10, 6)] }]).comodos;
+  assert.deepStrictEqual(sem.map((c) => [c.nome, c.reforma]), [["Banheiro", true], ["Dormitório", false]]);
+  // orçamento: o banheiro refeito (piso novo) mede as paredes existentes também;
+  // o gourmet, que só ganhou uma parede, continua pela parede nova
+  const pav = { paredes, areas }, novo = T.tpSoNova(pav);
+  const des = (extra) => Object.fromEntries(T.tpDesenhoParaObraPavs([{ ...novo, cobertura: [ret(0, 0, 10, 6)], ...extra }]).projeto.ambientesDesenho.map((a) => [a.nome, a.paredeM]));
+  assert.strictEqual(des({})["Banheiro"], 0);
+  const r = des({ paredesRef: paredes, refeitos: new Set(["b"]) });
+  assert.strictEqual(r["Banheiro"], 19.4); assert.strictEqual(r["Área gourmet"], des({})["Área gourmet"]); assert.ok(r["Área gourmet"] > 5 && r["Área gourmet"] < 6.1);
+  // obra nova: sem referência, nada muda
+  assert.deepStrictEqual(T.tpDesenhoParaObraPavs([pav]).projeto.ambientesDesenho, T.tpDesenhoParaObraPavs([{ ...pav, paredesRef: [] }]).projeto.ambientesDesenho);
+  // ambiente novo desenhado no Projetar, sem piso à parte, ao lado de um existente: piso novo
+  const nat = T.tpMemorialReforma([{ paredes: paredes.slice(0, 5), areas: [areas[0], areas[1], { ...amb("d", "Dormitório", 4, 0, 10, 6), fase: "existente" }] }]).comodos;
+  assert.deepStrictEqual(nat.map((c) => [c.nome, c.reforma, c.pisoM2 > 0]), [["Banheiro", true, true], ["Dormitório", false, false]]);
 });
 
 teste("Reforma: área coberta conta uma vez (telhado sobre laje) e áreas repetidas saem do desenho", () => {
