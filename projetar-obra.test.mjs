@@ -222,6 +222,15 @@ teste("Luminotécnico pelas regras do escritório: cálculo base, quarto, banhei
   // o do vaso fica na reta dele (no meio entre o vaso e a parede da frente)
   const vz = lou.find((x) => x.peca === "vaso"), vl = r.luzes.find((l) => l.grupo === "vb"), vv = { x: -Math.sin(vz.ang), y: Math.cos(vz.ang) };
   assert.ok(Math.abs((vl.x - vz.x) * vv.x + (vl.y - vz.y) * vv.y) < 1e-6, JSON.stringify(vl));
+  // box: o spot fica no centro da largura (lado menor) e, no comprido, alinhado com o do vaso
+  for (const [bx, larg, prof, vaso, qx, qy] of [
+    [{ x: 2, y: 0.65, ang: Math.PI }, 1.3, 0.9, { x: 1, y: 0, ang: Math.PI / 2 }, 1.55, 0.99],        // chuveiro na parede da direita (o caso da prancha): box 0,90 × 1,30
+    [{ x: 1.55, y: 0, ang: Math.PI / 2 }, 0.9, 1.3, { x: 0.8, y: 0, ang: Math.PI / 2 }, 1.55, 0.99],  // chuveiro na parede do vaso, box fundo
+    [{ x: 2, y: 0.65, ang: Math.PI }, 1.3, 0.9, null, 1.55, 0.65]]) {                                 // sem vaso: centro do box
+    const bw2 = ps(2, 1.3, []), wc2 = { tipo: "ambiente", id: "w2", nome: "WC", pts: ret(0, 0, 2, 1.3) };
+    const rb = T.tpLancarLuminotecnico(wc2, bw2, [wc2, { tipo: "peca", id: "b", peca: "chuveiro", ...bx, larg, prof }, ...(vaso ? [{ tipo: "peca", id: "v", peca: "vaso", ...vaso }] : [])], letra).luzes.filter((l) => l.grupo === "vb").pop();
+    assert.ok(Math.abs(rb.x - qx) < 2e-3 && Math.abs(rb.y - qy) < 2e-3, JSON.stringify(rb));
+  }
   // sala com sofá e rack: spot duplo no meio dos dois, nada em cima do sofá nem da TV
   const sw = ps(4, 5, [[{ id: "p", tipo: "porta_giro", x: 3.4, larg: 0.8, alt: 2.1 }]]), sala = { tipo: "ambiente", id: "s1", nome: "Sala", pts: ret(0, 0, 4, 5) };
   const ms = T.tpSugerirPecas(sala, sw, [sala]).pecas; r = T.tpLancarLuminotecnico(sala, sw, [sala, ...ms], letra);

@@ -120052,13 +120052,15 @@ function tpLancarLuminotecnico(amb, paredes, areas, letra) {
       nova("spot", qv, l, { grupo: "vb" });
     }
     if (box) {
-      // no meio entre a parede do chuveiro e a parede da frente (sem sair do box)
-      const cb = tpPecaContorno(box), Pb = dims(box).P, bu = { x: Math.cos(box.ang), y: Math.sin(box.ang) };
-      const frB = tpRaioParede(paredes, { x: box.x + bu.x * 0.05, y: box.y + bu.y * 0.05 }, bu, 8);
-      let q = em(box, 0, frB != null ? Math.max(0.2, Math.min(Pb - 0.2, (frB + 0.05) / 2)) : Pb / 2);
-      // alinhado com o ponto do vaso
-      if (qv) { const bx = cb.map((p) => p.x), by = cb.map((p) => p.y);
-        if (qv.x > Math.min(...bx) + 0.15 && qv.x < Math.max(...bx) - 0.15) q.x = qv.x; else if (qv.y > Math.min(...by) + 0.15 && qv.y < Math.max(...by) - 0.15) q.y = qv.y; }
+      // centralizado na largura do box (o lado menor); no lado comprido,
+      // alinhado com o ponto do vaso quando a reta dele passa dentro do box
+      const { L: Lb, P: Pb } = dims(box), ub = { x: Math.cos(box.ang), y: Math.sin(box.ang) };
+      let la = 0, lb = Pb / 2;
+      if (qv) {
+        const dx = qv.x - box.x, dy = qv.y - box.y, va = -dx * ub.y + dy * ub.x, vb = dx * ub.x + dy * ub.y;
+        if (Lb >= Pb - 1e-6) { if (Math.abs(va) < Lb / 2 - 0.15) la = va; } else if (vb > 0.15 && vb < Pb - 0.15) lb = vb;
+      }
+      const q = em(box, la, lb);
       nova("spot", q, l, { grupo: "vb" });
       // fita de LED no nicho de shampoo (parede do chuveiro, no meio do box)
       const d = dims(box), w = Math.min(0.6, d.L - 0.2);
