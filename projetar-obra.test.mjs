@@ -263,6 +263,10 @@ teste("Planta do forro: cortineiro (20 cm, 25 cm de cada lado, fora a fora), nic
   const jp = (p) => jf.map((w) => ({ ...w, ab: (w.ab || []).map((o) => ({ ...o, peit: p })) })), nf = [1.5, 1.2, 0.3].map((p) => T.tpNichoBox(box, vaso, jp(p)));
   assert.ok(nf[0].p1.x === ni.p1.x && nf[0].base === 1.1 && nf[1].p1.x === ni.p1.x && nf[1].base === 0.85 && nf[2].p1.y > 1.3, JSON.stringify(nf));   // janela baixa demais: na da frente
   const nd = T.tpNichoBox({ ...box, ducha: "fundo" }, vaso, sem); assert.ok(perto(comp(nd), 0.9), JSON.stringify(nd));   // chuveiro no fundo: numa das laterais
+  // ponto do box do lançamento antigo (a 0,20 m do vidro): centralizado uma vez; depois, o que for mexido fica
+  { const bw = { tipo: "ambiente", id: "bw", nome: "Banheiro", pts: [{ x: 0, y: 0 }, { x: 2.6, y: 0 }, { x: 2.6, y: 1.3 }, { x: 0, y: 1.3 }] }, pv = { tipo: "luz", tipoLuz: "spot", id: "pv", grupo: "vb", x: 1.44, y: 0.99, cmd: "1", amb: "bw" }, po = { ...pv, id: "po", x: 1.9 };
+    const m = T.tpCompletarFitas(bw, sem, [bw, box, vaso, pv, po], () => "9").mover; assert.ok(Object.keys(m).join() === "po" && perto(m.po.x, 2.15) && perto(m.po.y, 0.99), JSON.stringify(m));
+    for (const x of [{ ...po, ...m.po, x: 2 }, { ...po, x: 2.15 }]) assert.deepStrictEqual(T.tpCompletarFitas(bw, sem, [bw, box, vaso, pv, x], () => "9").mover, {}); }
   // nicho lançado em frente (regra velha) vai sozinho para a lateral; mexido à mão, fica
   { const ve = T.tpNichoBox(box, vaso, sem, true), bw = { tipo: "ambiente", id: "bw", nome: "Banheiro", pts: [{ x: 0, y: 0 }, { x: 2.6, y: 0 }, { x: 2.6, y: 1.3 }, { x: 0, y: 1.3 }] }, fv = { tipo: "luz", tipoLuz: "fita", nicho: true, id: "nv", x: ve.p1.x, y: ve.p1.y, x2: ve.p2.x, y2: ve.p2.y, larg: ve.larg, ang: ve.ang, cmd: "2", amb: "bw" };
     assert.ok(perto(comp(ve), 0.9) && ve.p1.y > 1.3 && !ve.rg);
