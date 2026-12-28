@@ -10,7 +10,7 @@ const raiz = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(raiz, "src", "modules", "teste-projeto.jsx"), "utf8");
 const corte = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); if (i < 0 || j < 0) throw new Error("Marcador não encontrado: " + (i < 0 ? a : b)); return src.slice(i, j); };
 const puro = corte("const TP_AZUL", "let _tpThreePromise") + "\n" + corte("// Geometria de polígonos", "// Editor em tela cheia.");
-const T_ = new Function("useState", "useRef", "useEffect", puro + "\nreturn { tpDistribuirLuz, tpCotasLuz, tpQuantLuz, tpCalculoBase, tpLancarLuminotecnico, tpVaIluminacao, tpEncaixarNaFace, tpEsticarPeca, tpPecaVao, tpAjustarPecasVao, tpSugerirPecas, tpConvexosSobrepoem, tpEncaixarPeca, tpPecaContorno, tpPecaDims, tpPecaBlocos, tpPecaPedeTexto, TP_PECAS, tpEscadaGeo, tpAvisosEscada, tpDesempenhoAPP, tpPeDireito, tpCargaAr, tpRumo, tpAmbienteComAr, TP_AR, tpDesenhoParaObra, tpDesenhoParaObraPavs, tpMesclarProjetoObra, tpSoNova, tpMatrizReforma, tpAssinaturaDesenho, tpMemorialReforma, tpAreaBruta, tpTabelasDesenho, tpAmbientesRepetidos, tpAmbientesValidos, tpContrapisosAmbientes, tpDetectarAmbiente, tpPegadaConstruida, tpParedesUnidas, tpAtualizarCotasLivres, tpAnguloCota, tpMedidaCota, tpTelhadoGeo, tpQuadroEsquadrias, tpSoPortao, tpClassificarQtd };")(() => [], () => ({}), () => {});
+const T_ = new Function("useState", "useRef", "useEffect", puro + "\nreturn { tpCortineiros, tpCompletarFitas, tpDistribuirLuz, tpCotasLuz, tpQuantLuz, tpCalculoBase, tpLancarLuminotecnico, tpVaIluminacao, tpEncaixarNaFace, tpEsticarPeca, tpPecaVao, tpAjustarPecasVao, tpSugerirPecas, tpConvexosSobrepoem, tpEncaixarPeca, tpPecaContorno, tpPecaDims, tpPecaBlocos, tpPecaPedeTexto, TP_PECAS, tpEscadaGeo, tpAvisosEscada, tpDesempenhoAPP, tpPeDireito, tpCargaAr, tpRumo, tpAmbienteComAr, TP_AR, tpDesenhoParaObra, tpDesenhoParaObraPavs, tpMesclarProjetoObra, tpSoNova, tpMatrizReforma, tpAssinaturaDesenho, tpMemorialReforma, tpAreaBruta, tpTabelasDesenho, tpAmbientesRepetidos, tpAmbientesValidos, tpContrapisosAmbientes, tpDetectarAmbiente, tpPegadaConstruida, tpParedesUnidas, tpAtualizarCotasLivres, tpAnguloCota, tpMedidaCota, tpTelhadoGeo, tpQuadroEsquadrias, tpSoPortao, tpClassificarQtd };")(() => [], () => ({}), () => {});
 const T = T_;
 
 const testes = []; let falhas = 0; const teste = (n, f) => testes.push([n, f]);
@@ -250,6 +250,17 @@ teste("Luminotécnico pelas regras do escritório: cálculo base, quarto, banhei
   const zw = ps(3, 3, [[{ id: "p", tipo: "porta_giro", x: 1.5, larg: 0.8, alt: 2.1 }]]), cz = { tipo: "ambiente", id: "z1", nome: "Cozinha", pts: ret(0, 0, 3, 3) };
   const mz = T.tpSugerirPecas(cz, zw, [cz]).pecas; r = T.tpLancarLuminotecnico(cz, zw, [cz, ...mz], letra);
   assert.ok(r.luzes.some((l) => l.tipoLuz === "fita") && r.luzes.filter((l) => l.tipoLuz === "spot").length >= 1, JSON.stringify(r.luzes));
+  // cortineiro com fita em todo cômodo com janela (cozinha com duas janelas: dois)
+  const jz = ps(3, 3, [[{ id: "p", tipo: "porta_giro", x: 1.5, larg: 0.8, alt: 2.1 }], [{ id: "j1", tipo: "janela_correr", x: 1.5, larg: 1.2, alt: 1.2, peit: 1 }], [], [{ id: "j2", tipo: "maxim_ar", x: 1.5, larg: 0.6, alt: 0.6, peit: 1.5 }]]);
+  assert.strictEqual(T.tpCortineiros(cz.pts, jz).length, 2); assert.strictEqual(T.tpCortineiros(cz.pts, zw).length, 0);
+  r = T.tpLancarLuminotecnico(cz, jz, [cz], letra); assert.strictEqual(r.luzes.filter((l) => l.cortineiro).length, 2);
+  // cômodo que já tinha luz: só completa as fitas, uma letra por tipo, nos interruptores da porta; a segunda vez não repete
+  const velho = [cz, { tipo: "peca", id: "aa", peca: "armario_aereo", x: 1.5, y: 3, ang: -Math.PI / 2 }, { tipo: "luz", tipoLuz: "spot", id: "s1", x: 1.5, y: 1.5, cmd: "a", amb: "z1" }, { tipo: "interruptor", id: "i1", x: 1, y: 0, cmd: "a", amb: "z1" }];
+  let nl = 0; const cf = T.tpCompletarFitas(cz, jz, velho, () => "xy"[nl++]);
+  assert.ok(cf.novas.length === 3 && cf.novas.filter((l) => l.armario && l.cmd === "x").length === 1 && cf.novas.filter((l) => l.cortineiro && l.cmd === "y").length === 2 && cf.cmds.i1 === "a,x,y", JSON.stringify(cf));
+  assert.strictEqual(T.tpCompletarFitas(cz, jz, [...velho, ...cf.novas], () => "z").novas.length, 0);
+  // a fita do nicho do box, junto da mesma parede, não conta como cortineiro
+  assert.strictEqual(T.tpCompletarFitas(cz, jz, [cz, { tipo: "luz", tipoLuz: "fita", id: "n1", x: 1.2, y: 0.06, x2: 1.8, y2: 0.06, nicho: true, cmd: "a", amb: "z1" }, { tipo: "luz", tipoLuz: "fita", id: "n2", x: 2.94, y: 1.2, x2: 2.94, y2: 1.8, nicho: true, cmd: "a", amb: "z1" }], () => "z").novas.length, 2);
   // cômodo sem porta desenhada: avisa
   assert.ok(T.tpLancarLuminotecnico(sala, ps(4, 5, []), [sala], letra).semPorta);
   const f = T.tpEncaixarNaFace(sw, { x: 2, y: 0.3 }); assert.ok(f.naParede && Math.abs(f.y) < 1e-6 && Math.abs(f.ang - Math.PI / 2) < 1e-5, JSON.stringify(f));
