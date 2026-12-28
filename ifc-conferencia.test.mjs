@@ -4,7 +4,7 @@ import { readFileSync } from "fs";
 import assert from "assert";
 const le = (f) => readFileSync(new URL(f, import.meta.url), "utf-8");
 const src = le("./src/modules/teste-projeto.jsx"), corte = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); assert.ok(i >= 0 && j > 0, a); return src.slice(i, j); };
-const C = new Function("useState", "useRef", "useEffect", corte("const TP_AZUL", "let _tpThreePromise") + "\n" + corte("// Geometria de polígonos", "// Editor em tela cheia.") + "\n" + le("./src/modules/ifc-conferencia.jsx").split("// ---- TELA")[0] + "\nreturn { icConferir };")();
+const C = new Function("useState", "useRef", "useEffect", corte("const TP_AZUL", "let _tpThreePromise") + "\n" + corte("// Geometria de polígonos", "// Editor em tela cheia.") + "\nconst ifcChave = (c, n) => c + \"|\" + n;\n" + le("./src/modules/ifc-conferencia.jsx").split("// ---- TELA")[0] + "\nreturn { icConferir };")();
 let ok = 0, falhou = 0; const t = (n, f) => { try { f(); ok++; } catch (e) { falhou++; console.log("FALHOU:", n, "\n ", e.message); } };
 // peça da segunda leitura: caixas com as faces olhando para fora
 let id = 0;
@@ -28,4 +28,5 @@ t("porta que faltou, vidro cortado e nicho", () => { const d = desenho(); d[0].p
   const e = desenho(); e[0].paredes[0].ab[0].alt = 1; assert.ok(C.icConferir(arquivo(), e).itens.some((x) => x.tipo === "medida"));
   const n = desenho(); n[0].paredes[1].ab = [{ id: "n", tipo: "vao", x: 5, larg: 0.6, alt: 0.6, peit: 1 }]; const i = C.icConferir(arquivo(), n).itens; assert.ok(i.length === 1 && i[0].tipo === "nicho" && !i[0].grave, JSON.stringify(i)); });
 t("parede enterrada (fundação) não é grave; linha só do portão não é parede a mais", () => { const a = [...arquivo(), caixas("IFCWALL", "baldrame", [0, 8, -2, 10, 8.2, -0.2])], d = desenho(); d[0].paredes.push(W(0, 12, 5, 12, { soPortao: true, ab: [] })); const c = C.icConferir(a, d); assert.strictEqual(c.graves, 0); assert.ok(c.itens.length === 1 && /enterrada/.test(c.itens[0].titulo), JSON.stringify(c.itens)); });
+t("peça que a pessoa mandou deixar fora não vira diferença", () => { const a = [...arquivo(), caixas("IFCSLAB", "Tapete", [0, 0, 0, 5, 5, 0.1])]; assert.strictEqual(C.icConferir(a, desenho()).graves, 1); assert.strictEqual(C.icConferir(a, desenho(), { "piso|Tapete": { destino: "fora" } }).itens.length, 0); });
 console.log(`${ok} passou, ${falhou} falhou`); if (falhou) process.exit(1);

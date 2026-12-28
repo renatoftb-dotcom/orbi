@@ -353,6 +353,15 @@ const api = {
       }
     },
 
+    // IFC importado: a lista dos tipos de peça (o arquivo não sobe) e até duas
+    // imagens da conferência → { sugestoes: [{ chave, destino, material, motivo, certeza }], resumo }
+    revisarIfc: async ({ tipos, diferencas, imagens }, aoProgresso) => {
+      const fd = new FormData();
+      (imagens || []).slice(0, 2).forEach((b, i) => fd.append("imagens", b, `ifc-${i + 1}.jpg`));
+      fd.append("estado", JSON.stringify({ tipos, diferencas }));
+      return api.ia._ler("/api/ia/revisar-ifc", fd, "da importação", aoProgresso);
+    },
+
     // O pedido pode vir como texto colado, como arquivo, ou os dois.
     lerPedido: async ({ arquivo, texto }, aoProgresso) => {
       const fd = new FormData();

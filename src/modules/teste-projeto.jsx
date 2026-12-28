@@ -4609,6 +4609,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   // conferência da importação do IFC (ifc-conferencia.jsx): diferença grave segura o orçamento
   const [confIfc, setConfIfc] = useState(() => projeto.conferenciaIfc || null), [verConf, setVerConf] = useState(false), [conferindo, setConferindo] = useState(false);
   const orcParado = icBloqueia(confIfc);
+  useIcIA(confIfc, setConfIfc);
   const sincronizar = true; // o desenho manda: o que ele mede vai sempre para o orçamento da obra
   const [servicoId, setServicoId] = useState(projeto.servicoId || null);
   const [ultimaSinc, setUltimaSinc] = useState(null);
@@ -5598,7 +5599,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     if (!ok) return; let quem = ""; try { quem = JSON.parse(localStorage.getItem("vicke-user") || "{}").nome || ""; } catch (e) { quem = ""; }
     setConfIfc((c) => (c ? { ...c, aceito: { em: new Date().toISOString(), quem } } : c)); setVerConf(false); avisar("Orçamento liberado com as diferenças.");
   };
-  const conferirDeNovo = () => { const pecas = icPecasDe(confIfc); if (!pecas) return; const c = icFazer(pecas, pavsDaConferencia(), confIfc.em); setConfIfc({ ...c, refeito: new Date().toISOString() }); avisar(c.graves ? `Ainda ${c.graves === 1 ? "resta" : "restam"} ${icPl(c.graves, "diferença grave", "diferenças graves")}.` : "Nenhuma diferença grave: o orçamento está liberado."); };
+  const conferirDeNovo = () => { const pecas = icPecasDe(confIfc); if (!pecas) return; const c = icFazer(pecas, pavsDaConferencia(), confIfc.em, confIfc.ia); setConfIfc({ ...c, refeito: new Date().toISOString() }); avisar(c.graves ? `Ainda ${c.graves === 1 ? "resta" : "restam"} ${icPl(c.graves, "diferença grave", "diferenças graves")}.` : "Nenhuma diferença grave: o orçamento está liberado."); };
   const gerarObra = () => {
     if (orcParado) { setPainelObra(null); setVerConf(true); return; }
     const conv = convObra();
@@ -5660,6 +5661,16 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       : window.confirm(msg);
     if (!ok) return;
     if (!res.conferenciaIfc) { setConferindo(true); try { res.conferenciaIfc = await icConferirImportacao(res); } finally { setConferindo(false); } }
+    porIfcNoDesenho(res, rotulo);
+  };
+  // correções da IA confirmadas: lê o arquivo de novo com elas e refaz o desenho
+  const corrigirPeloIfc = async (c) => {
+    const msg = `O desenho é montado de novo a partir do arquivo, com ${icPl(icParaAplicar(c).length, "correção", "correções")}. O que você mudou nele depois da importação sai. Dá para desfazer com Ctrl+Z.`;
+    const ok = typeof dialogo !== "undefined" && dialogo.confirmar ? await dialogo.confirmar({ titulo: "Aplicar as correções?", mensagem: msg, confirmar: "Aplicar" }) : window.confirm(msg);
+    if (!ok) return; const r = await icCorrigir(c); porIfcNoDesenho(r, "");
+  };
+  const porIfcNoDesenho = (res, rotulo) => {
+    const n = (res && res.resumo && res.resumo.paredes) || 0;
     const novo = tpProjetoDoIfc(res);
     let L = Array.isArray(novo.pavimentos) && novo.pavimentos.length
       ? [...novo.pavimentos].sort((a, b) => (a.nivel || 0) - (b.nivel || 0))
@@ -12513,8 +12524,13 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
           {icPl(confIfc.graves, "diferença grave", "diferenças graves")} no IFC · <span style={{ fontWeight: 700, textDecoration: "underline" }}>Conferir</span>
         </button>
       )}
+      {!orcParado && !verConf && icPendentes(confIfc).length > 0 && (
+        <button type="button" data-tp-ia-aviso="1" onClick={() => setVerConf(true)} style={{ position: "fixed", zIndex: 15, top: isMobile ? 62 : 12, left: "50%", transform: "translateX(-50%)", maxWidth: "calc(100vw - 24px)", background: "#fff", border: "1px solid #0474f4", color: "#0474f4", borderRadius: 999, padding: "8px 16px", fontSize: 13, cursor: "pointer", fontFamily: "inherit", boxShadow: "0 2px 8px rgba(0,0,0,0.12)", lineHeight: 1.35 }}>
+          IA: {icPl(icPendentes(confIfc).length, "sugestão", "sugestões")} sobre o IFC · <span style={{ fontWeight: 700, textDecoration: "underline" }}>Ver</span>
+        </button>
+      )}
       {conferindo && <div style={{ position: "fixed", inset: 0, zIndex: 41, background: "rgba(255,255,255,0.7)", display: "flex", alignItems: "center", justifyContent: "center" }}><div style={{ background: "#fff", border: "1px solid #e5e7eb", borderRadius: 10, padding: "14px 20px", fontSize: 14, color: "#111827", boxShadow: "0 6px 20px rgba(0,0,0,0.12)" }}>Conferindo com o arquivo…</div></div>}
-      {verConf && confIfc && <IcJanela conf={confIfc} pavimentos={pavsDaConferencia()} isMobile={isMobile} aoFechar={() => setVerConf(false)} aoSeguir={seguirSemConferir} aoRefazer={conferirDeNovo} />}
+      {verConf && confIfc && <IcJanela conf={confIfc} pavimentos={pavsDaConferencia()} isMobile={isMobile} aoFechar={() => setVerConf(false)} aoSeguir={seguirSemConferir} aoRefazer={conferirDeNovo} aoMudar={setConfIfc} aoCorrigir={corrigirPeloIfc} />}
 
       {ifcAberto && (
         <div style={{ position: "fixed", inset: 0, zIndex: 20, background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "center", justifyContent: "center", padding: isMobile ? 8 : 16 }}>
@@ -13109,6 +13125,10 @@ function TpCampoIfc({ res, onLido }) {
     };
     fr.readAsText(file, "ISO-8859-1");
   };
+  // a conferência (e a resposta da IA) chega depois: atualiza o resultado que o formulário guarda
+  const resAgora = useRef(res); resAgora.current = res;
+  const mudarConf = (f) => { const r = resAgora.current; if (r && r.conferenciaIfc) { const n = { ...r, conferenciaIfc: f(r.conferenciaIfc) }; resAgora.current = n; onLido(n); } };
+  useIcIA(res && res.conferenciaIfc, mudarConf);
   const R = res && res.resumo, plur = (n, um, v) => `${n} ${n === 1 ? um : v}`;
   return (
     <div>
@@ -13124,7 +13144,7 @@ function TpCampoIfc({ res, onLido }) {
           <div>{plur(R.pavimentos, "pavimento", "pavimentos")} · {plur(R.paredes, "parede", "paredes")} · {plur(R.portas, "porta", "portas")} · {plur(R.janelas, "janela", "janelas")}{R.vaos ? ` · ${plur(R.vaos, "vão", "vãos")}` : ""} · {plur(R.lajes, "laje", "lajes")} · {plur(R.ambientes, "ambiente", "ambientes")}</div>
           <IcSelo conf={res.conferenciaIfc} aoVer={() => setVerConf(true)} />
           {(res.avisos || []).length > 0 && <ul style={{ margin: "6px 0 0", paddingLeft: 16, color: "#6b7280", fontSize: 12 }}>{res.avisos.map((a, i) => <li key={i}>{a}</li>)}</ul>}
-          {verConf && res.conferenciaIfc && <IcJanela conf={res.conferenciaIfc} pavimentos={res.pavimentos} isMobile={typeof window !== "undefined" && window.innerWidth < 768} aoFechar={() => setVerConf(false)} />}
+          {verConf && res.conferenciaIfc && <IcJanela conf={res.conferenciaIfc} pavimentos={res.pavimentos} isMobile={typeof window !== "undefined" && window.innerWidth < 768} aoFechar={() => setVerConf(false)} aoMudar={mudarConf} aoCorrigir={async (c) => { const r = await icCorrigir(c); onLido(r); }} />}
           <button type="button" onClick={() => onLido(null)} style={{ marginTop: 6, background: "none", border: "none", padding: 0, color: "#b91c1c", fontSize: 12, cursor: "pointer" }}>Não usar o arquivo</button>
         </div>
       )}

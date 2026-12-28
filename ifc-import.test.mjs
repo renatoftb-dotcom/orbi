@@ -173,6 +173,17 @@ t("muro em arco de raio grande acompanha a curva (até 1 cm)", () => {
   const c = M.ifcCurva(m, { r: 4 }); for (let i = 0; i + 1 < c.length; i++) assert.ok(250 - Math.hypot((c[i][0] + c[i + 1][0]) / 2, (c[i][1] + c[i + 1][1]) / 2) <= 0.0101, "corda longe do arco");
   assert.ok(Math.abs(M.ifcAreaPoli(M.ifcRecorte([[0, 0], [10, 0], [10, 5], [0, 5]], [[4, 9], [4, -9], [20, -9], [20, 9]])) - 30) < 1e-9);
 });
+t("correções confirmadas (IA): valem por tipo de peça, a medida continua a do arquivo, e sem correção nada muda", () => {
+  const op = { swing: true, pavs: [{ z: 0, h: 2800, mais: [[0, -150, 6000, -150, 0, 2800, "PEDRA FINA", 100], [0, -3000, 6000, -3000, 0, 1600, "BARREIRA", 200]] }, { z: 2900, h: 2500, nome: "COBERTURA" }] }, sem = M.tpLerIfc(casa(op));
+  const g = (r, c, n) => r.tipos.find((t) => t.classe === c && t.nome === n);
+  assert.deepStrictEqual([g(sem, "parede", "PEDRA FINA").atual, g(sem, "nivel", "COBERTURA").atual, g(sem, "porta", "Porta de Giro Lisa").material], ["alvenaria", "cobertura", "madeira"]);
+  assert.ok(Math.abs(g(sem, "parede", "PEDRA FINA").m2 - 16.8) < 0.01 && g(sem, "piso", "Laje").atual === "laje");
+  const regras = { "parede|pedra fina": { destino: "revestimento" }, "parede|barreira": { destino: "contencao" }, "nivel|cobertura": { destino: "pavimento" }, "porta|porta de giro lisa": { destino: "porta_correr", material: "aluminio" }, "ambiente|sala é estar": { destino: "area" }, "ambiente|sala e estar": { destino: "area" }, "piso|laje": { destino: "inventado" } };
+  const com = M.tpLerIfc(casa(op), { regras }), p = com.pavimentos[0]; assert.strictEqual(sem.pavimentos.length, 1); assert.strictEqual(com.pavimentos.length, 2);
+  assert.deepStrictEqual(p.areas.filter((a) => a.tipo === "solido" && a.uso !== "parede").map((a) => a.uso).sort(), ["contencao", "revestimento"]); assert.strictEqual(p.paredes.length, 4);
+  const pt = p.paredes.flatMap((w) => w.ab || []).find((o) => o.nomeIfc === "Porta de Giro Lisa"); assert.deepStrictEqual([pt.tipo, pt.mat, pt.larg, pt.alt], ["porta_correr", "aluminio", 0.9, 2.1]);
+  assert.strictEqual(p.espacos.length, 0); assert.ok(p.areas.some((a) => a.tipo === "laje"), "destino que não existe é ignorado"); assert.ok(g(com, "parede", "PEDRA FINA").corrigido);
+});
 t("fase só com muros (demolir): mede sem desenhar", () => {
   const txt = casa({ pavs: [{ z: 0, h: 1600 }] });
   assert.ok(M.tpLerIfc(txt).erro, "sem a opção, o desenho continua recusando");
