@@ -121003,19 +121003,46 @@ function tpLancarQuadro(paredes, areas) {
   return null;
 }
 // Ar-condicionado (split de parede): quarto, acima da porta de entrada; não
-// cabendo, acima da cabeceira. Sala, no meio do sofá. A altura sai do pé-direito
+// cabendo, acima da cabeceira. Sala, no meio do sofá. Nunca onde há cortineiro (a
+// cortina taparia a saída de ar): na sala vai para a parede lateral mais perto do
+// sofá, centralizado nela. A altura sai do pé-direito
 // até o forro: 0,10 m livres em cima e 0,05 m sobre a porta. → { ar } ou { falta }
 const TP_AR_FOLGA_TETO = 0.1, TP_AR_FOLGA_PORTA = 0.05, TP_AR_PROF = 0.22;
 const tpTamanhoAr = (btu) => (!btu || btu <= 12000 ? { larg: 0.85, h: 0.3 } : btu <= 18000 ? { larg: 1.0, h: 0.32 } : { larg: 1.15, h: 0.34 });
+// cortineiros do cômodo: os lançados; antes de lançar a luz, os que a regra vai pôr
+function tpCortineirosDoAmb(amb, paredes, areas) {
+  const pts = amb.pts || [], lum = (areas || []).filter((a) => a.tipo === "luz" && (a.amb ? a.amb === amb.id : tpDentroPoli(a, pts)));
+  return lum.length ? lum.filter((a) => a.cortineiro && a.x2 != null).map((a) => ({ p1: { x: a.x, y: a.y }, p2: { x: a.x2, y: a.y2 }, larg: a.larg || TP_PROF_CORTINEIRO })) : tpCortineiros(pts, paredes, areas, amb).map((c) => ({ p1: c.p1, p2: c.p2, larg: c.larg || TP_PROF_CORTINEIRO }));
+}
+// o aparelho (q = centro na face da parede) pega em algum cortineiro?
+function tpArPegaCortineiro(q, ang, larg, corts) {
+  const u = { x: -Math.sin(ang), y: Math.cos(ang) }, n = { x: Math.cos(ang), y: Math.sin(ang) };
+  return (corts || []).some((c) => [-0.5, -0.25, 0, 0.25, 0.5].some((e) => [0.02, TP_AR_PROF / 2, TP_AR_PROF].some((d) => tpDistSeg({ x: q.x + u.x * e * larg + n.x * d, y: q.y + u.y * e * larg + n.y * d }, c.p1, c.p2) < c.larg / 2 + 0.03)));
+}
+// Ar lançado antes desta regra em cima de um cortineiro: vai para o lugar certo,
+// uma vez só. lancar(amb, areas) = tpLancarAr. → { areas, n }
+function tpTirarArDoCortineiro(areas, paredes, lancar) {
+  let l = areas, n = 0;
+  for (const ar of areas) {
+    if (ar.tipo !== "ar" || ar.rg) continue;
+    const g = +ar.ang || 0, amb = areas.find((a) => a.tipo === "ambiente" && a.pts && a.pts.length >= 3 && (ar.amb && a.id ? a.id === ar.amb : tpDentroPoli({ x: ar.x + Math.cos(g) * 0.1, y: ar.y + Math.sin(g) * 0.1 }, a.pts))); if (!amb) continue;
+    if (!tpArPegaCortineiro(ar, g, +ar.larg || 0.85, tpCortineirosDoAmb(amb, paredes, areas))) continue;
+    const r = lancar(amb, l.filter((x) => x !== ar)); if (!r || !r.ar) continue;
+    const { x, y, ang, altura, onde, rg, h } = r.ar; l = l.map((q) => (q === ar ? { ...ar, x, y, ang, altura: r3Ar(altura + h - (+ar.h || h)), onde, rg } : q)); n++;
+  }
+  return { areas: l, n };
+}
+const r3Ar = (x) => Math.round(x * 1000) / 1000;
 function tpLancarAr(amb, paredes, areas, { reb = TP_REBAIXO_FORRO, btu = null } = {}) {
   const pts = amb.pts || []; if (pts.length < 3) return { falta: "sem contorno" };
   const { larg, h } = tpTamanhoAr(btu), r3 = (x) => Math.round(x * 1000) / 1000, comodo = tpComodoDoNome(amb.nome || ""), pd = tpPeDireito(amb, areas), hw = (paredes || []).map((w) => w.h || 0).filter((x) => x > 2);
   const teto = r3((pd ? pd.pd : hw.length ? Math.min(2.8, Math.max(...hw)) : 2.8) - (tpForroDe(amb) === "laje" ? 0 : reb)), base = r3(teto - TP_AR_FOLGA_TETO - h);
   const pecas = (areas || []).filter((a) => a.tipo === "peca" && tpDentroPoli(tpCentro(tpPecaContorno(a)), pts)), um = (...ids) => pecas.find((a) => ids.includes(a.peca));
   // a parede inteira atrás do aparelho livre (janela alta, porta alta, canto)
-  const cabe = (q, ang) => { const u = { x: -Math.sin(ang), y: Math.cos(ang) }, n = { x: Math.cos(ang), y: Math.sin(ang) };
+  const corts = tpCortineirosDoAmb(amb, paredes, areas);
+  const cabe = (q, ang) => { if (tpArPegaCortineiro(q, ang, larg, corts)) return false; const u = { x: -Math.sin(ang), y: Math.cos(ang) }, n = { x: Math.cos(ang), y: Math.sin(ang) };
     return [-0.5, -0.25, 0, 0.25, 0.5].every((e) => { const p = { x: q.x + u.x * e * larg, y: q.y + u.y * e * larg }; return tpDentroPoli({ x: p.x + n.x * 0.04, y: p.y + n.y * 0.04 }, pts) && tpFaceLivre(paredes, p, ang, base - TP_AR_FOLGA_PORTA + 0.06 + 1e-6, 0) && tpFaceLivre(paredes, p, ang, base + h, 0); }); };
-  const feito = (q, ang, onde, aviso) => ({ ar: { tipo: "ar", id: "ar" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), x: r3(q.x), y: r3(q.y), ang: Math.round(ang * 1e6) / 1e6, larg, h, btu, altura: base, amb: amb.id || null, onde }, teto, ...(aviso ? { aviso } : {}) });
+  const feito = (q, ang, onde, aviso) => ({ ar: { tipo: "ar", id: "ar" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), x: r3(q.x), y: r3(q.y), ang: Math.round(ang * 1e6) / 1e6, larg, h, btu, altura: base, amb: amb.id || null, onde, rg: 2 }, teto, ...(aviso ? { aviso } : {}) });
   const quarto = ["dormitorio", "suite", "suiteMaster", "escritorio"].includes(comodo); let motivo = "";
   if (quarto) {
     const pt = tpPortaEntrada(amb, paredes, areas);
@@ -121025,7 +121052,14 @@ function tpLancarAr(amb, paredes, areas, { reb = TP_REBAIXO_FORRO, btu = null } 
       motivo = base < altP + TP_AR_FOLGA_PORTA - 1e-6 ? `não cabe acima da porta (forro a ${tpFmt(teto)} m; precisa de ${tpFmt(altP + TP_AR_FOLGA_PORTA + h + TP_AR_FOLGA_TETO)} m)` : "não cabe na largura acima da porta";
     }
     const cama = um("cama_casal", "cama_solteiro"); if (cama && cabe(tpPecaPonto(cama, 0, 0), +cama.ang || 0)) return feito(tpPecaPonto(cama, 0, 0), +cama.ang || 0, "cabeceira", motivo);
-  } else { const sofa = um("sofa"); if (sofa) motivo = "acima do sofá tem janela ou não há parede"; if (sofa && cabe(tpPecaPonto(sofa, 0, 0), +sofa.ang || 0)) return feito(tpPecaPonto(sofa, 0, 0), +sofa.ang || 0, "sofá"); }
+  } else { const sofa = um("sofa"); if (sofa) {
+    const qs = tpPecaPonto(sofa, 0, 0), gs = +sofa.ang || 0; if (cabe(qs, gs)) return feito(qs, gs, "sofá");
+    motivo = tpArPegaCortineiro(qs, gs, larg, corts) ? "acima do sofá tem cortineiro" : "acima do sofá tem janela ou não há parede";
+    // paredes laterais ao sofá, a mais perto primeiro: no meio dela, ou o mais perto do meio que couber
+    const lat = pts.map((A, k) => { const B = pts[(k + 1) % pts.length], L = Math.hypot(B.x - A.x, B.y - A.y); if (L < larg + 0.1) return null; const u = { x: (B.x - A.x) / L, y: (B.y - A.y) / L }, m = { x: (A.x + B.x) / 2, y: (A.y + B.y) / 2 }; if (Math.abs(u.x * Math.cos(gs) + u.y * Math.sin(gs)) < 0.95) return null;
+      let nr = { x: -u.y, y: u.x }; if (!tpDentroPoli({ x: m.x + nr.x * 0.05, y: m.y + nr.y * 0.05 }, pts)) nr = { x: u.y, y: -u.x }; return { L, u, m, ang: Math.atan2(nr.y, nr.x), d: tpDistSeg(tpPecaPonto(sofa, 0, tpPecaDims(sofa).P / 2), A, B) }; }).filter(Boolean).sort((a, b) => a.d - b.d);
+    for (const w of lat) for (let s = 0; s <= w.L / 2 - larg / 2 - 0.05 + 1e-9; s += 0.1) for (const sg of s ? [1, -1] : [1]) { const q = { x: w.m.x + w.u.x * s * sg, y: w.m.y + w.u.y * s * sg }; if (cabe(q, w.ang)) return feito(q, w.ang, "lateral", motivo); }
+  } }
   // sem lugar pela regra: o meio da maior parede livre
   let best = null; const n = pts.length;
   for (let k = 0; k < n; k++) { const A = pts[k], B = pts[(k + 1) % n], L = Math.hypot(B.x - A.x, B.y - A.y); if (L < larg + 0.1) continue; const u = { x: (B.x - A.x) / L, y: (B.y - A.y) / L }, m = { x: (A.x + B.x) / 2, y: (A.y + B.y) / 2 }; let nr = { x: -u.y, y: u.x }; if (!tpDentroPoli({ x: m.x + nr.x * 0.05, y: m.y + nr.y * 0.05 }, pts)) nr = { x: u.y, y: -u.x }; const ang = Math.atan2(nr.y, nr.x); if (cabe(m, ang) && (!best || L > best.L)) best = { L, m, ang }; }
@@ -121668,6 +121702,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   // (refazer = apaga o luminotécnico do pavimento e lança tudo de novo)
   // auto = ao abrir a planta: lança tudo se o pavimento ainda não tem luz; se já
   // tem, só completa cortineiros e fitas que faltam, sem repor o que foi apagado
+  const semArNoCortineiro = (l) => tpTirarArDoCortineiro(l, paredes, (a, base) => tpLancarAr(a, paredes, base, { reb: rebForro, btu: btuDe(a) }));
   const lancarLuminotecnico = (refazer, auto) => {
     const novos = [], semPorta = [], jaTemLuz = areas.some(tpEhLuzInt);
     if (!areas.some((a) => a.tipo === "ambiente" && a.pts && a.pts.length >= 3 && !a.aberto)) { avisar("Nenhum cômodo com nome neste pavimento. Crie os ambientes na arquitetura: é deles que saem a luz e os cortineiros."); return; }
@@ -121691,13 +121726,14 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     if (Object.keys(cmdsIt).length) base = base.map((x) => (x.tipo === "interruptor" && cmdsIt[x.id] ? { ...x, cmd: cmdsIt[x.id] } : x));
     const movidos = Object.keys(mover).length; if (movidos) base = base.map((x) => (x.tipo === "luz" && mover[x.id] ? { ...x, ...mover[x.id] } : x));
     if (!auto && base.some((a) => a.semFita)) base = base.map((a) => (a.semFita ? { ...a, semFita: undefined } : a));
-    if (novos.length || refazer || tirar.length || base !== areas) mudar(null, [...base, ...novos]);
-    if (auto && !novos.length && !tirar.length && !movidos) return;
+    const arC = semArNoCortineiro([...base, ...novos]);
+    if (novos.length || refazer || tirar.length || arC.n || base !== areas) mudar(null, arC.areas);
+    if (auto && !novos.length && !tirar.length && !movidos && !arC.n) return;
     // pia sem armário aéreo em cima: não há onde pôr a fita da bancada
     const semAereo = base.filter((a) => a.tipo === "ambiente" && a.pts && a.pts.length >= 3 && ["pia", "armario_aereo"].map((id) => base.some((x) => x.tipo === "peca" && x.peca === id && tpDentroPoli(tpCentro(tpPecaContorno(x)), a.pts))).join() === "true,false").map((a) => a.nome || "ambiente");
-    const txtFitas = `${fitasN ? `${feitos ? " Também completei" : "Completei"} ${fitasN} fita${fitasN > 1 ? "s" : ""} de LED (cortineiro, nicho e armário aéreo) onde já havia luz.` : ""}${tirados ? ` Retirei ${tirados} cortineiro${tirados > 1 ? "s" : ""} de banheiro, lavanderia ou garagem.` : ""}${movidos ? ` Centralizei o ponto de luz de ${movidos} box${movidos > 1 ? "es" : ""}.` : ""}${semAereo.length ? ` Pia sem armário aéreo (sem fita na bancada): ${semAereo.join(", ")}.` : ""}`;
+    const txtFitas = `${fitasN ? `${feitos ? " Também completei" : "Completei"} ${fitasN} fita${fitasN > 1 ? "s" : ""} de LED (cortineiro, nicho e armário aéreo) onde já havia luz.` : ""}${tirados ? ` Retirei ${tirados} cortineiro${tirados > 1 ? "s" : ""} de banheiro, lavanderia ou garagem.` : ""}${movidos ? ` Centralizei o ponto de luz de ${movidos} box${movidos > 1 ? "es" : ""}.` : ""}${arC.n ? ` Tirei ${arC.n > 1 ? `${arC.n} ares-condicionados` : "o ar-condicionado"} de cima do cortineiro.` : ""}${semAereo.length ? ` Pia sem armário aéreo (sem fita na bancada): ${semAereo.join(", ")}.` : ""}`;
     const semMob = base.filter((a) => a.tipo === "ambiente" && a.pts && TP_PECAS_POR_COMODO[tpComodoDoNome(a.nome || "")] && !base.some((x) => x.tipo === "peca" && tpDentroPoli(tpCentro(tpPecaContorno(x)), a.pts))).map((a) => a.nome || "ambiente");
-    avisar(feitos ? `Lancei ${novos.filter((x) => x.tipo === "luz").length - fitasN} pontos de luz (${novos.filter((x) => x.cortineiro).length} cortineiros) e ${novos.filter((x) => x.tipo === "interruptor").length} interruptores em ${feitos} cômodo${feitos > 1 ? "s" : ""}, pelas regras do escritório.${semMob.length ? ` Sem mobília (pontos na área livre, confira): ${semMob.join(", ")}.` : ""}${semPorta.length ? ` Sem porta desenhada, ponha o interruptor à mão: ${semPorta.join(", ")}.` : ""}${txtFitas} Ctrl+Z desfaz.` : fitasN || tirados || movidos ? `${txtFitas.trim()} Ctrl+Z desfaz.` : `Todos os cômodos com nome já têm luz.${txtFitas} Use Refazer para lançar de novo.`);
+    avisar(feitos ? `Lancei ${novos.filter((x) => x.tipo === "luz").length - fitasN} pontos de luz (${novos.filter((x) => x.cortineiro).length} cortineiros) e ${novos.filter((x) => x.tipo === "interruptor").length} interruptores em ${feitos} cômodo${feitos > 1 ? "s" : ""}, pelas regras do escritório.${semMob.length ? ` Sem mobília (pontos na área livre, confira): ${semMob.join(", ")}.` : ""}${semPorta.length ? ` Sem porta desenhada, ponha o interruptor à mão: ${semPorta.join(", ")}.` : ""}${txtFitas} Ctrl+Z desfaz.` : fitasN || tirados || movidos || arC.n ? `${txtFitas.trim()} Ctrl+Z desfaz.` : `Todos os cômodos com nome já têm luz.${txtFitas} Use Refazer para lançar de novo.`);
   };
   // arandelas nos muros: refaz as que já existem (as postas à mão ficam)
   const lancarArandelas = () => {
@@ -121732,7 +121768,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       }
       if (tpAmbienteComAr(a) && (a.ar === true || !tpAmbienteExterno(a)) && !doAmb(base, a, "ar")) {
         const r = tpLancarAr(a, paredes, base, { reb: rebForro, btu: btuDe(a) });
-        if (r.ar) { base = [...base, r.ar]; nAr++; if (r.aviso) avisos.push(`${a.nome || "Ambiente"}: ar ${r.ar.onde === "cabeceira" ? "na cabeceira" : "na parede livre"}, ${r.aviso}`); } else avisos.push(`${a.nome || "Ambiente"}: ar não lançado, ${r.falta}`);
+        if (r.ar) { base = [...base, r.ar]; nAr++; if (r.aviso) avisos.push(`${a.nome || "Ambiente"}: ar ${r.ar.onde === "cabeceira" ? "na cabeceira" : r.ar.onde === "lateral" ? "na parede ao lado do sofá" : "na parede livre"}, ${r.aviso}`); } else avisos.push(`${a.nome || "Ambiente"}: ar não lançado, ${r.falta}`);
       }
     }
     if (!pavsOrd.some((p) => (p.id === pavAtivo ? base : dadosDe(p.id).areas || []).some((x) => x.tipo === "quadro"))) { const q = tpLancarQuadro(paredes, base); if (q) { const { nomeAmb, ...z } = q; base = [...base, z]; nQ = 1; } else avisos.push("quadro de energia: sem parede livre, ponha à mão"); }
@@ -121766,6 +121802,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     const k = plantaLum + "|" + pavAtivo; if (autoLum.current.split(";").includes(k)) return; autoLum.current += ";" + k;
     if (plantaLum === "forro") lancarLuminotecnico(false, true);
     else if (areas.some(tpEhLuzInt) && !areas.some((a) => ["tomada", "quadro", "ar"].includes(a.tipo))) lancarEletrica(false);
+    else { const r = semArNoCortineiro(areas); if (r.n) { mudar(null, r.areas); avisar(`Tirei ${r.n > 1 ? `${r.n} ares-condicionados` : "o ar-condicionado"} de cima do cortineiro.${isMobile ? "" : " Ctrl+Z desfaz."}`); } }
   }, [emLum, plantaLum, pavAtivo]);
   const trocarPlanta = (id) => { setPlantaLum(id); setSel([]); trocarFerramenta("selecionar"); };
   const trocarSubfase = (id) => { setSubfase(id); setSel([]); trocarFerramenta("selecionar"); if (id === "luminotecnico" && etapa !== "executivo") setEtapa("executivo"); };
