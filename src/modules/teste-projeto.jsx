@@ -104,6 +104,9 @@ const TP_AREA_TIPOS = {
   peca: { nome: "Peça", esp: 0, cor3d: 0xffffff },
   luz: { nome: "Ponto de luz", esp: 0, cor3d: 0xffffff },
   interruptor: { nome: "Interruptor", esp: 0, cor3d: 0xffffff },
+  tomada: { nome: "Tomada", esp: 0, cor3d: 0xffffff },
+  quadro: { nome: "Quadro de energia", esp: 0, cor3d: 0xffffff },
+  ar: { nome: "Ar-condicionado", esp: 0, cor3d: 0xffffff },
 };
 const tpEhPoli = (f) => f === "contrapiso" || f === "laje" || f === "telhado" || f === "terreno";
 // Área exata da união de polígonos (contorno simples): fatias verticais entre
@@ -2358,6 +2361,19 @@ function tpSepararFase(d, vista) {
   if (!tpTemOcultos(oc)) return { paredes: ps, areas: ars, ocultos: TP_SEM_OCULTOS };
   return { paredes, areas, ocultos: oc };
 }
+// Tira as áreas repetidas (a mesma peça gravada mais de uma vez, por um erro
+// antigo na troca de fase): idênticas em tudo, ou o mesmo ambiente pelo id.
+function tpSemRepetidas(areas) {
+  const vistas = new Set();
+  const out = (areas || []).filter((a) => {
+    if (!a) return true;
+    const { id, ...resto } = a;
+    const k = a.tipo === "ambiente" && id ? "amb:" + id : JSON.stringify(resto);
+    if (vistas.has(k)) return false;
+    vistas.add(k); return true;
+  });
+  return out.length === (areas || []).length ? areas : out;
+}
 function tpJuntarFase(d, oc) {
   const ps = (d && d.paredes) || [], ars = (d && d.areas) || [];
   if (!tpTemOcultos(oc)) return { paredes: ps, areas: ars };
@@ -2447,6 +2463,15 @@ function tpMemorialReforma(pavs) {
   const esqRot = (o) => { const t = tpEsq(o.tipo); return `${t.rotulo}${(o.mat || t.mat) ? ` de ${tpMatRotulo(o.mat || t.mat)}` : ""}${t.cat === "G" && o.motor ? " automatizado" : ""} ${f(o.larg)} × ${f(o.alt)} m`; };
   let entulho = 0, aExist = 0, aNova = 0, aDem = 0;
   for (const d of pavs || []) {
+    // área coberta é a união de lajes e telhados: um em cima do outro conta uma
+    // vez só (a mesma regra da área construída). Existente que fica = a coberta
+    // final menos a que não existia antes.
+    const cob = (d.areas || []).filter((a) => a && (a.tipo === "laje" || a.tipo === "telhado") && a.pts && a.pts.length >= 3);
+    if (cob.length) {
+      const uniao = (f) => tpUniaoArea(cob.filter(f).map((a) => a.pts));
+      const antes = uniao((a) => tpFaseEl(a) !== "nova"), depois = uniao((a) => !a.demolir), tudo = uniao(() => true);
+      aNova += Math.max(0, tudo - antes); aDem += Math.max(0, tudo - depois); aExist += Math.max(0, antes + depois - tudo);
+    }
     for (const w of d.paredes || []) {
       const L = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y); if (L < 0.01) continue;
       const vaos = (w.ab || []).reduce((s, o) => s + (o.larg || 0) * Math.max(0, Math.min(o.alt || 0, (w.h || 0) - (o.peit || 0))), 0);
@@ -2487,8 +2512,6 @@ function tpMemorialReforma(pavs) {
         if (a.demolir) { somar(dem, "tel|" + tel, { ordem: 5, servico: `Desmontagem de telhado (telha ${tel})`, memorial: "Retirar telhas, calhas e estrutura; separar o que for reaproveitado", un: "m²" }, real); entulho += real * 0.03; }
         else if (nova) somar(con, "tel|" + tel + pct, { ordem: 8, servico: `Telhado em telha ${tel}${pct ? `, inclinação ${tpFmt(pct, 0)}%` : ""}`, memorial: "Estrutura, telhas, cumeeiras e arremates; rufos e calhas onde encontra parede", un: "m²" }, real);
       }
-      // área coberta (laje e telhado): existente que fica, nova e demolida
-      if (a.tipo === "laje" || a.tipo === "telhado") { if (a.demolir) aDem += A; else if (nova) aNova += A; else aExist += A; }
     }
   }
   const lista = (m) => [...m.values()].sort((x, y) => x.ordem - y.ordem || y.qtd - x.qtd).map((x) => ({ servico: x.servico,
@@ -2646,6 +2669,8 @@ const TP_PECAS = [
     d2: [["circ", 0, "meio", 0.08]], d3: [["L", 0, "P", 0, 0.55, 0xd6d3d1]], pede: {} },
   { id: "guarda_roupa", nome: "Guarda-roupa", grupo: "quarto", L: 2.0, P: 0.6, variavel: ["L", "P"], min: 1.0, frente: 0.6, mob: true,
     d2: [["diag"]], d3: [["L", 0, "P", 0, 2.4, 0xd6d3d1]], pede: {} },
+  { id: "escrivaninha", nome: "Mesa de estudo", grupo: "quarto", L: 1.2, P: 0.5, variavel: ["L", "P"], min: 0.6, mob: true,
+    d2: [], d3: [["L", 0, "P", 0.72, 0.75, 0xd6d3d1]], pede: {} },
   { id: "sofa", nome: "Sofá", grupo: "sala", L: 2.2, P: 0.9, variavel: ["L", "P"], min: 1.4, mob: true,
     d2: [["ret", "-L", 0, "L", 0.2], ["ret", "-L", 0.2, "-L+", "P"], ["ret", "L-", 0.2, "L", "P"]],
     d3: [["L", 0, "P", 0, 0.45, 0xa8a29e], ["L", 0, 0.2, 0, 0.85, 0x78716c]], pede: {} },
@@ -2989,13 +3014,14 @@ function tpSugerirPecas(amb, paredes, areas) {
 // ---- Luminotécnico (fase Executivo → Luminotécnico) ----
 // Pontos de luz no teto e interruptores ficam em areas: { tipo: "luz", x, y,
 // va, cmd, amb } e { tipo: "interruptor", x, y, ang, cmd, paralelo, amb }.
-// cmd é a letra do comando (o interruptor "a" acende as luzes "a").
+// cmd é o número do comando (a tecla 3 acende as luzes 3); desenho antigo pode ter letras.
 // Só aparecem e só se editam na subfase Luminotécnico do Executivo.
 const TP_SUBFASES_EXEC = [{ id: "arquitetura", rotulo: "Arquitetura" }, { id: "luminotecnico", rotulo: "Luminotécnico", dica: "Pontos de luz e interruptores (NBR 5410)" }];
-const tpEhLum = (a) => !!a && (a.tipo === "luz" || a.tipo === "interruptor");
+const tpEhLum = (a) => !!a && ["luz", "interruptor", "tomada", "quadro", "ar"].includes(a.tipo);
+const tpEhLuzInt = (a) => !!a && (a.tipo === "luz" || a.tipo === "interruptor");
 // NBR 5410, 9.5.2.1.2: até 6 m², 100 VA; acima, 100 VA + 60 VA a cada 4 m² inteiros
 const tpVaIluminacao = (A) => (A <= 6 + 1e-9 ? 100 : 100 + 60 * Math.floor((A - 6) / 4 + 1e-9));
-const TP_LETRAS_CMD = "abcdefghijklmnopqrstuvwxyz";
+const TP_LETRAS_CMD = Array.from({ length: 300 }, (_, k) => String(k + 1));   // comandos numerados, como nas pranchas
 // portas (e vãos) de um ambiente: em cada lado do contorno, as aberturas das
 // paredes que coincidem com ele; com a face interna, o sentido do lado e a
 // normal para dentro do cômodo
@@ -3069,14 +3095,15 @@ function tpMalhaBase(r) {
   return xs.flatMap((x) => ys.map((y) => ({ x: r.x0 + x, y: r.y0 + y })));
 }
 // Cortineiros de um cômodo: nas janelas e portas-balcão que dão para fora, 0,20 m
-// de largura e 0,15 m além da esquadria de cada lado. Vai de fora a fora
+// de largura e 0,25 m além da esquadria de cada lado (lavanderia não leva). Vai de fora a fora
 // quando as duas paredes dos lados estão a até 0,60 m da ponta e não há móvel
 // nesse canto. Não entra no guarda-roupa. → [{ p1, p2, ang, larg }] (p1→p2 =
 // eixo do cortineiro; ang = para dentro do cômodo)
-const TP_PROF_CORTINEIRO = 0.2, TP_SOBRA_CORTINEIRO = 0.15, TP_CORT_PAREDE_PERTO = 0.6;
+const TP_PROF_CORTINEIRO = 0.2, TP_SOBRA_CORTINEIRO = 0.25, TP_CORT_PAREDE_PERTO = 0.6;
 const tpAmbienteExterno = (a) => /^(varanda|sacada|terraco|area gourmet|espaco gourmet|gourmet|area de lazer|lazer|churrasqueira|jardim|quintal|piscina|garagem|area externa|externo|patio|corredor externo|circulacao externa)/.test(tpBaseNomeAmbiente((a || {}).nome || "").toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
-function tpCortineiros(pts, paredes, areas = [], amb = null) {
+function tpCortineiros(pts, paredes, areas = [], amb = null, sobra = TP_SOBRA_CORTINEIRO) {
   const n = pts.length, out = [], larg = TP_PROF_CORTINEIRO;
+  if (sobra === TP_SOBRA_CORTINEIRO && amb && tpComodoDoNome(amb.nome || "") === "lavanderia") return out;
   const ehVao = (o) => tpEsq(o.tipo).cat === "J" || o.tipo === "porta_correr" || (o.tipo === "porta_giro2" && o.mat && o.mat !== "madeira");
   const ambs = areas.filter((a) => a.tipo === "ambiente" && a.pts && a.pts.length >= 3 && a !== amb && !(amb && a.id && a.id === amb.id));
   const pecas = areas.filter((a) => a.tipo === "peca" && tpDentroPoli(tpCentro(tpPecaContorno(a)), pts));
@@ -3098,7 +3125,7 @@ function tpCortineiros(pts, paredes, areas = [], amb = null) {
         // só o que dá para fora: do outro lado não há cômodo, ou é varanda, gourmet, garagem…
         const fora = { x: c.x - nr.x * ((w.t || 0.14) / 2 + 0.15), y: c.y - nr.y * ((w.t || 0.14) / 2 + 0.15) }, outro = ambs.find((a) => tpDentroPoli(fora, a.pts));
         if (outro && (!tpAmbienteExterno(outro) || tpAmbienteExterno(amb))) continue;
-        let x0 = s - h - TP_SOBRA_CORTINEIRO, x1 = s + h + TP_SOBRA_CORTINEIRO;
+        let x0 = s - h - sobra, x1 = s + h + sobra;
         for (const g of mov) if (g.a.peca === "guarda_roupa") { if (g.s0 >= s + h - 0.02) x1 = Math.min(x1, g.s0); if (g.s1 <= s - h + 0.02) x0 = Math.max(x0, g.s1); }
         vaos.push([Math.max(0, x0), Math.min(L, x1)]);
       }
@@ -3136,11 +3163,16 @@ function tpForaAFora(a, paredes, areas = []) {
   return { ...a, x: r3(m.x - u.x * d1), y: r3(m.y - u.y * d1), x2: r3(m.x + u.x * d2), y2: r3(m.y + u.y * d2), va: tpVaLinear("fita", d1 + d2) };
 }
 // Em que parede fica o chuveiro do box: "fundo" (a de trás), "E" ou "D" (os
-// lados: E = lateral −, D = lateral +). Automático: a do fundo; com janela no
-// fundo, a do lado, de preferência a mesma dos sanitários (onde passa o
-// encanamento). box.ducha fixa à mão. → { lado, janelaFundo, vasoLado }
+// lados: E = lateral −, D = lateral +). Automático (como na prancha PE-08): no
+// box de canto a canto, a parede do lado contrário aos sanitários; se ela tem
+// janela, a dos sanitários. Sem parede dos dois lados, a do fundo.
+// box.ducha fixa à mão. → { lado, janelaFundo, vasoLado, tem, janela }
 function tpDuchaBox(box, vaso, paredes) {
   const { L, P } = tpPecaDims(box), g = +box.ang || 0, u = { x: Math.cos(g), y: Math.sin(g) }, v = { x: -u.y, y: u.x }, meio = tpPecaPonto(box, 0, P / 2);
+  const janelaEm = (q, dir, meia) => (paredes || []).some((w) => { const Lw = tpLen(w); if (!Lw) return false;
+    const uw = { x: (w.b.x - w.a.x) / Lw, y: (w.b.y - w.a.y) / Lw }; if (Math.abs(uw.x * dir.x + uw.y * dir.y) > 0.02) return false;
+    const dl = Math.abs((q.x - w.a.x) * uw.y - (q.y - w.a.y) * uw.x); if (Math.abs(dl - (w.t || 0.14) / 2) > 0.12) return false;
+    return (w.ab || []).some((o) => tpEsq(o.tipo).cat === "J" && Math.abs((w.a.x + uw.x * o.x - q.x) * uw.x + (w.a.y + uw.y * o.x - q.y) * uw.y) < meia + (o.larg || 0) / 2 - 0.05); });
   const janelaFundo = (paredes || []).some((w) => { const Lw = tpLen(w); if (!Lw) return false;
     const uw = { x: (w.b.x - w.a.x) / Lw, y: (w.b.y - w.a.y) / Lw }; if (Math.abs(uw.x * u.x + uw.y * u.y) > 0.02) return false;
     const dl = Math.abs((box.x - w.a.x) * uw.y - (box.y - w.a.y) * uw.x); if (Math.abs(dl - (w.t || 0.14) / 2) > 0.06) return false;
@@ -3149,16 +3181,19 @@ function tpDuchaBox(box, vaso, paredes) {
   const dv = vaso ? -(Math.cos(+vaso.ang || 0) * v.x + Math.sin(+vaso.ang || 0) * v.y) : 0, vasoLado = dv > 0.7 ? 1 : dv < -0.7 ? -1 : 0;
   const nome = (sg) => (sg > 0 ? "D" : "E");
   let lado = ["fundo", "E", "D"].includes(box.ducha) ? box.ducha : "fundo";
-  if (!box.ducha && janelaFundo) { const pref = vasoLado || 1; lado = tem(pref) ? nome(pref) : tem(-pref) ? nome(-pref) : "fundo"; }
-  return { lado, janelaFundo, vasoLado, tem };
+  const janela = (sg) => janelaEm(tpPecaPonto(box, sg * L / 2, P / 2), v, P / 2);
+  if (!box.ducha && ((tem(1) && tem(-1) && vasoLado) || janelaFundo)) { const pref = -vasoLado || 1, l = [pref, -pref].filter(tem), livre = l.find((x) => !janela(x)); lado = livre ? nome(livre) : l.length && janelaFundo ? nome(l[0]) : "fundo"; }
+  return { lado, janelaFundo, vasoLado, tem, janela };
 }
-// Nicho iluminado do box: dentro da parede, de fora a fora. Na parede do
-// fundo; se ela tem janela, na do lado contrário ao chuveiro (ou na dele).
+// Nicho iluminado do box: dentro da parede, de fora a fora, na parede em
+// frente ao chuveiro. Se ela tem janela (ou não existe), na do fundo; por
+// último, na do chuveiro.
 function tpNichoBox(box, vaso, paredes) {
   const { L, P } = tpPecaDims(box), D = tpDuchaBox(box, vaso, paredes), g = +box.ang || 0, sg = D.lado === "D" ? 1 : -1, r3 = (x) => Math.round(x * 1000) / 1000;
   let p1, p2, ang;
-  if (!D.janelaFundo || D.lado === "fundo") { p1 = tpPecaPonto(box, -L / 2, 0); p2 = tpPecaPonto(box, L / 2, 0); ang = g; }
-  else { const s2 = D.tem(-sg) ? -sg : sg; p1 = tpPecaPonto(box, s2 * L / 2, 0); p2 = tpPecaPonto(box, s2 * L / 2, P); ang = g - s2 * Math.PI / 2; }
+  const frente = D.lado !== "fundo" && D.tem(-sg) && !D.janela(-sg);
+  if (!frente && (!D.janelaFundo || D.lado === "fundo")) { p1 = tpPecaPonto(box, -L / 2, 0); p2 = tpPecaPonto(box, L / 2, 0); ang = g; }
+  else { const s2 = frente ? -sg : sg; p1 = tpPecaPonto(box, s2 * L / 2, 0); p2 = tpPecaPonto(box, s2 * L / 2, P); ang = g - s2 * Math.PI / 2; }
   // fundo de 10 cm, deixando pelo menos 4 cm de parede atrás
   const m = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 }, par = (paredes || []).filter((w) => tpLen(w) && Math.abs(tpDistSeg(m, w.a, w.b) - (w.t || 0.14) / 2) < 0.06)[0];
   const larg = r3(Math.max(0.05, Math.min(0.1, (par ? par.t || 0.14 : 0.14) - 0.04))), d = -larg / 2, R = (p) => ({ x: r3(p.x + Math.cos(ang) * d), y: r3(p.y + Math.sin(ang) * d) });
@@ -3168,22 +3203,36 @@ function tpNichoBox(box, vaso, paredes) {
 // 2,50 m entre elas (passou, entra mais uma), pontas com metade do espaçamento;
 // portão divide o trecho. Muro baixo: a arandela desce para 0,20 m abaixo do topo.
 const TP_ESP_ARANDELA = 2.5;
+function tpArandelasNaFace(paredes, w, i, nr, cmd, marca, id0, ja) {
+  const L = tpLen(w), u = { x: (w.b.x - w.a.x) / L, y: (w.b.y - w.a.y) / L }, r3 = (x) => Math.round(x * 1000) / 1000, h = (w.t || 0.14) / 2, F = (s, d = 0) => ({ x: w.a.x + u.x * s + nr.x * (h + d), y: w.a.y + u.y * s + nr.y * (h + d) }), luzes = [];
+  // trecho livre pela face, de canto a canto
+  const m = F(L / 2, 0.03), a0 = tpRaioParede(paredes, m, { x: -u.x, y: -u.y }, L / 2 + 0.3), a1 = tpRaioParede(paredes, m, u, L / 2 + 0.3);
+  const ini = a0 != null ? L / 2 - a0 : 0, fim = a1 != null ? L / 2 + a1 : L, trechos = []; let x = ini;
+  for (const [o0, o1] of (w.ab || []).map((o) => [o.x - (o.larg || 0) / 2, o.x + (o.larg || 0) / 2]).sort((p, q) => p[0] - q[0])) { if (o0 > x) trechos.push([x, o0]); x = Math.max(x, o1); }
+  if (fim > x) trechos.push([x, fim]);
+  const alt = r3(Math.min(2, Math.max(0.5, (w.h || 2.2) - 0.2)));
+  trechos.forEach(([t0, t1], k) => { if (t1 - t0 < 0.8) return;
+    for (const s of tpCalculoBase(t1 - t0, TP_ESP_ARANDELA)) { const q = F(t0 + s); luzes.push({ tipo: "luz", tipoLuz: "arandela", id: "lz" + id0 + marca[0] + (ja + luzes.length), x: r3(q.x), y: r3(q.y), ang: Math.round(Math.atan2(nr.y, nr.x) * 1e6) / 1e6, va: TP_TIPOS_LUZ.arandela.va, altura: alt, cmd, amb: null, grupo: `${marca}${i}-${k}`, [marca]: true }); } });
+  return luzes;
+}
 function tpArandelasMuros(paredes, areas, cmd) {
   const cob = (areas || []).filter((a) => (a.tipo === "laje" || a.tipo === "telhado") && a.pts && a.pts.length >= 3).map((a) => a.pts); if (!cob.length) return { luzes: [], semCobertura: true };
-  const todos = cob.flat(), c = { x: todos.reduce((t, q) => t + q.x, 0) / todos.length, y: todos.reduce((t, q) => t + q.y, 0) / todos.length }, r3 = (x) => Math.round(x * 1000) / 1000;
-  const luzes = [], id0 = Date.now().toString(36);
+  const todos = cob.flat(), c = { x: todos.reduce((t, q) => t + q.x, 0) / todos.length, y: todos.reduce((t, q) => t + q.y, 0) / todos.length }, luzes = [], id0 = Date.now().toString(36);
   (paredes || []).forEach((w, i) => {
     const L = tpLen(w); if (!L || tpSoPortao(w) || !tpEhMuro(w, cob)) return;
-    const u = { x: (w.b.x - w.a.x) / L, y: (w.b.y - w.a.y) / L }; let nr = { x: -u.y, y: u.x }; if ((c.x - w.a.x) * nr.x + (c.y - w.a.y) * nr.y < 0) nr = { x: -nr.x, y: -nr.y };
-    const h = (w.t || 0.14) / 2, F = (s, d = 0) => ({ x: w.a.x + u.x * s + nr.x * (h + d), y: w.a.y + u.y * s + nr.y * (h + d) });
-    // trecho livre pela face de dentro, de canto a canto
-    const m = F(L / 2, 0.03), a0 = tpRaioParede(paredes, m, { x: -u.x, y: -u.y }, L / 2 + 0.3), a1 = tpRaioParede(paredes, m, u, L / 2 + 0.3);
-    const ini = a0 != null ? L / 2 - a0 : 0, fim = a1 != null ? L / 2 + a1 : L, trechos = []; let x = ini;
-    for (const [o0, o1] of (w.ab || []).map((o) => [o.x - (o.larg || 0) / 2, o.x + (o.larg || 0) / 2]).sort((p, q) => p[0] - q[0])) { if (o0 > x) trechos.push([x, o0]); x = Math.max(x, o1); }
-    if (fim > x) trechos.push([x, fim]);
-    const alt = r3(Math.min(2, Math.max(0.5, (w.h || 2.2) - 0.2)));
-    trechos.forEach(([t0, t1], k) => { if (t1 - t0 < 0.8) return;
-      for (const s of tpCalculoBase(t1 - t0, TP_ESP_ARANDELA)) { const q = F(t0 + s); luzes.push({ tipo: "luz", tipoLuz: "arandela", id: "lz" + id0 + "m" + luzes.length, x: r3(q.x), y: r3(q.y), ang: Math.round(Math.atan2(nr.y, nr.x) * 1e6) / 1e6, va: TP_TIPOS_LUZ.arandela.va, altura: alt, cmd, amb: null, grupo: `muro${i}-${k}`, muro: true }); } });
+    let nr = { x: -(w.b.y - w.a.y) / L, y: (w.b.x - w.a.x) / L }; if ((c.x - w.a.x) * nr.x + (c.y - w.a.y) * nr.y < 0) nr = { x: -nr.x, y: -nr.y };
+    luzes.push(...tpArandelasNaFace(paredes, w, i, nr, cmd, "muro", id0, luzes.length));
+  });
+  return { luzes };
+}
+// paredes da casa, do lado de fora: de um lado tem cômodo, do outro nenhum
+function tpArandelasCasa(paredes, areas, cmd) {
+  const ambs = (areas || []).filter((a) => a.tipo === "ambiente" && a.pts && a.pts.length >= 3), luzes = [], id0 = Date.now().toString(36);
+  (paredes || []).forEach((w, i) => {
+    const L = tpLen(w); if (L < 0.8 || tpSoPortao(w)) return; const u = { x: (w.b.x - w.a.x) / L, y: (w.b.y - w.a.y) / L }, d = (w.t || 0.14) / 2 + 0.2;
+    const dentro = (sg) => [0.25, 0.5, 0.75].some((f) => { const q = { x: w.a.x + u.x * L * f - u.y * sg * d, y: w.a.y + u.y * L * f + u.x * sg * d }; return ambs.some((a) => tpDentroPoli(q, a.pts)); });
+    const e = dentro(1), f = dentro(-1); if (e === f) return; const sg = e ? -1 : 1;
+    luzes.push(...tpArandelasNaFace(paredes, w, i, { x: -u.y * sg, y: u.x * sg }, cmd, "casa", id0, luzes.length));
   });
   return { luzes };
 }
@@ -3191,22 +3240,41 @@ function tpArandelasMuros(paredes, areas, cmd) {
 // A linha é a que tem mais pontos do grupo passando pelo ponto escolhido.
 function tpLinhaDoPonto(areas, a) {
   const g = (areas || []).filter((x) => x.tipo === "luz" && !tpLuzLinear(x.tipoLuz) && a.grupo && x.grupo === a.grupo && (x.amb || null) === (a.amb || null)); let best = [];
-  for (const b of g) { const D = Math.hypot(b.x - a.x, b.y - a.y); if (D < 0.05) continue; const u = { x: (b.x - a.x) / D, y: (b.y - a.y) / D };
+  const viz = g.filter((b) => b !== a).map((b) => ({ x: b.x - a.x, y: b.y - a.y, d: Math.hypot(b.x - a.x, b.y - a.y) })).filter((b) => b.d > 0.05).sort((p, q) => p.d - q.d)[0]; if (!viz) return best;
+  for (const b of g) { const D = Math.hypot(b.x - a.x, b.y - a.y); if (D < 0.05) continue; const u = { x: (b.x - a.x) / D, y: (b.y - a.y) / D }, cs = Math.abs(u.x * viz.x + u.y * viz.y) / viz.d; if (cs > 0.05 && cs < 0.995) continue;
     const l = g.filter((c) => Math.abs((c.x - a.x) * u.y - (c.y - a.y) * u.x) < 0.03).map((c) => ({ c, s: (c.x - a.x) * u.x + (c.y - a.y) * u.y })).sort((p, q) => p.s - q.s).map((q) => q.c);
     // no empate, a linha mais comprida
     const comp = (z) => (z.length ? Math.hypot(z[z.length - 1].x - z[0].x, z[z.length - 1].y - z[0].y) : 0);
     if (l.length > best.length || (l.length === best.length && comp(l) > comp(best) + 0.01)) best = l; }
   return best;
 }
+// trecho do guarda-roupa ou do lavatório que o ponto ilumina (para virar perfil)
+function tpTrechoDaPeca(areas, a) {
+  if (!/^(gr|lav)/.test(a.grupo || "")) return null;
+  for (const p of areas || []) {
+    if (p.tipo !== "peca" || p.peca !== (/^gr/.test(a.grupo) ? "guarda_roupa" : "lavatorio")) continue;
+    const { L, P } = tpPecaDims(p), g = +p.ang || 0, dx = a.x - p.x, dy = a.y - p.y, la = -dx * Math.sin(g) + dy * Math.cos(g), lb = dx * Math.cos(g) + dy * Math.sin(g);
+    if (Math.abs(la) < L / 2 + 0.05 && lb > 0 && lb < P + 0.5) return [tpPecaPonto(p, -L / 2, lb), tpPecaPonto(p, L / 2, lb)];
+  }
+  return null;
+}
+const tpPodePerfil = (areas, a) => a.tipoLuz === "spot" && !!a.grupo && a.grupo !== "vb" && (tpLinhaDoPonto(areas, a).length > 1 || !!tpTrechoDaPeca(areas, a));
 function tpLinhaParaPerfil(areas, a) {
-  const l = tpLinhaDoPonto(areas, a); if (l.length < 2) return null;
-  const p = l[0], q = l[l.length - 1], fora = new Set(l);
-  const perfil = { tipo: "luz", tipoLuz: "perfil", id: p.id, x: p.x, y: p.y, x2: q.x, y2: q.y, va: tpVaLinear("perfil", Math.hypot(q.x - p.x, q.y - p.y)), cmd: a.cmd, amb: a.amb || null, grupo: a.grupo, nSpots: l.length };
+  let l = tpLinhaDoPonto(areas, a); const tr = tpTrechoDaPeca(areas, a), r3 = (x) => Math.round(x * 1000) / 1000; if (l.length < 2) { if (!tr) return null; l = [a]; }
+  let p = l[0], q = l[l.length - 1]; const fora = new Set(l);
+  if (tr) { p = tr[0]; q = tr[1]; }
+  else { const D = Math.hypot(q.x - p.x, q.y - p.y), s2 = D / (l.length - 1) / 2, u = { x: (q.x - p.x) / D, y: (q.y - p.y) / D }; p = { x: p.x - u.x * s2, y: p.y - u.y * s2 }; q = { x: q.x + u.x * s2, y: q.y + u.y * s2 }; }
+  // p–q = o trecho inteiro; o perfil para a 0,20 m das pontas (0,05 m em trecho curto)
+  const D = Math.hypot(q.x - p.x, q.y - p.y), f = D > 1 ? 0.2 : 0.05, u = { x: (q.x - p.x) / D, y: (q.y - p.y) / D };
+  const A = { x: r3(p.x + u.x * f), y: r3(p.y + u.y * f) }, B = { x: r3(q.x - u.x * f), y: r3(q.y - u.y * f) }, L = Math.hypot(B.x - A.x, B.y - A.y);
+  const perfil = { tipo: "luz", tipoLuz: "perfil", id: l[0].id, x: A.x, y: A.y, x2: B.x, y2: B.y, va: tpVaLinear("perfil", L), cmd: a.cmd, amb: a.amb || null, grupo: a.grupo, spots: l.map((k) => [k.x, k.y]), fim: [A.x, A.y, B.x, B.y] };
   return { areas: areas.filter((x) => !fora.has(x)).concat(perfil), perfil };
 }
+// volta aos spots de antes; se o perfil mudou de tamanho ou lugar, refaz pelo cálculo base
 function tpPerfilParaLinha(areas, a) {
-  const L = Math.hypot(a.x2 - a.x, a.y2 - a.y), n = Math.max(2, +a.nSpots || Math.ceil(L / TP_ESP_MAX_LUZ - 1e-9) + 1), r3 = (x) => Math.round(x * 1000) / 1000, grupo = a.grupo || a.id;
-  return areas.filter((x) => x !== a).concat(Array.from({ length: n }, (_, k) => ({ tipo: "luz", tipoLuz: "spot", id: a.id + "s" + k, x: r3(a.x + (a.x2 - a.x) * k / (n - 1)), y: r3(a.y + (a.y2 - a.y) * k / (n - 1)), va: TP_TIPOS_LUZ.spot.va, cmd: a.cmd, amb: a.amb || null, grupo })));
+  const L = Math.hypot(a.x2 - a.x, a.y2 - a.y), r3 = (x) => Math.round(x * 1000) / 1000, grupo = a.grupo || a.id, igual = a.spots && a.fim && [a.x, a.y, a.x2, a.y2].every((v, k) => Math.abs(v - a.fim[k]) < 0.002);
+  const pts = igual ? a.spots : (() => { const u = { x: (a.x2 - a.x) / (L || 1), y: (a.y2 - a.y) / (L || 1) }; return tpCalculoBase(L + 0.4).map((d) => [a.x + u.x * (d - 0.2), a.y + u.y * (d - 0.2)]); })();
+  return areas.filter((x) => x !== a).concat(pts.map(([x, y], k) => ({ tipo: "luz", tipoLuz: "spot", id: a.id + "s" + k, x: r3(x), y: r3(y), va: TP_TIPOS_LUZ.spot.va, cmd: a.cmd, amb: a.amb || null, grupo })));
 }
 // Ponto do teto ↔ ventilador com luz: a iluminação é a do próprio ventilador
 // (mesma letra) e o motor ganha uma tecla (cmdV) nas mesmas caixas
@@ -3238,15 +3306,18 @@ function tpCompletarFitas(amb, paredes, areas, letra) {
   const pecas = (areas || []).filter((a) => a.tipo === "peca" && tpDentroPoli(tpCentro(tpPecaContorno(a)), pts)), box = pecas.find((a) => a.peca === "chuveiro");
   const segs = { armario: pecas.filter((a) => a.peca === "armario_aereo").map((a) => { const [p1, p2] = tpFitaArmario(a); return { p1, p2 }; }),
     cortineiro: tpCortineiros(pts, paredes, areas, amb), nicho: box ? [tpNichoBox(box, pecas.find((a) => a.peca === "vaso"), paredes)] : [] };
+  // cortineiro da regra anterior (0,15 m de sobra), ainda sem ajuste à mão: refeito
+  const antes = tpCortineiros(pts, paredes, areas, amb, 0.15), perto = (p, x, y) => Math.hypot(p.x - x, p.y - y) < 0.004;
+  const daRegraVelha = (marca, f) => marca === "cortineiro" && f.larg === TP_PROF_CORTINEIRO && antes.some(({ p1, p2 }) => perto(p1, f.x, f.y) && perto(p2, f.x2, f.y2)) && !segs.cortineiro.some(({ p1, p2 }) => perto(p1, f.x, f.y) && perto(p2, f.x2, f.y2));
   for (const marca of ["armario", "cortineiro", "nicho"]) {
-    const doTipo = todas.filter((f) => f[marca]), velhas = marca === "armario" ? [] : doTipo.filter((f) => f.larg == null && segs[marca].length);
+    const doTipo = todas.filter((f) => f[marca]), velhas = marca === "armario" ? [] : doTipo.filter((f) => (f.larg == null && segs[marca].length) || daRegraVelha(marca, f));
     if (marca === "nicho" && !doTipo.length) continue;   // sem nicho hoje: foi apagado de propósito, ou o box veio depois
     const ficam = todas.filter((f) => !velhas.includes(f) && (marca === "armario" ? !f.nicho && !f.cortineiro : f[marca]));
     const fs = segs[marca].filter(({ p1, p2 }) => { const m = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 }; return !ficam.some((f) => tpDistSeg(m, { x: f.x, y: f.y }, { x: f.x2, y: f.y2 }) < 0.2); });
     tirar.push(...velhas.map((f) => f.id)); if (!fs.length) continue;
     const l = doTipo.length ? doTipo[0].cmd : letra();
     fs.forEach(({ p1, p2, ...ex }) => novas.push({ tipo: "luz", id: "lz" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), tipoLuz: "fita", x: r3(p1.x), y: r3(p1.y), x2: r3(p2.x), y2: r3(p2.y), va: tpVaLinear("fita", Math.hypot(p2.x - p1.x, p2.y - p1.y)), cmd: l, amb: amb.id || null, [marca]: true, ...ex }));
-    if (!doTipo.length) for (const it of doAmb) if (it.tipo === "interruptor" && !it.cabeceira) cmds[it.id] = [cmds[it.id] || it.cmd, l].filter(Boolean).join(",");
+    if (!doTipo.length) for (const it of doAmb) if (it.tipo === "interruptor" && !it.cabeceira && !it.mesa) cmds[it.id] = [cmds[it.id] || it.cmd, l].filter(Boolean).join(",");
   }
   return { novas, tirar, cmds };
 }
@@ -3385,6 +3456,8 @@ function tpLancarLuminotecnico(amb, paredes, areas, letra) {
       }
     }
     if (!q) return;
+    const cP = { x: w.a.x + uw.x * o.x, y: w.a.y + uw.y * o.x };
+    if (interruptores.some((i) => Math.hypot(i.x - q.x, i.y - q.y) < 0.6) || (interruptores.length && Math.hypot(cP.x - q.x, cP.y - q.y) > (o.larg || 0.8) / 2 + 0.9)) return;
     interruptores.push({ tipo: "interruptor", id: "it" + id0 + k, x: r3(q.x), y: r3(q.y), ang: Math.round(ang * 1e6) / 1e6, cmd: letrasPorta, paralelo: false, amb: amb.id || null });
   });
   // quarto de casal: paralelo na cabeceira, ao lado de cada criado-mudo (ponto central + criados)
@@ -3394,10 +3467,13 @@ function tpLancarLuminotecnico(amb, paredes, areas, letra) {
     const dC = dims(casal), lados = de("criado").length ? de("criado") : [];
     for (const sg of [-1, 1]) {
       const cr = lados.find((c) => ((c.x - casal.x) * -Math.sin(casal.ang) + (c.y - casal.y) * Math.cos(casal.ang)) * sg > 0);
-      const la = cr ? sg * (dC.L / 2 + dims(cr).L + 0.1) : sg * (dC.L / 2 + 0.15), q = em(casal, la, 0);
+      const la = cr ? (cr.x - casal.x) * -Math.sin(casal.ang) + (cr.y - casal.y) * Math.cos(casal.ang) : sg * (dC.L / 2 + 0.15), q = em(casal, la, 0);
       interruptores.push({ tipo: "interruptor", id: "it" + id0 + "c" + sg, x: r3(q.x), y: r3(q.y), ang: Math.round(casal.ang * 1e6) / 1e6, cmd: [lc && lc.l, lcr && lcr.l].filter(Boolean).join(","), paralelo: true, amb: amb.id || null, cabeceira: true });
     }
   }
+  // mesa de estudo no quarto: paralelo da luz do guarda-roupa (ou do ponto central)
+  const mesaE = um("escrivaninha");
+  if (ehQuarto && mesaE) { const l = cmds.find((c) => c.nome === "guarda-roupa") || cmds.find((c) => c.nome === "ponto central"), q = em(mesaE, dims(mesaE).L / 2 - 0.35, 0); if (l) interruptores.push({ tipo: "interruptor", id: "it" + id0 + "m", x: r3(q.x), y: r3(q.y), ang: Math.round(mesaE.ang * 1e6) / 1e6, cmd: l.l, paralelo: true, amb: amb.id || null, mesa: true }); }
   // paralelo: letra comandada por mais de uma caixa
   const usos = {}; interruptores.forEach((it) => it.cmd.split(",").forEach((l) => { usos[l] = (usos[l] || 0) + 1; }));
   interruptores.forEach((it) => { it.paralelo = it.cmd.split(",").some((l) => usos[l] > 1); });
@@ -3512,6 +3588,266 @@ function tpQuantLuz(listas) {
   return { linhas, pontos: linhas.filter((l) => !tpLuzLinear(l.tipo)).reduce((n, l) => n + l.qtd, 0), cortineiros: { n: cort.n, metros: Math.round(cort.metros * 100) / 100 }, nichos, forros, va: linhas.reduce((n, l) => n + l.va, 0),
     interruptores: [...caixas.values()].sort((a, b) => a.paralelo - b.paralelo || a.teclas - b.teclas), ambientes };
 }
+// ---- Interruptores e tomadas (segunda planta do Luminotécnico) ----
+// { tipo: "tomada", x, y, ang, alt: "baixa"|"media"|"alta", itens: { t10: 2, … } }
+// { tipo: "quadro", x, y, ang, altura } e { tipo: "ar", x, y, ang, larg, btu, altura }.
+// Interruptor com tomada junto: tom = "baixa" (outra caixa, na mesma prumada) ou
+// "media" (na mesma caixa). Símbolos e padrões da prancha PE-07 (LT U13).
+const TP_TOM_ALT = { baixa: { nome: "Baixa", h: 0.3 }, media: { nome: "Média", h: 1.1 }, alta: { nome: "Alta", h: 2.2 } };
+const TP_MODULOS = { t10: { nome: "Tomada 10 A", rot: "" }, t20: { nome: "Tomada 20 A", rot: "20A" }, t220: { nome: "Tomada 220 V", rot: "220" }, hdmi: { nome: "HDMI", rot: "H" }, fibra: { nome: "Fibra ótica", rot: "F" }, interfone: { nome: "Interfone", rot: "I" } };
+const tpEhTomada = (k) => k === "t10" || k === "t20" || k === "t220";
+const tpItensDe = (a) => Object.keys(TP_MODULOS).flatMap((k) => Array.from({ length: Math.max(0, Math.round(+((a.itens || {})[k]) || 0)) }, () => k));
+const tpNaParede = (a) => !!a && ["interruptor", "tomada", "quadro", "ar"].includes(a.tipo);
+// de cada tecla: simples (uma caixa só), paralelo (duas) ou intermediário (as
+// do meio, quando três ou mais caixas comandam a mesma luz)
+function tpTiposTecla(areas) {
+  const m = new Map(); (areas || []).forEach((a) => { if (a.tipo === "interruptor") new Set(String(a.cmd || "").split(",").filter(Boolean)).forEach((c) => { if (!m.has(c)) m.set(c, []); m.get(c).push(a); }); });
+  return (a, c) => { const l = m.get(c) || []; return l.length <= 1 ? "simples" : l.length === 2 || a === l[0] || a === l[l.length - 1] ? "paralelo" : "intermediario"; };
+}
+// comandos numerados (1, 2, 3…): troca as letras antigas, na ordem dos cômodos
+function tpNumerarComandos(areas) {
+  const lum = (areas || []).filter((a) => a.tipo === "luz" || a.tipo === "interruptor"), todas = new Set(lum.flatMap(tpLetrasDe)), velhas = [...todas].filter((c) => !/^\d+$/.test(c)); if (!velhas.length) return areas;
+  const ord = areas.filter((a) => a.tipo === "ambiente").map((a) => a.id), pos = (a) => { const k = ord.indexOf(a.amb); return k < 0 ? 1e6 : k; }, mapa = new Map(); let n = 0;
+  const prox = () => { do n++; while (todas.has(String(n))); return String(n); };
+  [...lum].sort((a, b) => pos(a) - pos(b)).forEach((a) => tpLetrasDe(a).forEach((c) => { if (!/^\d+$/.test(c) && !mapa.has(c)) mapa.set(c, prox()); }));
+  const t = (c) => mapa.get(c) || c;
+  return areas.map((a) => (a.tipo === "luz" || a.tipo === "interruptor" ? { ...a, cmd: String(a.cmd || "").split(",").filter(Boolean).map(t).join(","), ...(a.cmdV ? { cmdV: t(a.cmdV) } : {}) } : a));
+}
+// A face da parede num ponto (virada para ang) está livre para uma caixa na altura h?
+function tpFaceLivre(paredes, q, ang, h, folga = 0.08) {
+  const n = { x: Math.cos(ang), y: Math.sin(ang) }; let tem = false;
+  for (const w of paredes || []) {
+    const L = tpLen(w); if (!L) continue;
+    const u = { x: (w.b.x - w.a.x) / L, y: (w.b.y - w.a.y) / L }; if (Math.abs(u.x * n.x + u.y * n.y) > 0.03) continue;
+    const s = (q.x - w.a.x) * u.x + (q.y - w.a.y) * u.y, d = (q.x - w.a.x) * n.x + (q.y - w.a.y) * n.y;
+    if (s < -0.02 || s > L + 0.02 || Math.abs(d - (w.t || 0.14) / 2) > 0.04) continue;
+    tem = true;
+    for (const o of w.ab || []) {
+      if (Math.abs(s - o.x) > (o.larg || 0) / 2 + folga) continue;
+      const t = tpEsq(o.tipo), pe = t.cat === "J" ? (o.peit != null ? +o.peit : t.peit) : 0, al = o.alt || t.alt;
+      if (h > pe - 0.06 && h < pe + al + 0.06) return false;
+    }
+  }
+  return tem;
+}
+// Porta por onde se entra no cômodo (vem de sala, circulação ou da rua)
+function tpPortaEntrada(amb, paredes, areas) {
+  const T = ["dormitorio", "suite", "suiteMaster", "wc", "wcSuite", "wcSuiteMaster", "lavabo", "lavaboLazer", "closet", "closetSuite", "deposito"], ambs = (areas || []).filter((a) => a.tipo === "ambiente" && a.pts && a.pts.length >= 3 && a !== amb && a.id !== amb.id);
+  const ps = tpPortasDoAmbiente(amb, paredes).filter((p) => !(p.o.tipo === "porta_correr" && (p.o.mat || "aluminio") !== "madeira"));
+  const boa = ps.filter((pt) => { const c = { x: pt.w.a.x + pt.uw.x * pt.o.x, y: pt.w.a.y + pt.uw.y * pt.o.x }, d = (pt.w.t || 0.14) / 2 + 0.15, o2 = ambs.find((a) => tpDentroPoli({ x: c.x - pt.nr.x * d, y: c.y - pt.nr.y * d }, a.pts)); return !o2 || !T.includes(tpComodoDoNome(o2.nome || "")); });
+  return boa[0] || ps[0] || null;
+}
+// Mínimo de pontos de tomada do cômodo (NBR 5410, 9.5.2.2)
+function tpMinTomadas(amb) {
+  const id = tpComodoDoNome(amb.nome || ""), P = tpPerimPoli(amb.pts), A = tpAreaPoli(amb.pts);
+  if (["wc", "wcSuite", "wcSuiteMaster", "lavabo", "lavaboLazer"].includes(id) || /^(varanda|sacada|terraco)/.test(tpBaseNomeAmbiente(amb.nome || "").toLowerCase())) return 1;
+  if (["cozinha", "lavanderia"].includes(id)) return Math.ceil(P / 3.5 - 1e-9);
+  if (["living", "salaTV", "salaJantar", "dormitorio", "suite", "suiteMaster"].includes(id)) return Math.ceil(P / 5 - 1e-9);
+  return A <= 6 + 1e-9 ? 1 : Math.ceil(P / 5 - 1e-9);
+}
+// Lança as tomadas de um cômodo pelos padrões do escritório (PE-07) e completa
+// até o mínimo da NBR 5410. → { itens, tom: { idInterruptor: "baixa"|"media" }, avisos, min, pontos }
+function tpLancarTomadas(amb, paredes, areas) {
+  const pts = amb.pts || [], r3 = (x) => Math.round(x * 1000) / 1000, itens = [], tom = {}, avisos = []; if (pts.length < 3) return { itens, tom, avisos, min: 0, pontos: 0 };
+  const id0 = "tm" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), comodo = tpComodoDoNome(amb.nome || "");
+  const pecas = (areas || []).filter((a) => a.tipo === "peca" && tpDentroPoli(tpCentro(tpPecaContorno(a)), pts)), de = (...ids) => pecas.filter((a) => ids.includes(a.peca)), um = (...ids) => de(...ids)[0], dims = (a) => tpPecaDims(a);
+  const its = (areas || []).filter((a) => a.tipo === "interruptor" && (a.amb ? a.amb === amb.id : tpDentroPoli({ x: a.x + Math.cos(+a.ang || 0) * 0.1, y: a.y + Math.sin(+a.ang || 0) * 0.1 }, pts)));
+  // caixas já na parede (para não encostar uma na outra)
+  const outras = () => [...its, ...itens, ...(areas || []).filter((a) => a.tipo === "tomada" || a.tipo === "quadro")];
+  const por = (alt, it, q, ang, ex = {}) => { itens.push({ tipo: "tomada", id: id0 + itens.length, x: r3(q.x), y: r3(q.y), ang: Math.round(ang * 1e6) / 1e6, alt, itens: it, amb: amb.id || null, ...ex }); return true; };
+  // encosta em q (na face virada para ang), andando pela parede até achar lugar livre
+  const tampa = de("guarda_roupa", "geladeira").map((a) => ({ a, c: tpPecaContorno(a) }));
+  const tenta = (alt, it, q, ang, { junto = false, alcance = 0.8, dono = null } = {}) => {
+    const u = { x: -Math.sin(ang), y: Math.cos(ang) }, n = { x: Math.cos(ang), y: Math.sin(ang) }, h = TP_TOM_ALT[alt].h;
+    for (let k = 0; k <= Math.round(alcance / 0.05); k++) for (const sg of k ? [1, -1] : [1]) {
+      const p = { x: q.x + u.x * sg * k * 0.05, y: q.y + u.y * sg * k * 0.05 };
+      if (!tpDentroPoli({ x: p.x + n.x * 0.04, y: p.y + n.y * 0.04 }, pts) || !tpFaceLivre(paredes, p, ang, h)) continue;
+      if (alt !== "alta" && tampa.some((t) => t.a !== dono && tpDentroPoli({ x: p.x + n.x * 0.1, y: p.y + n.y * 0.1 }, t.c))) continue;
+      if (outras().some((o) => Math.hypot(o.x - p.x, o.y - p.y) < (junto && o.tipo === "tomada" && o.alt !== alt ? 0.0 : 0.18))) continue;
+      return por(alt, it, p, ang);
+    }
+    return false;
+  };
+  const tras = (a, la, alt, it, op) => tenta(alt, it, tpPecaPonto(a, la, 0), +a.ang || 0, op);
+  // --- quarto ---
+  const cama = um("cama_casal", "cama_solteiro");
+  if (cama) {
+    const cr = de("criado"), cab = its.filter((i) => i.cabeceira);
+    if (cab.length) cab.forEach((i) => { tom[i.id] = "baixa"; });   // na prumada do interruptor da cabeceira
+    else if (cr.length) cr.forEach((c) => tras(c, 0, "baixa", { t10: 1 }));
+    else { const L = dims(cama).L; for (const s of [-1, 1]) tras(cama, s * (L / 2 + 0.15), "baixa", { t10: 1 }, { alcance: 0.2 }); }
+    // TV: duas a 1,10 m na parede da frente, no eixo da cama
+    const g = +cama.ang || 0, u = { x: Math.cos(g), y: Math.sin(g) }, q0 = tpPecaPonto(cama, 0, 0.05), f = tpRaioParede(paredes, q0, u, 12);
+    if (f == null || !tenta("media", { t10: 2 }, { x: q0.x + u.x * f, y: q0.y + u.y * f }, g + Math.PI, { alcance: 1.2 })) avisos.push("sem parede livre para a TV em frente à cama");
+  }
+  // tomada baixa na prumada do interruptor da porta (quarto e closet); no corredor, na mesma caixa
+  const daPorta = its.filter((i) => !i.cabeceira && !i.mesa);
+  if (cama && daPorta[0]) tom[daPorta[0].id] = "baixa";
+  if (comodo === "hallEntrada") daPorta.forEach((i) => { tom[i.id] = "media"; });
+  for (const m of de("escrivaninha")) { const L = dims(m).L; tras(m, L / 2 - 0.15, "baixa", { t10: 1 }); tras(m, L / 2 - 0.15, "media", { t10: 1 }, { junto: true }); }
+  // --- sala ---
+  const rack = um("rack");
+  if (rack) {
+    const L = dims(rack).L, k = Math.min(0.75, L / 2 - 0.1);
+    tras(rack, -k, "baixa", { t10: 2 }); tras(rack, -k / 2, "media", { fibra: 1 }); tras(rack, 0, "media", { t10: 2, hdmi: 1 }); tras(rack, k, "baixa", { t10: 2 });
+  }
+  const sofa = um("sofa");
+  if (sofa && tpFaceLivre(paredes, tpPecaPonto(sofa, 0, 0), +sofa.ang || 0, 0.3)) for (const s of [-1, 1]) tras(sofa, s * (dims(sofa).L / 2 + 0.15), "baixa", { t10: 2 }, { alcance: 0.25 });
+  // --- cozinha ---
+  const pia = um("pia"), box = um("chuveiro"), longeDe = (a, ref) => { const L = dims(a).L, d = (s) => { const q = tpPecaPonto(a, s * L / 2, 0); return ref ? Math.hypot(q.x - ref.x, q.y - ref.y) : s; }; return d(1) >= d(-1) ? 1 : -1; };
+  if (pia) {
+    const L = dims(pia).L, fog = um("fogao"), s = fog ? -longeDe(pia, fog) : 1;   // do lado do fogão fica a área de trabalho
+    tras(pia, s * (L / 2 - 0.25), "media", { t10: 1, t20: 1 }); tras(pia, s * (L / 2 - 0.25), "baixa", { t20: 1 }, { junto: true }); tras(pia, -s * 0.15, "baixa", { t220: 1 });
+    if (!tras(pia, -s * (L / 2 - 0.2), "media", { t10: 1 }, { alcance: 0.3 })) { /* a NBR pede 2 tomadas sobre a pia: já há 10 A + 20 A */ }
+  }
+  for (const f of de("fogao")) { tras(f, 0, "baixa", { t20: 1 }); tras(f, 0, "alta", { t220: 1 }, { junto: true }); }
+  for (const f of de("geladeira")) tras(f, 0, "media", { t20: 1 }, { dono: f });
+  for (const f of de("ilha")) if (tpFaceLivre(paredes, tpPecaPonto(f, 0, 0), +f.ang || 0, 0.3)) tras(f, 0, "baixa", { t10: 2 });
+  // --- lavanderia ---
+  const maq = um("maquina"), tanque = um("tanque");
+  if (maq) { tras(maq, 0, "baixa", { t20: 1 }); tras(maq, 0, "media", { t10: 1 }, { junto: true }); }
+  if (tanque) tras(tanque, 0, "baixa", { t220: 1 });
+  // --- banheiro ---
+  const lav = um("lavatorio");
+  if (lav) {
+    const cb = box ? tpCentro(tpPecaContorno(box)) : null, s = longeDe(lav, cb), L = dims(lav).L;
+    tras(lav, s * (L / 2 - 0.12), "media", { t20: 1 }); tras(lav, -s * 0.1, "baixa", { t220: 1 });
+    if (box) { const c = tpPecaContorno(box), t = itens.filter((x) => x.alt === "media")[0]; if (t && Math.min(...c.map((p, k) => tpDistSeg(t, p, c[(k + 1) % c.length]))) < 0.6 - 1e-6) avisos.push("tomada a menos de 0,60 m do box: afaste ou confira"); }
+  }
+  if (box) {
+    const vaso = um("vaso"), D = tpDuchaBox(box, vaso, paredes), { L, P } = dims(box), sg = D.lado === "D" ? 1 : -1, g = +box.ang || 0;
+    if (D.lado === "fundo") por("alta", { t220: 1 }, tpPecaPonto(box, 0, 0), g, { chuveiro: true }); else por("alta", { t220: 1 }, tpPecaPonto(box, sg * L / 2, P / 2), g - sg * Math.PI / 2, { chuveiro: true });
+  }
+  // --- mínimo da NBR 5410: completa nas paredes livres, longe das que já existem ---
+  const min = tpMinTomadas(amb), conta = () => itens.filter((a) => !a.chuveiro && tpItensDe(a).some(tpEhTomada)).length + Object.keys(tom).length;
+  const altos = de("guarda_roupa", "geladeira", "chuveiro").map(tpPecaContorno), alt = pia && !cama ? "media" : "baixa";
+  while (conta() < min) {
+    let best = null; const n = pts.length, ref = [...itens, ...its.filter((i) => tom[i.id])];
+    for (let k = 0; k < n; k++) {
+      const A = pts[k], B = pts[(k + 1) % n], L = Math.hypot(B.x - A.x, B.y - A.y); if (L < 0.5) continue;
+      const u = { x: (B.x - A.x) / L, y: (B.y - A.y) / L }, m = { x: (A.x + B.x) / 2, y: (A.y + B.y) / 2 }; let nr = { x: -u.y, y: u.x }; if (!tpDentroPoli({ x: m.x + nr.x * 0.05, y: m.y + nr.y * 0.05 }, pts)) nr = { x: u.y, y: -u.x };
+      const ang = Math.atan2(nr.y, nr.x);
+      for (let s = 0.25; s <= L - 0.25 + 1e-9; s += 0.1) {
+        const q = { x: A.x + u.x * s, y: A.y + u.y * s }, dq = { x: q.x + nr.x * 0.1, y: q.y + nr.y * 0.1 };
+        if (altos.some((c) => tpDentroPoli(dq, c)) || !tpFaceLivre(paredes, q, ang, TP_TOM_ALT[alt].h, 0.15) || outras().some((o) => Math.hypot(o.x - q.x, o.y - q.y) < 0.3)) continue;
+        if (box && Math.min(...tpPecaContorno(box).map((p, i, c) => tpDistSeg(q, p, c[(i + 1) % c.length]))) < 0.6) continue;
+        const d = (ref.length ? Math.min(...ref.map((o) => Math.hypot(o.x - q.x, o.y - q.y))) : 0) - 0.02 * Math.abs(s - L / 2);
+        if (!best || d > best.d) best = { d, q, ang };
+      }
+    }
+    if (!best) { avisos.push(`faltam ${min - conta()} para o mínimo da NBR 5410`); break; }
+    por(alt, { t10: 1 }, best.q, best.ang);
+  }
+  return { itens, tom, avisos, min, pontos: conta() };
+}
+// Quadro de energia: na circulação (de preferência na parede do fundo), senão
+// na lavanderia, cozinha ou sala; nunca em banheiro nem na parede de um
+function tpLancarQuadro(paredes, areas) {
+  const ambs = (areas || []).filter((a) => a.tipo === "ambiente" && a.pts && a.pts.length >= 3 && !a.aberto), ord = ["hallEntrada", "lavanderia", "cozinha", "living", "salaTV", "salaJantar"], WC = ["wc", "wcSuite", "wcSuiteMaster", "lavabo", "lavaboLazer"];
+  const caixas = (areas || []).filter((a) => a.tipo === "interruptor" || a.tipo === "tomada"), altos = (areas || []).filter((a) => a.tipo === "peca" && !tpPecaDef(a.peca).solta).map(tpPecaContorno), r3 = (x) => Math.round(x * 1000) / 1000;
+  for (const id of ord) for (const a of ambs.filter((x) => tpComodoDoNome(x.nome || "") === id)) {
+    let best = null; const pts = a.pts, n = pts.length;
+    for (let k = 0; k < n; k++) {
+      const A = pts[k], B = pts[(k + 1) % n], L = Math.hypot(B.x - A.x, B.y - A.y); if (L < 0.6) continue;
+      const u = { x: (B.x - A.x) / L, y: (B.y - A.y) / L }, m = { x: (A.x + B.x) / 2, y: (A.y + B.y) / 2 }; let nr = { x: -u.y, y: u.x }; if (!tpDentroPoli({ x: m.x + nr.x * 0.05, y: m.y + nr.y * 0.05 }, pts)) nr = { x: u.y, y: -u.x };
+      const ang = Math.atan2(nr.y, nr.x);
+      for (let s = 0.3; s <= L - 0.3 + 1e-9; s += 0.1) {
+        const q = { x: A.x + u.x * s, y: A.y + u.y * s }, fora = { x: q.x - nr.x * 0.35, y: q.y - nr.y * 0.35 };
+        if (![-0.22, 0, 0.22].every((e) => tpFaceLivre(paredes, { x: q.x + u.x * e, y: q.y + u.y * e }, ang, 1.5))) continue;
+        if (ambs.some((b) => b !== a && WC.includes(tpComodoDoNome(b.nome || "")) && tpDentroPoli(fora, b.pts)) || altos.some((c) => tpDentroPoli({ x: q.x + nr.x * 0.1, y: q.y + nr.y * 0.1 }, c)) || caixas.some((o) => Math.hypot(o.x - q.x, o.y - q.y) < 0.4)) continue;
+        const nota = -L - 0.3 * Math.abs(s - L / 2);   // a parede mais curta (o fundo do corredor), no meio dela
+        if (!best || nota > best.nota) best = { nota, q, ang };
+      }
+    }
+    if (best) return { tipo: "quadro", id: "qd" + Date.now().toString(36), x: r3(best.q.x), y: r3(best.q.y), ang: Math.round(best.ang * 1e6) / 1e6, altura: 1.5, amb: a.id || null, nomeAmb: a.nome };
+  }
+  return null;
+}
+// Ar-condicionado (split de parede): quarto, acima da porta de entrada; não
+// cabendo, acima da cabeceira. Sala, no meio do sofá. A altura sai do pé-direito
+// até o forro: 0,10 m livres em cima e 0,05 m sobre a porta. → { ar } ou { falta }
+const TP_AR_FOLGA_TETO = 0.1, TP_AR_FOLGA_PORTA = 0.05, TP_AR_PROF = 0.22;
+const tpTamanhoAr = (btu) => (!btu || btu <= 12000 ? { larg: 0.85, h: 0.3 } : btu <= 18000 ? { larg: 1.0, h: 0.32 } : { larg: 1.15, h: 0.34 });
+function tpLancarAr(amb, paredes, areas, { reb = TP_REBAIXO_FORRO, btu = null } = {}) {
+  const pts = amb.pts || []; if (pts.length < 3) return { falta: "sem contorno" };
+  const { larg, h } = tpTamanhoAr(btu), r3 = (x) => Math.round(x * 1000) / 1000, comodo = tpComodoDoNome(amb.nome || ""), pd = tpPeDireito(amb, areas), hw = (paredes || []).map((w) => w.h || 0).filter((x) => x > 2);
+  const teto = r3((pd ? pd.pd : hw.length ? Math.min(2.8, Math.max(...hw)) : 2.8) - (tpForroDe(amb) === "laje" ? 0 : reb)), base = r3(teto - TP_AR_FOLGA_TETO - h);
+  const pecas = (areas || []).filter((a) => a.tipo === "peca" && tpDentroPoli(tpCentro(tpPecaContorno(a)), pts)), um = (...ids) => pecas.find((a) => ids.includes(a.peca));
+  // a parede inteira atrás do aparelho livre (janela alta, porta alta, canto)
+  const cabe = (q, ang) => { const u = { x: -Math.sin(ang), y: Math.cos(ang) }, n = { x: Math.cos(ang), y: Math.sin(ang) };
+    return [-0.5, -0.25, 0, 0.25, 0.5].every((e) => { const p = { x: q.x + u.x * e * larg, y: q.y + u.y * e * larg }; return tpDentroPoli({ x: p.x + n.x * 0.04, y: p.y + n.y * 0.04 }, pts) && tpFaceLivre(paredes, p, ang, base - TP_AR_FOLGA_PORTA + 0.06 + 1e-6, 0) && tpFaceLivre(paredes, p, ang, base + h, 0); }); };
+  const feito = (q, ang, onde, aviso) => ({ ar: { tipo: "ar", id: "ar" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), x: r3(q.x), y: r3(q.y), ang: Math.round(ang * 1e6) / 1e6, larg, h, btu, altura: base, amb: amb.id || null, onde }, teto, ...(aviso ? { aviso } : {}) });
+  const quarto = ["dormitorio", "suite", "suiteMaster", "escritorio"].includes(comodo); let motivo = "";
+  if (quarto) {
+    const pt = tpPortaEntrada(amb, paredes, areas);
+    if (pt) {
+      const s = Math.max(larg / 2 + 0.05, Math.min(pt.L - larg / 2 - 0.05, pt.s)), q = { x: pt.P0.x + pt.u.x * s, y: pt.P0.y + pt.u.y * s }, ang = Math.atan2(pt.nr.y, pt.nr.x), altP = pt.o.alt || 2.1;
+      if (pt.L >= larg + 0.1 && base >= altP + TP_AR_FOLGA_PORTA - 1e-6 && cabe(q, ang)) return feito(q, ang, "porta");
+      motivo = base < altP + TP_AR_FOLGA_PORTA - 1e-6 ? `não cabe acima da porta (forro a ${tpFmt(teto)} m; precisa de ${tpFmt(altP + TP_AR_FOLGA_PORTA + h + TP_AR_FOLGA_TETO)} m)` : "não cabe na largura acima da porta";
+    }
+    const cama = um("cama_casal", "cama_solteiro"); if (cama && cabe(tpPecaPonto(cama, 0, 0), +cama.ang || 0)) return feito(tpPecaPonto(cama, 0, 0), +cama.ang || 0, "cabeceira", motivo);
+  } else { const sofa = um("sofa"); if (sofa) motivo = "acima do sofá tem janela ou não há parede"; if (sofa && cabe(tpPecaPonto(sofa, 0, 0), +sofa.ang || 0)) return feito(tpPecaPonto(sofa, 0, 0), +sofa.ang || 0, "sofá"); }
+  // sem lugar pela regra: o meio da maior parede livre
+  let best = null; const n = pts.length;
+  for (let k = 0; k < n; k++) { const A = pts[k], B = pts[(k + 1) % n], L = Math.hypot(B.x - A.x, B.y - A.y); if (L < larg + 0.1) continue; const u = { x: (B.x - A.x) / L, y: (B.y - A.y) / L }, m = { x: (A.x + B.x) / 2, y: (A.y + B.y) / 2 }; let nr = { x: -u.y, y: u.x }; if (!tpDentroPoli({ x: m.x + nr.x * 0.05, y: m.y + nr.y * 0.05 }, pts)) nr = { x: u.y, y: -u.x }; const ang = Math.atan2(nr.y, nr.x); if (cabe(m, ang) && (!best || L > best.L)) best = { L, m, ang }; }
+  return best ? feito(best.m, best.ang, "parede", quarto ? motivo || "sem porta nem cabeceira livre" : motivo || "sem sofá desenhado") : { falta: motivo || "sem parede livre" };
+}
+// Cotas da planta de interruptores e tomadas: em cada parede, de canto a
+// canto passando pelo centro das caixas; o ar-condicionado tem a cota dele
+function tpCotasEletrica(areas, paredes) {
+  const out = [], linha = (lista, ar) => {
+    const its = lista.map((a) => { const g = +a.ang || 0, n = { x: Math.cos(g), y: Math.sin(g) }, u = Math.abs(n.x) > Math.abs(n.y) ? { x: 0, y: 1 } : { x: 1, y: 0 }, u2 = Math.abs(n.x * u.x + n.y * u.y) < 0.01 ? u : { x: -n.y, y: n.x }; return { a, g, n, u: u2, d: a.x * n.x + a.y * n.y, s: a.x * u2.x + a.y * u2.y }; });
+    const faces = []; for (const i of its) { const f = faces.find((q) => Math.cos(q[0].g - i.g) > 0.999 && Math.abs(q[0].d - i.d) < 0.04); if (f) f.push(i); else faces.push([i]); }
+    for (const f of faces) {
+      f.sort((p, q) => p.s - q.s); const { n, u } = f[0], P = (i) => ({ x: i.a.x + n.x * 0.02, y: i.a.y + n.y * 0.02 }), raio = (i, sg) => tpRaioParede(paredes, P(i), { x: u.x * sg, y: u.y * sg }, 15);
+      let grupo = [f[0]]; const grupos = [grupo]; for (let k = 1; k < f.length; k++) { const d = raio(f[k - 1], 1); if (d != null && d < f[k].s - f[k - 1].s - 0.01) { grupo = [f[k]]; grupos.push(grupo); } else if (f[k].s - f[k - 1].s > 0.03) grupo.push(f[k]); }
+      for (const g of grupos) {
+        const d0 = raio(g[0], -1), d1 = raio(g[g.length - 1], 1), at = (i, k = 0) => ({ x: i.a.x + u.x * k, y: i.a.y + u.y * k }), n0 = out.length, seg = (a, b, d) => { if (d > 0.03) out.push({ a, b, d, lado: n, ar }); };
+        const ini = () => seg(at(g[0], -d0), at(g[0]), d0), fim = () => seg(at(g[g.length - 1]), at(g[g.length - 1], d1), d1);
+        if (g.length === 1 && !ar) { if (d0 != null && (d1 == null || d0 <= d1)) ini(); else if (d1 != null) fim(); }
+        else { if (d0 != null) ini(); for (let k = 1; k < g.length; k++) seg(at(g[k - 1]), at(g[k]), g[k].s - g[k - 1].s); if (d1 != null) fim(); }
+        for (let k = n0 + 1; k < out.length; k++) if ((out[k].d < 0.5 || out[k - 1].d < 0.5) && !out[k - 1].outroLado) out[k].outroLado = true;
+      }
+    }
+  };
+  linha((areas || []).filter((a) => ["interruptor", "tomada", "quadro"].includes(a.tipo)), false); linha((areas || []).filter((a) => a.tipo === "ar"), true);
+  return out;
+}
+// Quantitativo elétrico (tabelas da PE-07): módulos, tomadas por altura,
+// caixas 2 × 4 (até 3 módulos) e 4 × 4 (até 6), quadro e ar-condicionado
+function tpQuantEletrica(listas) {
+  const mod = { simples: 0, paralelo: 0, intermediario: 0 }, tomadas = {}, caixas = { c24: 0, c44: 0 }, espelhos = {}, ar = {}; let quadros = 0;
+  for (const k of Object.keys(TP_MODULOS)) mod[k] = 0;
+  const caixa = (n) => { while (n > 0) { const m = Math.min(6, n); if (m <= 3) caixas.c24++; else caixas.c44++; const k = (m <= 3 ? "2 × 4" : "4 × 4") + "|" + m; espelhos[k] = (espelhos[k] || 0) + 1; n -= m; } };
+  const tomada = (k, alt) => { mod[k]++; if (tpEhTomada(k)) { const c = k + "|" + alt; tomadas[c] = (tomadas[c] || 0) + 1; } };
+  for (const ars of listas || []) {
+    const tipo = tpTiposTecla(ars);
+    for (const a of ars || []) {
+      if (a.tipo === "interruptor") { const ts = String(a.cmd || "").split(",").filter(Boolean); ts.forEach((c) => { mod[tipo(a, c)]++; }); if (a.tom === "media") tomada("t10", "media"); if (a.tom === "baixa") { tomada("t10", "baixa"); caixa(1); } caixa(ts.length + (a.tom === "media" ? 1 : 0)); }
+      else if (a.tipo === "tomada") { const l = tpItensDe(a); l.forEach((k) => tomada(k, a.alt || "baixa")); caixa(l.length); }
+      else if (a.tipo === "quadro") quadros++;
+      else if (a.tipo === "ar") { const k = a.btu || 0; ar[k] = (ar[k] || 0) + 1; }
+    }
+  }
+  return { mod, tomadas, caixas, espelhos, quadros, ar, total: Object.values(mod).reduce((t, x) => t + x, 0) };
+}
+// Linhas de luz que podem ser spots ou perfil (lista da janela "Spots ou perfil")
+function tpLinhasDeLuz(areas) {
+  const g = new Map(); (areas || []).forEach((a) => { if (a.tipo !== "luz" || !a.grupo || a.grupo === "vb" || !["spot", "perfil"].includes(a.tipoLuz)) return; const k = (a.amb || "") + "|" + a.grupo; if (!g.has(k)) g.set(k, []); g.get(k).push(a); });
+  const nome = (x) => (/^gr/.test(x) ? "Guarda-roupa" : { lav: "Lavatório", coz: "Cozinha", geral: "Geral", gar: "Garagem" }[x] || "Linha");
+  const ord = (areas || []).filter((a) => a.tipo === "ambiente");
+  return [...g].map(([k, l]) => ({ chave: k, amb: ord.find((a) => a.id && a.id === l[0].amb) || null, nome: nome(l[0].grupo), perfil: l.some((a) => a.tipoLuz === "perfil"), itens: l }))
+    .filter((x) => x.perfil || x.itens.some((a) => tpPodePerfil(areas, a))).sort((a, b) => ord.indexOf(a.amb) - ord.indexOf(b.amb));
+}
+// troca todas as linhas de um grupo de uma vez (a malha vira um perfil por linha)
+function tpTrocarLinha(areas, chave, paraPerfil) {
+  let out = areas; const doG = (a) => a.tipo === "luz" && (a.amb || "") + "|" + a.grupo === chave;
+  for (let k = 0; k < 200; k++) {
+    const a = out.find((x) => doG(x) && (paraPerfil ? x.tipoLuz === "spot" && tpPodePerfil(out, x) : x.tipoLuz === "perfil")); if (!a) break;
+    out = paraPerfil ? tpLinhaParaPerfil(out, a).areas : tpPerfilParaLinha(out, a);
+  }
+  return out;
+}
 // interruptor posto à mão: gruda na face da parede mais próxima (até 0,6 m)
 function tpEncaixarNaFace(paredes, p) {
   let best = null;
@@ -3573,6 +3909,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     const L = Array.isArray(projeto.pavimentos) && projeto.pavimentos.length
       ? [...projeto.pavimentos].sort((a, b) => (a.nivel || 0) - (b.nivel || 0))
       : [{ id: "t", nome: "Térreo", nivel: 0, paredes: projeto.paredes, areas: projeto.areas }];
+    for (let k = 0; k < L.length; k++) { const ars = tpSemRepetidas(L[k].areas); if (ars !== L[k].areas) L[k] = { ...L[k], areas: ars }; }
     pavIni.current = L.map((p) => ({ ...p, paredes: Array.isArray(p.paredes) ? p.paredes : [], areas: Array.isArray(p.areas) ? p.areas : [] }));
   }
   const [pavimentos, setPavimentos] = useState(() => pavIni.current.map(({ paredes, areas, ...m }) => ({ ...m, nivel: +m.nivel || 0 })));
@@ -3617,7 +3954,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   // subfase do Executivo: Arquitetura (o desenho) ou Luminotécnico (só luz e interruptores se editam)
   const [subfase, setSubfase] = useState(() => (projeto.subfase === "luminotecnico" ? "luminotecnico" : "arquitetura"));
   const emLum = etapa === "executivo" && subfase === "luminotecnico";
-  const lumVisivel = (a) => tpEhLum(a) && (plantaLumRef.current !== "forro" || a.tipo === "luz");
+  const lumVisivel = (a) => tpEhLum(a) && (plantaLumRef.current !== "forro" || a.tipo === "luz" || a.tipo === "ar");
   const plantaLumRef = useRef("forro");
   const [ocultos, setOcultos] = useState(TP_SEM_OCULTOS);
   const [fasesAberto, setFasesAberto] = useState(false); // trilho: menu Fases aberto
@@ -3663,6 +4000,9 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   const [distLuz, setDistLuz] = useState({ modo: "linha", qtd: 0 }); // Distribuir: linha ou área; qtd 0 = automática (máximo 2,00 m)
   const [cotasLuz, setCotasLuz] = useState(true);        // luminotécnico: cotas dos pontos na planta
   const [quantLuz, setQuantLuz] = useState(false);       // janela do quantitativo de pontos
+  const [avisosEl, setAvisosEl] = useState([]);          // o que conferir depois de lançar tomadas e ar
+  const [verLinhas, setVerLinhas] = useState(false);     // janela "Spots ou perfil"
+  const [novaTom, setNovaTom] = useState({ alt: "baixa", itens: { t10: 1 } }); // próxima tomada posta à mão
   const [verForros, setVerForros] = useState(false);     // janela dos tipos de forro
   // o luminotécnico tem duas plantas: a do forro (luz, ventilador, cortineiro,
   // tipo de forro) e a de interruptores e tomadas
@@ -3997,13 +4337,13 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   const editarParedes = (idx, fn) => { const s = new Set(idx); mudar(paredes.map((w, i) => (s.has(i) ? fn(w) : w)), null, true); };
   // box e bancadas "de parede a parede" acompanham as paredes (sem entrar no desfazer:
   // o desfazer já guarda paredes e peças juntas)
-  useEffect(() => { const nv = tpAjustarPecasVao(areas, paredes); if (nv !== areas) setAreas(nv); }, [paredes, areas]);
+  useEffect(() => { const nv = tpAjustarPecasVao(areas, paredes); if (nv !== areas) setAreas((cur) => (cur === areas ? nv : tpAjustarPecasVao(cur, paredes))); }, [paredes, areas]);
   // luminotécnico: o cômodo de um ponto e a letra que ele usa (ou a próxima livre)
   const letraLivre = (extra = []) => { const usadas = new Set([...areas.filter(tpEhLum).flatMap(tpLetrasDe), ...extra]); return [...TP_LETRAS_CMD].find((l) => !usadas.has(l)) || "z"; };
   const ambienteEm = (q) => {
     const ams = areas.filter((a) => a.tipo === "ambiente" && a.pts && a.pts.length >= 3 && tpDentroPoli(q, a.pts)).sort((x, y) => tpAreaPoli(x.pts) - tpAreaPoli(y.pts));
     const a = ams[0]; if (!a) return null;
-    const ja = areas.find((x) => tpEhLum(x) && ((a.id && x.amb === a.id) || (!x.amb && tpDentroPoli(x, a.pts))));
+    const ja = areas.find((x) => tpEhLuzInt(x) && x.cmd && ((a.id && x.amb === a.id) || (!x.amb && tpDentroPoli(x, a.pts))));
     return { a, cmdSug: ja ? ja.cmd : letraLivre() };
   };
   // Distribuir pontos no trecho a→b (linha ou área) pelo cálculo base; a fita
@@ -4032,7 +4372,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   // (refazer = apaga o luminotécnico do pavimento e lança tudo de novo)
   const lancarLuminotecnico = (refazer) => {
     const novos = [], semPorta = [];
-    let base = refazer ? areas.filter((a) => !tpEhLum(a)) : areas;
+    let base = refazer ? areas.filter((a) => !tpEhLuzInt(a)) : tpNumerarComandos(areas);
     // ambientes sem id ganham um (para o ponto saber de que cômodo é)
     if (base.some((a) => a.tipo === "ambiente" && !a.id)) base = base.map((a) => (a.tipo === "ambiente" && !a.id ? { ...a, id: tpNovoIdAmb() } : a));
     const usadas = new Set(base.filter(tpEhLum).flatMap(tpLetrasDe));
@@ -4040,7 +4380,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     let feitos = 0, fitasN = 0; const cmdsIt = {}, tirar = [];
     for (const a of base) {
       if (a.tipo !== "ambiente" || !a.pts || a.pts.length < 3 || a.aberto) continue;
-      if (base.some((x) => tpEhLum(x) && x.amb === a.id)) {   // já tem luz: só as fitas que faltam
+      if (base.some((x) => tpEhLuzInt(x) && x.amb === a.id)) {   // já tem luz: só as fitas que faltam
         const c = tpCompletarFitas(a, paredes, base, letra); novos.push(...c.novas); Object.assign(cmdsIt, c.cmds); fitasN += c.novas.length; tirar.push(...c.tirar); continue;
       }
       const r = tpLancarLuminotecnico(a, paredes, [...base, ...novos], letra);
@@ -4049,7 +4389,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     }
     if (tirar.length) base = base.filter((x) => !(x.tipo === "luz" && tirar.includes(x.id)));
     if (fitasN) base = base.map((x) => (x.tipo === "interruptor" && cmdsIt[x.id] ? { ...x, cmd: cmdsIt[x.id] } : x));
-    if (novos.length || refazer || tirar.length) mudar(null, [...base, ...novos]);
+    if (novos.length || refazer || tirar.length || base !== areas) mudar(null, [...base, ...novos]);
     // pia sem armário aéreo em cima: não há onde pôr a fita da bancada
     const semAereo = base.filter((a) => a.tipo === "ambiente" && a.pts && a.pts.length >= 3 && ["pia", "armario_aereo"].map((id) => base.some((x) => x.tipo === "peca" && x.peca === id && tpDentroPoli(tpCentro(tpPecaContorno(x)), a.pts))).join() === "true,false").map((a) => a.nome || "ambiente");
     const txtFitas = `${fitasN ? `${feitos ? " Também completei" : "Completei"} ${fitasN} fita${fitasN > 1 ? "s" : ""} de LED (cortineiro, nicho e armário aéreo) onde já havia luz.` : ""}${semAereo.length ? ` Pia sem armário aéreo (sem fita na bancada): ${semAereo.join(", ")}.` : ""}`;
@@ -4062,6 +4402,49 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     if (!r.luzes.length) { avisar(r.semCobertura ? "Desenhe a laje ou o telhado primeiro: é a cobertura que separa a casa dos muros." : "Não achei muro neste pavimento (parede fora da cobertura)."); return; }
     mudar(null, [...base, ...r.luzes]); avisar(`${r.luzes.length} arandela${r.luzes.length > 1 ? "s" : ""} nos muros, no máximo 2,50 m entre elas, todas no comando "${r.luzes[0].cmd}". Falta pôr o interruptor delas, na outra planta.${isMobile ? "" : " Ctrl+Z desfaz."}`);
   };
+  const lancarArandelasCasa = () => {
+    const velhas = areas.filter((a) => a.tipo === "luz" && a.casa), base = areas.filter((a) => !velhas.includes(a)), r = tpArandelasCasa(paredes, base, velhas.length ? velhas[0].cmd : letraLivre());
+    if (!r.luzes.length) { avisar("Não achei parede de fora livre (precisa dos cômodos com nome)."); return; }
+    mudar(null, [...base, ...r.luzes]); avisar(`${r.luzes.length} arandelas nas paredes de fora da casa, comando "${r.luzes[0].cmd}". Apague as que não quiser. Falta pôr o interruptor delas. Ctrl+Z desfaz.`);
+  };
+  // carga térmica do cômodo (NBR 16655-3); sem o norte, pela pior orientação
+  const btuDe = (a) => {
+    const iAt = pavsOrd.findIndex((p) => p.id === pavAtivo), cima = iAt >= 0 && pavsOrd[iAt + 1] ? (dadosDe(pavsOrd[iAt + 1].id).areas || []) : [], c = tpCentro(a.pts), b = cima.find((x) => x.tipo === "ambiente" && x.pts && x.pts.length >= 3 && tpDentroPoli(c, x.pts)), acima = !b ? "cobertura" : tpAmbienteComAr(b) ? "ar" : "interno";
+    const calc = (n) => { try { return tpCargaAr(a, areas, paredes, { norte: n, acima }); } catch (e) { return null; } };
+    const l = (norte != null ? [norte] : [0, 45, 90, 135, 180, 225, 270, 315]).map(calc).filter(Boolean).sort((x, y) => y.btu - x.btu);
+    return l.length ? l[0].aparelho : null;
+  };
+  // tomadas, quadro e ar: só o que falta (refazer = apaga os três e lança de novo)
+  const lancarEletrica = (refazer) => {
+    let base = refazer ? areas.filter((a) => !["tomada", "quadro", "ar"].includes(a.tipo)).map((a) => (a.tipo === "interruptor" && a.tom ? { ...a, tom: undefined } : a)) : tpNumerarComandos(areas);
+    if (base.some((a) => a.tipo === "ambiente" && !a.id)) base = base.map((a) => (a.tipo === "ambiente" && !a.id ? { ...a, id: tpNovoIdAmb() } : a));
+    const antes = base, avisos = [], semLuz = []; let nT = 0, nAr = 0, nQ = 0;
+    const doAmb = (l, a, t) => l.some((x) => x.tipo === t && (x.amb ? x.amb === a.id : tpDentroPoli({ x: x.x + Math.cos(+x.ang || 0) * 0.1, y: x.y + Math.sin(+x.ang || 0) * 0.1 }, a.pts)));
+    for (const a of antes) {
+      if (a.tipo !== "ambiente" || !a.pts || a.pts.length < 3 || a.aberto) continue;
+      if (!doAmb(base, a, "interruptor")) semLuz.push(a.nome || "Ambiente");
+      if (!doAmb(base, a, "tomada")) {
+        const r = tpLancarTomadas(a, paredes, base); nT += r.itens.length + Object.keys(r.tom).length;
+        base = [...base.map((x) => (x.id && r.tom[x.id] && !x.tom ? { ...x, tom: r.tom[x.id] } : x)), ...r.itens]; r.avisos.forEach((t) => avisos.push(`${a.nome || "Ambiente"}: ${t}`));
+      }
+      if (tpAmbienteComAr(a) && (a.ar === true || !tpAmbienteExterno(a)) && !doAmb(base, a, "ar")) {
+        const r = tpLancarAr(a, paredes, base, { reb: rebForro, btu: btuDe(a) });
+        if (r.ar) { base = [...base, r.ar]; nAr++; if (r.aviso) avisos.push(`${a.nome || "Ambiente"}: ar ${r.ar.onde === "cabeceira" ? "na cabeceira" : "na parede livre"}, ${r.aviso}`); } else avisos.push(`${a.nome || "Ambiente"}: ar não lançado, ${r.falta}`);
+      }
+    }
+    if (!pavsOrd.some((p) => (p.id === pavAtivo ? base : dadosDe(p.id).areas || []).some((x) => x.tipo === "quadro"))) { const q = tpLancarQuadro(paredes, base); if (q) { const { nomeAmb, ...z } = q; base = [...base, z]; nQ = 1; } else avisos.push("quadro de energia: sem parede livre, ponha à mão"); }
+    if (base !== areas) mudar(null, base);
+    setAvisosEl(avisos);
+    avisar(nT || nAr || nQ ? `Lancei ${nT} ponto${nT === 1 ? "" : "s"} de tomada, ${nAr} ar-condicionado${nAr === 1 ? "" : "s"}${nQ ? " e o quadro" : ""}.${semLuz.length ? ` Sem interruptor (lance a luz primeiro): ${semLuz.join(", ")}.` : ""}${avisos.length ? ` ${avisos.length} ponto${avisos.length > 1 ? "s" : ""} para conferir: veja no Quantitativo.` : ""} Ctrl+Z desfaz.` : "Os cômodos já têm tomadas. Use Refazer para lançar de novo.");
+  };
+  // um clique: a linha de spots vira perfil, e o perfil volta a ser spots
+  const alternarPerfil = (a) => {
+    if (!a) return;
+    if (a.tipoLuz === "perfil") { mudar(null, tpPerfilParaLinha(areas, a)); avisar("Voltou para spots. Ctrl+Z desfaz."); return; }
+    const n = tpPodePerfil(areas, a) && tpLinhaParaPerfil(areas, a); if (!n) { avisar("Este ponto não faz parte de uma linha de spots."); return; }
+    mudar(null, n.areas); setTimeout(() => setSel(["a" + n.areas.indexOf(n.perfil)]), 0); avisar(`Perfil de LED de ${tpFmt(Math.hypot(n.perfil.x2 - n.perfil.x, n.perfil.y2 - n.perfil.y))} m no lugar dos spots. Ctrl+Z desfaz.`);
+  };
+  const luzTrocavel = () => { const a = selA.length === 1 && !selP.length ? areas[selA[0]] : null; return emLum && a && a.tipo === "luz" && (a.tipoLuz === "perfil" || tpPodePerfil(areas, a)) ? a : null; };
   // ventilador com luz: num ponto só, ou no ponto da cama de todos os quartos
   const letras_ = () => { const extra = []; return () => { const l = letraLivre(extra); extra.push(l); return l; }; };
   const ehQuartoAmb = (a) => a.tipo === "ambiente" && ["dormitorio", "suite", "suiteMaster"].includes(tpComodoDoNome(a.nome || ""));
@@ -4072,6 +4455,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     const perto = areas.filter((x) => x.tipo === "luz" && !tpLuzLinear(x.tipoLuz) && !ids.includes(x.id) && areas.some((v) => ids.includes(v.id) && Math.hypot(v.x - x.x, v.y - x.y) < 0.75)).length;
     avisar(`${ids.length > 1 ? `${ids.length} ventiladores` : "Ventilador"} com luz própria e tecla separada para o motor.${perto ? ` Atenção: ${perto} ponto${perto > 1 ? "s" : ""} de luz no giro das pás (a luz pisca); afaste.` : ""}`);
   };
+  const novoNaParede = () => (ferramenta === "tomada" ? { tipo: "tomada", alt: novaTom.alt, itens: { ...novaTom.itens } } : ferramenta === "quadro" ? { tipo: "quadro", altura: 1.5 } : { tipo: "ar", larg: 0.85, h: 0.3 });
   const trocarPlanta = (id) => { setPlantaLum(id); setSel([]); trocarFerramenta("selecionar"); };
   const trocarSubfase = (id) => { setSubfase(id); setSel([]); trocarFerramenta("selecionar"); if (id === "luminotecnico" && etapa !== "executivo") setEtapa("executivo"); };
   // sugere as peças dos cômodos (banheiro, lavabo, cozinha, lavanderia); idxs = ambientes
@@ -4419,7 +4803,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     const resto = pavimentos.filter((p) => p.id !== id), { [id]: _fora, ...dRest } = dadosPav;
     if (id === pavAtivo) {
       const alvo = [...resto].sort((a, b) => a.nivel - b.nivel)[0], d = dRest[alvo.id] || { paredes: [], areas: [] };
-      setPavAtivo(alvo.id); setParedes(d.paredes); setAreas(d.areas); setSel([]);
+      const v = tpSepararFase(d, vistaEf);
+      setPavAtivo(alvo.id); setParedes(v.paredes); setAreas(v.areas); setOcultos(v.ocultos); setSel([]);
     }
     setPavimentos(resto); setDadosPav(dRest);
   };
@@ -6253,19 +6638,19 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       ctx.fillStyle = "rgba(255,255,255,0.62)"; ctx.fillRect(0, 0, W, H);
       // etiquetas e cotas da arquitetura não se clicam aqui (tampavam o cortineiro)
       rotulosEsq.current = []; rotulosParede.current = []; rotulosClic.current = []; cotasClic.current = []; alcasEsq.current = [];
-      const COR_L = "#be185d", COR_F = "#db2777", px = (m) => Math.max(3 * dpr, m * v.s);
+      const COR_L = "#57534e", COR_F = "#b59a00", AM = "#f0dc6e", px = (m) => Math.max(3 * dpr, m * v.s);
       const lums = areas.map((a, i) => ({ a, i })).filter(({ a }) => lumVisivel(a)), forro = plantaLum === "forro";
       // forro de madeira: outra cor, com as réguas
       if (forro) for (const a of areas) {
         if (a.tipo !== "ambiente" || !a.pts || a.pts.length < 3 || tpForroDe(a) !== "madeira") continue;
-        ctx.save(); caminho(a.pts); ctx.fillStyle = "rgba(180,100,40,0.20)"; ctx.fill(); ctx.clip();
+        ctx.save(); caminho(a.pts); ctx.fillStyle = "rgba(224,160,120,0.50)"; ctx.fill(); ctx.clip();
         const xs = a.pts.map((q) => q.x), ys = a.pts.map((q) => q.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), deit = x1 - x0 >= y1 - y0, ps = Math.max(0.1, 7 * dpr / v.s);
         ctx.strokeStyle = "rgba(146,72,20,0.38)"; ctx.lineWidth = 0.8 * dpr; ctx.beginPath();
         for (let k = (deit ? y0 : x0) + ps; k < (deit ? y1 : x1); k += ps) { const [ax, ay] = T(deit ? { x: x0, y: k } : { x: k, y: y0 }), [bx, by] = T(deit ? { x: x1, y: k } : { x: k, y: y1 }); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); }
         ctx.stroke(); ctx.restore();
         const fM = fonteAnot(2, 8, 11), [tx, ty] = T({ x: (x0 + x1) / 2, y: y1 }); ctx.font = `600 ${fM}px system-ui, sans-serif`; ctx.textAlign = "center"; ctx.lineJoin = "round"; ctx.lineWidth = 3 * dpr; ctx.strokeStyle = "rgba(255,255,255,0.9)"; ctx.strokeText("forro de madeira", tx, ty - fM * 0.9); ctx.fillStyle = "#7c3a10"; ctx.fillText("forro de madeira", tx, ty - fM * 0.9); ctx.textAlign = "start";
       }
-      const prev = previaLum && (ferramenta === "luz" || ferramenta === "interruptor") ? [{ a: previaLum, i: -1, fantasma: true }] : [];
+      const prev = previaLum && ["luz", "interruptor", "tomada", "quadro", "ar"].includes(ferramenta) ? [{ a: previaLum, i: -1, fantasma: true }] : [];
       const distPrev = ferramenta === "distribuir" && inicio && hover ? pontosDistribuir(inicio, hover) : null;
       if (distPrev) {
         prev.push(...distPrev.luzes.map((a) => ({ a, i: -1, fantasma: true })));
@@ -6285,16 +6670,18 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         }
       }
       // cortineiros: o rebaixo no forro, por baixo dos pontos e das cotas
-      ctx.fillStyle = "rgba(255,255,255,0.7)"; ctx.strokeStyle = "#4b5563"; ctx.lineWidth = 1 * dpr; ctx.setLineDash([]);
-      for (const { a } of lums) if (a.cortineiro && a.x2 != null) {
+      if (forro) for (const { a } of lums) if (a.cortineiro && a.x2 != null) {
+        ctx.fillStyle = "rgba(252,128,128,0.85)"; ctx.strokeStyle = "#7f1d1d"; ctx.lineWidth = 1 * dpr; ctx.setLineDash([]);
         const [x, y] = T(a), [x2, y2] = T({ x: a.x2, y: a.y2 }), Lf = Math.hypot(x2 - x, y2 - y) || 1, ex = (x2 - x) / Lf, ey = (y2 - y) / Lf, me = a.larg ? 0 : 0.05 * v.s, hp = (a.larg || TP_PROF_CORTINEIRO) / 2 * v.s;
         ctx.beginPath(); [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([p, q], n) => { const bx = (p < 0 ? x - ex * me : x2 + ex * me) - ey * hp * q, by = (p < 0 ? y - ey * me : y2 + ey * me) + ex * hp * q; if (n) ctx.lineTo(bx, by); else ctx.moveTo(bx, by); });
         ctx.closePath(); ctx.fill(); ctx.stroke();
+        const fC = Math.min(fonteAnot(1.9, 7, 10), hp * 0.8); ctx.font = `600 ${fC}px system-ui, sans-serif`;
+        if (fC >= 6.5 * dpr && ctx.measureText("cortineiro iluminado").width < Lf * 0.95) { let g = Math.atan2(y2 - y, x2 - x); if (g > Math.PI / 2 - 1e-3 || g <= -Math.PI / 2 - 1e-3) g += g > 0 ? -Math.PI : Math.PI; ctx.save(); ctx.translate((x + x2) / 2, (y + y2) / 2); ctx.rotate(g); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = "#450a0a"; ctx.fillText("cortineiro iluminado", 0, hp * 0.52); ctx.restore(); }
       }
       // cotas dos pontos: linha um pouco afastada dos pontos, para não cobrir o alinhamento verde
-      // (na de interruptores, a cota é a deles, ao longo da parede)
-      const paraCotar = !cotasLuz ? null : forro ? areas : areas.map((a) => (a.tipo === "interruptor" ? { ...a, tipo: "luz", tipoLuz: "arandela", grupo: null } : a.tipo === "luz" ? { tipo: "x" } : a));
-      if (paraCotar) for (const c of tpCotasLuz(paraCotar, paredes)) { const k = c.afasta === -1 ? 0 : (c.afasta || 0) + Math.max(11 * dpr / v.s, 0.14), P = (q) => ({ x: q.x + c.lado.x * k, y: q.y + c.lado.y * k }); if (c.d * v.s >= 16 * dpr) cotaDes(P(c.a), P(c.b), c.outroLado ? { x: -c.lado.x, y: -c.lado.y } : c.lado, false); }
+      // (na de interruptores e tomadas, a cota corre ao longo de cada parede)
+      const cotasL = !cotasLuz ? [] : forro ? tpCotasLuz(areas, paredes) : tpCotasEletrica(areas, paredes);
+      for (const c of cotasL) { const k = forro ? (c.afasta === -1 ? 0 : (c.afasta || 0) + Math.max(11 * dpr / v.s, 0.14)) : c.ar ? Math.max(0.3, 20 * dpr / v.s) : Math.max(0.5, 38 * dpr / v.s), P = (q) => ({ x: q.x + c.lado.x * k, y: q.y + c.lado.y * k }); if (c.d * v.s >= 16 * dpr) cotaDes(P(c.a), P(c.b), c.outroLado ? { x: -c.lado.x, y: -c.lado.y } : c.lado, false); }
       // alinhamento dos pontos (verde tracejado): pontos do mesmo grupo na mesma linha ou coluna, vizinhos
       ctx.lineWidth = 1.6 * dpr; ctx.setLineDash([5 * dpr, 4 * dpr]); ctx.strokeStyle = "#16a34a";
       const grupos = new Map(); if (forro) for (const { a } of lums) if (a.tipo === "luz" && a.grupo && !tpLuzLinear(a.tipoLuz)) { const k = (a.amb || "") + "|" + a.grupo; if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(a); }
@@ -6304,52 +6691,85 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         for (const l of linhas.values()) { if (l.length < 2) continue; l.sort((p, q) => p[outro] - q[outro]); for (let k = 1; k < l.length; k++) { const [x1, y1] = T(l[k - 1]), [x2, y2] = T(l[k]); ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); } }
       }
       // comando: tracejado fino do interruptor até as luzes das letras dele
-      ctx.lineWidth = 0.8 * dpr; ctx.setLineDash([3 * dpr, 3 * dpr]); ctx.strokeStyle = "rgba(190,24,93,0.35)";
-      for (const { a } of lums) if (a.tipo === "interruptor") for (const { a: l } of lums) if (l.tipo === "luz" && (letras(a).includes(l.cmd) || (l.cmdV && letras(a).includes(l.cmdV))) && (!a.amb || !l.amb || a.amb === l.amb)) {
+      ctx.lineWidth = 0.8 * dpr; ctx.setLineDash([3 * dpr, 3 * dpr]); ctx.strokeStyle = "rgba(4,116,244,0.7)";
+      // (só do que está selecionado: com os números, a planta fica limpa)
+      if (!forro) for (const { a, i: ia } of lums) if (a.tipo === "interruptor") for (const { a: l, i: il } of lums) if ((marcadas.has("a" + ia) || marcadas.has("a" + il)) && l.tipo === "luz" && (letras(a).includes(l.cmd) || (l.cmdV && letras(a).includes(l.cmdV))) && (!a.amb || !l.amb || a.amb === l.amb)) {
         const [x1, y1] = T(a), [x2, y2] = T(l); ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
       }
       ctx.setLineDash([]);
-      const fT = fonteAnot(2.2, 8, 12);
-      for (const { a, i, fantasma } of [...lums, ...prev]) {
+      const fT = fonteAnot(2.2, 8, 12), tipoTecla = tpTiposTecla(areas), prumada = new Map();
+      const etq = (txt, cx, cy) => { if (!txt) return; ctx.font = `600 ${fT * 0.9}px system-ui, sans-serif`; const w = ctx.measureText(txt).width + fT * 0.7, h = fT * 1.25; ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(cx - w / 2, cy - h / 2, w, h, fT * 0.35); else ctx.rect(cx - w / 2, cy - h / 2, w, h); ctx.fillStyle = "#fff"; ctx.fill(); ctx.strokeStyle = "#ea580c"; ctx.lineWidth = 0.9 * dpr; ctx.stroke(); ctx.fillStyle = "#9a3412"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(txt, cx, cy + 0.5 * dpr); };
+      for (const { a, i, fantasma } of [...lums.filter((q) => q.a.tipo === "ar"), ...lums.filter((q) => q.a.tipo !== "ar"), ...prev]) {   // o ar por baixo das caixas
         const marc = i >= 0 && marcadas.has("a" + i), cor = fantasma || marc ? TP_AZUL : COR_L, [x, y] = T(a);
         ctx.font = `600 ${fT}px system-ui, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.strokeStyle = cor; ctx.fillStyle = cor;
         if (a.tipo === "luz") {
           const t = a.tipoLuz || "plafon", r = px(t === "plafon" ? 0.14 : 0.08);
-          if (a.nicho && a.larg && !forro) { const [x2, y2] = T({ x: a.x2, y: a.y2 }); ctx.fillText(a.cmd || "", (x + x2) / 2, (y + y2) / 2); continue; }
+          if (a.nicho && a.larg && !forro) { const [x2, y2] = T({ x: a.x2, y: a.y2 }); etq(a.cmd, (x + x2) / 2 + Math.cos(+a.ang || 0) * fT * 1.3, (y + y2) / 2 + Math.sin(+a.ang || 0) * fT * 1.3); continue; }
           if (a.nicho && a.larg) continue;
           if (t === "perfil") {
             const [x2, y2] = T({ x: a.x2 ?? a.x, y: a.y2 ?? a.y }), Lp = Math.hypot(x2 - x, y2 - y) || 1, h = Math.max(2 * dpr, 0.025 * v.s), nx = -(y2 - y) / Lp * h, ny = (x2 - x) / Lp * h;
-            ctx.beginPath(); ctx.moveTo(x + nx, y + ny); ctx.lineTo(x2 + nx, y2 + ny); ctx.lineTo(x2 - nx, y2 - ny); ctx.lineTo(x - nx, y - ny); ctx.closePath(); ctx.fillStyle = "#fff"; ctx.fill(); ctx.lineWidth = 1.5 * dpr; ctx.stroke();
-            ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x2, y2); ctx.lineWidth = 1 * dpr; ctx.stroke(); ctx.fillStyle = cor; if (!forro) ctx.fillText(a.cmd || "", (x + x2) / 2 - ny * 3, (y + y2) / 2 - fT);
+            ctx.beginPath(); ctx.moveTo(x + nx, y + ny); ctx.lineTo(x2 + nx, y2 + ny); ctx.lineTo(x2 - nx, y2 - ny); ctx.lineTo(x - nx, y - ny); ctx.closePath(); ctx.fillStyle = AM; ctx.fill(); ctx.lineWidth = 1.5 * dpr; ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x2, y2); ctx.lineWidth = 1 * dpr; ctx.stroke(); ctx.fillStyle = cor; if (!forro) etq(a.cmd, (x + x2) / 2 + nx * 2, (y + y2) / 2 + fT);
             continue;
           }
           if (t === "ventilador") {
             const R = (+a.diam || 1.3) / 2 * v.s; ctx.setLineDash([4 * dpr, 4 * dpr]); ctx.lineWidth = 1 * dpr; ctx.beginPath(); ctx.arc(x, y, R, 0, 7); ctx.stroke(); ctx.setLineDash([]);
-            for (let k = 0; k < 3; k++) { ctx.save(); ctx.translate(x, y); ctx.rotate(k * 2 * Math.PI / 3 - Math.PI / 2); ctx.beginPath(); ctx.ellipse(R * 0.57, 0, R * 0.4, R * 0.11, 0, 0, 7); ctx.fillStyle = marc ? "#eef5ff" : "#fff"; ctx.fill(); ctx.lineWidth = 1.2 * dpr; ctx.stroke(); ctx.restore(); }
-            const rv = px(0.11); ctx.beginPath(); ctx.arc(x, y, rv, 0, 7); ctx.fillStyle = marc ? "#eef5ff" : "#fff"; ctx.fill(); ctx.lineWidth = 1.6 * dpr; ctx.stroke(); ctx.beginPath(); ctx.arc(x, y, rv * 0.4, 0, 7); ctx.fillStyle = cor; ctx.fill();
-            if (!forro) ctx.fillText([a.cmd, a.cmdV].filter(Boolean).join(","), x, y - rv - fT * 0.65);
+            for (let k = 0; k < 3; k++) { ctx.save(); ctx.translate(x, y); ctx.rotate(k * 2 * Math.PI / 3 - Math.PI / 2); ctx.beginPath(); ctx.ellipse(R * 0.57, 0, R * 0.4, R * 0.11, 0, 0, 7); ctx.fillStyle = marc ? "#eef5ff" : AM; ctx.fill(); ctx.lineWidth = 1.2 * dpr; ctx.stroke(); ctx.restore(); }
+            const rv = px(0.11); ctx.beginPath(); ctx.arc(x, y, rv, 0, 7); ctx.fillStyle = marc ? "#eef5ff" : AM; ctx.fill(); ctx.lineWidth = 1.6 * dpr; ctx.stroke(); ctx.beginPath(); ctx.arc(x, y, rv * 0.4, 0, 7); ctx.fillStyle = cor; ctx.fill();
+            if (!forro) etq([a.cmd, a.cmdV].filter(Boolean).join(" · "), x, y + rv + fT);
             continue;
           }
           if (t === "fita") {
             const [x2, y2] = T({ x: a.x2 ?? a.x, y: a.y2 ?? a.y });
             ctx.lineWidth = 2.2 * dpr; ctx.setLineDash([6 * dpr, 3 * dpr]); ctx.strokeStyle = fantasma || marc ? TP_AZUL : COR_F;
             ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x2, y2); ctx.stroke(); ctx.setLineDash([]);
-            if (!forro) ctx.fillText(a.cmd || "", (x + x2) / 2, (y + y2) / 2 - fT * 0.8);
+            if (!forro) etq(a.cmd, (x + x2) / 2 + Math.cos(a.ang != null ? +a.ang : Math.PI / 2) * fT, (y + y2) / 2 + Math.sin(a.ang != null ? +a.ang : Math.PI / 2) * fT);
             continue;
           }
-          const circ = (cx, cy, rr) => { ctx.beginPath(); ctx.arc(cx, cy, rr, 0, 7); ctx.fillStyle = marc ? "#eef5ff" : "#fff"; ctx.fill(); ctx.lineWidth = 1.5 * dpr; ctx.stroke(); ctx.beginPath(); ctx.arc(cx, cy, rr * 0.4, 0, 7); ctx.fillStyle = cor; ctx.fill(); };
+          const circ = (cx, cy, rr) => { ctx.beginPath(); ctx.arc(cx, cy, rr, 0, 7); ctx.fillStyle = marc ? "#eef5ff" : AM; ctx.fill(); ctx.lineWidth = 1.5 * dpr; ctx.stroke(); ctx.beginPath(); ctx.arc(cx, cy, rr * 0.4, 0, 7); ctx.fillStyle = cor; ctx.fill(); };
           if (t === "spot") circ(x, y, r);
           else if (t === "duplo") { circ(x - r * 1.05, y, r); circ(x + r * 1.05, y, r); }
-          else if (t === "solo") { ctx.lineWidth = 1.5 * dpr; ctx.fillStyle = "#fff"; ctx.fillRect(x - r * 1.2, y - r * 1.2, r * 2.4, r * 2.4); ctx.strokeRect(x - r * 1.2, y - r * 1.2, r * 2.4, r * 2.4); circ(x, y, r * 0.7); }
-          else if (t === "arandela") { const g = a.ang != null ? +a.ang : -Math.PI / 2; ctx.beginPath(); ctx.arc(x, y, r * 1.2, g - Math.PI / 2, g + Math.PI / 2); ctx.closePath(); ctx.fillStyle = "#fff"; ctx.fill(); ctx.lineWidth = 1.5 * dpr; ctx.stroke(); }
-          else { ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fillStyle = marc ? "#eef5ff" : "#fff"; ctx.fill(); ctx.lineWidth = 1.6 * dpr; ctx.stroke();
+          else if (t === "solo") { ctx.lineWidth = 1.5 * dpr; ctx.fillStyle = AM; ctx.fillRect(x - r * 1.2, y - r * 1.2, r * 2.4, r * 2.4); ctx.strokeRect(x - r * 1.2, y - r * 1.2, r * 2.4, r * 2.4); circ(x, y, r * 0.7); }
+          else if (t === "arandela") { const g = a.ang != null ? +a.ang : -Math.PI / 2; ctx.beginPath(); ctx.arc(x, y, r * 1.2, g - Math.PI / 2, g + Math.PI / 2); ctx.closePath(); ctx.fillStyle = AM; ctx.fill(); ctx.lineWidth = 1.5 * dpr; ctx.stroke(); }
+          else { ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fillStyle = marc ? "#eef5ff" : AM; ctx.fill(); ctx.lineWidth = 1.6 * dpr; ctx.stroke();
             ctx.beginPath(); ctx.moveTo(x - r, y); ctx.lineTo(x + r, y); ctx.moveTo(x, y - r); ctx.lineTo(x, y + r * 0.2); ctx.lineWidth = 1 * dpr; ctx.stroke(); }
-          ctx.fillStyle = cor; if (!forro) ctx.fillText(a.cmd || "", x, y - r - fT * 0.65);
+          if (!forro) { const g = a.tipoLuz === "arandela" && a.ang != null ? +a.ang : Math.PI / 2; etq(a.cmd, x + Math.cos(g) * (r + fT), y + Math.sin(g) * (r + fT)); }
+        } else if (a.tipo === "ar") {
+          const g = +a.ang || 0, n = { x: Math.cos(g), y: Math.sin(g) }, t = { x: -n.y, y: n.x }, m = (+a.larg || 0.85) / 2, Q = (e, d) => ({ x: a.x + t.x * e + n.x * d, y: a.y + t.y * e + n.y * d });
+          caminho([Q(-m, 0), Q(m, 0), Q(m, TP_AR_PROF), Q(-m, TP_AR_PROF)]); ctx.fillStyle = forro ? "rgba(232,121,249,0.75)" : "#fff"; ctx.fill(); ctx.strokeStyle = fantasma || marc ? TP_AZUL : "#1f2937"; ctx.lineWidth = (marc ? 2 : 1.2) * dpr; ctx.stroke();
+          const [cx, cy] = T(Q(0, TP_AR_PROF / 2)); let gr = Math.atan2(t.y, t.x); if (gr > Math.PI / 2 - 1e-3 || gr <= -Math.PI / 2 - 1e-3) gr += gr > 0 ? -Math.PI : Math.PI;
+          const txt = "Ar condicionado", fA = Math.min(fonteAnot(2, 7, 11), TP_AR_PROF * v.s * 0.75); ctx.font = `600 ${fA}px system-ui, sans-serif`; ctx.save(); ctx.translate(cx, cy); ctx.rotate(gr); ctx.fillStyle = "#9a3412"; if (fA >= 5 * dpr) ctx.fillText(ctx.measureText(txt).width < 2 * m * v.s * 0.96 ? txt : "Ar", 0, 0.5 * dpr); ctx.restore();
+        } else if (a.tipo === "quadro") {
+          const g = +a.ang || 0, n = { x: Math.cos(g), y: Math.sin(g) }, t = { x: -n.y, y: n.x }, Q = (e, d) => ({ x: a.x + t.x * e + n.x * d, y: a.y + t.y * e + n.y * d }), pr = Math.max(0.1, 8 * dpr / v.s), m = Math.max(0.2, 15 * dpr / v.s);
+          caminho([Q(-m, 0), Q(m, 0), Q(m, pr), Q(-m, pr)]); ctx.fillStyle = "#fff"; ctx.fill(); caminho([Q(-m, 0), Q(m, 0), Q(m, pr)]); ctx.fillStyle = cor === TP_AZUL ? TP_AZUL : "#111827"; ctx.fill();
+          caminho([Q(-m, 0), Q(m, 0), Q(m, pr), Q(-m, pr)]); ctx.strokeStyle = cor === TP_AZUL ? TP_AZUL : "#111827"; ctx.lineWidth = 1.2 * dpr; ctx.stroke();
         } else {
-          const r = px(0.055), ang = +a.ang || 0;
-          ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fillStyle = cor; ctx.fill();
-          if (a.paralelo) { ctx.beginPath(); ctx.arc(x, y, r * 1.8, 0, 7); ctx.lineWidth = 1.2 * dpr; ctx.stroke(); }
-          const d = r * 1.8 + fT * (0.5 + 0.25 * String(a.cmd || "").length); ctx.fillStyle = cor; ctx.fillText(a.cmd || "", x + Math.cos(ang) * d, y + Math.sin(ang) * d);
+          // caixa: uma bolinha por tecla (branca = simples, preta = paralelo, meia = intermediário,
+          // com o número do comando) e um triângulo por tomada (branco = baixa, meio = média, preto = alta)
+          const g = +a.ang || 0, n = { x: Math.cos(g), y: Math.sin(g) }, t = { x: -n.y, y: n.x }, INK = fantasma || marc ? TP_AZUL : "#111827", R = Math.max(6.5 * dpr, 0.07 * v.s), passo = R * 2.25;
+          const sim = [...(a.tipo === "interruptor" ? letras(a).map((c) => ({ c, k: fantasma ? "simples" : tipoTecla(a, c) })) : []), ...(a.tipo === "interruptor" ? (a.tom ? [{ m: "t10", alt: a.tom }] : []) : tpItensDe(a).map((m) => ({ m, alt: a.alt || "baixa" })))];
+          const cols = sim.length <= 3 ? sim.length : Math.ceil(sim.length / 2), chave = [Math.round(a.x * 20), Math.round(a.y * 20), Math.round(n.x), Math.round(n.y)].join("|"), nv = fantasma ? 0 : prumada.get(chave) || 0;
+          if (!fantasma) prumada.set(chave, nv + Math.ceil(sim.length / Math.max(1, cols)));
+          ctx.beginPath(); ctx.arc(x, y, 1.8 * dpr, 0, 7); ctx.fillStyle = INK; ctx.fill();
+          sim.forEach((q, k) => {
+            const lin = Math.floor(k / cols) + nv, naLinha = Math.min(cols, sim.length - Math.floor(k / cols) * cols), e = ((k % cols) - (naLinha - 1) / 2) * passo, d = R * 1.7 + lin * passo, cx = x + t.x * e + n.x * d, cy = y + t.y * e + n.y * d;
+            if (Math.floor(k / cols) === 0) { ctx.beginPath(); ctx.moveTo(x + n.x * nv * passo, y + n.y * nv * passo); ctx.lineTo(cx - n.x * R, cy - n.y * R); ctx.strokeStyle = INK; ctx.lineWidth = 0.8 * dpr; ctx.stroke(); }
+            ctx.strokeStyle = INK; ctx.lineWidth = 1.1 * dpr;
+            if (q.c) {
+              ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.fillStyle = q.k === "paralelo" ? INK : "#fff"; ctx.fill(); ctx.stroke();
+              if (q.k === "intermediario") { ctx.beginPath(); ctx.arc(cx, cy, R, Math.PI / 2, Math.PI * 1.5); ctx.closePath(); ctx.fillStyle = INK; ctx.fill(); }
+              ctx.font = `700 ${R * (q.c.length > 2 ? 0.8 : 1.05)}px system-ui, sans-serif`; if (q.k === "intermediario") { ctx.lineWidth = 2.2 * dpr; ctx.lineJoin = "round"; ctx.strokeStyle = "#fff"; ctx.strokeText(q.c, cx, cy + 0.5 * dpr); }
+              ctx.fillStyle = q.k === "paralelo" ? "#fff" : INK; ctx.fillText(q.c, cx, cy + 0.5 * dpr);
+            } else if (tpEhTomada(q.m)) {
+              const A = [cx + n.x * R, cy + n.y * R], B = [cx - n.x * R * 0.8 + t.x * R, cy - n.y * R * 0.8 + t.y * R], C = [cx - n.x * R * 0.8 - t.x * R, cy - n.y * R * 0.8 - t.y * R], M = [(B[0] + C[0]) / 2, (B[1] + C[1]) / 2];
+              const tri = (l) => { ctx.beginPath(); l.forEach(([p, w], z) => (z ? ctx.lineTo(p, w) : ctx.moveTo(p, w))); ctx.closePath(); };
+              tri([A, B, C]); ctx.fillStyle = q.alt === "alta" ? INK : "#fff"; ctx.fill(); if (q.alt === "media") { tri([A, B, M]); ctx.fillStyle = INK; ctx.fill(); } tri([A, B, C]); ctx.stroke();
+              if (TP_MODULOS[q.m].rot) { ctx.font = `700 ${R * 0.72}px system-ui, sans-serif`; const lx = cx - n.x * R * 0.3, ly = cy - n.y * R * 0.3; ctx.lineWidth = 2 * dpr; ctx.lineJoin = "round"; ctx.strokeStyle = "rgba(255,255,255,0.95)"; ctx.strokeText(TP_MODULOS[q.m].rot, lx, ly); ctx.fillStyle = "#dc2626"; ctx.fillText(TP_MODULOS[q.m].rot, lx, ly); }
+            } else {
+              ctx.fillStyle = "#fff"; ctx.fillRect(cx - R * 0.85, cy - R * 0.85, R * 1.7, R * 1.7); ctx.fillStyle = INK; ctx.fillRect(cx - R * 0.85, cy - R * 0.85, R * 0.5, R * 1.7); ctx.strokeRect(cx - R * 0.85, cy - R * 0.85, R * 1.7, R * 1.7);
+              ctx.font = `700 ${R}px system-ui, sans-serif`; ctx.fillText(TP_MODULOS[q.m].rot, cx + R * 0.25, cy + 0.5 * dpr);
+            }
+          });
         }
         ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
       }
@@ -7209,8 +7629,9 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     // linha de separação nova (ou mexida) que mudou o ambiente: o nome volta ao centro
     const chaveSep = JSON.stringify(seps), sepMudou = sepAnterior.current != null && sepAnterior.current !== chaveSep;
     sepAnterior.current = chaveSep;
+    const refazer = (lista) => {
     let mudou = false;
-    const novas = areas.map((a) => {
+    const novas = lista.map((a) => {
       if (a.tipo !== "ambiente" || !a.ponto) return a;
       const det = tpDetectarAmbiente(paredes, a.ponto, seps);
       const pts = det && !det.aberto ? det.pts : a.pts;
@@ -7221,7 +7642,13 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       return { ...a, pts, aberto };
     });
     const comCotas = tpAtualizarCotas(novas, paredes);
-    if (mudou || comCotas !== novas) setAreas(comCotas);
+    return mudou || comCotas !== novas ? comCotas : lista;
+    };
+    const feitas = refazer(areas);
+    // outra rotina pode ter acabado de trocar a lista (a fase separa o que ela
+    // esconde): refaz em cima da nova. Pôr a lista antiga de volta mostrava o
+    // escondido de novo, e ele era gravado em dobro a cada abertura.
+    if (feitas !== areas) setAreas((cur) => (cur === areas ? feitas : refazer(cur)));
     // Depende também do contorno atual dos ambientes: durante um arraste cada
     // quadro reaplica o estado de origem (com o contorno antigo); se o último
     // quadro repetir a posição, só as linhas não mudariam e o contorno velho
@@ -7305,9 +7732,10 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       }
       if (!ctrl && !e.altKey) {
         const t = tecla.toLowerCase();
+        if (emLum && t === "p" && luzTrocavel()) { alternarPerfil(luzTrocavel()); return; }
         if (t === "z" || t === "f") { ajustar(); return; } // ZF no Revit / F no SketchUp
         if (!emLum && (t === "d" || t === "j")) { trocarFerramenta("esquadria"); setTipoEsq(t === "d" ? "porta_giro" : "janela_correr"); return; } // DR / WN no Revit
-        const f = (emLum ? (plantaLum === "forro" ? { v: "selecionar", u: "luz", d: "distribuir", k: "cota", h: "mover" } : { v: "selecionar", i: "interruptor", k: "cota", h: "mover" }) : { v: "selecionar", p: "parede", c: "contrapiso", l: "laje", t: "telhado", r: "terreno", a: "ambiente", s: "separador", k: "cota", e: "escada", m: "peca", x: "corte", h: "mover" })[t];
+        const f = (emLum ? (plantaLum === "forro" ? { v: "selecionar", u: "luz", d: "distribuir", k: "cota", h: "mover" } : { v: "selecionar", i: "interruptor", t: "tomada", q: "quadro", r: "ar", k: "cota", h: "mover" }) : { v: "selecionar", p: "parede", c: "contrapiso", l: "laje", t: "telhado", r: "terreno", a: "ambiente", s: "separador", k: "cota", e: "escada", m: "peca", x: "corte", h: "mover" })[t];
         if (f) trocarFerramenta(f);
       }
     };
@@ -7397,7 +7825,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     if (k[0] === "p") { const w = paredes[+k.slice(1)]; return w ? `Parede${tpSoPortao(w) ? " (linha do portão)" : ""} ${Math.round((w.t || 0) * 100)} cm · ${tpFmt(tpLen(w))} m${fz(w)}` : ""; }
     if (k[0] === "o") { const r = tpAcharAbertura(paredes, k.slice(1)); if (!r) return ""; const te = tpEsq(r.o.tipo), cod = quadro.codigoDe.get(r.o.id); return `${te.rotulo}${cod ? " " + cod : ""} · ${tpFmt(r.o.larg)} × ${tpFmt(r.o.alt)} m${fz(r.o)}`; }
     if (k[0] === "a") { const a = areas[+k.slice(1)]; if (!a) return "";
-      const nome = { ambiente: a.nome || "Ambiente", laje: "Laje", contrapiso: "Contrapiso", telhado: "Telhado", terreno: "Terreno", separador: "Linha de separação", cota: "Cota", escada: "Escada", peca: tpPecaDef(a.peca).nome, luz: `Ponto de luz ${a.cmd || ""}`, interruptor: `Interruptor ${a.cmd || ""}` }[a.tipo] || a.tipo;
+      const nome = { ambiente: a.nome || "Ambiente", laje: "Laje", contrapiso: "Contrapiso", telhado: "Telhado", terreno: "Terreno", separador: "Linha de separação", cota: "Cota", escada: "Escada", peca: tpPecaDef(a.peca).nome, luz: `Ponto de luz ${a.cmd || ""}`, interruptor: `Interruptor ${a.cmd || ""}`, tomada: `${tpItensDe(a).map((k) => TP_MODULOS[k].nome).join(" + ")}, ${(TP_TOM_ALT[a.alt] || TP_TOM_ALT.baixa).nome.toLowerCase()}`, quadro: "Quadro de energia", ar: "Ar-condicionado" }[a.tipo] || a.tipo;
       const area = a.pts && a.pts.length >= 3 && a.tipo !== "escada" ? ` · ${tpFmt(tpAreaPoli(a.pts))} m²` : "";
       return `${nome}${a.tipo === "ambiente" ? "" : ""}${area}${a.tipo === "cota" || a.tipo === "separador" ? "" : fz(a)}`; }
     if (k.startsWith("eM:")) { const r = pecaTelhadoDaChave(k); return r && r.pc ? `${ROT_PECA_TELHADO[r.pc.tipo] || "Peça do telhado"} ${r.pc.sec.aco ? r.pc.sec.nome : String(r.pc.sec.nome || "").replace(/^\S+\s/, "") + " cm"} · ${tpFmt(r.pc.comp)} m` : "Estrutura do telhado"; }
@@ -7455,7 +7883,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     ws.sort((a, b) => a[0] - b[0]).forEach(([, k]) => out.push(k));
     const kc = cotaNoPonto(d); if (kc) out.push(kc);
     // luminotécnico (só na subfase dele): ponto de luz e interruptor por cima de tudo
-    if (emLum) { const lz = []; areas.forEach((a, i) => { if (lumVisivel(a)) { const dd = a.x2 != null ? distSeg(p, a, { x: a.x2, y: a.y2 }) : Math.hypot(p.x - a.x, p.y - a.y); if (dd <= (a.tipo === "luz" ? 0.16 : 0.1) + tol) lz.push([dd, "a" + i]); } }); lz.sort((a, b) => a[0] - b[0]).forEach(([, k]) => out.unshift(k)); }
+    if (emLum) { const lz = []; areas.forEach((a, i) => { if (lumVisivel(a)) { const eA = a.tipo === "ar" ? { x: -Math.sin(+a.ang || 0) * (a.larg || 0.85) / 2, y: Math.cos(+a.ang || 0) * (a.larg || 0.85) / 2 } : null, dd = eA ? Math.max(0, distSeg({ x: p.x - Math.cos(+a.ang || 0) * TP_AR_PROF / 2, y: p.y - Math.sin(+a.ang || 0) * TP_AR_PROF / 2 }, { x: a.x - eA.x, y: a.y - eA.y }, { x: a.x + eA.x, y: a.y + eA.y })) : tpNaParede(a) ? distSeg(p, a, { x: a.x + Math.cos(+a.ang || 0) * 13 * (window.devicePixelRatio || 1) / vista.current.s, y: a.y + Math.sin(+a.ang || 0) * 13 * (window.devicePixelRatio || 1) / vista.current.s }) : a.x2 != null ? distSeg(p, a, { x: a.x2, y: a.y2 }) : Math.hypot(p.x - a.x, p.y - a.y); if (dd <= (a.tipo === "luz" ? 0.16 : 0.1) + tol) lz.push([dd, "a" + i]); } }); lz.sort((a, b) => a[0] - b[0]).forEach(([, k]) => out.unshift(k)); }
     // peças (louças, bancadas) ficam por cima das linhas de separação e do piso
     areas.forEach((a, i) => { if (a.tipo === "peca" && tpDentroPoli(p, tpPecaContorno(a))) out.push("a" + i); });
     const sp = []; areas.forEach((a, i) => { if (a.tipo === "separador" && a.pts && a.pts.length === 2) { const dd = distSeg(p, a.pts[0], a.pts[1]); if (dd <= tol) sp.push([dd, "a" + i]); } });
@@ -8024,7 +8452,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     // Com uma ferramenta de desenho ativa e nenhum traço em andamento, apertar
     // em cima de uma parede ou linha de separação e ARRASTAR move o elemento
     // (sem precisar trocar para Selecionar). Só clicar continua desenhando.
-    if (e.button === 0 && ferramenta !== "selecionar" && ferramenta !== "mover" && ferramenta !== "ambiente" && ferramenta !== "esquadria" && ferramenta !== "cota" && ferramenta !== "escada" && ferramenta !== "peca" && ferramenta !== "luz" && ferramenta !== "distribuir" && ferramenta !== "interruptor" && ferramenta !== "corte" && !poli.length && !ancora) {
+    if (e.button === 0 && ferramenta !== "selecionar" && ferramenta !== "mover" && ferramenta !== "ambiente" && ferramenta !== "esquadria" && ferramenta !== "cota" && ferramenta !== "escada" && ferramenta !== "peca" && ferramenta !== "luz" && ferramenta !== "distribuir" && !["interruptor", "tomada", "quadro", "ar"].includes(ferramenta) && ferramenta !== "corte" && !poli.length && !ancora) {
       const k = elementoNoPonto(d);
       const idx = k ? +k.slice(1) : -1;
       if (k && (k[0] === "p" || (areas[idx] && areas[idx].tipo === "separador"))) {
@@ -8074,6 +8502,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     if (ferramenta === "esquadria") setPreviaEsq(previaEsqEm(paraMundoLivre(d)));
     if (ferramenta === "peca") setPreviaPeca({ tipo: "peca", peca: novaPeca, ...tpEncaixarPeca(paredes, paraMundoLivre(d), novaPeca) });
     if (ferramenta === "luz") { const q = paraMundoLivre(d), f = novaLuz === "arandela" ? tpEncaixarNaFace(paredes, q) : null; setPreviaLum({ tipo: "luz", tipoLuz: tpLuzLinear(novaLuz) ? "spot" : novaLuz, x: q.x, y: q.y, ...(f && f.naParede ? { x: f.x, y: f.y, ang: f.ang } : {}), cmd: (ambienteEm(q) || {}).cmdSug || "" }); }
+    if (["tomada", "quadro", "ar"].includes(ferramenta)) { const f = tpEncaixarNaFace(paredes, paraMundoLivre(d)); setPreviaLum({ ...novoNaParede(), ...f }); }
     if (ferramenta === "interruptor") { const q = paraMundoLivre(d), f = tpEncaixarNaFace(paredes, q); setPreviaLum({ tipo: "interruptor", ...f, cmd: (ambienteEm(f.naParede ? { x: f.x + Math.cos(f.ang) * 0.1, y: f.y + Math.sin(f.ang) * 0.1 } : q) || {}).cmdSug || "" }); }
   };
   const planUp = (e) => {
@@ -8088,6 +8517,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       // posição final com tudo recalculado (ambientes e análise)
       if (g.moveu && g.ultimo) { g.forcarAmb = true; arrastarAlca(g.ultimo, g); }
       if (g.moveu) registrar(g.orig);
+      if (g.moveu && emLum) setAreas((l) => l.map((a, i) => { if (a === g.orig.areas[i] || !(tpNaParede(a) || (a.tipo === "luz" && a.tipoLuz === "arandela"))) return a; const n = +a.ang || 0, f = tpEncaixarNaFace(paredes, { x: a.x + Math.cos(n) * 0.05, y: a.y + Math.sin(n) * 0.05 }); if (!f.naParede) return a; const q = { x: f.x + Math.cos(f.ang) * 0.1, y: f.y + Math.sin(f.ang) * 0.1 }, am = l.find((x) => x.tipo === "ambiente" && x.pts && x.pts.length >= 3 && tpDentroPoli(q, x.pts)); return { ...a, x: f.x, y: f.y, ang: f.ang, ...(am ? { amb: am.id || null } : {}) }; }));
       else if (g.grip.tipo === "mover" || g.grip.tipo === "abertura" || g.grip.tipo === "cota" || g.grip.tipo === "pontaCota" || g.grip.tipo === "rotParede" || g.grip.tipo === "rotEsq") aplicarSelecao([g.grip.chave], g); // só clicou: seleciona
       else if (g.grip.tipo === "rotulo" && g.grip.ja) abrirEditNome(g.grip.ai, e); // clicou no nome já selecionado: edita
       setHover(null); return;
@@ -8152,6 +8582,12 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       if (!inicio) { setInicio(p2); return; }
       if (colocarDistribuidos(inicio, p2)) setInicio(null);
       return;
+    }
+    if (["tomada", "quadro", "ar"].includes(ferramenta)) {
+      const f = tpEncaixarNaFace(paredes, paraMundoLivre(devPx(e))); if (!f.naParede) { avisar("Clique perto de uma parede."); return; }
+      const am = ambienteEm({ x: f.x + Math.cos(f.ang) * 0.1, y: f.y + Math.sin(f.ang) * 0.1 }), a0 = am && am.a, novo = { ...novoNaParede(), id: ferramenta.slice(0, 2) + Date.now().toString(36), x: f.x, y: f.y, ang: f.ang, amb: a0 ? a0.id || null : null };
+      if (ferramenta === "ar" && a0) { const btu = btuDe(a0), t = tpTamanhoAr(btu), pd = tpPeDireito(a0, areas); Object.assign(novo, { btu, larg: t.larg, h: t.h, altura: r3((pd ? pd.pd : 2.8) - (tpForroDe(a0) === "laje" ? 0 : rebForro) - TP_AR_FOLGA_TETO - t.h) }); }
+      mudar(null, [...areas, novo]); setPreviaLum(null); avisar(`${TP_AREA_TIPOS[ferramenta].nome}${a0 ? ` em ${a0.nome || "ambiente"}` : ""}. Clique para pôr outro; Esc volta a selecionar.`); return;
     }
     if (ferramenta === "luz" || ferramenta === "interruptor") {
       // cada clique põe um ponto; a letra do comando vem do cômodo (a que ele já usa, ou a próxima livre)
@@ -8515,11 +8951,14 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     { id: "luz", rotulo: "Ponto de luz", dica: "Ponto de luz (U): clique no teto do cômodo", lum: true },
     { id: "distribuir", rotulo: "Distribuir pontos", dica: "Distribuir pontos (D): clique o começo e o fim do trecho; os pontos entram pelo cálculo base", lum: true },
     { id: "interruptor", rotulo: "Interruptor", dica: "Interruptor (I): clique perto da parede", lum: true },
+    { id: "tomada", rotulo: "Tomada", dica: "Tomada (T): escolha altura e tipo e clique na parede", lum: true },
+    { id: "quadro", rotulo: "Quadro", dica: "Quadro de energia (Q): clique na parede", lum: true },
+    { id: "ar", rotulo: "Ar-condicionado", dica: "Ar-condicionado (R): clique na parede", lum: true },
     { id: "corte", rotulo: "Corte", dica: "Corte (X): clique o início e o fim da linha de corte; as setas mostram para onde se olha" },
     { id: "mover", rotulo: "Mover", dica: "Mover a vista (H)" },
   ];
   // no Luminotécnico só as ferramentas dele (e selecionar, mover, cota); fora dele, as dele somem
-  const ferrNaSubfase = (f) => (emLum ? (f.lum && (f.id === "interruptor") === (plantaLum !== "forro")) || ["selecionar", "mover", "cota"].includes(f.id) : !f.lum);
+  const ferrNaSubfase = (f) => (emLum ? (f.lum && ["interruptor", "tomada", "quadro", "ar"].includes(f.id) === (plantaLum !== "forro")) || ["selecionar", "mover", "cota"].includes(f.id) : !f.lum);
   const MODOS = [{ id: "planta", rotulo: "Planta" }, { id: "ambos", rotulo: "Planta + 3D" }, { id: "3d", rotulo: "3D" }, { id: "corte", rotulo: "Planta + Corte" }];
   const mostraPlanta = modo !== "3d", mostra3d = modo === "ambos" || modo === "3d", mostraCorte = modo === "corte";
   // qual vista é a grande e qual é a segunda (tela dividida)
@@ -8626,6 +9065,21 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     </div>
   );
 
+  // altura e tipo da tomada (painel e barra do celular)
+  const alturasTomada = (val, muda) => (
+    <div role="group" aria-label="Altura da tomada" style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 6 }}>
+      {Object.entries(TP_TOM_ALT).map(([k, t]) => <button key={k} data-tp-tom-alt={k} aria-pressed={val === k} onClick={() => muda(k)} style={{ ...btn, minHeight: 32, padding: "3px 4px", fontSize: 12, borderColor: val === k ? TP_AZUL : "#e5e7eb", background: val === k ? "#eef5ff" : "#fff", color: val === k ? TP_AZUL : "#111827" }}>{t.nome} {tpFmt(t.h)}</button>)}
+    </div>
+  );
+  const TIPOS_TOM = [["1 × 10 A", { t10: 1 }], ["2 × 10 A", { t10: 2 }], ["20 A", { t20: 1 }], ["10 A + 20 A", { t10: 1, t20: 1 }], ["220 V", { t220: 1 }], ["HDMI", { hdmi: 1 }], ["Fibra", { fibra: 1 }], ["Interfone", { interfone: 1 }]];
+  const opcoesTomada = (
+    <div data-tp-tom-opcoes="1" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 6 }}>
+      {alturasTomada(novaTom.alt, (alt) => setNovaTom((t) => ({ ...t, alt })))}
+      <select aria-label="Tipo de tomada" data-tp-tom-tipo="1" value={JSON.stringify(novaTom.itens)} onChange={(ev) => setNovaTom((t) => ({ ...t, itens: JSON.parse(ev.target.value) }))} style={{ width: "100%", minHeight: 32, padding: "4px 8px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 13, fontFamily: "inherit", background: "#fff" }}>
+        {TIPOS_TOM.map(([n, it]) => <option key={n} value={JSON.stringify(it)}>{n}</option>)}
+      </select>
+    </div>
+  );
   // opções do Distribuir (painel do computador e barra do celular)
   const opcoesDistribuir = (
     <div data-tp-dist-opcoes="1" style={{ display: "flex", flexWrap: isMobile ? "nowrap" : "wrap", gap: 6, alignItems: "center" }}>
@@ -8649,10 +9103,11 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     : ferramenta === "estViga" ? (inicio ? "Clique o fim da viga (gruda em pilar, ponta de viga e parede). Esc cancela." : "Inserir viga: clique o início (gruda em pilar, ponta de viga e parede).")
     : ferramenta === "estMover" ? `Mover ${estMover || "pilar"}: clique a nova posição (gruda no eixo da parede). Esc cancela.`
     : ferramenta === "corte" ? (inicio ? "Clique o fim da linha de corte. Esc cancela." : "Corte: clique o início da linha que atravessa a casa (passe pela escada e pelas janelas que quer mostrar).")
-    : ferramenta === "luz" ? "Ponto de luz: clique no lugar dele no teto. A letra do comando é a do cômodo."
+    : ferramenta === "luz" ? "Ponto de luz: clique no lugar dele no teto. O comando é o do cômodo."
     : ferramenta === "distribuir" ? (inicio ? (() => { const d = hover ? pontosDistribuir(inicio, hover) : null, n = d ? d.luzes.length : 0; return tpLuzLinear(novaLuz) ? "Clique o fim da linha. Shift trava em 90°. Esc cancela." : n ? `${n} ponto${n > 1 ? "s" : ""} a ${tpFmt(d.s)} m, pontas com ${tpFmt(d.s / 2)} m. Clique para colocar; Shift trava em 90°. Esc cancela.` : "Clique o fim do trecho. Esc cancela."; })()
       : tpLuzLinear(novaLuz) ? `${TP_TIPOS_LUZ[novaLuz].nome}: clique o começo e o fim.` : distLuz.modo === "area" ? "Distribuir: clique dois cantos opostos da área (gruda nas faces das paredes)." : "Distribuir: clique o começo e o fim do trecho (gruda nas faces das paredes).")
-    : ferramenta === "interruptor" ? "Interruptor: clique perto da parede (gruda na face do lado do clique). A letra é a do cômodo; troque no painel."
+    : ferramenta === "interruptor" ? "Interruptor: clique perto da parede (gruda na face do lado do clique). O comando é o do cômodo; troque no painel."
+    : ferramenta === "tomada" ? "Tomada: escolha a altura e o tipo no painel e clique na parede." : ferramenta === "quadro" ? "Quadro de energia: clique na parede." : ferramenta === "ar" ? "Ar-condicionado: clique na parede. A capacidade e a altura saem do cômodo."
     : ferramenta === "peca" ? `${tpPecaDef(novaPeca).nome}: clique perto da parede onde ela encosta (gruda na face do lado do clique). Escolha a peça no painel.`
     : ferramenta === "escada" ? (inicio ? "Aponte para onde a escada sobe e clique. Esc cancela." : "Escada: clique o pé do primeiro degrau (no caracol, o centro). Forma e largura no painel ao lado.")
     : ferramenta === "cota" ? (ancora && ancora.cotaB ? "Clique onde fica a linha de cota. Esc cancela." : inicio ? "Clique o segundo ponto a medir. Esc cancela." : "Cota: clique o primeiro ponto a medir (gruda nas quinas e faces das paredes).")
@@ -8670,7 +9125,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         : "Retângulo: clique o primeiro canto.")
     : (desenhoAtivo && modoTraco === "arco") ? (ancora && ancora.arcoFim ? "Mova para curvar e clique um ponto da curva. Esc cancela." : ((ferramenta === "parede" ? inicio : poli.length) ? "Arco: clique o ponto final." : "Arco: clique o ponto inicial."))
     : (selA.length === 1 && !selP.length && ferramenta === "selecionar" && areas[selA[0]].tipo === "ambiente") ? "Ambiente: arraste o nome para mudar de lugar; clique no nome para editar. A área é calculada pelas paredes."
-    : (selA.length === 1 && !selP.length && ferramenta === "selecionar" && tpEhLum(areas[selA[0]])) ? "Arraste para mudar de lugar; comando (letra) e carga no painel. Delete apaga."
+    : (selA.length === 1 && !selP.length && ferramenta === "selecionar" && tpEhLum(areas[selA[0]])) ? "Arraste para mudar de lugar; os ajustes ficam no painel. Delete apaga."
     : (selA.length === 1 && !selP.length && ferramenta === "selecionar" && areas[selA[0]].tipo === "peca") ? "Peça: arraste para mudar de lugar; medidas, girar e encostar na parede no painel. Delete apaga."
     : (selA.length === 1 && !selP.length && ferramenta === "selecionar" && areas[selA[0]].tipo === "escada") ? "Escada: arraste para mudar de lugar; forma, largura e desnível no painel. Delete apaga."
     : (selA.length === 1 && !selP.length && ferramenta === "selecionar" && areas[selA[0]].tipo === "cota") ? (areas[selA[0]].amb ? "Cota do ambiente: arraste o número para outro ponto ou outra parede; acompanha o ambiente. Delete apaga." : "Cota: arraste a linha para afastar; arraste os quadradinhos para mudar os pontos medidos. Delete apaga.")
@@ -9160,10 +9615,38 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
             </div>
           );
         })()}
-        {selA.length === 1 && !selP.length && tpEhLum(areas[selA[0]]) && (() => {
+        {selA.length === 1 && !selP.length && ["tomada", "quadro", "ar"].includes(areas[selA[0]].tipo) && (() => {
+          const ai = selA[0], a = areas[ai], ed = (m) => editarAreas([ai], (x) => ({ ...x, ...m })), am = areas.find((x) => x.tipo === "ambiente" && x.pts && a.amb && x.id === a.amb);
+          const info = { gridColumn: "1 / -1", fontSize: 12, color: "#374151", background: "#fff", border: "1px solid #e5e7eb", borderRadius: 8, padding: "6px 8px", lineHeight: 1.5 };
+          return (
+            <div data-tp-eletrica-painel={a.tipo} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 8 }}>
+              {a.tipo === "tomada" && (<>
+                <div style={{ gridColumn: "1 / -1" }}>{alturasTomada(a.alt || "baixa", (alt) => ed({ alt }))}</div>
+                {Object.entries(TP_MODULOS).map(([k, m]) => { const q = Math.round(+((a.itens || {})[k]) || 0), muda = (d) => { const it = { ...(a.itens || {}), [k]: Math.max(0, Math.min(6, q + d)) }; if (!it[k]) delete it[k]; if (Object.keys(it).length) ed({ itens: it }); else avisar("A caixa precisa de pelo menos um módulo. Delete apaga a caixa."); }; return (
+                  <div key={k} style={{ gridColumn: "1 / -1", display: "flex", alignItems: "center", gap: 8 }}>
+                    <span style={{ flex: 1, fontSize: 13, color: "#111827" }}>{m.nome}</span>
+                    <button aria-label={`Tirar ${m.nome}`} disabled={!q} onClick={() => muda(-1)} style={{ ...btn, minHeight: 30, width: 34, padding: 0, opacity: q ? 1 : 0.4 }}>−</button>
+                    <span data-tp-mod={k} style={{ width: 18, textAlign: "center", fontSize: 13.5, fontVariantNumeric: "tabular-nums" }}>{q}</span>
+                    <button aria-label={`Pôr ${m.nome}`} onClick={() => muda(1)} style={{ ...btn, minHeight: 30, width: 34, padding: 0 }}>+</button>
+                  </div>); })}
+                <div style={info}>Caixa {tpItensDe(a).length > 3 ? "4 × 4" : "2 × 4"}, {tpItensDe(a).length} módulo{tpItensDe(a).length > 1 ? "s" : ""}{am ? `, em ${am.nome || "ambiente"}` : ""}.</div>
+              </>)}
+              {a.tipo === "quadro" && <><TpCampo id="tp-qd-alt" rotulo="Altura do centro (m)" valor={a.altura || 1.5} onConfirmar={(x) => ed({ altura: x })} /><div style={info}>Fora de banheiro e de lugar molhado, com acesso livre (NBR 5410).</div></>}
+              {a.tipo === "ar" && (() => { const btu = am ? btuDe(am) : null, pd = am ? tpPeDireito(am, areas) : null, teto = pd ? r3(pd.pd - (tpForroDe(am) === "laje" ? 0 : rebForro)) : null, sob = teto != null ? r3(teto - (a.altura || 0) - (a.h || 0.3)) : null; return (<>
+                <TpCampo id="tp-ar-alt" rotulo="Do piso até embaixo (m)" valor={a.altura || 0} onConfirmar={(x) => ed({ altura: x })} />
+                <TpCampo id="tp-ar-larg" rotulo="Largura (m)" valor={a.larg || 0.85} onConfirmar={(x) => ed({ larg: Math.max(0.5, x) })} />
+                <TpCampo id="tp-ar-h" rotulo="Altura do aparelho (m)" valor={a.h || 0.3} onConfirmar={(x) => ed({ h: Math.max(0.2, x) })} />
+                <TpCampo id="tp-ar-btu" rotulo="Capacidade (BTU/h)" casas={0} valor={a.btu || 0} onConfirmar={(x) => ed({ btu: Math.round(x) })} />
+                {am && am.pts && ["dormitorio", "suite", "suiteMaster"].includes(tpComodoDoNome(am.nome || "")) && <button data-tp-ar-lado="1" onClick={() => { const cama = areas.find((x) => x.tipo === "peca" && /^cama/.test(x.peca) && tpDentroPoli(tpCentro(tpPecaContorno(x)), am.pts)), pt = tpPortaEntrada(am, paredes, areas), w = a.larg || 0.85; if (a.onde === "porta" ? cama : pt) { if (a.onde === "porta") { const q = tpPecaPonto(cama, 0, 0); ed({ x: r3(q.x), y: r3(q.y), ang: +cama.ang || 0, onde: "cabeceira" }); } else { const s = Math.max(w / 2 + 0.05, Math.min(pt.L - w / 2 - 0.05, pt.s)); ed({ x: r3(pt.P0.x + pt.u.x * s), y: r3(pt.P0.y + pt.u.y * s), ang: Math.atan2(pt.nr.y, pt.nr.x), onde: "porta" }); } } else avisar(a.onde === "porta" ? "Este quarto não tem cama desenhada." : "Este quarto não tem porta desenhada."); }} style={{ ...btn, gridColumn: "1 / -1", minHeight: 32, fontSize: 12.5 }}>{a.onde === "porta" ? "Passar para a cabeceira" : "Passar para acima da porta"}</button>}
+                <div style={info}>{teto != null ? <>Forro a {tpFmt(teto)} m do piso. {sob < TP_AR_FOLGA_TETO - 0.005 ? <b style={{ color: "#b91c1c" }}>Sobram só {tpFmt(Math.max(0, sob))} m em cima; o usual é 0,10 m ou mais.</b> : <>Sobram {tpFmt(sob)} m em cima.</>}</> : "Sem laje desenhada: a altura usa o pé-direito padrão."}{btu ? <div>Carga térmica do cômodo pede {tpFmt(btu, 0)} BTU/h{norte == null ? " (sem o norte, pela pior orientação)" : ""}.</div> : null}<div style={{ color: "#6b7280" }}>Ponto próprio de 220 V e dreno com caimento embutido na parede.</div></div>
+              </>); })()}
+            </div>
+          );
+        })()}
+        {selA.length === 1 && !selP.length && tpEhLuzInt(areas[selA[0]]) && (() => {
           const ai = selA[0], a = areas[ai], ed = (m) => editarAreas([ai], (x) => ({ ...x, ...m })), luz = a.tipo === "luz";
           const am = areas.find((x) => x.tipo === "ambiente" && ((a.amb && x.id === a.amb) || (!a.amb && x.pts && tpDentroPoli(a, x.pts))));
-          const letras = [...new Set([...areas.filter(tpEhLum).flatMap(tpLetrasDe), letraLivre()])].sort();
+          const letras = [...new Set([...areas.filter(tpEhLuzInt).flatMap(tpLetrasDe), letraLivre()])].sort((p, q) => (+p || 1e6) - (+q || 1e6) || String(p).localeCompare(q));
           const vaMin = am && am.pts ? tpVaIluminacao(tpAreaPoli(am.pts)) : null, vaSoma = am ? areas.filter((x) => x.tipo === "luz" && ((am.id && x.amb === am.id) || (!x.amb && tpDentroPoli(x, am.pts)))).reduce((t, x) => t + (+x.va || 0), 0) : 0;
           return (
             <div data-tp-lum-painel="1" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
@@ -9186,16 +9669,19 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                 </div>
               ) : (
                 <div>
-                  <label htmlFor="tp-lum-cmds" style={{ display: "block", fontSize: 12, color: "#4b5563", marginBottom: 4 }}>Comandos (letras)</label>
-                  <input id="tp-lum-cmds" defaultValue={a.cmd || ""} key={a.id + (a.cmd || "")} placeholder="Digite as letras"
+                  <label htmlFor="tp-lum-cmds" style={{ display: "block", fontSize: 12, color: "#4b5563", marginBottom: 4 }}>Comandos (números)</label>
+                  <input id="tp-lum-cmds" defaultValue={a.cmd || ""} key={a.id + (a.cmd || "")} placeholder="Digite os números"
                     onBlur={(ev) => { const v = ev.target.value.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).join(","); if (v && v !== a.cmd) ed({ cmd: v }); }}
                     style={{ width: "100%", boxSizing: "border-box", padding: "7px 8px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 13.5, fontFamily: "inherit" }} />
                 </div>
               )}
               {luz ? <TpCampo id="tp-lum-va" rotulo="Carga (VA)" casas={0} valor={a.va || 100} onConfirmar={(x) => ed({ va: Math.max(10, Math.round(x)) })} />
-                : <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "#111827", cursor: "pointer", alignSelf: "end", paddingBottom: 6 }}>
-                    <input type="checkbox" checked={!!a.paralelo} onChange={(ev) => ed({ paralelo: ev.target.checked })} /> Paralelo
-                  </label>}
+                : <div>
+                    <label htmlFor="tp-lum-tom" style={{ display: "block", fontSize: 12, color: "#4b5563", marginBottom: 4 }}>Tomada junto</label>
+                    <select id="tp-lum-tom" value={a.tom || ""} onChange={(ev) => ed({ tom: ev.target.value || undefined })} style={{ width: "100%", padding: "7px 8px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 13.5, fontFamily: "inherit", background: "#fff" }}>
+                      <option value="">Sem tomada</option><option value="media">Na mesma caixa</option><option value="baixa">Baixa, embaixo dele</option>
+                    </select>
+                  </div>}
               {luz && a.x2 != null && (() => {
                 const L = Math.hypot(a.x2 - a.x, a.y2 - a.y), naPar = (a.cortineiro || a.nicho) && a.larg, estica = (x) => { const k = Math.max(0.1, x) / (L || 1), mx = (a.x + a.x2) / 2, my = (a.y + a.y2) / 2; ed({ x: r3(mx + (a.x - mx) * k), y: r3(my + (a.y - my) * k), x2: r3(mx + (a.x2 - mx) * k), y2: r3(my + (a.y2 - my) * k), va: tpVaLinear(a.tipoLuz, L * k) }); };
                 return (<>
@@ -9204,25 +9690,22 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                   {a.nicho && naPar && <TpCampo id="tp-lum-alt" rotulo="Altura do nicho (m)" valor={a.altN || 0.3} onConfirmar={(x) => ed({ altN: Math.max(0.05, x) })} />}
                   {a.nicho && naPar && <TpCampo id="tp-lum-base" rotulo="Do piso até a base (m)" valor={a.base || 1.1} onConfirmar={(x) => ed({ base: x })} />}
                   {naPar && <button data-tp-fora-a-fora="1" onClick={() => { const n = tpForaAFora(a, paredes, areas); if (n) ed(n); else avisar("Não achei parede dos dois lados."); }} style={{ ...btn, minHeight: 32, fontSize: 12.5, gridColumn: "1 / -1" }}>De fora a fora (parede a parede)</button>}
-                  {a.tipoLuz === "perfil" && <button data-tp-perfil-spots="1" onClick={() => mudar(null, tpPerfilParaLinha(areas, a))} style={{ ...btn, minHeight: 32, fontSize: 12.5, gridColumn: "1 / -1" }}>Trocar o perfil por spots</button>}
+                  {a.tipoLuz === "perfil" && <button data-tp-perfil-spots="1" onClick={() => alternarPerfil(a)} style={{ ...btn, minHeight: 32, fontSize: 12.5, gridColumn: "1 / -1" }}>Trocar o perfil por spots</button>}
                 </>);
               })()}
-              {luz && a.x2 == null && a.grupo && a.tipoLuz === "spot" && tpLinhaDoPonto(areas, a).length > 1 && (
-                <button data-tp-spots-perfil="1" onClick={() => { const n = tpLinhaParaPerfil(areas, a); if (n) { mudar(null, n.areas); avisar(`${n.perfil.nSpots} spots viraram um perfil de LED de ${tpFmt(Math.hypot(n.perfil.x2 - n.perfil.x, n.perfil.y2 - n.perfil.y))} m.`); } }} style={{ ...btn, minHeight: 32, fontSize: 12.5, gridColumn: "1 / -1" }}>Trocar a linha de {tpLinhaDoPonto(areas, a).length} spots por um perfil</button>
-              )}
+              {luz && a.x2 == null && tpPodePerfil(areas, a) && <button data-tp-spots-perfil="1" onClick={() => alternarPerfil(a)} style={{ ...btn, minHeight: 32, fontSize: 12.5, gridColumn: "1 / -1" }}>Trocar por perfil de LED</button>}
               {luz && a.tipoLuz === "ventilador" && (<>
                 <TpCampo id="tp-lum-diam" rotulo="Diâmetro das pás (m)" valor={a.diam || 1.3} onConfirmar={(x) => ed({ diam: Math.max(0.5, x) })} />
                 <div><div style={{ fontSize: 12, color: "#4b5563", marginBottom: 4 }}>Tecla do motor</div><div style={{ padding: "7px 8px", border: "1px solid #e5e7eb", borderRadius: 8, fontSize: 13.5, background: "#f9fafb" }}>{a.cmdV || "—"}</div></div>
                 {(() => { const pd = am ? tpPeDireito(am, areas) : null, livre = pd ? pd.pd - (tpForroDe(am) === "laje" ? 0 : rebForro) - 0.3 : null; return livre != null && livre < 2.3 ? <div style={{ gridColumn: "1 / -1", fontSize: 12, color: "#111827", background: "#eef5ff", border: "1px solid #bfdbfe", borderRadius: 8, padding: "6px 8px" }}>As pás ficam a cerca de {tpFmt(livre)} m do piso. O usual é 2,30 m ou mais: use um modelo rente ao teto.</div> : null; })()}
               </>)}
               {luz && a.tipoLuz === "arandela" && <TpCampo id="tp-lum-altar" rotulo="Altura (m)" valor={a.altura || 2} onConfirmar={(x) => ed({ altura: x })} />}
-              {!luz && <button onClick={() => ed({ ang: Math.round(((+a.ang || 0) + Math.PI) * 1e6) / 1e6 })} style={{ ...btn, minHeight: 30, fontSize: 12.5 }}>Virar a letra</button>}
               <div style={{ gridColumn: "1 / -1", fontSize: 12, color: "#374151", background: "#fff", border: "1px solid #e5e7eb", borderRadius: 8, padding: "6px 8px", lineHeight: 1.5 }}>
                 {am ? <>
                   <div style={{ fontWeight: 600 }}>{am.nome || "Ambiente"}: {tpFmt(tpAreaPoli(am.pts))} m²</div>
                   <div>Carga dos pontos: {vaSoma} VA · mínimo da NBR 5410: {vaMin} VA. O quadro usa o maior.</div>
                 </> : <div>Fora de um ambiente com nome.</div>}
-                <div style={{ color: "#6b7280", marginTop: 2 }}>{luz ? "O interruptor com a mesma letra acende este ponto." : "Cada letra é uma tecla: acende os pontos com aquela letra. Paralelo: a mesma letra em mais de uma caixa (duas portas, cabeceira, escada)."}</div>
+                <div style={{ color: "#6b7280", marginTop: 2 }}>{luz ? "A tecla com o mesmo número acende este ponto." : (() => { const tp = tpTiposTecla(areas), N = { simples: "simples", paralelo: "paralelo", intermediario: "intermediário" }; return `Teclas: ${String(a.cmd || "").split(",").filter(Boolean).map((c) => `${c} ${N[tp(a, c)]}`).join(", ")}. O mesmo número em duas caixas é paralelo; em três ou mais, as do meio são intermediárias.`; })()}</div>
               </div>
             </div>
           );
@@ -9336,7 +9819,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
             </div>
           );
         })()}
-        {selA.length > 0 && !selP.length && !(selA.length === 1 && ["telhado", "ambiente", "separador", "cota", "escada", "peca", "luz", "interruptor"].includes(areas[selA[0]].tipo)) && (
+        {selA.length > 0 && !selP.length && !(selA.length === 1 && ["telhado", "ambiente", "separador", "cota", "escada", "peca", "luz", "interruptor", "tomada", "quadro", "ar"].includes(areas[selA[0]].tipo)) && (
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
             {selA.length === 1 && <div style={{ gridColumn: "1 / -1", fontSize: 11.5, color: "#4b5563", lineHeight: 1.4, background: "#eef5ff", borderRadius: 6, padding: "6px 8px" }}>Para mudar o contorno, arraste na planta os quadrados (cantos) ou as bolinhas (lados).</div>}
             {selA.length === 1 && <TpCampo id="tp-a-area" rotulo={furadoArea(areas[selA[0]]) ? "Área sem a casa (m²)" : "Área (m²)"} valor={areaLiquida(areas[selA[0]])} somenteLeitura onConfirmar={() => {}} />}
@@ -10525,14 +11008,24 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       {(inicio || poli.length > 0) && (
         <button style={{ ...btn, width: "100%", marginTop: 8, minHeight: 32, fontSize: 12.5, background: TP_AZUL, borderColor: TP_AZUL, color: "#fff" }} onClick={finalizar}>Finalizar traço <span style={{ opacity: 0.75 }}>(Enter)</span></button>
       )}
-      {emLum && (ferramenta === "luz" || ferramenta === "distribuir" || ferramenta === "interruptor" || ferramenta === "selecionar") && (<>
-        <div style={secao}>Luminotécnico</div>
+      {emLum && (ferramenta === "luz" || ferramenta === "distribuir" || ["interruptor", "tomada", "quadro", "ar", "selecionar"].includes(ferramenta)) && plantaLum !== "forro" && (<>
+        <div style={secao}>Interruptores e tomadas</div>
+        <div data-tp-el-opcoes="1" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 6 }}>
+          {ferramenta === "tomada" && opcoesTomada}
+          <button data-tp-el-lancar="1" onClick={() => lancarEletrica(false)} style={{ ...btn, minHeight: 32, fontSize: 12.5, background: TP_AZUL, borderColor: TP_AZUL, color: "#fff" }}>Lançar tomadas, quadro e ar</button>
+          <button data-tp-el-refazer="1" onClick={() => lancarEletrica(true)} style={{ ...btn, minHeight: 30, fontSize: 12.5 }}>Refazer (apaga e lança de novo)</button>
+          <div style={{ fontSize: 11.5, color: "#4b5563", lineHeight: 1.4 }}>Pelos móveis e louças, no padrão das pranchas do escritório, completando até o mínimo da NBR 5410. Ar nos quartos acima da porta; se não couber, na cabeceira. Os interruptores entram junto com a luz, na planta do forro. Refazer não mexe neles.</div>
+        </div>
+      </>)}
+      {emLum && plantaLum === "forro" && (ferramenta === "luz" || ferramenta === "distribuir" || ferramenta === "selecionar") && (<>
+        <div style={secao}>Planta do forro</div>
         <div data-tp-lum-opcoes="1" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 6 }}>
           <button data-tp-lum-lancar="1" onClick={() => lancarLuminotecnico(false)} style={{ ...btn, minHeight: 32, fontSize: 12.5, background: TP_AZUL, borderColor: TP_AZUL, color: "#fff" }}>Lançar nos cômodos</button>
           <button data-tp-lum-refazer="1" onClick={() => lancarLuminotecnico(true)} style={{ ...btn, minHeight: 30, fontSize: 12.5 }}>Refazer (apaga e lança de novo)</button>
-          <div style={{ fontSize: 11.5, color: "#4b5563", lineHeight: 1.4 }}>Pelas regras do escritório, usando a mobília: cálculo base (pontas com metade do espaçamento, no máximo 2,00 m), spots na área de circulação, ponto no centro do quarto e da mesa, spots na frente do guarda-roupa e sobre os criados, spot duplo da sala, banheiro pelo lavatório, vaso e box, fita no nicho, sob o armário aéreo e em todo cortineiro (janelas e portas-balcão, 15 cm além de cada lado). No cômodo que já tem luz, só completa as fitas que faltam.</div>
+          <div style={{ fontSize: 11.5, color: "#4b5563", lineHeight: 1.4 }}>Pelas regras do escritório, usando a mobília: cálculo base (pontas com metade do espaçamento, no máximo 2,00 m), spots na área de circulação, ponto no centro do quarto e da mesa, spots na frente do guarda-roupa e sobre os criados, spot duplo da sala, banheiro pelo lavatório, vaso e box, fita no nicho, sob o armário aéreo e em todo cortineiro (janelas e portas-balcão, 25 cm além de cada lado; lavanderia não leva). No cômodo que já tem luz, só completa as fitas que faltam.</div>
           {plantaLum === "forro" && ferramenta === "selecionar" && (() => { const q = pontosQuarto(), com = q.length > 0 && q.every((x) => x.tipoLuz === "ventilador"); return (<>
             <button data-tp-lum-arandelas="1" onClick={lancarArandelas} style={{ ...btn, minHeight: 30, fontSize: 12.5 }}>Arandelas nos muros</button>
+            <button data-tp-lum-arandelas-casa="1" onClick={lancarArandelasCasa} style={{ ...btn, minHeight: 30, fontSize: 12.5 }}>Arandelas nas paredes de fora</button>
             {q.length > 0 && <button data-tp-lum-ventiladores="1" onClick={() => trocarVentilador(q.filter((x) => (x.tipoLuz === "ventilador") === com).map((x) => x.id), !com)} style={{ ...btn, minHeight: 30, fontSize: 12.5 }}>{com ? "Tirar os ventiladores dos quartos" : "Ventilador nos quartos"}</button>}
           </>); })()}
           {ferramenta === "distribuir" && !tpLuzLinear(novaLuz) && opcoesDistribuir}
@@ -10661,7 +11154,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     <div style={{ position: "absolute", left: 12, top: 32, right: 56, display: "flex", flexWrap: "wrap", gap: 4, zIndex: 1, pointerEvents: "none" }}>
       <div ref={barraRef} style={{ display: "flex", flexWrap: "wrap", gap: 2, background: "rgba(255,255,255,0.94)", borderRadius: 10, padding: 3, border: "1px solid #e5e7eb", pointerEvents: "auto" }}>
         {/* no celular a barra fica numa linha só: as mais usadas + a ativa; "Mais" abre o resto */}
-        {(isMobile && !barraAberta ? FERRAMENTAS.filter((f) => (emLum ? (plantaLum === "forro" ? ["selecionar", "luz", "distribuir"] : ["selecionar", "interruptor"]) : ["selecionar", "parede", "esquadria"]).includes(f.id) || f.id === ferramenta) : FERRAMENTAS.filter(ferrNaSubfase)).map((f) => (
+        {(isMobile && !barraAberta ? FERRAMENTAS.filter((f) => (emLum ? (plantaLum === "forro" ? ["selecionar", "luz", "distribuir"] : ["selecionar", "interruptor", "tomada"]) : ["selecionar", "parede", "esquadria"]).includes(f.id) || f.id === ferramenta) : FERRAMENTAS.filter(ferrNaSubfase)).map((f) => (
           <button key={f.id} title={f.dica} onClick={() => { trocarFerramenta(f.id); setBarraAberta(false); }}
             style={{ border: "none", borderRadius: 7, padding: isMobile ? "6px 7px" : "6px 10px", fontSize: isMobile ? 12 : 12.5, cursor: "pointer", fontFamily: "inherit", background: ferramenta === f.id ? TP_AZUL : "transparent", color: ferramenta === f.id ? "#fff" : "#374151", fontWeight: 600 }}>
             {isMobile && !barraAberta && f.id === "esquadria" ? "Porta" : f.rotulo}
@@ -10738,8 +11231,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                   <button key={id} data-tp-planta={id} aria-pressed={plantaLum === id} onClick={() => trocarPlanta(id)} style={{ border: "none", background: plantaLum === id ? TP_AZUL : "#fff", color: plantaLum === id ? "#fff" : TP_AZUL, padding: isMobile ? "5px 8px" : "3px 9px", fontSize: 12, fontWeight: 600, fontFamily: "inherit", cursor: "pointer" }}>{rot}</button>
                 ))}
               </div>
-              {[["cotas", "Cotas", () => setCotasLuz((x) => !x), cotasLuz], ...(plantaLum === "forro" ? [["forros", "Tipos de forro", () => setVerForros(true)]] : []), ["quant", "Quantitativo", () => setQuantLuz(true)], ["sair", isMobile ? "Arquitetura" : "Voltar à arquitetura", () => trocarSubfase("arquitetura")]].map(([id, rot, acao, lig]) => (
-                <button key={id} {...(id === "sair" ? { "data-tp-sair-lum": "1" } : { ["data-tp-lum-" + id]: "1" })} aria-pressed={id === "cotas" ? lig : undefined} title={id === "cotas" ? "Mostrar ou esconder as cotas" : id === "forros" ? "Gesso, madeira, PVC ou laje aparente, por cômodo" : id === "sair" ? "Voltar à arquitetura" : "Pontos de luz por tipo e por cômodo"} onClick={acao}
+              {[["cotas", "Cotas", () => setCotasLuz((x) => !x), cotasLuz], ...(plantaLum === "forro" ? [["linhas", "Spots ou perfil", () => setVerLinhas(true)], ["forros", isMobile ? "Forros" : "Tipos de forro", () => setVerForros(true)]] : []), ["quant", "Quantitativo", () => setQuantLuz(true)], ["sair", isMobile ? "Arquitetura" : "Voltar à arquitetura", () => trocarSubfase("arquitetura")]].map(([id, rot, acao, lig]) => (
+                <button key={id} {...(id === "sair" ? { "data-tp-sair-lum": "1" } : { ["data-tp-lum-" + id]: "1" })} aria-pressed={id === "cotas" ? lig : undefined} title={id === "cotas" ? "Mostrar ou esconder as cotas" : id === "linhas" ? "Trocar cada linha de spots por perfil de LED, e voltar" : id === "forros" ? "Gesso, madeira, PVC ou laje aparente, por cômodo" : id === "sair" ? "Voltar à arquitetura" : "Pontos de luz por tipo e por cômodo"} onClick={acao}
                   style={{ border: `1px solid ${lig ? TP_AZUL : "#bfdbfe"}`, background: lig ? TP_AZUL : "#fff", color: lig ? "#fff" : TP_AZUL, borderRadius: 8, padding: isMobile ? "5px 8px" : "2px 8px", fontSize: 12, fontFamily: "inherit", cursor: "pointer" }}>{rot}</button>
               ))}
             </div>
@@ -10813,7 +11306,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                 style={{ position: "absolute", left: editCota.x, top: editCota.y, transform: "translate(-50%, -50%)", zIndex: 3, width: 72, padding: "3px 6px", border: "2px solid #0284c7", outline: "none", borderRadius: 6, fontSize: 13, fontWeight: 600, textAlign: "center", color: "#0284c7", fontVariantNumeric: "tabular-nums", fontFamily: "inherit", boxShadow: "0 2px 8px rgba(0,0,0,0.15)" }} />
             )}
             {aviso && (
-              <div role="status" style={{ position: "absolute", left: "50%", bottom: isMobile && emLum && ferramenta === "distribuir" ? 150 : 64, ...(isMobile ? { width: "max-content" } : {}), transform: "translateX(-50%)", zIndex: 2, maxWidth: "min(460px, 90%)", background: "#111827", color: "#fff", borderRadius: 8, padding: "8px 12px", fontSize: 13, lineHeight: 1.4, boxShadow: "0 4px 12px rgba(0,0,0,0.2)" }}>{aviso}</div>
+              <div role="status" style={{ position: "absolute", left: "50%", bottom: isMobile && emLum && ferramenta === "distribuir" ? 150 : isMobile && emLum && ferramenta === "tomada" ? 160 : 64, ...(isMobile ? { width: "max-content" } : {}), transform: "translateX(-50%)", zIndex: 2, maxWidth: "min(460px, 90%)", background: "#111827", color: "#fff", borderRadius: 8, padding: "8px 12px", fontSize: 13, lineHeight: 1.4, boxShadow: "0 4px 12px rgba(0,0,0,0.2)" }}>{aviso}</div>
             )}
             {digitado && (
               <div style={{ position: "absolute", left: "50%", top: 74, transform: "translateX(-50%)", zIndex: 1, background: "#111827", color: "#fff", borderRadius: 8, padding: "6px 12px", fontSize: 14, fontWeight: 600, fontVariantNumeric: "tabular-nums", boxShadow: "0 4px 12px rgba(0,0,0,0.2)" }}>
@@ -10877,7 +11370,13 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
             )}
           </div>
         </div>
-        {isMobile && emLum && (ferramenta === "luz" || ferramenta === "interruptor") && (
+        {isMobile && emLum && ["interruptor", "tomada", "quadro", "ar"].includes(ferramenta) && (
+          <div data-tp-el-barra="1" style={{ position: "absolute", left: 12, right: 12, bottom: "calc(14px + env(safe-area-inset-bottom, 0px))", display: "grid", gap: 6, zIndex: 2, background: "#fff", border: "1px solid #e5e7eb", borderRadius: 10, padding: 6, boxShadow: "0 4px 14px rgba(0,0,0,0.12)" }}>
+            {ferramenta === "tomada" && opcoesTomada}
+            <div style={{ display: "flex", gap: 6, alignItems: "center" }}><span style={{ flex: 1, fontSize: 12.5, color: "#4b5563" }}>Toque na parede.</span><button style={{ ...btn, minHeight: 32, padding: "4px 10px", fontSize: 13 }} onClick={() => trocarFerramenta("selecionar")}>Pronto</button></div>
+          </div>
+        )}
+        {isMobile && emLum && ferramenta === "luz" && (
           <div data-tp-lum-barra="1" style={{ position: "absolute", left: "50%", transform: "translateX(-50%)", bottom: "calc(14px + env(safe-area-inset-bottom, 0px))", display: "flex", gap: 6, alignItems: "center", zIndex: 2, background: "#fff", border: "1px solid #e5e7eb", borderRadius: 10, padding: 6, boxShadow: "0 4px 14px rgba(0,0,0,0.12)", maxWidth: "calc(100% - 24px)" }}>
             <button style={{ ...btn, minHeight: 32, padding: "4px 10px", fontSize: 13, whiteSpace: "nowrap" }} onClick={() => lancarLuminotecnico(false)}>Lançar</button>
             <button style={{ ...btn, minHeight: 32, padding: "4px 10px", fontSize: 13, whiteSpace: "nowrap" }} onClick={() => lancarLuminotecnico(true)}>Refazer</button>
@@ -10922,6 +11421,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
               );
             })()}
             {isMobile && <button onClick={() => setMenuAberto(true)} style={{ ...btn, minHeight: 30, padding: "4px 10px", fontSize: 12.5 }}>Editar</button>}
+            {luzTrocavel() && <button data-tp-virar="1" title="Tecla P" onClick={() => alternarPerfil(luzTrocavel())} style={{ ...btn, minHeight: 30, padding: "4px 10px", fontSize: 12.5, whiteSpace: "nowrap", background: TP_AZUL, borderColor: TP_AZUL, color: "#fff" }}>{luzTrocavel().tipoLuz === "perfil" ? "Virar spots" : "Virar perfil"}</button>}
             <button onClick={excluirSelecao} style={{ ...btnPerigo, minHeight: 30, padding: "4px 10px", fontSize: 12.5 }}>Excluir</button>
             <button onClick={() => { setSel([]); setSelOutros({}); }} aria-label="Limpar seleção" style={{ ...btn, minHeight: 30, padding: "4px 10px", fontSize: 12.5 }}>✕</button>
           </div>
@@ -11040,6 +11540,33 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         );
       })()}
 
+      {verLinhas && emLum && (() => {
+        const L = tpLinhasDeLuz(areas), todos = (v) => { let out = areas; for (const x of L) if (x.perfil !== v) out = tpTrocarLinha(out, x.chave, v); if (out !== areas) mudar(null, out); };
+        return (
+          <div style={{ position: "fixed", inset: 0, zIndex: 20, background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "center", justifyContent: "center", padding: isMobile ? 8 : 16 }}>
+            <div role="dialog" aria-modal="true" aria-label="Spots ou perfil" data-tp-linhas="1" style={{ background: "#fff", borderRadius: 12, width: "100%", maxWidth: 520, maxHeight: "88vh", overflowY: "auto", padding: isMobile ? 14 : 20, boxSizing: "border-box", boxShadow: "0 10px 30px rgba(0,0,0,0.25)" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, marginBottom: 8 }}>
+                <div style={{ fontSize: 17, fontWeight: 700, color: "#111827" }}>Spots ou perfil</div>
+                <button style={btn} onClick={() => setVerLinhas(false)}>Fechar</button>
+              </div>
+              {!L.length ? <div style={{ fontSize: 13.5, color: "#4b5563" }}>Nenhuma linha de spots neste pavimento.</div> : (<>
+                <div style={{ display: "flex", gap: 6, marginBottom: 8 }}>
+                  <button data-tp-tudo-spots="1" onClick={() => todos(false)} style={{ ...btn, minHeight: 32, fontSize: 12.5 }}>Tudo em spots</button><button data-tp-tudo-perfil="1" onClick={() => todos(true)} style={{ ...btn, minHeight: 32, fontSize: 12.5 }}>Tudo em perfil</button>
+                </div>
+                {L.map((x) => (
+                  <div key={x.chave} data-tp-linha={x.chave} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 0", borderTop: "1px solid #f0f2f5" }}>
+                    <div style={{ flex: 1, minWidth: 0, fontSize: 13.5, color: "#111827" }}><b style={{ fontWeight: 600 }}>{x.amb ? x.amb.nome || "Ambiente" : "Fora de cômodo"}</b>{x.amb && tpBaseNomeAmbiente(x.amb.nome) === x.nome ? "" : <span style={{ color: "#6b7280" }}> · {x.nome}</span>}</div>
+                    <div role="group" aria-label={x.nome} style={{ display: "flex", border: "1px solid #bfdbfe", borderRadius: 8, overflow: "hidden", flex: "none" }}>
+                      {[[false, "Spots"], [true, "Perfil"]].map(([v, rot]) => <button key={rot} aria-pressed={x.perfil === v} onClick={() => { if (x.perfil !== v) mudar(null, tpTrocarLinha(areas, x.chave, v)); }} style={{ border: "none", padding: "7px 12px", fontSize: 12.5, fontWeight: 600, fontFamily: "inherit", cursor: "pointer", background: x.perfil === v ? TP_AZUL : "#fff", color: x.perfil === v ? "#fff" : TP_AZUL }}>{rot}</button>)}
+                    </div>
+                  </div>
+                ))}
+              </>)}
+            </div>
+          </div>
+        );
+      })()}
+
       {verForros && emLum && (() => {
         const lista = areas.map((a, i) => ({ a, i })).filter(({ a }) => a.tipo === "ambiente" && a.pts && a.pts.length >= 3 && !a.aberto);
         const cel = { fontSize: 13.5, color: "#111827", padding: "6px 6px", borderBottom: "1px solid #f0f2f5" }, cab = { ...cel, fontSize: 12, fontWeight: 600, color: "#4b5563", textAlign: "left", borderBottom: "1px solid #d1d5db" };
@@ -11067,7 +11594,36 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         );
       })()}
 
-      {quantLuz && emLum && (() => {
+      {quantLuz && emLum && plantaLum !== "forro" && (() => {
+        const Q = tpQuantEletrica(pavsOrd.map((p) => dadosDe(p.id).areas || [])), th = { textAlign: "left", fontSize: 12, fontWeight: 600, color: "#4b5563", padding: "10px 8px 6px", borderBottom: "1px solid #d1d5db" }, td = { fontSize: 13.5, color: "#111827", padding: "6px 8px", borderBottom: "1px solid #f0f2f5" }, num = { textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" };
+        const N = { simples: "Interruptor simples", paralelo: "Interruptor paralelo", intermediario: "Interruptor intermediário" };
+        const blocos = [
+          ["Interruptores", Object.keys(N).filter((k) => Q.mod[k]).map((k) => [k, N[k], Q.mod[k]])],
+          ["Tomadas", Object.keys(TP_MODULOS).filter(tpEhTomada).flatMap((k) => Object.keys(TP_TOM_ALT).filter((h) => Q.tomadas[k + "|" + h]).map((h) => [h, `${TP_MODULOS[k].nome}, ${TP_TOM_ALT[h].nome.toLowerCase()} (${tpFmt(TP_TOM_ALT[h].h)} m)`, Q.tomadas[k + "|" + h]]))],
+          ["Outros pontos", [...["hdmi", "fibra", "interfone"].filter((k) => Q.mod[k]).map((k) => ["", TP_MODULOS[k].nome, Q.mod[k]]), ...(Q.quadros ? [["", "Quadro de energia", Q.quadros]] : []), ...Object.entries(Q.ar).map(([b, n]) => ["", `Ar-condicionado${+b ? ` ${tpFmt(+b, 0)} BTU/h` : ""}, ponto próprio 220 V`, n])]],
+          ["Caixas", [["", "Caixa 2 × 4", Q.caixas.c24], ["", "Caixa 4 × 4", Q.caixas.c44]].filter((l) => l[2])],
+          ["Espelhos", Object.entries(Q.espelhos).sort().map(([k, n]) => { const [t, m] = k.split("|"); return ["", `Espelho ${t}, ${m} módulo${+m > 1 ? "s" : ""}`, n]; })],
+        ].filter((b) => b[1].length);
+        return (
+          <div style={{ position: "fixed", inset: 0, zIndex: 20, background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "center", justifyContent: "center", padding: isMobile ? 8 : 16 }}>
+            <div role="dialog" aria-modal="true" aria-label="Quantitativo elétrico" data-tp-quant-el="1" style={{ background: "#fff", borderRadius: 12, width: "100%", maxWidth: 560, maxHeight: "88vh", overflowY: "auto", padding: isMobile ? 14 : 20, boxSizing: "border-box", boxShadow: "0 10px 30px rgba(0,0,0,0.25)" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, marginBottom: 4 }}>
+                <div style={{ fontSize: 17, fontWeight: 700, color: "#111827" }}>Quantitativo elétrico</div>
+                <button style={btn} onClick={() => setQuantLuz(false)}>Fechar</button>
+              </div>
+              {avisosEl.length > 0 && <div data-tp-avisos-el="1" style={{ fontSize: 13, color: "#111827", background: "#eef5ff", border: "1px solid #bfdbfe", borderRadius: 8, padding: "8px 10px", margin: "6px 0", lineHeight: 1.5 }}><b style={{ fontWeight: 600 }}>Para conferir</b>{avisosEl.map((t, k) => <div key={k}>{t}.</div>)}</div>}
+              {!blocos.length ? <div style={{ fontSize: 13.5, color: "#4b5563", padding: "10px 0" }}>Nenhum ponto lançado ainda.</div> : (
+                <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                  {blocos.map(([nome, l]) => <tbody key={nome}><tr><th colSpan={2} style={th}>{nome}</th><th style={{ ...th, textAlign: "right" }}>Quantidade</th></tr>{l.map(([sim, rot, q]) => <tr key={rot}><td style={{ ...td, width: 34 }}>{sim ? <TpSimboloEl tipo={sim} /> : null}</td><td style={td}>{rot}</td><td style={{ ...td, ...num }}>{q}</td></tr>)}</tbody>)}
+                </table>
+              )}
+              {pavsOrd.length > 1 && <div style={{ fontSize: 13, color: "#4b5563", margin: "8px 8px 0" }}>Soma de todos os pavimentos.</div>}
+            </div>
+          </div>
+        );
+      })()}
+
+      {quantLuz && emLum && plantaLum === "forro" && (() => {
         const Q = tpQuantLuz(pavsOrd.map((p) => dadosDe(p.id).areas || [])), th = { textAlign: "left", fontSize: 12, fontWeight: 600, color: "#4b5563", padding: "6px 8px", borderBottom: "1px solid #d1d5db" }, td = { fontSize: 13.5, color: "#111827", padding: "6px 8px", borderBottom: "1px solid #f0f2f5" }, num = { textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" };
         const quanto = (l) => (tpLuzLinear(l.tipo) ? `${tpFmt(l.metros)} m` : l.qtd);
         const resumo = (ts) => Object.keys(TP_TIPOS_LUZ).filter((t) => ts[t]).map((t) => (tpLuzLinear(t) ? `${t === "fita" ? "fita de LED" : "perfil de LED"} ${tpFmt(ts[t].metros)} m` : `${ts[t].qtd} ${{ spot: ts[t].qtd > 1 ? "spots" : "spot", duplo: ts[t].qtd > 1 ? "spots duplos" : "spot duplo", plafon: ts[t].qtd > 1 ? "pontos no teto" : "ponto no teto", solo: ts[t].qtd > 1 ? "spots de solo" : "spot de solo", arandela: ts[t].qtd > 1 ? "arandelas" : "arandela", ventilador: ts[t].qtd > 1 ? "ventiladores com luz" : "ventilador com luz" }[t]}`)).join(", ");
@@ -11078,12 +11634,11 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                 <div style={{ fontSize: 17, fontWeight: 700, color: "#111827" }}>Quantitativo de pontos</div>
                 <button style={btn} onClick={() => setQuantLuz(false)}>Fechar</button>
               </div>
-              {!Q.linhas.length && !Q.interruptores.length ? <div style={{ fontSize: 13.5, color: "#4b5563", padding: "10px 0" }}>Nenhum ponto lançado ainda. Use “Lançar nos cômodos” ou as ferramentas de ponto de luz.</div> : (<>
+              {!Q.linhas.length ? <div style={{ fontSize: 13.5, color: "#4b5563", padding: "10px 0" }}>Nenhum ponto lançado ainda. Use “Lançar nos cômodos” ou as ferramentas de ponto de luz.</div> : (<>
                 <table style={{ width: "100%", borderCollapse: "collapse" }}>
                   <thead><tr><th style={{ ...th, width: 34 }}><span style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}>Símbolo</span></th><th style={th}>Ponto</th><th style={{ ...th, textAlign: "right" }}>Quantidade</th></tr></thead>
                   <tbody>
                     {Q.linhas.map((l) => <tr key={l.tipo}><td style={td}><TpSimboloLuz tipo={l.tipo} /></td><td style={td}>{l.nome}</td><td style={{ ...td, ...num }}>{quanto(l)}</td></tr>)}
-                    {Q.interruptores.map((c) => <tr key={c.teclas + "" + c.paralelo}><td style={td}><TpSimboloLuz tipo={c.paralelo ? "paralelo" : "interruptor"} /></td><td style={td}>Interruptor{c.paralelo ? " paralelo" : ""}, {c.teclas} tecla{c.teclas > 1 ? "s" : ""}</td><td style={{ ...td, ...num }}>{c.qtd}</td></tr>)}
                     {Q.cortineiros.n > 0 && <tr><td style={td} /><td style={td}>Cortineiro com LED ({Q.cortineiros.n})</td><td style={{ ...td, ...num }}>{tpFmt(Q.cortineiros.metros)} m</td></tr>}
                     {Q.nichos > 0 && <tr><td style={td} /><td style={td}>Nicho iluminado do box</td><td style={{ ...td, ...num }}>{Q.nichos}</td></tr>}
                     {TP_FORROS.filter((f) => Q.forros[f.id]).map((f) => <tr key={f.id}><td style={td} /><td style={td}>{f.id === "laje" ? f.nome : `Forro de ${f.id === "pvc" ? "PVC" : f.nome.toLowerCase()}`}</td><td style={{ ...td, ...num }}>{tpFmt(Q.forros[f.id])} m²</td></tr>)}
@@ -11296,19 +11851,29 @@ function tpVarsEmData(data, obraId, v) {
 }
 // símbolo de cada tipo (legenda), igual ao da planta
 function TpSimboloLuz({ tipo }) {
-  const c = "#be185d", alvo = (x, r = 5) => <g key={x}><circle cx={x} cy="10" r={r} fill="#fff" stroke={c} strokeWidth="1.5" /><circle cx={x} cy="10" r={r * 0.4} fill={c} /></g>;
+  const c = "#57534e", alvo = (x, r = 5) => <g key={x}><circle cx={x} cy="10" r={r} fill="#f0dc6e" stroke={c} strokeWidth="1.5" /><circle cx={x} cy="10" r={r * 0.4} fill={c} /></g>;
   return (
     <svg width="26" height="20" viewBox="0 0 26 20" aria-hidden="true" style={{ display: "block" }}>
       {tipo === "spot" && alvo(13)}
       {tipo === "duplo" && [alvo(7.7), alvo(18.3)]}
-      {tipo === "plafon" && <g fill="#fff" stroke={c} strokeWidth="1.4"><circle cx="13" cy="10" r="7.5" /><path d="M5.5 10h15M13 2.5v9" /></g>}
-      {tipo === "solo" && <g><rect x="7" y="4" width="12" height="12" fill="#fff" stroke={c} strokeWidth="1.5" />{alvo(13, 3.6)}</g>}
-      {tipo === "arandela" && <path d="M6 13a7 7 0 0 1 14 0z" fill="#fff" stroke={c} strokeWidth="1.5" />}
-      {tipo === "fita" && <path d="M2 10h22" stroke="#db2777" strokeWidth="2.4" strokeDasharray="6 3" />}
-      {tipo === "perfil" && <g><rect x="2" y="7.5" width="22" height="5" fill="#fff" stroke={c} strokeWidth="1.4" /><path d="M2 10h22" stroke={c} /></g>}
-      {tipo === "ventilador" && <g fill="#fff" stroke={c} strokeWidth="1.2">{[0, 120, 240].map((g) => <ellipse key={g} cx="13" cy="5" rx="2" ry="4" transform={`rotate(${g} 13 10)`} />)}<circle cx="13" cy="10" r="2.4" fill={c} /></g>}
+      {tipo === "plafon" && <g fill="#f0dc6e" stroke={c} strokeWidth="1.4"><circle cx="13" cy="10" r="7.5" /><path d="M5.5 10h15M13 2.5v9" /></g>}
+      {tipo === "solo" && <g><rect x="7" y="4" width="12" height="12" fill="#f0dc6e" stroke={c} strokeWidth="1.5" />{alvo(13, 3.6)}</g>}
+      {tipo === "arandela" && <path d="M6 13a7 7 0 0 1 14 0z" fill="#f0dc6e" stroke={c} strokeWidth="1.5" />}
+      {tipo === "fita" && <path d="M2 10h22" stroke="#b59a00" strokeWidth="2.4" strokeDasharray="6 3" />}
+      {tipo === "perfil" && <g><rect x="2" y="7.5" width="22" height="5" fill="#f0dc6e" stroke={c} strokeWidth="1.4" /><path d="M2 10h22" stroke={c} /></g>}
+      {tipo === "ventilador" && <g fill="#f0dc6e" stroke={c} strokeWidth="1.2">{[0, 120, 240].map((g) => <ellipse key={g} cx="13" cy="5" rx="2" ry="4" transform={`rotate(${g} 13 10)`} />)}<circle cx="13" cy="10" r="2.4" fill={c} /></g>}
       {tipo === "interruptor" && <circle cx="13" cy="10" r="4" fill={c} />}
       {tipo === "paralelo" && <g><circle cx="13" cy="10" r="3.6" fill={c} /><circle cx="13" cy="10" r="7" fill="none" stroke={c} strokeWidth="1.3" /></g>}
+    </svg>
+  );
+}
+// símbolos dos interruptores e das tomadas (legenda da PE-07)
+function TpSimboloEl({ tipo }) {
+  const c = "#111827";
+  return (
+    <svg width="22" height="20" viewBox="0 0 22 20" aria-hidden="true" style={{ display: "block" }}>
+      {["simples", "paralelo", "intermediario"].includes(tipo) && <g><circle cx="11" cy="10" r="6.5" fill={tipo === "paralelo" ? c : "#fff"} stroke={c} strokeWidth="1.2" />{tipo === "intermediario" && <path d="M11 3.5a6.5 6.5 0 0 0 0 13z" fill={c} />}</g>}
+      {["baixa", "media", "alta"].includes(tipo) && <g><path d="M11 3 18 17H4z" fill={tipo === "alta" ? c : "#fff"} stroke={c} strokeWidth="1.2" strokeLinejoin="round" />{tipo === "media" && <path d="M11 3v14H4z" fill={c} />}</g>}
     </svg>
   );
 }
