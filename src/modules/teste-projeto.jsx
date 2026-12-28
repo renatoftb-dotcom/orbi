@@ -3245,6 +3245,10 @@ const tpLetrasDe = (a) => [...String(a.cmd || "").split(","), a.cmdV || ""].filt
 // Forro de cada cômodo (ambiente.forroTipo); a laje fica TP_REBAIXO_FORRO acima dele
 const TP_FORROS = [{ id: "gesso", nome: "Gesso" }, { id: "madeira", nome: "Madeira" }, { id: "pvc", nome: "PVC" }, { id: "laje", nome: "Laje aparente, sem forro" }];
 const TP_REBAIXO_FORRO = 0.15;
+// cor do forro na planta: gesso azul claro, madeira marrom claro, PVC cinza; laje aparente sem cor
+const TP_COR_FORRO = { gesso: "#e4f1fb", madeira: "#f5e3d0", pvc: "#ececf0" };
+// a céu aberto: não tem forro
+const tpSemForro = (a) => /^(jardim|quintal|piscina|patio|area externa|externo|corredor externo|circulacao externa)/.test(tpBaseNomeAmbiente((a || {}).nome || "").toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
 const tpForroDe = (amb) => (TP_FORROS.some((f) => f.id === (amb || {}).forroTipo) ? amb.forroTipo : "gesso");
 const TP_ESP_MAX_LUZ = 2.0;   // espaçamento máximo entre pontos (regra do escritório)
 // Cálculo base: n peças iguais num trecho D, pontas com metade do espaçamento
@@ -3971,7 +3975,7 @@ function tpQuantLuz(listas) {
       const am = (a.amb && ams.find((x) => x.id === a.amb)) || ams.find((x) => tpDentroPoli(a, x.pts)) || null;
       if (!por.has(am)) por.set(am, {}); soma(por.get(am), a);
     }
-    for (const am of ams) if (!am.aberto) { const f = tpForroDe(am); forros[f] = (forros[f] || 0) + tpAreaPoli(am.pts); }
+    for (const am of ams) if (!am.aberto && !tpSemForro(am)) { const f = tpForroDe(am); forros[f] = (forros[f] || 0) + tpAreaPoli(am.pts); }
     for (const am of ams) if (por.has(am)) ambientes.push({ nome: am.nome || "Ambiente", tipos: por.get(am) });
     if (por.has(null)) ambientes.push({ nome: "Fora de cômodo", tipos: por.get(null) });
     for (const a of ars || []) if (a.tipo === "interruptor") {
@@ -4438,7 +4442,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   // subfase do Executivo: Arquitetura (o desenho) ou Luminotécnico (só luz e interruptores se editam)
   const [subfase, setSubfase] = useState(() => (projeto.subfase === "luminotecnico" ? "luminotecnico" : "arquitetura"));
   const emLum = etapa === "executivo" && subfase === "luminotecnico";
-  const lumVisivel = (a) => tpEhLum(a) && (plantaLumRef.current !== "forro" || (a.tipo === "luz" && a.tipoLuz !== "espelho") || a.tipo === "ar");   // o LED do espelho é ponto de parede: só na de interruptores
+  const lumVisivel = (a) => tpEhLum(a) && (plantaLumRef.current !== "forro" || (a.tipo === "luz" && a.tipoLuz !== "espelho" && !a.nicho) || a.tipo === "ar");   // LED do espelho e nicho ficam na parede: só na de interruptores
   const plantaLumRef = useRef("forro");
   const [ocultos, setOcultos] = useState(TP_SEM_OCULTOS);
   const [fasesAberto, setFasesAberto] = useState(false); // trilho: menu Fases aberto
@@ -7167,15 +7171,11 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       rotulosEsq.current = []; rotulosParede.current = []; rotulosClic.current = []; cotasClic.current = []; alcasEsq.current = [];
       const COR_L = "#57534e", COR_F = "#b59a00", AM = "#f0dc6e", px = (m) => Math.max(3 * dpr, m * v.s);
       const lums = areas.map((a, i) => ({ a, i })).filter(({ a }) => lumVisivel(a)), forro = plantaLum === "forro";
-      // forro de madeira: outra cor, com as réguas
-      if (forro) for (const a of areas) {
-        if (a.tipo !== "ambiente" || !a.pts || a.pts.length < 3 || tpForroDe(a) !== "madeira") continue;
-        ctx.save(); caminho(a.pts); ctx.fillStyle = "rgba(224,160,120,0.50)"; ctx.fill(); ctx.clip();
-        const xs = a.pts.map((q) => q.x), ys = a.pts.map((q) => q.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), deit = x1 - x0 >= y1 - y0, ps = Math.max(0.1, 7 * dpr / v.s);
-        ctx.strokeStyle = "rgba(146,72,20,0.38)"; ctx.lineWidth = 0.8 * dpr; ctx.beginPath();
-        for (let k = (deit ? y0 : x0) + ps; k < (deit ? y1 : x1); k += ps) { const [ax, ay] = T(deit ? { x: x0, y: k } : { x: k, y: y0 }), [bx, by] = T(deit ? { x: x1, y: k } : { x: k, y: y1 }); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); }
-        ctx.stroke(); ctx.restore();
-        const fM = fonteAnot(2, 8, 11), [tx, ty] = T({ x: (x0 + x1) / 2, y: y1 }); ctx.font = `600 ${fM}px system-ui, sans-serif`; ctx.textAlign = "center"; ctx.lineJoin = "round"; ctx.lineWidth = 3 * dpr; ctx.strokeStyle = "rgba(255,255,255,0.9)"; ctx.strokeText("forro de madeira", tx, ty - fM * 0.9); ctx.fillStyle = "#7c3a10"; ctx.fillText("forro de madeira", tx, ty - fM * 0.9); ctx.textAlign = "start";
+      // forro de cada cômodo coberto em cor lisa (multiply: o nome do cômodo continua legível)
+      if (forro) {
+        ctx.save(); ctx.globalCompositeOperation = "multiply";
+        for (const a of areas) { const c = a.tipo === "ambiente" && !a.aberto && a.pts && a.pts.length >= 3 && !tpSemForro(a) && TP_COR_FORRO[tpForroDe(a)]; if (c) { caminho(a.pts); ctx.fillStyle = c; ctx.fill(); } }
+        ctx.restore();
       }
       const prev = previaLum && ["luz", "interruptor", "tomada", "quadro", "ar"].includes(ferramenta) ? [{ a: previaLum, i: -1, fantasma: true }] : [];
       const distPrev = ferramenta === "distribuir" && inicio && hover ? pontosDistribuir(inicio, hover) : null;
