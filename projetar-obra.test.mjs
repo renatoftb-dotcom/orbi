@@ -10,7 +10,7 @@ const raiz = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(raiz, "src", "modules", "teste-projeto.jsx"), "utf8");
 const corte = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); if (i < 0 || j < 0) throw new Error("Marcador não encontrado: " + (i < 0 ? a : b)); return src.slice(i, j); };
 const puro = corte("const TP_AZUL", "let _tpThreePromise") + "\n" + corte("// Geometria de polígonos", "// Editor em tela cheia.");
-const T_ = new Function("useState", "useRef", "useEffect", puro + "\nreturn { tpSemRepetidas, tpTiposTecla, tpNumerarComandos, tpFaceLivre, tpMinTomadas, tpLancarTomadas, tpLancarQuadro, tpLancarAr, tpTirarArDoCortineiro, tpCotasEletrica, tpAfastarSimbolos, tpQuantEletrica, tpLinhasDeLuz, tpTrocarLinha, tpArandelasCasa, tpAjustarNaParede, tpForaAFora, tpDuchaBox, tpNichoBox, tpArandelasMuros, tpLinhaParaPerfil, tpPerfilParaLinha, tpTrocarVentilador, tpCortineiros, tpCompletarFitas, tpDistribuirLuz, tpCotasLuz, tpQuantLuz, tpCalculoBase, tpLancarLuminotecnico, tpVaIluminacao, tpEncaixarNaFace, tpEsticarPeca, tpPecaVao, tpAjustarPecasVao, tpSugerirPecas, tpConvexosSobrepoem, tpEncaixarPeca, tpPecaContorno, tpPecaDims, tpPecaBlocos, tpPecaPedeTexto, TP_PECAS, tpEscadaGeo, tpAvisosEscada, tpDesempenhoAPP, tpPeDireito, tpCargaAr, tpRumo, tpAmbienteComAr, TP_AR, tpDesenhoParaObra, tpDesenhoParaObraPavs, tpMesclarProjetoObra, tpSoNova, tpMatrizReforma, tpAssinaturaDesenho, tpMemorialReforma, tpAreaBruta, tpTabelasDesenho, tpAmbientesRepetidos, tpAmbientesValidos, tpContrapisosAmbientes, tpDetectarAmbiente, tpPegadaConstruida, tpParedesUnidas, tpAtualizarCotasLivres, tpAnguloCota, tpMedidaCota, tpTelhadoGeo, tpQuadroEsquadrias, tpSoPortao, tpClassificarQtd };")(() => [], () => ({}), () => {});
+const T_ = new Function("useState", "useRef", "useEffect", puro + "\nreturn { tpSemRepetidas, tpTiposTecla, tpNumerarComandos, tpFaceLivre, tpMinTomadas, tpLancarTomadas, tpLancarQuadro, tpLancarAr, tpAtualizarRegras, tpTirarArDoCortineiro, tpCotasEletrica, tpAfastarSimbolos, tpQuantEletrica, tpLinhasDeLuz, tpTrocarLinha, tpArandelasCasa, tpAjustarNaParede, tpForaAFora, tpDuchaBox, tpNichoBox, tpArandelasMuros, tpLinhaParaPerfil, tpPerfilParaLinha, tpTrocarVentilador, tpCortineiros, tpCompletarFitas, tpDistribuirLuz, tpCotasLuz, tpQuantLuz, tpCalculoBase, tpLancarLuminotecnico, tpVaIluminacao, tpEncaixarNaFace, tpEsticarPeca, tpPecaVao, tpAjustarPecasVao, tpSugerirPecas, tpConvexosSobrepoem, tpEncaixarPeca, tpPecaContorno, tpPecaDims, tpPecaBlocos, tpPecaPedeTexto, TP_PECAS, tpEscadaGeo, tpAvisosEscada, tpDesempenhoAPP, tpPeDireito, tpCargaAr, tpRumo, tpAmbienteComAr, TP_AR, tpDesenhoParaObra, tpDesenhoParaObraPavs, tpMesclarProjetoObra, tpSoNova, tpMatrizReforma, tpAssinaturaDesenho, tpMemorialReforma, tpAreaBruta, tpTabelasDesenho, tpAmbientesRepetidos, tpAmbientesValidos, tpContrapisosAmbientes, tpDetectarAmbiente, tpPegadaConstruida, tpParedesUnidas, tpAtualizarCotasLivres, tpAnguloCota, tpMedidaCota, tpTelhadoGeo, tpQuadroEsquadrias, tpSoPortao, tpClassificarQtd };")(() => [], () => ({}), () => {});
 const T = T_;
 
 const testes = []; let falhas = 0; const teste = (n, f) => testes.push([n, f]);
@@ -168,7 +168,7 @@ teste("Interruptores e tomadas: padrões da PE-07, mínimo da NBR 5410, quadro, 
   const qw = cx(3.6, 4, [[porta(0.7)], [], [], [jan(2)]]), q = amb(3.6, 4, "Quarto"), al = casa3(q, qw); let r = T.tpLancarTomadas(q, qw, al);
   const cab = al.filter((a) => a.cabeceira); assert.ok(cab.length === 2 && cab.every((a) => r.tom[a.id] === "baixa") && Object.keys(r.tom).length === 3, JSON.stringify(r.tom));
   const cr = al.filter((a) => a.peca === "criado"); assert.ok(cab.every((i) => cr.some((c) => Math.hypot(c.x - i.x, c.y - i.y) < 0.01)), "interruptor na prumada do criado-mudo");
-  const tv = r.itens.filter((a) => a.alt === "media"); assert.ok(tv.length === 1 && tv[0].itens.t10 === 2 && r.pontos >= r.min && r.min === 4, JSON.stringify(r)); naFace(qw, r.itens);
+  const tv = r.itens.filter((a) => a.alt === "media"); assert.ok(tv.length === 1 && tv[0].itens.t10 === 2 && tv[0].itens.hdmi === 1 && r.pontos >= r.min && r.min === 4, JSON.stringify(r)); naFace(qw, r.itens);
   // sala com rack e sofá: 2 + 2 baixas, 2 médias com HDMI e a fibra; duas baixas de cada lado do sofá
   const sw = cx(4.5, 5, [[porta(0.6)]]), s = amb(4.5, 5, "Sala"), as = casa3(s, sw); r = T.tpLancarTomadas(s, sw, as); let Q = T.tpQuantEletrica([[...r.itens]]);
   assert.ok(Q.mod.hdmi === 1 && Q.mod.fibra === 1 && Q.tomadas["t10|media"] === 2 && Q.tomadas["t10|baixa"] >= 6 && r.pontos >= r.min, JSON.stringify(Q)); naFace(sw, r.itens);
@@ -363,7 +363,7 @@ teste("Luminotécnico pelas regras do escritório: cálculo base, quarto, banhei
   let cb = T.tpCalculoBase(5.14); assert.ok(cb.length === 3 && Math.abs(cb[0] - 5.14 / 6) < 1e-9 && Math.abs(cb[1] - cb[0] - 5.14 / 3) < 1e-9, JSON.stringify(cb));
   assert.strictEqual(T.tpCalculoBase(7.9).length, 4); assert.strictEqual(T.tpCalculoBase(1.4, 2, 2).length, 2);
   const t = 0.07, ps = (X, Y, abs) => [W(-t, -t, X + t, -t, { ab: abs[0] || [] }), W(X + t, -t, X + t, Y + t, { ab: abs[1] || [] }), W(X + t, Y + t, -t, Y + t, { ab: abs[2] || [] }), W(-t, Y + t, -t, -t, { ab: abs[3] || [] })];
-  let n = 0; const letra = () => "abcdefghijklmnop"[n++];
+  let n = 0; const letra = () => String(++n);
   // quarto 3,20 × 3,60 com mobília sugerida
   const qw = ps(3.2, 3.6, [[{ id: "p", tipo: "porta_giro", x: 0.6, larg: 0.8, alt: 2.1 }], [{ id: "j", tipo: "janela_correr", x: 1.8, larg: 1.5, alt: 1.2, peit: 1 }]]);
   const q = { tipo: "ambiente", id: "q1", nome: "Quarto", pts: ret(0, 0, 3.2, 3.6) };
@@ -377,8 +377,18 @@ teste("Luminotécnico pelas regras do escritório: cálculo base, quarto, banhei
   const cGr = sp.filter((l) => l.grupo && l.grupo.startsWith("gr")), u = { x: Math.cos(gr.ang), y: Math.sin(gr.ang) }, Pg = T.tpPecaDims(gr).P;
   assert.ok(cGr.length >= 1 && cGr.every((l) => Math.abs((l.x - gr.x) * u.x + (l.y - gr.y) * u.y - (Pg + 0.2)) < 1e-6), JSON.stringify(cGr));
   assert.ok(new Set([pl[0].cmd, cGr[0].cmd, sp.find((l) => !l.grupo).cmd]).size === 3, "três comandos");
-  // interruptores: o da porta e dois paralelos na cabeceira
-  assert.ok(r.interruptores.length === 3 && r.interruptores.filter((x) => x.cabeceira).length === 2 && r.interruptores.every((x) => x.paralelo), JSON.stringify(r.interruptores));
+  // interruptores: o da porta e, na cabeceira, cada lado com o spot do seu criado e o cortineiro; a central só na porta
+  const cbs = r.interruptores.filter((x) => x.cabeceira), cort = ft.find((f) => f.cortineiro).cmd, noCr = sp.filter((l) => !l.grupo); assert.ok(r.interruptores.length === 3 && cbs.length === 2 && r.interruptores.every((x) => x.paralelo), JSON.stringify(r.interruptores));
+  assert.ok(noCr.length === 2 && noCr[0].cmd !== noCr[1].cmd && cbs.every((x) => { const p = [...noCr].sort((a, b) => Math.hypot(a.x - x.x, a.y - x.y) - Math.hypot(b.x - x.x, b.y - x.y))[0]; return x.cmd === p.cmd + "," + cort; }), JSON.stringify([cbs, noCr]));
+  const daP = r.interruptores.find((x) => !x.cabeceira).cmd.split(","); assert.ok(daP.includes(pl[0].cmd) && daP.includes(cort) && !noCr.some((l) => daP.includes(l.cmd)), JSON.stringify(daP));
+  // quarto lançado na regra antiga: atualiza uma vez (cabeceira e HDMI); o que foi mexido fica
+  { const am = { ...q, regraLum: undefined }, lz = r.luzes.map((l) => (noCr.includes(l) ? { ...l, cmd: noCr[0].cmd } : l)), itv = r.interruptores.map((x) => (x.cabeceira ? { ...x, cmd: `${pl[0].cmd},${noCr[0].cmd}` } : x)), tv = { tipo: "tomada", id: "tv", x: 1.6, y: 0.1, ang: Math.PI / 2, alt: "media", itens: { t10: 2 }, amb: "q1" };
+    const m = T.tpAtualizarRegras([am, ...mob, ...lz, ...itv, tv], () => "77"), cm = m.areas.filter((a) => a.cabeceira).map((a) => a.cmd).sort(), at = m.areas.find((a) => a.id === "tv"); assert.ok(m.n === 1 && cm.length === 2 && cm.includes("77," + cort) && cm.includes(noCr[0].cmd + "," + cort) && at.itens.hdmi === 1, JSON.stringify([cm, at]));
+    assert.strictEqual(T.tpAtualizarRegras(m.areas, () => "78").n, 0); const mex = itv.map((x) => (x.cabeceira ? { ...x, cmd: "50" } : x)); assert.strictEqual(T.tpAtualizarRegras([am, ...mob, ...lz, ...mex], () => "77").n, 0); }
+  // lavanderia e despensa: plafon quadrado, no máximo 2,50 m entre eles; os spots antigos são trocados uma vez
+  { const lv = { tipo: "ambiente", id: "lv", nome: "Lavanderia", pts: ret(0, 0, 2.95, 2.2) }, dp = { tipo: "ambiente", id: "dp", nome: "Despensa", pts: ret(0, 0, 1.8, 1.4) }, a = T.tpLancarLuminotecnico(lv, ps(2.95, 2.2, []), [lv], letra).luzes, b = T.tpLancarLuminotecnico(dp, ps(1.8, 1.4, []), [dp], letra).luzes;
+    assert.ok(a.length === 2 && b.length === 1 && [...a, ...b].every((l) => l.tipoLuz === "painel") && a[0].cmd === a[1].cmd, JSON.stringify([a, b]));
+    const v = (id, x) => ({ tipo: "luz", tipoLuz: "spot", id, grupo: "geral", x, y: 1, cmd: "5", amb: "lv", va: 10 }), m = T.tpAtualizarRegras([lv, v("a", 0.7), v("b", 2.2)], letra); assert.ok(m.n === 1 && m.areas.filter((l) => l.tipoLuz === "painel" && l.cmd === "5").length === 2 && !m.areas.some((l) => l.tipoLuz === "spot"), JSON.stringify(m)); }
   // banheiro 1,60 × 2,40 com as peças sugeridas: no mínimo 2 spots no lavatório, 1 no vaso, 1 no box alinhado e a fita do nicho
   const bw = ps(1.6, 2.4, [[{ id: "p", tipo: "porta_giro", x: 0.5, larg: 0.7, alt: 2.1 }]]);
   const wc = { tipo: "ambiente", id: "w1", nome: "WC", pts: ret(0, 0, 1.6, 2.4) }, lou = T.tpSugerirPecas(wc, bw, [wc]).pecas;
