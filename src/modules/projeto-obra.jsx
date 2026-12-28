@@ -315,6 +315,7 @@ async function poLerIfcGuardado(item, opcoes) {
   const txt = await zip.files[nome].async("string");
   const res = tpLerIfc(txt, { aceitarSemPavimento: true, ...(opcoes || {}) });
   if (!res || res.erro) throw new Error((res && res.erro) || "O arquivo não pôde ser lido como IFC.");
+  res.fonte = new Blob([await zip.files[nome].async("uint8array")]);
   return res;
 }
 
@@ -426,6 +427,7 @@ function ProjetoDaObra({ obra, obras, cliente, data, save, onObraAtualizada, isM
       const antigo = fase === "projeto" ? arqs.ifc : fases[fase];
       const pub = poTrocarNoPortal(obra.portalEmpreiteiro, antigo, item, rotuloDaFase(fase));
       gravar({ ...obra, projetoArquivos: novos, ...(pub !== obra.portalEmpreiteiro ? { portalEmpreiteiro: pub } : {}) });
+      res.fonte = file; // para a conferência (ifc-conferencia.jsx) quando for usado no desenho
       lidos.current[fase] = { public_id: item.public_id, res };
       // substituição: o arquivo de antes sai do armazenamento (não ficam os dois)
       const sobrou = antigo ? await poApagarArquivo(antigo) : 0;
@@ -463,7 +465,7 @@ function ProjetoDaObra({ obra, obras, cliente, data, save, onObraAtualizada, isM
         try {
           const r2 = await poLerIfcGuardado(fases[outraF], { transf: res.transf });
           // só junta arquivos do mesmo modelo (o mesmo IfcProject): de outro projeto, cada um fica no seu
-          if (res.projetoIfc && r2.projetoIfc === res.projetoIfc) res = poJuntarFasesNoDesenho(res, r2, () => true);
+          if (res.projetoIfc && r2.projetoIfc === res.projetoIfc) { const f1 = res.fonte, f2 = r2.fonte; res = poJuntarFasesNoDesenho(res, r2, () => true); if (res.juntadas) res = { ...res, fonte: [f1, f2].filter(Boolean), conferenciaIfc: undefined }; }
           if (res.juntadas) res = { ...res, juntadasDe: rotuloDaFase(outraF) };
         } catch (e) { /* segue só com este arquivo */ }
       }

@@ -2,7 +2,7 @@
 import { readFileSync } from "fs";
 import assert from "assert";
 const src = readFileSync(new URL("./src/modules/ifc-import.jsx", import.meta.url), "utf-8");
-const M = new Function(src + "\nreturn { tpLerIfc, ifcLerEntidades, ifcSeparadores, ifcTipoTelha, ifcInclinacao, ifcTipoPortao, ifcModeloPortao, ifcMaterialPortao, ifcSuperficieDeCima, ifcComFuros, ifcFaceMenos, ifcFecharLinhas, ifcAreaPoli, ifcDentro };")();
+const M = new Function(src + "\nreturn { tpLerIfc, ifcLerEntidades, ifcSeparadores, ifcTipoTelha, ifcInclinacao, ifcTipoPortao, ifcModeloPortao, ifcMaterialPortao, ifcSuperficieDeCima, ifcComFuros, ifcFaceMenos, ifcFecharLinhas, ifcAreaPoli, ifcDentro, ifcRecortesDaParede, ifcRecorte, ifcCurva, ifcModelo };")();
 let ok = 0, falhou = 0;
 const t = (nome, fn) => { try { fn(); ok++; } catch (e) { falhou++; console.log("FALHOU:", nome, "\n ", e.message); } };
 
@@ -159,6 +159,19 @@ t("malha: contorno verdadeiro com furo (rua em volta do lote), não a casca conv
   assert.ok(Math.abs(f.reduce((t, q) => t + M.ifcAreaPoli(q), 0) - 94) < 1e-6); assert.ok(f.every((q) => q.every((p) => Math.abs(p[2] - p[0] / 10) < 1e-9)), "altura interpolada");
   assert.ok(Math.abs(M.ifcAreaPoli(M.ifcFecharLinhas([[[0, 0], [10, 0]], [[10, 20], [10, 0]], [[10, 20], [0, 20]], [[0, 20], [0, 0]]])) - 200) < 1e-9);
   assert.strictEqual(M.ifcFecharLinhas([[[0, 0], [10, 0]], [[10, 20], [0, 20]]]), null);
+});
+t("parede com o perfil editado no Revit: a passagem vira vão, a porta não se repete e o topo inclinado não conta (Tiago)", () => {
+  // face da parede de 10 × 3 m, com passagem de 4 × 2 (de x 2 a 6, z 0,5 a 2,5) e o buraco de uma porta (x 8 a 9)
+  const q = (x, z) => [x, 0, z], face = (P, furos = []) => ({ pts: P.map(([x, z]) => q(x, z)), furos: furos.map((h) => h.map(([x, z]) => q(x, z))) });
+  const f = face([[0, 0], [8, 0], [8, 2.1], [9, 2.1], [9, 0], [10, 0], [10, 3], [0, 3]], [[[2, 0.5], [2, 2.5], [6, 2.5], [6, 0.5]]]);
+  const r = M.ifcRecortesDaParede([f], [0, 0], [1, 0], 10, 0, 3, [[8, 9, 0, 2.1]]);
+  assert.strictEqual(r.length, 1, JSON.stringify(r)); assert.deepStrictEqual(r[0].map((v) => Math.round(v * 100) / 100), [2, 6, 0.5, 2.5]);
+  const oitao = face([[0, 0], [10, 0], [10, 1], [5, 3], [0, 1]]); assert.strictEqual(M.ifcRecortesDaParede([oitao], [0, 0], [1, 0], 10, 0, 3, []).filter((x) => x[2] < 1).length, 0);
+});
+t("muro em arco de raio grande acompanha a curva (até 1 cm)", () => {
+  const m = M.ifcModelo("DATA;\n#1=IFCCARTESIANPOINT((0.,0.));\n#2=IFCAXIS2PLACEMENT2D(#1,$);\n#3=IFCCIRCLE(#2,250.);\n#4=IFCTRIMMEDCURVE(#3,(IFCPARAMETERVALUE(0.)),(IFCPARAMETERVALUE(0.12)),.T.,.PARAMETER.);\nENDSEC;");
+  const c = M.ifcCurva(m, { r: 4 }); for (let i = 0; i + 1 < c.length; i++) assert.ok(250 - Math.hypot((c[i][0] + c[i + 1][0]) / 2, (c[i][1] + c[i + 1][1]) / 2) <= 0.0101, "corda longe do arco");
+  assert.ok(Math.abs(M.ifcAreaPoli(M.ifcRecorte([[0, 0], [10, 0], [10, 5], [0, 5]], [[4, 9], [4, -9], [20, -9], [20, 9]])) - 30) < 1e-9);
 });
 t("fase só com muros (demolir): mede sem desenhar", () => {
   const txt = casa({ pavs: [{ z: 0, h: 1600 }] });

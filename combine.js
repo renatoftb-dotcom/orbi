@@ -142,6 +142,9 @@ const ORDER = [
   // ifc-import.jsx: leitor de arquivo IFC (Revit, ArchiCAD…) para começar um
   // projeto do Projetar. JS puro; vem antes de teste-projeto.jsx.
   "ifc-import.jsx",
+  // ifc-conferencia.jsx: a segunda leitura do IFC (web-ifc, em public/web-ifc) e a
+  // comparação com o que entrou no desenho.
+  "ifc-conferencia.jsx",
   // teste-projeto.jsx: protótipo isolado de traço de parede (planta + 3D +
   // quantitativo). Só no menu da Padovan. Antes de app.jsx, que monta a aba.
   "teste-projeto.jsx",

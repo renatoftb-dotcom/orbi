@@ -21,3 +21,6 @@
 
 # Shell scripts e .sh devem ficar em LF mesmo no Windows (se houver)
 *.sh text eol=lf
+
+# Biblioteca web-ifc (segunda leitura do IFC): vai como está
+public/web-ifc/** -text

@@ -113,7 +113,8 @@ function ifcCurva(m, v, fatias = 12) {
       const ang = (t) => { if (t.p) { const inv = [t.p[0] - M[9], t.p[1] - M[10]]; return Math.atan2(inv[0] * M[1] + inv[1] * M[4], inv[0] * M[0] + inv[1] * M[3]); } return m.grau ? t.u * Math.PI / 180 : t.u; };
       if (!t1 || !t2) return [];
       let a1 = ang(t1), a2 = ang(t2); if (sentido) { while (a2 <= a1) a2 += 2 * Math.PI; } else { while (a2 >= a1) a2 -= 2 * Math.PI; }
-      const nn = Math.max(2, Math.ceil(Math.abs(a2 - a1) / (2 * Math.PI) * fatias * 4)), r = [];
+      // arco de raio grande (muro que acompanha a rua): pedaços curtos o bastante para a corda não passar 1 cm do arco
+      const passo = 2 * Math.acos(Math.max(0, 1 - 0.01 / Math.max(R, 0.02))), nn = Math.min(240, Math.max(2, Math.ceil(Math.abs(a2 - a1) / (2 * Math.PI) * fatias * 4), Math.ceil(Math.abs(a2 - a1) / passo))), r = [];
       for (let k = 0; k <= nn; k++) { const a = a1 + (a2 - a1) * k / nn, q = ifcAplicar(M, [R * Math.cos(a), R2 * Math.sin(a), 0]); r.push([q[0], q[1]]); }
       return r;
     }
@@ -147,7 +148,7 @@ function ifcSolido(m, v, M) {
   if (e.t === "IFCBOOLEANCLIPPINGRESULT" || e.t === "IFCBOOLEANRESULT") {
     const b = ifcSolido(m, e.a[1], M), h = m.get(e.a[2]), pl = h && /HALFSPACE/.test(h.t) ? m.get(h.a[0]) : null;
     // corte por um plano inclinado (calçada em rampa): guarda o plano, para saber a altura de verdade
-    if (b && pl && pl.t === "IFCPLANE") { const Q = ifcMul(M, m.ax3(pl.a[0])); if (Math.abs(Q[8]) > 0.2) return { ...b, cortes: [...(b.cortes || []), { o: [Q[9], Q[10], Q[11]], n: [Q[2], Q[5], Q[8]] }] }; }
+    if (b && pl && pl.t === "IFCPLANE") { const Q = ifcMul(M, m.ax3(pl.a[0])); if (Math.abs(Q[8]) > 0.2) return { ...b, cortes: [...(b.cortes || []), ifcCorteDoPlano(m, h, Q, M)] }; }
     return b;
   }
   if (e.t === "IFCMAPPEDITEM") {
@@ -169,6 +170,41 @@ function ifcSolido(m, v, M) {
   return pts.length ? { base: null, topo: null, pts, extr: null } : null;
 }
 function ifcJuntar(ls) { const v = ls.filter(Boolean); if (!v.length) return null; if (v.length === 1) return v[0]; return { base: v[0].base, topo: v[0].topo, pts: v.flatMap((s) => s.pts), extr: v[0].extr, varios: v }; }
+// O corte de um meio-espaço: plano (o, n), o trecho da planta em que vale (poly, se
+// for limitado) e se tira o que está por cima (tampa) ou por baixo dele
+function ifcCorteDoPlano(m, h, Q, M) {
+  const n = [Q[2], Q[5], Q[8]], concorda = !(h.a[1] && h.a[1].e === "F"); let poly = null;
+  if (h.t === "IFCPOLYGONALBOUNDEDHALFSPACE") { const R = ifcMul(M, m.ax3(h.a[2])); poly = ifcCurva(m, h.a[3]).map((p) => { const q = ifcAplicar(R, [p[0], p[1], 0]); return [q[0], q[1]]; }); if (poly.length > 3 && Math.hypot(poly[0][0] - poly[poly.length - 1][0], poly[0][1] - poly[poly.length - 1][1]) < 1e-6) poly.pop(); }
+  return { o: [Q[9], Q[10], Q[11]], n, poly, tampa: concorda ? n[2] < 0 : n[2] > 0 };
+}
+const ifcZNoPlano = (c, p) => c.o[2] - ((p[0] - c.o[0]) * c.n[0] + (p[1] - c.o[1]) * c.n[1]) / c.n[2];
+// parte de um contorno que cai dentro de outro, convexo
+function ifcRecorte(P0, Q0) {
+  const Q = ifcAreaSinal(Q0) < 0 ? Q0.slice().reverse() : Q0; let P = P0;
+  for (let i = 0; i < Q.length && P.length; i++) { const a = Q[i], b = Q[(i + 1) % Q.length], d = (p) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]), out = [];
+    P.forEach((p, k) => { const q = P[(k + 1) % P.length], dp = d(p), dq = d(q); if (dp >= 0) out.push(p); if ((dp >= 0) !== (dq >= 0)) { const s = dp / (dp - dq); out.push([p[0] + (q[0] - p[0]) * s, p[1] + (q[1] - p[1]) * s]); } }); P = out; }
+  return P;
+}
+// Parede com o perfil editado no Revit (passagem, recorte): vem como malha. Os
+// retângulos que faltam na face dela, em relação à parede cheia, fora as portas e
+// janelas (vaos), que têm a abertura delas: [s0, s1, z0, z1]
+function ifcRecortesDaParede(faces, A, u, L, z0, z1, vaos) {
+  const nrm = [-u[1], u[0]], lados = [1, -1].map((sg) => faces.filter((f) => { const n = ifcNormal(f.pts); return (n[0] * nrm[0] + n[1] * nrm[1]) * sg > 0.98; })), S = lados.sort((a, b) => b.length - a.length)[0]; if (!S.length) return [];
+  const F = S.map((f) => [f.pts, ...f.furos].map((P) => P.map((p) => [(p[0] - A[0]) * u[0] + (p[1] - A[1]) * u[1], p[2]])));
+  const uniq = (l) => l.sort((a, b) => a - b).filter((v, i, a) => !i || v - a[i - 1] > 0.01), xs = uniq([0, L, ...F.flatMap((f) => f.flatMap((P) => P.map((p) => p[0]))).filter((v) => v > 0 && v < L)]), zs = uniq([z0, z1, ...F.flatMap((f) => f.flatMap((P) => P.map((p) => p[1]))).filter((v) => v > z0 && v < z1)]);
+  if (xs.length > 60 || zs.length > 40) return [];
+  const cheio = (x, z) => vaos.some((v) => x > v[0] - 0.03 && x < v[1] + 0.03 && z > v[2] - 0.03 && z < v[3] + 0.03) || F.some((f) => ifcDentro([x, z], f[0]) && !f.slice(1).some((h) => ifcDentro([x, z], h)));
+  // célula vazia de verdade: os quatro quartos dela vazios (topo inclinado não conta)
+  const vazia = xs.slice(1).map((x, i) => zs.slice(1).map((z, j) => { const w = x - xs[i], h = z - zs[j]; return [0.12, 0.88].every((a) => [0.12, 0.88].every((b) => !cheio(xs[i] + w * a, zs[j] + h * b))); }));
+  const out = [];
+  for (let i = 0; i < vazia.length; i++) for (let j = 0; j < vazia[i].length; j++) {
+    if (!vazia[i][j]) continue; let j1 = j; while (j1 + 1 < vazia[i].length && vazia[i][j1 + 1]) j1++;
+    let i1 = i; while (i1 + 1 < vazia.length && Array.from({ length: j1 - j + 1 }, (_, k) => vazia[i1 + 1][j + k]).every(Boolean)) i1++;
+    for (let a = i; a <= i1; a++) for (let b = j; b <= j1; b++) vazia[a][b] = false;
+    if (xs[i1 + 1] - xs[i] >= 0.2 && zs[j1 + 1] - zs[j] >= 0.2) out.push([xs[i], xs[i1 + 1], zs[j], zs[j1 + 1]]);
+  }
+  return out;
+}
 // representação do produto: { body: sólido no mundo, axis: [[x,y,z]...] no mundo }
 function ifcForma(m, prod, idxRep = 6, idxPlac = 5) {
   const M = m.placement(prod.a[idxPlac]), pds = m.get(prod.a[idxRep]); const r = { M, body: null, axis: null };
@@ -252,7 +288,7 @@ function ifcFecharLinhas(ls) {
 const ifcSemAcento = (s) => String(s || "").toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 const IFC_RUA = /\brua\b|asfalt|\bpista\b|leito carrocavel|meio.?fio|sarjeta|\bvia\b/, IFC_GRAMA = /\bgrama|gramado|\bjardi[mn]|vegetac|canteiro/, IFC_PISCINA = /piscina|\bpool\b|\bspa\b|hidromassagem/;
 const IFC_CONTENCAO = /conten|arrimo/, IFC_REVEST = /revest|painel|marcenaria|moledo|granito|marmore|ripado|brise|lambri|madeira|pastilha/;
-const IFC_LOTE = /topogr|toposol|terreno|\blote\b/, IFC_ENTORNO = /entorno|vizinh/, IFC_CALCADA = /calcada|passeio|externo|paver|intertrav|deck|rampa|patio/;
+const IFC_LOTE = /topogr|toposol|terreno|\blote\b/, IFC_ENTORNO = /entorno|vizinh/, IFC_CALCADA = /calcada|passeio|extern[oa]|exterior|pavimentac|paver|intertrav|deck|rampa|patio/;
 // "áreas" do Revit (quadro de áreas da prefeitura) exportadas como IfcSpace: não são cômodos
 const IFC_AREA_LEGAL = /permeavel|construida|a construir|projecao|\blote\b|terreno|ocupac|paver|existente \d|area bruta|computavel|recuo/;
 
@@ -272,6 +308,12 @@ function tpLerIfc(txt, opcoes = {}) {
   for (const r of m.porTipo("IFCRELAGGREGATES")) { const pai = r.a[4] && r.a[4].r; const st = deStorey.get(pai); if (!st) continue; for (const x of r.a[5] || []) if (x && x.r != null && !deStorey.has(x.r)) deStorey.set(x.r, st); }
   const storeyDe = (id, z) => deStorey.get(id) || (storeys.length ? storeys.reduce((b, s) => (s.z <= z + 0.3 && (!b || s.z > b.z) ? s : b), null) || storeys[0] : null);
 
+  // peça em malha (IfcFacetedBrep): as faces, já no mundo
+  const facesDaPeca = (prod) => {
+    const M = m.placement(prod.a[5]), pds = m.get(prod.a[6]); if (!pds) return null; let faces = [];
+    for (const rv of pds.a[2] || []) { const rep = m.get(rv); if (!rep || String(rep.a[1] || "").toLowerCase() !== "body") continue; for (const it of rep.a[3] || []) { const f = ifcFacesDoBrep(m, it, M); if (f) faces = faces.concat(f); } }
+    return faces.length ? faces : null;
+  };
   // ----- paredes -----
   const paredesIfc = [];
   let curvas = 0, semGeo = 0;
@@ -307,7 +349,7 @@ function tpLerIfc(txt, opcoes = {}) {
     // camadas do material (quando o corpo não deu a espessura)
     if (!trechos.length) continue;
     const st = storeyDe(w.id, z0);
-    paredesIfc.push({ id: w.id, nome: String(w.a[2] || ""), st, z0, z1, trechos, curva });
+    paredesIfc.push({ id: w.id, nome: String(w.a[2] || ""), st, z0, z1, trechos, curva, ...(!curva && f.body && !f.body.base ? { emMalha: w } : {}) });
   }
   // pele de vidro (IfcCurtainWall): parede fina com um vidro fixo do tamanho dela;
   // a geometria vem dela ou das peças agregadas (painéis e montantes)
@@ -381,6 +423,13 @@ function tpLerIfc(txt, opcoes = {}) {
     paredesIfc.push(pw); aberturas.push({ w: pw, f, el: E.get(el.id), elId: el.id, op: null }); portoesSoltos++;
   }
 
+  // paredes em malha: o perfil editado no Revit (passagem, recorte)
+  for (const w of paredesIfc) {
+    if (!w.emMalha) continue; const fs = facesDaPeca(w.emMalha), tr = w.trechos[0], L = Math.hypot(tr.b[0] - tr.a[0], tr.b[1] - tr.a[1]), u = [(tr.b[0] - tr.a[0]) / L, (tr.b[1] - tr.a[1]) / L]; delete w.emMalha; if (!fs || !(L > 0.1)) continue;
+    const vaos = aberturas.filter((a) => a.w === w).map((a) => { const ss = a.f.body.pts.map((p) => (p[0] - tr.a[0]) * u[0] + (p[1] - tr.a[1]) * u[1]), zz = a.f.body.pts.map((p) => p[2]); return [Math.min(...ss), Math.max(...ss), Math.min(...zz), Math.max(...zz)]; });
+    const r = ifcRecortesDaParede(fs, tr.a, u, L, w.z0, w.z1, vaos); if (r.length) w.recortes = r;
+  }
+
   // ----- lajes -----
   // identificação: nome, tipo e materiais do elemento (e do tipo e do conjunto
   // de que ele faz parte), já decodificados — é por aqui que se sabe a telha,
@@ -400,11 +449,7 @@ function tpLerIfc(txt, opcoes = {}) {
   };
   const lajes = [], telhadosIfc = [];
   // peças em malha: as faces de cima, já no mundo
-  const superficieDe = (prod) => {
-    const M = m.placement(prod.a[5]), pds = m.get(prod.a[6]); if (!pds) return null; let faces = [];
-    for (const rv of pds.a[2] || []) { const rep = m.get(rv); if (!rep || String(rep.a[1] || "").toLowerCase() !== "body") continue; for (const it of rep.a[3] || []) { const f = ifcFacesDoBrep(m, it, M); if (f) faces = faces.concat(f); } }
-    return faces.length ? ifcSuperficieDeCima(faces) : null;
-  };
+  const superficieDe = (prod) => { const faces = facesDaPeca(prod); return faces ? ifcSuperficieDeCima(faces) : null; };
   const furosDaLaje = new Map();
   for (const op of m.porTipo("IFCOPENINGELEMENT")) { const h = voids.get(op.id), he = h != null ? E.get(h) : null; if (!he || !/SLAB|PROXY|GEOGRAPHIC|SITE/.test(he.t)) continue; const f = ifcForma(m, op); if (f.body && f.body.base && f.body.base.length >= 3 && f.body.extr && f.body.extr.vertical) furosDaLaje.set(h, [...(furosDaLaje.get(h) || []), f.body.base.map((p) => [p[0], p[1]])]); }
   let telhados = 0, telhadosM2 = 0;
@@ -425,12 +470,16 @@ function tpLerIfc(txt, opcoes = {}) {
       for (const o of sup.contornos) if (ifcAreaPoli(o.pts) >= 0.3) lajes.push({ ...dados, pts: ifcComFuros(o.pts.map((p) => [p[0], p[1]]), o.furos.map((h) => h.map((p) => [p[0], p[1]]))), z1: Math.max(...o.pts.map((p) => p[2])), ...(incl ? { faces: sup.faces.map((q) => q.pts).filter((q) => sup.contornos.length < 2 || ifcDentro(ifcPontoInterno(q), o.pts)) } : {}) });
       continue;
     }
-    const cont = f.body.base && f.body.base.length >= 3 ? f.body.base : ifcCascaConvexa(f.body.pts);
+    // rampa: laje reta inclinada (até uns 20%, acima disso é telhado) — a face de cima, com a altura de cada canto
+    const mz = (P) => P.reduce((t, p) => t + p[2] / P.length, 0), rampa = f.body.base && f.body.topo && f.body.base.length >= 3 ? (mz(f.body.topo) > mz(f.body.base) ? f.body.topo : f.body.base) : null, inclinada = rampa && Math.max(...rampa.map((p) => p[2])) - Math.min(...rampa.map((p) => p[2])) > 0.05;
+    const cont = inclinada ? rampa : f.body.base && f.body.base.length >= 3 ? f.body.base : ifcCascaConvexa(f.body.pts);
     // furos da laje (shaft, escada, piscina): o vão ligado a ela, de 0,30 m² para cima
     const furos = (furosDaLaje.get(s.id) || []).filter((h) => ifcAreaPoli(h) >= 0.3 && h.every((p) => ifcDentro(p, cont)));
-    let faces = null;
-    if (f.body.cortes && f.body.base) { const topo = cont.map((p) => [p[0], p[1], Math.min(z1, ...f.body.cortes.map((c) => c.o[2] - ((p[0] - c.o[0]) * c.n[0] + (p[1] - c.o[1]) * c.n[1]) / c.n[2]))]); if (topo.every((p) => p[2] > z0 - 0.5) && Math.max(...topo.map((p) => p[2])) - Math.min(...topo.map((p) => p[2])) > 0.05) faces = [topo]; }
-    lajes.push({ ...dados, pts: ifcComFuros(cont.map((p) => [p[0], p[1]]), furos), ...(faces ? { faces, z1: Math.max(...faces[0].map((p) => p[2])) } : {}) });
+    let faces = inclinada ? [rampa] : null;
+    const tampas = (f.body.cortes || []).filter((c) => c.tampa), emTrechos = f.body.base ? tampas.filter((c) => c.poly && c.poly.length >= 3) : [];
+    if (emTrechos.length) { const T = emTrechos.map((c) => ifcRecorte(cont.map((p) => [p[0], p[1]]), c.poly).map((p) => [p[0], p[1], ifcZNoPlano(c, p)])).filter((P) => P.length >= 3 && ifcAreaPoli(P) > 0.05), zz = T.flatMap((P) => P.map((p) => p[2])); if (T.reduce((t, P) => t + ifcAreaPoli(P), 0) > 0.95 * ifcAreaPoli(cont) && Math.max(...zz) - Math.min(...zz) > 0.05) faces = T; }
+    else if (tampas.length && f.body.base) { const topo = cont.map((p) => [p[0], p[1], Math.min(z1, ...tampas.map((c) => ifcZNoPlano(c, p)))]); if (topo.every((p) => p[2] > z0 - 0.5) && Math.max(...topo.map((p) => p[2])) - Math.min(...topo.map((p) => p[2])) > 0.05) faces = [topo]; }
+    lajes.push({ ...dados, pts: ifcComFuros(cont.map((p) => [p[0], p[1]]), furos), ...(faces ? { faces, z1: Math.max(...faces.flatMap((F) => F.map((p) => p[2]))) } : {}) });
   }
   // telhado modelado direto no IfcRoof (sem peças de laje dentro): a geometria do próprio telhado
   { const comPecas = new Set(); for (const [, pai] of paiAg) comPecas.add(pai);
@@ -598,6 +647,14 @@ function tpLerIfc(txt, opcoes = {}) {
         const o = melhor.o; for (const lo of ["a", "b"]) if (Math.hypot(o[lo].x - melhor.I.x, o[lo].y - melhor.I.y) <= Math.max(0.12, (w.t + o.t) / 2 + 0.06)) o[lo] = { x: r3(melhor.I.x), y: r3(melhor.I.y) };
       }
     }
+    // perfil editado: cada recorte vira um vão na parede (ou na peça alta)
+    for (const w of wsTodas) for (const [s0, s1, a, b] of w.recortes || []) {
+      const h = altas.find((x) => x.w === w); if (h) { h.vaos.push([s0, s1, a, b]); continue; }
+      const pw = paredes.find((p) => p._ifc === w.id), A0 = P(w.trechos[0].a); if (!pw) continue;
+      const L = Math.hypot(pw.b.x - pw.a.x, pw.b.y - pw.a.y) || 1, d = ((A0.x - pw.a.x) * (pw.b.x - pw.a.x) + (A0.y - pw.a.y) * (pw.b.y - pw.a.y)) / L, x0 = Math.max(0, s0 + d), x1 = Math.min(L, s1 + d), za = Math.max(a, pw._z0), zb = Math.min(b, pw._z0 + pw.h);
+      if (x1 - x0 < 0.2 || zb - za < 0.2) continue;
+      pw.ab = [...(pw.ab || []), { id: novoId(), tipo: "vao", x: r3((x0 + x1) / 2), larg: r3(x1 - x0), alt: r3(zb - za), peit: r3(Math.max(0, za - pw._z0)), lado: 1, mao: 1, recorte: true }];
+    }
     // aberturas das paredes deste pavimento
     const w0SoPortao = (ab) => !!(ab.w && ab.w.soPortao);
     for (const ab of aberturas.filter((a) => a.w.st === st)) {
@@ -661,7 +718,7 @@ function tpLerIfc(txt, opcoes = {}) {
       const uso = IFC_PISCINA.test(nm) || fundosPiscina.some((P2) => ifcDentro(ifcPontoInterno(lj.pts), P2)) ? "piscina" : IFC_RUA.test(nm) ? "rua" : IFC_GRAMA.test(nm) ? "grama" : rel < 1.5 && longeDaObra(lj) ? "entorno" : null;
       if (uso) { if (usadosSt.filter((s) => s.z <= lj.z0 + 0.5).pop() === st || (k === 0 && lj.z0 + 0.5 < st.z)) soltos.push({ lj, uso }); continue; }
       // calçada e piso de fora abaixo (ou em rampa) do nível da casa: também é piso
-      if (k === 0 && rel < 0.6 && lj.z1 - st.z < 1.6 && IFC_CALCADA.test(nm)) { pisosNivel.push(lj); continue; }
+      if (k === 0 && rel < 1.5 && lj.z1 - st.z < 1.6 && IFC_CALCADA.test(nm)) { pisosNivel.push(lj); continue; }
       // piso no nível do pavimento (contrapiso, laje de piso, acabamento, calçada): vira contrapiso
       if (lj.base || Math.abs(lj.z1 - st.z) <= 0.6) { if (lj.z1 - st.z > -0.6 && lj.z1 < (prox ? prox.z : Infinity) - 1) pisosNivel.push(lj); continue; }
       // laje mais alta que o piso de cima (pé-direito duplo): fica com o pavimento de baixo se nenhum outro a pega
@@ -712,7 +769,7 @@ function tpLerIfc(txt, opcoes = {}) {
         // acabamento do Projetar (o do piso externo): porcelanato/cerâmica, deck ou pedra
         const nmP = (o.lj.nome || "").toLowerCase(), acabP = /porcelan|cer[aâ]mic|cotto|eliane|portobello|ladrilho|revestimento cer/.test(nmP) ? "porcelanato" : /deck|madeira/.test(nmP) ? "deck" : /pedra|granito|miracema|ard[oó]sia|basalto|seixo|m[aá]rmore/.test(nmP) ? "pedra" : null;
         // fora do nível da casa (calçada em rampa, varanda mais baixa): na cota do arquivo
-        const dz = o.lj.z1 - st.z, alt = o.lj.faces ? { cota: r3(dz), malha: malhaDe(o.lj.faces, o.lj.pts) } : Math.abs(dz) > 0.06 ? { cota: r3(dz) } : {};
+        const dz = o.lj.z1 - st.z, alt = o.lj.faces ? { cota: r3(dz), malha: malhaDe(o.lj.faces, o.lj.pts) } : Math.abs(dz) > 0.06 ? { cota: r3(dz + 0.1 - Math.min(0.2, Math.max(0.03, o.lj.z1 - o.lj.z0))) } : {}; // o piso de dentro é desenhado 10 cm acima da cota do arquivo: o de fora mantém o mesmo degrau
         medidas.pisos += A; o.lj.entrou = true;
         const c = { tipo: "contrapiso", pts: o.pts, ...alt, esp: r3(Math.min(0.2, Math.max(0.03, o.lj.z1 - o.lj.z0))), ...(limpo ? { acabamento: limpo } : {}), ...(acabP ? { acab: acabP } : {}), ...(faseDe(o.lj.id) || {}) };
         feitos.push(c); areas.push(c);
@@ -852,7 +909,7 @@ function tpLerIfc(txt, opcoes = {}) {
   const descartados = storeys.length - comInteiras.length; if (descartados > 0) avisos.push(`${descartados} pavimento${descartados > 1 ? "s" : ""} do arquivo sem paredes inteiras ${descartados > 1 ? "não viraram" : "não virou"} pavimento.`);
   // o projeto do arquivo (IfcProject): fases da mesma obra exportadas do mesmo modelo têm o mesmo
   const prj = m.porTipo("IFCPROJECT")[0], projetoIfc = prj && prj.a[0] ? String(prj.a[0]) : "";
-  return { pavimentos, resumo, avisos, escala: m.esc, quantidades, conferencia, transf: { giro, cx, cy }, ...(faseEx ? { faseExistente: faseEx } : {}), ...(projetoIfc ? { projetoIfc } : {}) };
+  return { pavimentos, resumo, avisos, escala: m.esc, quantidades, conferencia, z00, transf: { giro, cx, cy }, ...(faseEx ? { faseExistente: faseEx } : {}), ...(projetoIfc ? { projetoIfc } : {}) };
 }
 // O lote: a divisa ("Propriedade" do Revit, em linhas) e a superfície do sólido
 // topográfico (ou do IfcSite), sem o entorno e sem o buraco da piscina.
@@ -963,6 +1020,7 @@ function ifcQuantidadesDoModelo({ m, E, storeys, paredesIfc, aberturas, lajes, e
     }
     if (larg > 0 && alt > 0) vaosDe.set(ab.w.id, (vaosDe.get(ab.w.id) || 0) + larg * alt);
   }
+  for (const w of paredesIfc) for (const [s0, s1, a, b] of w.recortes || []) vaosDe.set(w.id, (vaosDe.get(w.id) || 0) + (s1 - s0) * (b - a));
   // as fases do Revit, elemento a elemento (conjunto "Fases": Fase criada / Fase demolida)
   const fase = ifcFasesDoRevit(m);
   // paredes, esquadrias, pisos e acabamentos dos elementos que "inclui" aceita

@@ -63736,6 +63736,7 @@ async function poLerIfcGuardado(item, opcoes) {
   const txt = await zip.files[nome].async("string");
   const res = tpLerIfc(txt, { aceitarSemPavimento: true, ...(opcoes || {}) });
   if (!res || res.erro) throw new Error((res && res.erro) || "O arquivo não pôde ser lido como IFC.");
+  res.fonte = new Blob([await zip.files[nome].async("uint8array")]);
   return res;
 }
 
@@ -63847,6 +63848,7 @@ function ProjetoDaObra({ obra, obras, cliente, data, save, onObraAtualizada, isM
       const antigo = fase === "projeto" ? arqs.ifc : fases[fase];
       const pub = poTrocarNoPortal(obra.portalEmpreiteiro, antigo, item, rotuloDaFase(fase));
       gravar({ ...obra, projetoArquivos: novos, ...(pub !== obra.portalEmpreiteiro ? { portalEmpreiteiro: pub } : {}) });
+      res.fonte = file; // para a conferência (ifc-conferencia.jsx) quando for usado no desenho
       lidos.current[fase] = { public_id: item.public_id, res };
       // substituição: o arquivo de antes sai do armazenamento (não ficam os dois)
       const sobrou = antigo ? await poApagarArquivo(antigo) : 0;
@@ -63884,7 +63886,7 @@ function ProjetoDaObra({ obra, obras, cliente, data, save, onObraAtualizada, isM
         try {
           const r2 = await poLerIfcGuardado(fases[outraF], { transf: res.transf });
           // só junta arquivos do mesmo modelo (o mesmo IfcProject): de outro projeto, cada um fica no seu
-          if (res.projetoIfc && r2.projetoIfc === res.projetoIfc) res = poJuntarFasesNoDesenho(res, r2, () => true);
+          if (res.projetoIfc && r2.projetoIfc === res.projetoIfc) { const f1 = res.fonte, f2 = r2.fonte; res = poJuntarFasesNoDesenho(res, r2, () => true); if (res.juntadas) res = { ...res, fonte: [f1, f2].filter(Boolean), conferenciaIfc: undefined }; }
           if (res.juntadas) res = { ...res, juntadasDe: rotuloDaFase(outraF) };
         } catch (e) { /* segue só com este arquivo */ }
       }
@@ -116381,7 +116383,8 @@ function ifcCurva(m, v, fatias = 12) {
       const ang = (t) => { if (t.p) { const inv = [t.p[0] - M[9], t.p[1] - M[10]]; return Math.atan2(inv[0] * M[1] + inv[1] * M[4], inv[0] * M[0] + inv[1] * M[3]); } return m.grau ? t.u * Math.PI / 180 : t.u; };
       if (!t1 || !t2) return [];
       let a1 = ang(t1), a2 = ang(t2); if (sentido) { while (a2 <= a1) a2 += 2 * Math.PI; } else { while (a2 >= a1) a2 -= 2 * Math.PI; }
-      const nn = Math.max(2, Math.ceil(Math.abs(a2 - a1) / (2 * Math.PI) * fatias * 4)), r = [];
+      // arco de raio grande (muro que acompanha a rua): pedaços curtos o bastante para a corda não passar 1 cm do arco
+      const passo = 2 * Math.acos(Math.max(0, 1 - 0.01 / Math.max(R, 0.02))), nn = Math.min(240, Math.max(2, Math.ceil(Math.abs(a2 - a1) / (2 * Math.PI) * fatias * 4), Math.ceil(Math.abs(a2 - a1) / passo))), r = [];
       for (let k = 0; k <= nn; k++) { const a = a1 + (a2 - a1) * k / nn, q = ifcAplicar(M, [R * Math.cos(a), R2 * Math.sin(a), 0]); r.push([q[0], q[1]]); }
       return r;
     }
@@ -116415,7 +116418,7 @@ function ifcSolido(m, v, M) {
   if (e.t === "IFCBOOLEANCLIPPINGRESULT" || e.t === "IFCBOOLEANRESULT") {
     const b = ifcSolido(m, e.a[1], M), h = m.get(e.a[2]), pl = h && /HALFSPACE/.test(h.t) ? m.get(h.a[0]) : null;
     // corte por um plano inclinado (calçada em rampa): guarda o plano, para saber a altura de verdade
-    if (b && pl && pl.t === "IFCPLANE") { const Q = ifcMul(M, m.ax3(pl.a[0])); if (Math.abs(Q[8]) > 0.2) return { ...b, cortes: [...(b.cortes || []), { o: [Q[9], Q[10], Q[11]], n: [Q[2], Q[5], Q[8]] }] }; }
+    if (b && pl && pl.t === "IFCPLANE") { const Q = ifcMul(M, m.ax3(pl.a[0])); if (Math.abs(Q[8]) > 0.2) return { ...b, cortes: [...(b.cortes || []), ifcCorteDoPlano(m, h, Q, M)] }; }
     return b;
   }
   if (e.t === "IFCMAPPEDITEM") {
@@ -116437,6 +116440,41 @@ function ifcSolido(m, v, M) {
   return pts.length ? { base: null, topo: null, pts, extr: null } : null;
 }
 function ifcJuntar(ls) { const v = ls.filter(Boolean); if (!v.length) return null; if (v.length === 1) return v[0]; return { base: v[0].base, topo: v[0].topo, pts: v.flatMap((s) => s.pts), extr: v[0].extr, varios: v }; }
+// O corte de um meio-espaço: plano (o, n), o trecho da planta em que vale (poly, se
+// for limitado) e se tira o que está por cima (tampa) ou por baixo dele
+function ifcCorteDoPlano(m, h, Q, M) {
+  const n = [Q[2], Q[5], Q[8]], concorda = !(h.a[1] && h.a[1].e === "F"); let poly = null;
+  if (h.t === "IFCPOLYGONALBOUNDEDHALFSPACE") { const R = ifcMul(M, m.ax3(h.a[2])); poly = ifcCurva(m, h.a[3]).map((p) => { const q = ifcAplicar(R, [p[0], p[1], 0]); return [q[0], q[1]]; }); if (poly.length > 3 && Math.hypot(poly[0][0] - poly[poly.length - 1][0], poly[0][1] - poly[poly.length - 1][1]) < 1e-6) poly.pop(); }
+  return { o: [Q[9], Q[10], Q[11]], n, poly, tampa: concorda ? n[2] < 0 : n[2] > 0 };
+}
+const ifcZNoPlano = (c, p) => c.o[2] - ((p[0] - c.o[0]) * c.n[0] + (p[1] - c.o[1]) * c.n[1]) / c.n[2];
+// parte de um contorno que cai dentro de outro, convexo
+function ifcRecorte(P0, Q0) {
+  const Q = ifcAreaSinal(Q0) < 0 ? Q0.slice().reverse() : Q0; let P = P0;
+  for (let i = 0; i < Q.length && P.length; i++) { const a = Q[i], b = Q[(i + 1) % Q.length], d = (p) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]), out = [];
+    P.forEach((p, k) => { const q = P[(k + 1) % P.length], dp = d(p), dq = d(q); if (dp >= 0) out.push(p); if ((dp >= 0) !== (dq >= 0)) { const s = dp / (dp - dq); out.push([p[0] + (q[0] - p[0]) * s, p[1] + (q[1] - p[1]) * s]); } }); P = out; }
+  return P;
+}
+// Parede com o perfil editado no Revit (passagem, recorte): vem como malha. Os
+// retângulos que faltam na face dela, em relação à parede cheia, fora as portas e
+// janelas (vaos), que têm a abertura delas: [s0, s1, z0, z1]
+function ifcRecortesDaParede(faces, A, u, L, z0, z1, vaos) {
+  const nrm = [-u[1], u[0]], lados = [1, -1].map((sg) => faces.filter((f) => { const n = ifcNormal(f.pts); return (n[0] * nrm[0] + n[1] * nrm[1]) * sg > 0.98; })), S = lados.sort((a, b) => b.length - a.length)[0]; if (!S.length) return [];
+  const F = S.map((f) => [f.pts, ...f.furos].map((P) => P.map((p) => [(p[0] - A[0]) * u[0] + (p[1] - A[1]) * u[1], p[2]])));
+  const uniq = (l) => l.sort((a, b) => a - b).filter((v, i, a) => !i || v - a[i - 1] > 0.01), xs = uniq([0, L, ...F.flatMap((f) => f.flatMap((P) => P.map((p) => p[0]))).filter((v) => v > 0 && v < L)]), zs = uniq([z0, z1, ...F.flatMap((f) => f.flatMap((P) => P.map((p) => p[1]))).filter((v) => v > z0 && v < z1)]);
+  if (xs.length > 60 || zs.length > 40) return [];
+  const cheio = (x, z) => vaos.some((v) => x > v[0] - 0.03 && x < v[1] + 0.03 && z > v[2] - 0.03 && z < v[3] + 0.03) || F.some((f) => ifcDentro([x, z], f[0]) && !f.slice(1).some((h) => ifcDentro([x, z], h)));
+  // célula vazia de verdade: os quatro quartos dela vazios (topo inclinado não conta)
+  const vazia = xs.slice(1).map((x, i) => zs.slice(1).map((z, j) => { const w = x - xs[i], h = z - zs[j]; return [0.12, 0.88].every((a) => [0.12, 0.88].every((b) => !cheio(xs[i] + w * a, zs[j] + h * b))); }));
+  const out = [];
+  for (let i = 0; i < vazia.length; i++) for (let j = 0; j < vazia[i].length; j++) {
+    if (!vazia[i][j]) continue; let j1 = j; while (j1 + 1 < vazia[i].length && vazia[i][j1 + 1]) j1++;
+    let i1 = i; while (i1 + 1 < vazia.length && Array.from({ length: j1 - j + 1 }, (_, k) => vazia[i1 + 1][j + k]).every(Boolean)) i1++;
+    for (let a = i; a <= i1; a++) for (let b = j; b <= j1; b++) vazia[a][b] = false;
+    if (xs[i1 + 1] - xs[i] >= 0.2 && zs[j1 + 1] - zs[j] >= 0.2) out.push([xs[i], xs[i1 + 1], zs[j], zs[j1 + 1]]);
+  }
+  return out;
+}
 // representação do produto: { body: sólido no mundo, axis: [[x,y,z]...] no mundo }
 function ifcForma(m, prod, idxRep = 6, idxPlac = 5) {
   const M = m.placement(prod.a[idxPlac]), pds = m.get(prod.a[idxRep]); const r = { M, body: null, axis: null };
@@ -116520,7 +116558,7 @@ function ifcFecharLinhas(ls) {
 const ifcSemAcento = (s) => String(s || "").toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 const IFC_RUA = /\brua\b|asfalt|\bpista\b|leito carrocavel|meio.?fio|sarjeta|\bvia\b/, IFC_GRAMA = /\bgrama|gramado|\bjardi[mn]|vegetac|canteiro/, IFC_PISCINA = /piscina|\bpool\b|\bspa\b|hidromassagem/;
 const IFC_CONTENCAO = /conten|arrimo/, IFC_REVEST = /revest|painel|marcenaria|moledo|granito|marmore|ripado|brise|lambri|madeira|pastilha/;
-const IFC_LOTE = /topogr|toposol|terreno|\blote\b/, IFC_ENTORNO = /entorno|vizinh/, IFC_CALCADA = /calcada|passeio|externo|paver|intertrav|deck|rampa|patio/;
+const IFC_LOTE = /topogr|toposol|terreno|\blote\b/, IFC_ENTORNO = /entorno|vizinh/, IFC_CALCADA = /calcada|passeio|extern[oa]|exterior|pavimentac|paver|intertrav|deck|rampa|patio/;
 // "áreas" do Revit (quadro de áreas da prefeitura) exportadas como IfcSpace: não são cômodos
 const IFC_AREA_LEGAL = /permeavel|construida|a construir|projecao|\blote\b|terreno|ocupac|paver|existente \d|area bruta|computavel|recuo/;
 
@@ -116540,6 +116578,12 @@ function tpLerIfc(txt, opcoes = {}) {
   for (const r of m.porTipo("IFCRELAGGREGATES")) { const pai = r.a[4] && r.a[4].r; const st = deStorey.get(pai); if (!st) continue; for (const x of r.a[5] || []) if (x && x.r != null && !deStorey.has(x.r)) deStorey.set(x.r, st); }
   const storeyDe = (id, z) => deStorey.get(id) || (storeys.length ? storeys.reduce((b, s) => (s.z <= z + 0.3 && (!b || s.z > b.z) ? s : b), null) || storeys[0] : null);
 
+  // peça em malha (IfcFacetedBrep): as faces, já no mundo
+  const facesDaPeca = (prod) => {
+    const M = m.placement(prod.a[5]), pds = m.get(prod.a[6]); if (!pds) return null; let faces = [];
+    for (const rv of pds.a[2] || []) { const rep = m.get(rv); if (!rep || String(rep.a[1] || "").toLowerCase() !== "body") continue; for (const it of rep.a[3] || []) { const f = ifcFacesDoBrep(m, it, M); if (f) faces = faces.concat(f); } }
+    return faces.length ? faces : null;
+  };
   // ----- paredes -----
   const paredesIfc = [];
   let curvas = 0, semGeo = 0;
@@ -116575,7 +116619,7 @@ function tpLerIfc(txt, opcoes = {}) {
     // camadas do material (quando o corpo não deu a espessura)
     if (!trechos.length) continue;
     const st = storeyDe(w.id, z0);
-    paredesIfc.push({ id: w.id, nome: String(w.a[2] || ""), st, z0, z1, trechos, curva });
+    paredesIfc.push({ id: w.id, nome: String(w.a[2] || ""), st, z0, z1, trechos, curva, ...(!curva && f.body && !f.body.base ? { emMalha: w } : {}) });
   }
   // pele de vidro (IfcCurtainWall): parede fina com um vidro fixo do tamanho dela;
   // a geometria vem dela ou das peças agregadas (painéis e montantes)
@@ -116649,6 +116693,13 @@ function tpLerIfc(txt, opcoes = {}) {
     paredesIfc.push(pw); aberturas.push({ w: pw, f, el: E.get(el.id), elId: el.id, op: null }); portoesSoltos++;
   }
 
+  // paredes em malha: o perfil editado no Revit (passagem, recorte)
+  for (const w of paredesIfc) {
+    if (!w.emMalha) continue; const fs = facesDaPeca(w.emMalha), tr = w.trechos[0], L = Math.hypot(tr.b[0] - tr.a[0], tr.b[1] - tr.a[1]), u = [(tr.b[0] - tr.a[0]) / L, (tr.b[1] - tr.a[1]) / L]; delete w.emMalha; if (!fs || !(L > 0.1)) continue;
+    const vaos = aberturas.filter((a) => a.w === w).map((a) => { const ss = a.f.body.pts.map((p) => (p[0] - tr.a[0]) * u[0] + (p[1] - tr.a[1]) * u[1]), zz = a.f.body.pts.map((p) => p[2]); return [Math.min(...ss), Math.max(...ss), Math.min(...zz), Math.max(...zz)]; });
+    const r = ifcRecortesDaParede(fs, tr.a, u, L, w.z0, w.z1, vaos); if (r.length) w.recortes = r;
+  }
+
   // ----- lajes -----
   // identificação: nome, tipo e materiais do elemento (e do tipo e do conjunto
   // de que ele faz parte), já decodificados — é por aqui que se sabe a telha,
@@ -116668,11 +116719,7 @@ function tpLerIfc(txt, opcoes = {}) {
   };
   const lajes = [], telhadosIfc = [];
   // peças em malha: as faces de cima, já no mundo
-  const superficieDe = (prod) => {
-    const M = m.placement(prod.a[5]), pds = m.get(prod.a[6]); if (!pds) return null; let faces = [];
-    for (const rv of pds.a[2] || []) { const rep = m.get(rv); if (!rep || String(rep.a[1] || "").toLowerCase() !== "body") continue; for (const it of rep.a[3] || []) { const f = ifcFacesDoBrep(m, it, M); if (f) faces = faces.concat(f); } }
-    return faces.length ? ifcSuperficieDeCima(faces) : null;
-  };
+  const superficieDe = (prod) => { const faces = facesDaPeca(prod); return faces ? ifcSuperficieDeCima(faces) : null; };
   const furosDaLaje = new Map();
   for (const op of m.porTipo("IFCOPENINGELEMENT")) { const h = voids.get(op.id), he = h != null ? E.get(h) : null; if (!he || !/SLAB|PROXY|GEOGRAPHIC|SITE/.test(he.t)) continue; const f = ifcForma(m, op); if (f.body && f.body.base && f.body.base.length >= 3 && f.body.extr && f.body.extr.vertical) furosDaLaje.set(h, [...(furosDaLaje.get(h) || []), f.body.base.map((p) => [p[0], p[1]])]); }
   let telhados = 0, telhadosM2 = 0;
@@ -116693,12 +116740,16 @@ function tpLerIfc(txt, opcoes = {}) {
       for (const o of sup.contornos) if (ifcAreaPoli(o.pts) >= 0.3) lajes.push({ ...dados, pts: ifcComFuros(o.pts.map((p) => [p[0], p[1]]), o.furos.map((h) => h.map((p) => [p[0], p[1]]))), z1: Math.max(...o.pts.map((p) => p[2])), ...(incl ? { faces: sup.faces.map((q) => q.pts).filter((q) => sup.contornos.length < 2 || ifcDentro(ifcPontoInterno(q), o.pts)) } : {}) });
       continue;
     }
-    const cont = f.body.base && f.body.base.length >= 3 ? f.body.base : ifcCascaConvexa(f.body.pts);
+    // rampa: laje reta inclinada (até uns 20%, acima disso é telhado) — a face de cima, com a altura de cada canto
+    const mz = (P) => P.reduce((t, p) => t + p[2] / P.length, 0), rampa = f.body.base && f.body.topo && f.body.base.length >= 3 ? (mz(f.body.topo) > mz(f.body.base) ? f.body.topo : f.body.base) : null, inclinada = rampa && Math.max(...rampa.map((p) => p[2])) - Math.min(...rampa.map((p) => p[2])) > 0.05;
+    const cont = inclinada ? rampa : f.body.base && f.body.base.length >= 3 ? f.body.base : ifcCascaConvexa(f.body.pts);
     // furos da laje (shaft, escada, piscina): o vão ligado a ela, de 0,30 m² para cima
     const furos = (furosDaLaje.get(s.id) || []).filter((h) => ifcAreaPoli(h) >= 0.3 && h.every((p) => ifcDentro(p, cont)));
-    let faces = null;
-    if (f.body.cortes && f.body.base) { const topo = cont.map((p) => [p[0], p[1], Math.min(z1, ...f.body.cortes.map((c) => c.o[2] - ((p[0] - c.o[0]) * c.n[0] + (p[1] - c.o[1]) * c.n[1]) / c.n[2]))]); if (topo.every((p) => p[2] > z0 - 0.5) && Math.max(...topo.map((p) => p[2])) - Math.min(...topo.map((p) => p[2])) > 0.05) faces = [topo]; }
-    lajes.push({ ...dados, pts: ifcComFuros(cont.map((p) => [p[0], p[1]]), furos), ...(faces ? { faces, z1: Math.max(...faces[0].map((p) => p[2])) } : {}) });
+    let faces = inclinada ? [rampa] : null;
+    const tampas = (f.body.cortes || []).filter((c) => c.tampa), emTrechos = f.body.base ? tampas.filter((c) => c.poly && c.poly.length >= 3) : [];
+    if (emTrechos.length) { const T = emTrechos.map((c) => ifcRecorte(cont.map((p) => [p[0], p[1]]), c.poly).map((p) => [p[0], p[1], ifcZNoPlano(c, p)])).filter((P) => P.length >= 3 && ifcAreaPoli(P) > 0.05), zz = T.flatMap((P) => P.map((p) => p[2])); if (T.reduce((t, P) => t + ifcAreaPoli(P), 0) > 0.95 * ifcAreaPoli(cont) && Math.max(...zz) - Math.min(...zz) > 0.05) faces = T; }
+    else if (tampas.length && f.body.base) { const topo = cont.map((p) => [p[0], p[1], Math.min(z1, ...tampas.map((c) => ifcZNoPlano(c, p)))]); if (topo.every((p) => p[2] > z0 - 0.5) && Math.max(...topo.map((p) => p[2])) - Math.min(...topo.map((p) => p[2])) > 0.05) faces = [topo]; }
+    lajes.push({ ...dados, pts: ifcComFuros(cont.map((p) => [p[0], p[1]]), furos), ...(faces ? { faces, z1: Math.max(...faces.flatMap((F) => F.map((p) => p[2]))) } : {}) });
   }
   // telhado modelado direto no IfcRoof (sem peças de laje dentro): a geometria do próprio telhado
   { const comPecas = new Set(); for (const [, pai] of paiAg) comPecas.add(pai);
@@ -116866,6 +116917,14 @@ function tpLerIfc(txt, opcoes = {}) {
         const o = melhor.o; for (const lo of ["a", "b"]) if (Math.hypot(o[lo].x - melhor.I.x, o[lo].y - melhor.I.y) <= Math.max(0.12, (w.t + o.t) / 2 + 0.06)) o[lo] = { x: r3(melhor.I.x), y: r3(melhor.I.y) };
       }
     }
+    // perfil editado: cada recorte vira um vão na parede (ou na peça alta)
+    for (const w of wsTodas) for (const [s0, s1, a, b] of w.recortes || []) {
+      const h = altas.find((x) => x.w === w); if (h) { h.vaos.push([s0, s1, a, b]); continue; }
+      const pw = paredes.find((p) => p._ifc === w.id), A0 = P(w.trechos[0].a); if (!pw) continue;
+      const L = Math.hypot(pw.b.x - pw.a.x, pw.b.y - pw.a.y) || 1, d = ((A0.x - pw.a.x) * (pw.b.x - pw.a.x) + (A0.y - pw.a.y) * (pw.b.y - pw.a.y)) / L, x0 = Math.max(0, s0 + d), x1 = Math.min(L, s1 + d), za = Math.max(a, pw._z0), zb = Math.min(b, pw._z0 + pw.h);
+      if (x1 - x0 < 0.2 || zb - za < 0.2) continue;
+      pw.ab = [...(pw.ab || []), { id: novoId(), tipo: "vao", x: r3((x0 + x1) / 2), larg: r3(x1 - x0), alt: r3(zb - za), peit: r3(Math.max(0, za - pw._z0)), lado: 1, mao: 1, recorte: true }];
+    }
     // aberturas das paredes deste pavimento
     const w0SoPortao = (ab) => !!(ab.w && ab.w.soPortao);
     for (const ab of aberturas.filter((a) => a.w.st === st)) {
@@ -116929,7 +116988,7 @@ function tpLerIfc(txt, opcoes = {}) {
       const uso = IFC_PISCINA.test(nm) || fundosPiscina.some((P2) => ifcDentro(ifcPontoInterno(lj.pts), P2)) ? "piscina" : IFC_RUA.test(nm) ? "rua" : IFC_GRAMA.test(nm) ? "grama" : rel < 1.5 && longeDaObra(lj) ? "entorno" : null;
       if (uso) { if (usadosSt.filter((s) => s.z <= lj.z0 + 0.5).pop() === st || (k === 0 && lj.z0 + 0.5 < st.z)) soltos.push({ lj, uso }); continue; }
       // calçada e piso de fora abaixo (ou em rampa) do nível da casa: também é piso
-      if (k === 0 && rel < 0.6 && lj.z1 - st.z < 1.6 && IFC_CALCADA.test(nm)) { pisosNivel.push(lj); continue; }
+      if (k === 0 && rel < 1.5 && lj.z1 - st.z < 1.6 && IFC_CALCADA.test(nm)) { pisosNivel.push(lj); continue; }
       // piso no nível do pavimento (contrapiso, laje de piso, acabamento, calçada): vira contrapiso
       if (lj.base || Math.abs(lj.z1 - st.z) <= 0.6) { if (lj.z1 - st.z > -0.6 && lj.z1 < (prox ? prox.z : Infinity) - 1) pisosNivel.push(lj); continue; }
       // laje mais alta que o piso de cima (pé-direito duplo): fica com o pavimento de baixo se nenhum outro a pega
@@ -116980,7 +117039,7 @@ function tpLerIfc(txt, opcoes = {}) {
         // acabamento do Projetar (o do piso externo): porcelanato/cerâmica, deck ou pedra
         const nmP = (o.lj.nome || "").toLowerCase(), acabP = /porcelan|cer[aâ]mic|cotto|eliane|portobello|ladrilho|revestimento cer/.test(nmP) ? "porcelanato" : /deck|madeira/.test(nmP) ? "deck" : /pedra|granito|miracema|ard[oó]sia|basalto|seixo|m[aá]rmore/.test(nmP) ? "pedra" : null;
         // fora do nível da casa (calçada em rampa, varanda mais baixa): na cota do arquivo
-        const dz = o.lj.z1 - st.z, alt = o.lj.faces ? { cota: r3(dz), malha: malhaDe(o.lj.faces, o.lj.pts) } : Math.abs(dz) > 0.06 ? { cota: r3(dz) } : {};
+        const dz = o.lj.z1 - st.z, alt = o.lj.faces ? { cota: r3(dz), malha: malhaDe(o.lj.faces, o.lj.pts) } : Math.abs(dz) > 0.06 ? { cota: r3(dz + 0.1 - Math.min(0.2, Math.max(0.03, o.lj.z1 - o.lj.z0))) } : {}; // o piso de dentro é desenhado 10 cm acima da cota do arquivo: o de fora mantém o mesmo degrau
         medidas.pisos += A; o.lj.entrou = true;
         const c = { tipo: "contrapiso", pts: o.pts, ...alt, esp: r3(Math.min(0.2, Math.max(0.03, o.lj.z1 - o.lj.z0))), ...(limpo ? { acabamento: limpo } : {}), ...(acabP ? { acab: acabP } : {}), ...(faseDe(o.lj.id) || {}) };
         feitos.push(c); areas.push(c);
@@ -117120,7 +117179,7 @@ function tpLerIfc(txt, opcoes = {}) {
   const descartados = storeys.length - comInteiras.length; if (descartados > 0) avisos.push(`${descartados} pavimento${descartados > 1 ? "s" : ""} do arquivo sem paredes inteiras ${descartados > 1 ? "não viraram" : "não virou"} pavimento.`);
   // o projeto do arquivo (IfcProject): fases da mesma obra exportadas do mesmo modelo têm o mesmo
   const prj = m.porTipo("IFCPROJECT")[0], projetoIfc = prj && prj.a[0] ? String(prj.a[0]) : "";
-  return { pavimentos, resumo, avisos, escala: m.esc, quantidades, conferencia, transf: { giro, cx, cy }, ...(faseEx ? { faseExistente: faseEx } : {}), ...(projetoIfc ? { projetoIfc } : {}) };
+  return { pavimentos, resumo, avisos, escala: m.esc, quantidades, conferencia, z00, transf: { giro, cx, cy }, ...(faseEx ? { faseExistente: faseEx } : {}), ...(projetoIfc ? { projetoIfc } : {}) };
 }
 // O lote: a divisa ("Propriedade" do Revit, em linhas) e a superfície do sólido
 // topográfico (ou do IfcSite), sem o entorno e sem o buraco da piscina.
@@ -117231,6 +117290,7 @@ function ifcQuantidadesDoModelo({ m, E, storeys, paredesIfc, aberturas, lajes, e
     }
     if (larg > 0 && alt > 0) vaosDe.set(ab.w.id, (vaosDe.get(ab.w.id) || 0) + larg * alt);
   }
+  for (const w of paredesIfc) for (const [s0, s1, a, b] of w.recortes || []) vaosDe.set(w.id, (vaosDe.get(w.id) || 0) + (s1 - s0) * (b - a));
   // as fases do Revit, elemento a elemento (conjunto "Fases": Fase criada / Fase demolida)
   const fase = ifcFasesDoRevit(m);
   // paredes, esquadrias, pisos e acabamentos dos elementos que "inclui" aceita
@@ -117362,6 +117422,362 @@ function ifcCascaConvexa(pts) {
   for (const q of p) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
   for (let i = p.length - 1; i >= 0; i--) { const q = p[i]; while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); }
   return lo.slice(0, -1).concat(up.slice(0, -1));
+}
+
+
+// ════════════════════════════════════════════════════════════
+// ifc-conferencia.jsx
+// ════════════════════════════════════════════════════════════
+
+// ═══════════════════════════════════════════════════════════════
+// CONFERÊNCIA DO IFC — o que o arquivo tem × o que entrou no desenho
+// ═══════════════════════════════════════════════════════════════
+// Depois de importar, o arquivo é lido de novo por outra biblioteca (web-ifc,
+// em public/web-ifc, fora da tela) e as duas leituras são comparadas ponto a
+// ponto: cada parede e cada laje do arquivo tem de existir no desenho, no mesmo
+// lugar e na mesma altura — e o contrário também. Nada aqui depende do leitor
+// (ifc-import.jsx): é a segunda opinião dele.
+// Diferença grande ("grave") segura o envio para o orçamento da obra até o
+// usuário conferir; ele pode seguir mesmo assim, e fica registrado quem e quando.
+const IC_GRAVE_M2 = 5, IC_LEVE_M2 = 1;
+const icDentro = (x, y, P) => { let d = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a.y > y) !== (b.y > y) && x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x) d = !d; } return d; };
+const icAreaP = (P) => { let A = 0; for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length]; A += p.x * q.y - q.x * p.y; } return Math.abs(A) / 2; };
+const icCaixa = (P) => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const p of P) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); } return { x0, y0, x1, y1 }; };
+const icNum = (v, c = 2) => (Number(v) || 0).toLocaleString("pt-BR", { minimumFractionDigits: c, maximumFractionDigits: c });
+const icPl = (n, um, v) => `${n} ${n === 1 ? um : v}`;
+// O desenho como peças: cada parede cortada nos vãos, lajes, pisos, telhados.
+// { ch, tipo: "parede" | "piso" | "telhado", nome, pts, z0, z1, topo(x, y), e?: eixo }
+function icPecasDoDesenho(pavimentos) {
+  const out = [];
+  (pavimentos || []).forEach((p, ip) => {
+    const nv = +p.nivel || 0;
+    (p.paredes || []).forEach((w, i) => {
+      const L = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y); if (L < 0.02) return; const ux = (w.b.x - w.a.x) / L, uy = (w.b.y - w.a.y) / L, h = (w.t || 0.1) / 2, H = w.h || 0;
+      const vaos = (w.ab || []).map((o) => [Math.max(0, o.x - o.larg / 2), Math.min(L, o.x + o.larg / 2), o.peit || 0, Math.min(H, (o.peit || 0) + o.alt)]).filter((v) => v[1] > v[0]);
+      const xs = [...new Set([0, L, ...vaos.flatMap((v) => [v[0], v[1]])])].sort((a, b) => a - b);
+      for (let k = 0; k + 1 < xs.length; k++) {
+        const x0 = xs[k], x1 = xs[k + 1]; if (x1 - x0 < 0.01) continue; let cheio = [[0, H]];
+        for (const v of vaos) if (v[0] <= x0 + 1e-6 && v[1] >= x1 - 1e-6) cheio = cheio.flatMap(([a, b]) => (v[3] <= a || v[2] >= b ? [[a, b]] : [[a, v[2]], [v[3], b]].filter(([c, d]) => d - c > 0.01)));
+        const q = (s, n) => ({ x: w.a.x + ux * s - uy * n, y: w.a.y + uy * s + ux * n });
+        for (const [a, b] of cheio) out.push({ ch: `${ip}p${i}`, tipo: "parede", nome: "Parede", pts: [q(x0, -h), q(x1, -h), q(x1, h), q(x0, h)], z0: nv + a, z1: nv + b, ...(w.soPortao && !w.painel ? { linha: true } : {}), e: { a: w.a, ux, uy, x0, x1, h, L } });
+      }
+    });
+    (p.areas || []).forEach((a, i) => {
+      if (!a.pts || a.pts.length < 3) return; const ch = `${ip}a${i}`, z0 = nv + (a.cota || 0), z1 = z0 + (a.esp || 0.05);
+      if (a.tipo === "telhado") {
+        let g = null; try { g = tpTelhadoGeo(a); } catch (e) { g = null; }
+        if (g) out.push({ ch, tipo: "telhado", nome: "Telhado", pts: g.contorno, z0: nv + g.cota, z1: nv + g.cumeeira, topo: (x, y) => nv + g.z({ x, y }), facetas: g.facetas.map((f) => f.pts.map((q) => [q.x, q.y, nv + g.z(q)])) });
+      } else if (a.tipo === "laje" || a.tipo === "contrapiso" || a.tipo === "solido") {
+        const emPe = a.tipo === "solido" && /^(parede|contencao|revestimento|pilar)$/.test(a.uso || "") || (a.tipo === "solido" && a.uso === "piscina" && (a.esp || 0) > 0.6), m = a.malha && a.malha.f && a.malha.f.length ? a.malha : null;
+        const pc = { ch, tipo: emPe ? "parede" : "piso", nome: a.tipo === "laje" ? "Laje" : a.tipo === "contrapiso" ? "Contrapiso" : "Peça", uso: a.uso || a.tipo, pts: a.pts, z0, z1 };
+        if (m) {
+          const F = m.f.map((f) => f.map((k) => m.v[k])).map((q) => { const P = q.map((v) => ({ x: v[0], y: v[1] })); return { P, q, c: icCaixa(P) }; });
+          pc.faces = F.map((f) => f.q.map((v) => [v[0], v[1], nv + v[2]]));
+          pc.topo = (x, y) => { for (const f of F) { if (x < f.c.x0 || x > f.c.x1 || y < f.c.y0 || y > f.c.y1 || !icDentro(x, y, f.P)) continue; const z = icPlanoZ(f.q, x, y); if (z != null) return nv + z; } return null; };
+        }
+        out.push(pc);
+      }
+    });
+  });
+  for (const p of out) p.c = icCaixa(p.pts);
+  return out;
+}
+// altura do plano de um polígono no ponto (x, y)
+function icPlanoZ(q, x, y) {
+  let a = 0, b = 0, c = 0, mx = 0, my = 0, mz = 0; const n = q.length;
+  for (let i = 0; i < n; i++) { const p = q[i], r = q[(i + 1) % n]; a += (p[1] - r[1]) * (p[2] + r[2]); b += (p[2] - r[2]) * (p[0] + r[0]); c += (p[0] - r[0]) * (p[1] + r[1]); mx += p[0] / n; my += p[1] / n; mz += p[2] / n; }
+  return Math.abs(c) < 1e-12 ? null : mz - (a * (x - mx) + b * (y - my)) / c;
+}
+// pontos da superfície de uma peça do arquivo: triângulos quebrados até `max` m²
+function icAmostras(pc, max, quer) {
+  const out = [], V = pc.v, I = pc.i;
+  const quebra = (a, b, c, n, A) => {
+    if (A > max) {
+      // corta pelo lado maior: triângulo comprido não vira milhares de lascas
+      const l = [[a, b, c], [b, c, a], [c, a, b]].sort((p, q) => icD2(q[0], q[1]) - icD2(p[0], p[1]))[0], m = [0, 1, 2].map((k) => (l[0][k] + l[1][k]) / 2);
+      quebra(l[0], m, l[2], n, A / 2); quebra(m, l[1], l[2], n, A / 2); return;
+    }
+    out.push({ x: (a[0] + b[0] + c[0]) / 3, y: (a[1] + b[1] + c[1]) / 3, z: (a[2] + b[2] + c[2]) / 3, n, A });
+  };
+  for (let k = 0; k < I.length; k += 3) {
+    const p = (j) => [V[I[j] * 3], V[I[j] * 3 + 1], V[I[j] * 3 + 2]], a = p(k), b = p(k + 1), c = p(k + 2);
+    const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], w = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.hypot(...n);
+    if (l < 1e-7) continue; const nn = n.map((x) => x / l); if (quer(nn)) quebra(a, b, c, nn, l / 2);
+  }
+  return out;
+}
+const icD2 = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
+// o ponto está dentro do sólido? (conta quantas vezes um raio atravessa a malha)
+function icDentroDaMalha(pc, x, y, z) {
+  const V = pc.v, I = pc.i, d = [0.5257, 0.7236, 0.4472]; let n = 0;
+  for (let k = 0; k < I.length; k += 3) {
+    const a = I[k] * 3, b = I[k + 1] * 3, c = I[k + 2] * 3, e1 = [V[b] - V[a], V[b + 1] - V[a + 1], V[b + 2] - V[a + 2]], e2 = [V[c] - V[a], V[c + 1] - V[a + 1], V[c + 2] - V[a + 2]];
+    const h = [d[1] * e2[2] - d[2] * e2[1], d[2] * e2[0] - d[0] * e2[2], d[0] * e2[1] - d[1] * e2[0]], det = e1[0] * h[0] + e1[1] * h[1] + e1[2] * h[2]; if (Math.abs(det) < 1e-12) continue;
+    const s = [x - V[a], y - V[a + 1], z - V[a + 2]], u = (s[0] * h[0] + s[1] * h[1] + s[2] * h[2]) / det; if (u < 0 || u > 1) continue;
+    const q = [s[1] * e1[2] - s[2] * e1[1], s[2] * e1[0] - s[0] * e1[2], s[0] * e1[1] - s[1] * e1[0]], v = (d[0] * q[0] + d[1] * q[1] + d[2] * q[2]) / det; if (v < 0 || u + v > 1) continue;
+    if ((e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2]) / det > 1e-9) n++;
+  }
+  return n % 2 === 1;
+}
+// alturas em que uma vertical em (x, y) corta a peça do arquivo; devolve a de cima
+function icTopoDaMalha(pc, x, y) {
+  const V = pc.v, I = pc.i; let z = null;
+  for (let k = 0; k < I.length; k += 3) {
+    const a = I[k] * 3, b = I[k + 1] * 3, c = I[k + 2] * 3, D = (V[b + 1] - V[c + 1]) * (V[a] - V[c]) + (V[c] - V[b]) * (V[a + 1] - V[c + 1]); if (Math.abs(D) < 1e-9) continue;
+    const u = ((V[b + 1] - V[c + 1]) * (x - V[c]) + (V[c] - V[b]) * (y - V[c + 1])) / D, v = ((V[c + 1] - V[a + 1]) * (x - V[c]) + (V[a] - V[c]) * (y - V[c + 1])) / D, w = 1 - u - v; if (u < 0 || v < 0 || w < 0) continue;
+    const q = u * V[a + 2] + v * V[b + 2] + w * V[c + 2]; if (z == null || q > z) z = q;
+  }
+  return z;
+}
+const IC_PAREDE = /^IFC(WALL|WALLSTANDARDCASE|WALLELEMENTEDCASE|CURTAINWALL)$/, IC_LAJE = /^IFC(SLAB|ROOF)$/, IC_ESQ = /^IFC(DOOR|WINDOW)$/;
+const icNome = (n, pad) => String(n || "").replace(/(:\d+)+$/, "").replace(/^(Parede b[aá]sica|Piso|Telhado b[aá]sico|Basic Wall|Floor|Basic Roof)\s*:/i, "").trim() || pad;
+// Compara: pecas (a segunda leitura) × pavimentos (o que entrou no desenho).
+// Devolve { itens: [{ n, tipo, grave, titulo, texto, m2, onde: {x, y, z}, lado }], resumo }
+function icConferir(pecas, pavimentos) {
+  const D = icPecasDoDesenho(pavimentos), itens = [], cx = (P) => { let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity; const V = P.v; for (let k = 0; k < V.length; k += 3) { x0 = Math.min(x0, V[k]); x1 = Math.max(x1, V[k]); y0 = Math.min(y0, V[k + 1]); y1 = Math.max(y1, V[k + 1]); z0 = Math.min(z0, V[k + 2]); z1 = Math.max(z1, V[k + 2]); } return { x0, y0, z0, x1, y1, z1 }; };
+  const O = (pecas || []).map((p) => ({ ...p, c: cx(p) }));
+  const par = O.filter((p) => IC_PAREDE.test(p.t)), laj = O.filter((p) => IC_LAJE.test(p.t)), esq = O.filter((p) => IC_ESQ.test(p.t)), cheias = O.filter((p) => IC_PAREDE.test(p.t) || p.t === "IFCCOLUMN" || p.t === "IFCBEAM");
+  const pertoC = (c, x, y, f) => x > c.x0 - f && x < c.x1 + f && y > c.y0 - f && y < c.y1 + f;
+  // o desenho tem parede (ou peça) neste ponto?
+  const noDesenho = (x, y, z) => D.some((p) => p.tipo !== "telhado" && z > p.z0 - 0.04 && z < p.z1 + 0.04 && pertoC(p.c, x, y, 0.2) && (p.e
+    ? (() => { const s = (x - p.e.a.x) * p.e.ux + (y - p.e.a.y) * p.e.uy, n = -(x - p.e.a.x) * p.e.uy + (y - p.e.a.y) * p.e.ux, f0 = p.e.x0 < 0.01 ? p.e.h + 0.06 : 0.03, f1 = p.e.x1 > p.e.L - 0.01 ? p.e.h + 0.06 : 0.03; return Math.abs(n) < p.e.h + 0.03 && s > p.e.x0 - f0 && s < p.e.x1 + f1; })()
+    : !p.faces && [[0, 0], [0.03, 0], [-0.03, 0], [0, 0.03], [0, -0.03]].some(([a, b]) => icDentro(x + a, y + b, p.pts))));
+  // (o telhado só responde por peça de telhado: laje que falta embaixo dele não pode se esconder nele)
+  const topoNoDesenho = (x, y, z, f, tel) => D.some((p) => p.tipo !== "parede" && (tel || p.tipo !== "telhado") && pertoC(p.c, x, y, 0.01) && icDentro(x, y, p.pts) && (() => { const t = p.topo ? p.topo(x, y) : p.z1; return t != null && Math.abs(t - z) <= (p.tipo === "telhado" ? 0.6 : f); })());
+  const tot = { parede: [0, 0], laje: [0, 0] }, falta = [], sobra = [];
+  // 1) o que o arquivo tem e o desenho não
+  for (const p of par) {
+    // parede que desce abaixo do piso (até o baldrame): a parte enterrada não conta
+    const enterrada = p.c.z1 <= 0.1, am = icAmostras(p, 0.25, (n) => Math.abs(n[2]) < 0.3).filter((s) => enterrada || s.z > 0.06); let A = 0, ok = 0; const fora = [];
+    for (const s of am) { const x = s.x - s.n[0] * 0.03, y = s.y - s.n[1] * 0.03; A += s.A / 2; if (noDesenho(x, y, s.z)) ok += s.A / 2; else fora.push({ x, y, z: s.z, A: s.A / 2 }); }
+    if (!enterrada) { tot.parede[0] += A; tot.parede[1] += ok; }
+    if (A - ok >= IC_LEVE_M2 && (ok < 0.7 * A || A - ok >= IC_GRAVE_M2)) falta.push({ k: "parede", p, A, m2: A - ok, fora, enterrada });
+  }
+  for (const p of laj) {
+    const am = icAmostras(p, 0.5, (n) => n[2] > 0.3); let A = 0, ok = 0; const fora = [];
+    for (const s of am) { const a = s.A * s.n[2]; A += a; if (topoNoDesenho(s.x, s.y, s.z, 0.35, s.n[2] < 0.9995 || p.t === "IFCROOF" || /telhado|roof|cobertura/i.test(p.n))) ok += a; else fora.push({ x: s.x, y: s.y, z: s.z, A: a }); }
+    tot.laje[0] += A; tot.laje[1] += ok;
+    if (A - ok >= IC_LEVE_M2 && (ok < 0.7 * A || A - ok >= IC_GRAVE_M2)) falta.push({ k: "laje", p, A, m2: A - ok, fora });
+  }
+  // 2) o que o desenho tem e o arquivo não
+  const grupos = new Map(); for (const p of D) { if (!grupos.has(p.ch)) grupos.set(p.ch, []); grupos.get(p.ch).push(p); }
+  for (const [ch, ps] of grupos) {
+    const p0 = ps[0]; if (p0.linha) continue; // linha só do portão (portão entre pilares): não existe no arquivo mesmo
+    let A = 0, m2 = 0; const fora = [];
+    for (const p of ps) {
+      if (p.tipo === "parede") {
+        const l = p.e ? { L: p.e.x1 - p.e.x0, o: { x: p.e.a.x + p.e.ux * p.e.x0, y: p.e.a.y + p.e.uy * p.e.x0 }, ux: p.e.ux, uy: p.e.uy } : (() => { let m = 0, r = null; p.pts.forEach((a, k) => { const b = p.pts[(k + 1) % p.pts.length], d = Math.hypot(b.x - a.x, b.y - a.y); if (d > m) { m = d; r = { L: d, ux: (b.x - a.x) / d, uy: (b.y - a.y) / d }; } }); const c = p.pts.reduce((t, q) => ({ x: t.x + q.x / p.pts.length, y: t.y + q.y / p.pts.length }), { x: 0, y: 0 }); return { ...r, o: { x: c.x - r.ux * r.L / 2, y: c.y - r.uy * r.L / 2 } }; })();
+        const H = p.z1 - p.z0, ns = Math.max(1, Math.min(60, Math.round(l.L / 0.4))), nz = Math.max(1, Math.round(H / 0.4)), a = l.L * H / (ns * nz);
+        for (let i = 0; i < ns; i++) for (let j = 0; j < nz; j++) { const s = l.L * (i + 0.5) / ns, x = l.o.x + l.ux * s, y = l.o.y + l.uy * s, z = p.z0 + H * (j + 0.5) / nz; A += a;
+          if (!cheias.some((q) => z > q.c.z0 - 0.02 && z < q.c.z1 + 0.02 && pertoC(q.c, x, y, 0.02) && icDentroDaMalha(q, x + 0.0013, y + 0.0007, z + 0.0011))) { m2 += a; fora.push({ x, y, z, A: a }); } }
+      } else {
+        const Ap = icAreaP(p.pts), passo = Math.max(0.25, Math.sqrt(Ap) / 24), nx = Math.max(1, Math.round((p.c.x1 - p.c.x0) / passo)), ny = Math.max(1, Math.round((p.c.y1 - p.c.y0) / passo)), a = (p.c.x1 - p.c.x0) * (p.c.y1 - p.c.y0) / (nx * ny);
+        for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) { const x = p.c.x0 + (p.c.x1 - p.c.x0) * (i + 0.5) / nx, y = p.c.y0 + (p.c.y1 - p.c.y0) * (j + 0.5) / ny; if (!icDentro(x, y, p.pts)) continue; const z = p.topo ? p.topo(x, y) : p.z1; if (z == null) continue; A += a;
+          const f = p.tipo === "telhado" ? 0.6 : 0.35; if (!laj.some((q) => z > q.c.z0 - 0.7 && z < q.c.z1 + 0.7 && pertoC(q.c, x, y, 0) && (() => { const t = icTopoDaMalha(q, x, y); return t != null && Math.abs(t - z) <= f; })())) { m2 += a; fora.push({ x, y, z, A: a }); } }
+      }
+    }
+    if (m2 >= IC_LEVE_M2 && (m2 > 0.3 * A || m2 >= IC_GRAVE_M2)) sobra.push({ k: p0.tipo === "parede" ? "parede" : "laje", ch, ps, A, m2, fora });
+  }
+  const centro = (f) => { const t = f.reduce((s, q) => s + q.A, 0) || 1, c = f.reduce((s, q) => ({ x: s.x + q.x * q.A / t, y: s.y + q.y * q.A / t, z: s.z + q.z * q.A / t }), { x: 0, y: 0, z: 0 }); return f.reduce((b, q) => (!b || (q.x - c.x) ** 2 + (q.y - c.y) ** 2 + (q.z - c.z) ** 2 < (b.x - c.x) ** 2 + (b.y - c.y) ** 2 + (b.z - c.z) ** 2 ? q : b), null) || c; };
+  const alt = (z) => `${icNum(z)} m`, minZ = (f) => f.reduce((m, q) => Math.min(m, q.z), Infinity);
+  // 3) a mesma peça nas duas listas, no mesmo lugar da planta: está na altura errada
+  for (const f of falta) {
+    let mel = null, best = 0.6;
+    for (const s of sobra) { if (s.par || s.k !== f.k) continue; const n = f.fora.reduce((t, q) => t + (s.ps.some((p) => pertoC(p.c, q.x, q.y, 0.05) && [[0, 0], [0.04, 0], [-0.04, 0], [0, 0.04], [0, -0.04]].some(([a, b]) => icDentro(q.x + a, q.y + b, p.pts))) ? q.A : 0), 0) / (f.m2 || 1), r = s.m2 / (f.m2 || 1); if (n > best && r > 0.4 && r < 2.6) { best = n; mel = s; } }
+    if (mel) { mel.par = f; f.par = mel; }
+  }
+  const poe = (x) => itens.push(x);
+  for (const f of falta) {
+    const nm = icNome(f.p.n, f.k === "parede" ? "Parede" : "Laje"), z = f.k === "parede" ? f.p.c.z0 : f.p.c.z1, onde = centro(f.fora);
+    if (f.par) { const zd = f.k === "parede" ? Math.min(...f.par.ps.map((p) => p.z0)) : Math.max(...f.par.ps.map((p) => p.z1)); poe({ tipo: "altura", cat: f.k, titulo: `${f.k === "parede" ? "Parede" : "Laje ou piso"} na altura errada`, texto: `${nm}: no arquivo ${f.k === "parede" ? "começa" : "fica"} a ${alt(z)} do piso; no desenho, a ${alt(zd)}.`, m2: Math.max(f.m2, f.par.m2), onde, onde2: centro(f.par.fora), grave: Math.max(f.m2, f.par.m2) >= IC_GRAVE_M2 }); continue; }
+    const parte = f.m2 < 0.7 * f.A;
+    poe({ tipo: "falta", cat: f.k, titulo: f.enterrada ? "Parede enterrada fora do desenho" : `${f.k === "parede" ? "Parede" : "Laje ou piso"} ${parte ? "entrou só em parte" : "não entrou"}`, texto: `${nm}: ${parte ? `faltam ${icNum(f.m2)} de ${icNum(f.A)} m²` : `${icNum(f.m2)} m²`}, a ${alt(f.k === "parede" ? Math.max(0, minZ(f.fora)) : z)} do piso.`, m2: f.m2, onde, grave: !f.enterrada && f.m2 >= IC_GRAVE_M2 });
+  }
+  for (const s of sobra) {
+    if (s.par) continue; const p0 = s.ps[0], parte = s.m2 < 0.7 * s.A;
+    poe({ tipo: "sobra", cat: s.k, titulo: `${p0.nome} que o arquivo não tem${parte ? " (em parte)" : ""}`, texto: `${icNum(s.m2)} m²${parte ? ` de ${icNum(s.A)} m²` : ""} no desenho, a ${alt(s.k === "parede" ? minZ(s.fora) : s.fora.reduce((m, q) => Math.max(m, q.z), -Infinity))} do piso; no arquivo não há nada nesse lugar e nessa altura.`, m2: s.m2, onde: centro(s.fora), lado: "desenho", grave: s.m2 >= IC_GRAVE_M2 });
+  }
+  // 4) portas e janelas: uma a uma, pelo lugar
+  const vaos = []; (pavimentos || []).forEach((p) => (p.paredes || []).forEach((w) => { const L = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y) || 1, ux = (w.b.x - w.a.x) / L, uy = (w.b.y - w.a.y) / L; for (const o of w.ab || []) vaos.push({ o, w, ux, uy, x: w.a.x + ux * o.x, y: w.a.y + uy * o.x, z0: (+p.nivel || 0) + (o.peit || 0), z1: (+p.nivel || 0) + (o.peit || 0) + o.alt }); }));
+  const usados = new Set(); let esqOk = 0;
+  const cand = []; esq.forEach((e, i) => { const x = (e.c.x0 + e.c.x1) / 2, y = (e.c.y0 + e.c.y1) / 2; vaos.forEach((v, j) => { if (v.o.tipo === "vao" || v.o.pele) return; const d = Math.hypot(v.x - x, v.y - y), sob = Math.min(v.z1, e.c.z1) - Math.max(v.z0, e.c.z0); if (d < Math.max(0.6, v.o.larg / 2) && sob > 0.3 * Math.min(v.z1 - v.z0, e.c.z1 - e.c.z0)) cand.push([d, i, j]); }); });
+  const casado = new Map(); for (const [, i, j] of cand.sort((a, b) => a[0] - b[0])) if (!casado.has(i) && !usados.has(j)) { casado.set(i, j); usados.add(j); }
+  esq.forEach((e, i) => {
+    const nome = icNome(e.n, e.t === "IFCDOOR" ? "Porta" : "Janela"), x = (e.c.x0 + e.c.x1) / 2, y = (e.c.y0 + e.c.y1) / 2, onde = { x, y, z: (e.c.z0 + e.c.z1) / 2 }, H = e.c.z1 - e.c.z0; if (H < 0.2) return;
+    if (!casado.has(i)) { poe({ tipo: "falta", cat: "esquadria", titulo: `${e.t === "IFCDOOR" ? "Porta" : "Janela"} não entrou`, texto: `${nome}.`, m2: 0, onde, grave: true }); return; }
+    const v = vaos[casado.get(i)]; let s0 = Infinity, s1 = -Infinity; for (let k = 0; k < e.v.length; k += 3) { const s = (e.v[k] - v.x) * v.ux + (e.v[k + 1] - v.y) * v.uy; s0 = Math.min(s0, s); s1 = Math.max(s1, s); }
+    if (v.o.alt < 0.65 * H || v.o.larg < 0.45 * (s1 - s0)) poe({ tipo: "medida", cat: "esquadria", titulo: "Esquadria com medida menor", texto: `${nome}: no arquivo ${icNum(s1 - s0)} × ${icNum(H)} m; no desenho ${icNum(v.o.larg)} × ${icNum(v.o.alt)} m.`, m2: 0, onde, grave: true }); else esqOk++;
+  });
+  // 5) vão aberto onde o arquivo tem só um rebaixo na parede
+  for (const v of vaos) {
+    if (v.o.tipo !== "vao" || v.o.larg * v.o.alt < 0.05) continue; const h = (v.w.t || 0.1) / 2, z = (v.z0 + v.z1) / 2, cheio = (n) => { const x = v.x - v.uy * n, y = v.y + v.ux * n; return par.some((q) => z > q.c.z0 && z < q.c.z1 && pertoC(q.c, x, y, 0.02) && icDentroDaMalha(q, x + 0.0013, y + 0.0007, z + 0.0011)); };
+    if (noDesenho(v.x, v.y, z)) continue; // vão fechado por outra parede, nos dois
+    if (cheio(h * 0.7) || cheio(-h * 0.7)) poe({ tipo: "nicho", cat: "esquadria", titulo: "Nicho virou vão aberto", texto: `${icNum(v.o.larg)} × ${icNum(v.o.alt)} m: no arquivo não atravessa a parede.`, m2: 0, onde: { x: v.x, y: v.y, z }, lado: "desenho", grave: false });
+  }
+  itens.sort((a, b) => (b.grave - a.grave) || (b.m2 - a.m2)); itens.forEach((x, i) => { x.n = i + 1; x.m2 = Math.round(x.m2 * 100) / 100; for (const k of ["onde", "onde2"]) if (x[k]) x[k] = { x: Math.round(x[k].x * 100) / 100, y: Math.round(x[k].y * 100) / 100, z: Math.round(x[k].z * 100) / 100 }; });
+  const r2 = (v) => Math.round(v * 100) / 100;
+  return { itens, graves: itens.filter((x) => x.grave).length, resumo: { paredeM2: r2(tot.parede[0]), paredeOkM2: r2(tot.parede[1]), lajeM2: r2(tot.laje[0]), lajeOkM2: r2(tot.laje[1]), esquadrias: esq.length, esquadriasOk: esqOk } };
+}
+
+// ---- TELA
+// As peças da última conferência ficam só na memória da página (são grandes
+// demais para gravar): a comparação em 3D vale enquanto a página estiver aberta;
+// a lista fica gravada com o desenho.
+let _icMemoria = null; // { em, pecas }
+const icPecasDe = (conf) => (_icMemoria && conf && _icMemoria.em === conf.em ? _icMemoria.pecas : null);
+function icLerDeNovo(arquivo, transf, z00) {
+  return new Promise((ok, erro) => {
+    if (typeof Worker === "undefined") { erro(new Error("Este navegador não faz a conferência.")); return; }
+    const mb = arquivo.size / 1048576, celular = typeof navigator !== "undefined" && (/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent || "") || (navigator.deviceMemory && navigator.deviceMemory <= 2));
+    if (celular && mb > 60) { erro(new Error(`O arquivo é grande demais para conferir neste aparelho (${icNum(mb, 0)} MB). Importe pelo computador para conferir.`)); return; }
+    let w = null; try { w = new Worker("/web-ifc/leitor.js"); } catch (e) { erro(new Error("Não consegui abrir a conferência.")); return; }
+    const fim = (f, v) => { clearTimeout(t); try { w.terminate(); } catch (e) { /* já fechado */ } f(v); };
+    const t = setTimeout(() => fim(erro, new Error("A conferência demorou demais.")), 180000);
+    w.onmessage = (e) => (e.data && e.data.ok ? fim(ok, e.data.pecas) : fim(erro, new Error("A segunda leitura não conseguiu abrir o arquivo.")));
+    w.onerror = (e) => { if (e && e.preventDefault) e.preventDefault(); fim(erro, new Error("Não consegui abrir a conferência.")); };
+    w.postMessage({ arquivo, transf, z00 });
+  });
+}
+function icFazer(pecas, pavimentos, em) {
+  const c = icConferir(pecas, pavimentos);
+  return { em, itens: c.itens.slice(0, 80), total: c.itens.length, graves: c.graves, resumo: c.resumo };
+}
+// res: o resultado de tpLerIfc com res.fonte (o arquivo, ou os dois da reforma).
+// Nunca falha: sem conferência, devolve { naoConferido: motivo } e a importação segue.
+async function icConferirImportacao(res) {
+  const em = new Date().toISOString();
+  try {
+    const fontes = [].concat((res && res.fonte) || []).filter(Boolean); if (!fontes.length || !res.transf || res.z00 == null || !(res.pavimentos || []).length) return { em, itens: [], graves: 0, naoConferido: "Sem o arquivo para conferir." };
+    let pecas = []; for (const f of fontes) pecas = pecas.concat(await icLerDeNovo(f, res.transf, res.z00));
+    if (!pecas.length) return { em, itens: [], graves: 0, naoConferido: "A segunda leitura não achou peças no arquivo." };
+    _icMemoria = { em, pecas };
+    return icFazer(pecas, res.pavimentos, em);
+  } catch (e) { return { em, itens: [], graves: 0, naoConferido: (e && e.message) || "Não deu para conferir." }; }
+}
+const icBloqueia = (conf) => !!(conf && conf.graves > 0 && !conf.aceito);
+// uma linha com o resultado, para a caixa de importação
+function IcSelo({ conf, aoVer }) {
+  if (!conf) return null; const n = (conf.itens || []).length, r = conf.resumo;
+  return (
+    <div data-ic-selo={conf.naoConferido ? "sem" : conf.graves ? "grave" : n ? "leve" : "ok"} style={{ marginTop: 8, borderTop: "1px solid #dbe7ff", paddingTop: 6, fontSize: 12.5, lineHeight: 1.45, color: conf.graves ? "#b91c1c" : "#1f2937" }}>
+      <span style={{ fontWeight: 600 }}>{conf.naoConferido ? "Não conferido" : conf.graves ? `Conferência: ${icPl(conf.graves, "diferença grave", "diferenças graves")}` : n ? `Conferência: ${icPl(n, "diferença pequena", "diferenças pequenas")}` : "Conferido: o desenho bate com o arquivo"}</span>
+      <span style={{ display: "block", color: "#6b7280", fontSize: 12 }}>{conf.naoConferido ? conf.naoConferido : r ? `Paredes ${icPct(r.paredeOkM2, r.paredeM2)} · lajes e pisos ${icPct(r.lajeOkM2, r.lajeM2)} · portas e janelas ${r.esquadriasOk} de ${r.esquadrias}` : ""}</span>
+      {n > 0 && aoVer && <button type="button" data-ic-ver="1" onClick={aoVer} style={{ marginTop: 4, background: "none", border: "none", padding: 0, color: "#0474f4", fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>Ver as diferenças</button>}
+    </div>
+  );
+}
+const icPct = (a, b) => (b > 0 ? `${icNum(Math.min(100, Math.floor(1000 * a / b + 0.5) / 10), a / b > 0.9995 ? 0 : 1)}%` : "—");
+const IC_COR = { IFCDOOR: 0xa47148, IFCWINDOW: 0x9cc9f0, IFCSLAB: 0xbfc5cc, IFCROOF: 0xb5562f, IFCCOLUMN: 0xc4c9d0, IFCBEAM: 0xc4c9d0 };
+const icCorDaPeca = (p) => (/telhado|roof/i.test(p.n) ? 0xb5562f : /\brua\b|asfalt/i.test(p.n) ? 0xb4b8be : /piscina/i.test(p.n) ? 0x9cd3ee : /grama|topogr|toposol|lote/i.test(p.n) ? 0xc7d3c0 : /cal[cç]ada|piso|porcelan|paviment/i.test(p.n) && p.t === "IFCSLAB" ? 0xcfc6b4 : IC_COR[p.t] || 0xe5e1d8);
+// Duas vistas 3D com a mesma câmera: à esquerda (em cima, no celular) o arquivo, à direita o desenho
+function IcVista({ pecas, pavimentos, itens, foco, aoFocar, isMobile }) {
+  const caixa = useRef(null), tela = useRef(null), T = useRef(null), marcas = useRef(null), [pronto, setPronto] = useState(false), [erro, setErro] = useState("");
+  const dados = useRef({}); dados.current = { itens, foco };
+  const desenhar = () => {
+    const t = T.current, c = caixa.current; if (!t || !c) return; const W = c.clientWidth, H = c.clientHeight; if (!W || !H) return; const vert = isMobile, w = vert ? W : W / 2, h = vert ? H / 2 : H, R = t.r;
+    if (t.W !== W || t.H !== H) { R.setSize(W, H, false); t.W = W; t.H = H; }
+    const cam = t.cam; cam.aspect = w / h; cam.updateProjectionMatrix();
+    cam.position.set(t.alvo.x + t.dist * Math.sin(t.phi) * Math.cos(t.theta), t.alvo.y + t.dist * Math.cos(t.phi), t.alvo.z + t.dist * Math.sin(t.phi) * Math.sin(t.theta)); cam.lookAt(t.alvo.x, t.alvo.y, t.alvo.z); cam.updateMatrixWorld();
+    R.setScissorTest(false); R.setViewport(0, 0, W, H); R.clear(); R.setScissorTest(true);
+    [t.sA, t.sB].forEach((s, k) => { const x = vert ? 0 : k * w, y = vert ? (1 - k) * h : 0; R.setViewport(x, y, w, h); R.setScissor(x, y, w, h); R.render(s, cam); });
+    const el = marcas.current; if (el) for (const n of el.children) { const o = (dados.current.itens || []).find((i) => String(i.n) === n.dataset.n); if (!o || !o.onde) { n.style.display = "none"; continue; } const lado = +n.dataset.lado, q = lado && o.onde2 ? o.onde2 : o.onde, v = new window.THREE.Vector3(q.x - t.cx, q.z, q.y - t.cz).project(cam), px = (v.x + 1) / 2 * w, py = (1 - v.y) / 2 * h, fora = v.z > 1 || px < 8 || py < 8 || px > w - 8 || py > h - 8; n.style.display = fora ? "none" : "flex"; n.style.left = (vert ? 0 : lado * w) + px + "px"; n.style.top = (vert ? lado * h : 0) + py + "px"; }
+  };
+  const des = useRef(null); des.current = desenhar;
+  useEffect(() => {
+    let vivo = true, ro = null;
+    tpCarregarThree().then((THREE) => {
+      if (!vivo || !tela.current) return; const r = new THREE.WebGLRenderer({ canvas: tela.current, antialias: true }); r.setPixelRatio(Math.min(2, window.devicePixelRatio || 1)); r.setClearColor(0xffffff, 1);
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const p of pavimentos || []) for (const w of p.paredes || []) for (const q of [w.a, w.b]) { x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y); }
+      if (!isFinite(x0)) { x0 = y0 = -5; x1 = y1 = 5; } const cx = (x0 + x1) / 2, cz = (y0 + y1) / 2;
+      const cena = () => { const s = new THREE.Scene(); s.background = new THREE.Color(0xffffff); s.add(new THREE.HemisphereLight(0xffffff, 0x888877, 0.85)); const l = new THREE.DirectionalLight(0xffffff, 0.6); l.position.set(6, 12, 4); s.add(l); return s; };
+      const poe = (s, pos, cor, op, linha) => { if (!pos.length) return; const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals(); s.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: cor, side: THREE.DoubleSide, transparent: op < 1, opacity: op, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }))); if (linha) s.add(new THREE.LineSegments(new THREE.EdgesGeometry(g, 30), new THREE.LineBasicMaterial({ color: 0x6b7280 }))); };
+      const sA = cena(), sB = cena();
+      for (const p of pecas) { const pos = new Array(p.i.length * 3); for (let k = 0; k < p.i.length; k++) { const j = p.i[k] * 3; pos[k * 3] = p.v[j] - cx; pos[k * 3 + 1] = p.v[j + 2]; pos[k * 3 + 2] = p.v[j + 1] - cz; } poe(sA, pos, icCorDaPeca(p), p.t === "IFCWINDOW" ? 0.6 : 1, p.i.length < 9000); }
+      const V = (q) => [q[0] - cx, q[2], q[1] - cz], leque = (F) => { const o = []; const tri = F.length === 3 ? [[0, 1, 2]] : THREE.ShapeUtils.triangulateShape(F.map((q) => new THREE.Vector2(q[0], q[1])), []); for (const t of tri) for (const k of t) o.push(...V(F[k])); return o; };
+      for (const p of icPecasDoDesenho(pavimentos)) {
+        if (p.linha) continue; const cor = p.tipo === "telhado" ? 0xb5562f : p.uso === "contrapiso" ? 0xcfc6b4 : p.uso === "laje" ? 0xbfc5cc : p.uso === "rua" ? 0xb4b8be : p.uso === "piscina" ? 0x9cd3ee : p.uso === "grama" ? 0xc7d3c0 : 0xe5e1d8;
+        if (p.facetas || p.faces) { poe(sB, (p.facetas || p.faces).flatMap(leque), cor, 1, (p.facetas || p.faces).length < 12); continue; }
+        const P = p.pts, pos = [...leque(P.map((q) => [q.x, q.y, p.z0])), ...leque(P.map((q) => [q.x, q.y, p.z1]))]; P.forEach((a, k) => { const b = P[(k + 1) % P.length]; pos.push(...V([a.x, a.y, p.z0]), ...V([b.x, b.y, p.z0]), ...V([b.x, b.y, p.z1]), ...V([a.x, a.y, p.z0]), ...V([b.x, b.y, p.z1]), ...V([a.x, a.y, p.z1])); }); poe(sB, pos, cor, 1, true);
+      }
+      for (const p of pavimentos || []) { const nv = +p.nivel || 0;
+        for (const a of p.areas || []) if (a.tipo === "terreno" && a.malha) poe(sB, a.malha.f.flatMap((f) => leque(f.map((k) => [a.malha.v[k][0], a.malha.v[k][1], nv + a.malha.v[k][2]]))), 0xc7d3c0, 1, false);
+        for (const w of p.paredes || []) { const L = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y) || 1, ux = (w.b.x - w.a.x) / L, uy = (w.b.y - w.a.y) / L; for (const o of w.ab || []) { if (o.tipo === "vao") continue; const q = (s) => [w.a.x + ux * s, w.a.y + uy * s], a = q(o.x - o.larg / 2), b = q(o.x + o.larg / 2), z0 = nv + (o.peit || 0), z1 = z0 + o.alt, mad = o.mat === "madeira"; poe(sB, [[...a, z0], [...b, z0], [...b, z1], [...a, z0], [...b, z1], [...a, z1]].flatMap(V), mad ? 0xa47148 : 0x9cc9f0, mad ? 1 : 0.6, true); } }
+      }
+      T.current = { r, sA, sB, cx, cz, cam: new THREE.PerspectiveCamera(38, 1, 0.1, 600), theta: 2.3, phi: 0.95, dist: Math.max(12, Math.max(x1 - x0, y1 - y0) * 1.35), alvo: { x: 0, y: 1.5, z: 0 } };
+      setPronto(true); des.current(); if (typeof ResizeObserver !== "undefined") { ro = new ResizeObserver(() => des.current()); ro.observe(caixa.current); }
+    }).catch(() => { if (vivo) setErro("Não consegui abrir o 3D agora."); });
+    return () => { vivo = false; if (ro) ro.disconnect(); const t = T.current; T.current = null; if (t) { for (const s of [t.sA, t.sB]) s.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); t.r.dispose(); if (t.r.forceContextLoss) t.r.forceContextLoss(); } };
+  }, [pecas, pavimentos]);
+  useEffect(() => { des.current(); }, [itens, foco, pronto, isMobile]);
+  // foco num item: a câmera vai até ele
+  useEffect(() => { const t = T.current, o = (itens || []).find((i) => i.n === foco); if (!t || !o || !o.onde) return; const de = { ...t.alvo, d: t.dist }, para = { x: o.onde.x - t.cx, y: o.onde.z, z: o.onde.y - t.cz, d: 18 }, t0 = Date.now(); let id = 0;
+    const passo = () => { const k = Math.min(1, (Date.now() - t0) / 350), e = k * (2 - k); t.alvo = { x: de.x + (para.x - de.x) * e, y: de.y + (para.y - de.y) * e, z: de.z + (para.z - de.z) * e }; t.dist = de.d + (para.d - de.d) * e; des.current(); if (k < 1) id = requestAnimationFrame(passo); }; id = requestAnimationFrame(passo); return () => cancelAnimationFrame(id); }, [foco, pronto]);
+  // girar (arrastar), mover (botão direito ou dois dedos) e aproximar (roda ou pinça)
+  useEffect(() => {
+    const c = caixa.current; if (!c) return; const dedos = new Map(); let ult = null;
+    const meio = () => { const l = [...dedos.values()]; return { x: l.reduce((s, p) => s + p.x, 0) / l.length, y: l.reduce((s, p) => s + p.y, 0) / l.length, d: l.length > 1 ? Math.hypot(l[0].x - l[1].x, l[0].y - l[1].y) : 0, n: l.length }; };
+    const desce = (e) => { if (e.target.closest && e.target.closest("button")) return; dedos.set(e.pointerId, { x: e.clientX, y: e.clientY }); try { c.setPointerCapture(e.pointerId); } catch (x) { /* sem captura */ } ult = { ...meio(), dir: e.button === 2 || e.shiftKey }; };
+    const move = (e) => { const t = T.current; if (!t || !dedos.has(e.pointerId) || !ult) return; dedos.set(e.pointerId, { x: e.clientX, y: e.clientY }); const m = meio(); if (m.n !== ult.n) { ult = { ...m, dir: ult.dir }; return; } const dx = m.x - ult.x, dy = m.y - ult.y;
+      if (m.n > 1 || ult.dir) { const k = t.dist * 0.0015, s = Math.sin(t.theta), q = Math.cos(t.theta); t.alvo = { x: t.alvo.x + (s * dx - q * dy) * k, y: t.alvo.y, z: t.alvo.z + (-q * dx - s * dy) * k }; if (m.d && ult.d) t.dist = Math.min(200, Math.max(3, t.dist * ult.d / m.d)); } else { t.theta += dx * 0.007; t.phi = Math.min(1.55, Math.max(0.05, t.phi - dy * 0.007)); }
+      ult = { ...m, dir: ult.dir }; des.current(); };
+    const sobe = (e) => { dedos.delete(e.pointerId); ult = dedos.size ? { ...meio(), dir: false } : null; };
+    const roda = (e) => { const t = T.current; if (!t) return; e.preventDefault(); t.dist = Math.min(200, Math.max(3, t.dist * (e.deltaY < 0 ? 0.9 : 1.1))); des.current(); }, menu = (e) => e.preventDefault();
+    c.addEventListener("pointerdown", desce); c.addEventListener("pointermove", move); c.addEventListener("pointerup", sobe); c.addEventListener("pointercancel", sobe); c.addEventListener("wheel", roda, { passive: false }); c.addEventListener("contextmenu", menu);
+    return () => { c.removeEventListener("pointerdown", desce); c.removeEventListener("pointermove", move); c.removeEventListener("pointerup", sobe); c.removeEventListener("pointercancel", sobe); c.removeEventListener("wheel", roda); c.removeEventListener("contextmenu", menu); };
+  }, []);
+  const rot = { position: "absolute", fontSize: 12, fontWeight: 700, background: "rgba(255,255,255,0.9)", padding: "3px 8px", borderRadius: 6, pointerEvents: "none" };
+  return (
+    <div ref={caixa} data-ic-vista={pronto ? "pronta" : "abrindo"} style={{ position: "relative", width: "100%", height: "100%", overflow: "hidden", touchAction: "none", cursor: "grab", background: "#fff" }}>
+      <canvas ref={tela} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", display: "block" }} />
+      <div style={{ position: "absolute", background: "#d1d5db", ...(isMobile ? { left: 0, right: 0, top: "50%", height: 1 } : { top: 0, bottom: 0, left: "50%", width: 1 }) }} />
+      <span style={{ ...rot, left: 8, top: 8, color: "#111827" }}>Arquivo IFC</span>
+      <span style={{ ...rot, color: "#0474f4", ...(isMobile ? { left: 8, top: "calc(50% + 8px)" } : { left: "calc(50% + 8px)", top: 8 }) }}>No VICKE</span>
+      <div ref={marcas}>{(itens || []).slice(0, 40).flatMap((i) => [0, 1].map((l) => (
+        <button key={i.n + "-" + l} type="button" data-n={i.n} data-lado={l} onClick={() => aoFocar(i.n)} aria-label={`Diferença ${i.n}`}
+          style={{ position: "absolute", display: "none", transform: "translate(-50%,-50%)", width: 24, height: 24, borderRadius: 999, alignItems: "center", justifyContent: "center", border: "2px solid #fff", background: i.grave ? "#dc2626" : "#4b5563", color: "#fff", fontSize: 11, fontWeight: 700, padding: 0, cursor: "pointer", fontFamily: "inherit", boxShadow: foco === i.n ? "0 0 0 3px #0474f4" : "0 1px 3px rgba(0,0,0,0.3)" }}>{i.n}</button>)))}</div>
+      {!pronto && <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, color: "#6b7280" }}>{erro || "Abrindo a comparação…"}</div>}
+    </div>
+  );
+}
+// A janela da conferência: as duas vistas, a lista numerada e a decisão
+function IcJanela({ conf, pavimentos, isMobile, aoFechar, aoSeguir, aoRefazer }) {
+  const [foco, setFoco] = useState(null), pecas = icPecasDe(conf), itens = conf.itens || [], bloq = icBloqueia(conf), r = conf.resumo;
+  const pavs = useMemo(() => pavimentos, [conf.em, conf.refeito]);
+  const bt = { border: "1px solid #d1d5db", background: "#fff", color: "#111827", borderRadius: 8, padding: "9px 14px", fontSize: 13.5, cursor: "pointer", fontFamily: "inherit", minHeight: 38 };
+  return (
+    <div style={{ position: "fixed", inset: 0, zIndex: 40, background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "center", justifyContent: "center", padding: isMobile ? 0 : 16 }}>
+      <div role="dialog" aria-modal="true" aria-label="Conferência do IFC" data-ic-janela="1" style={{ background: "#fff", borderRadius: isMobile ? 0 : 12, width: "100%", maxWidth: 1400, height: isMobile ? "100%" : "92vh", display: "flex", flexDirection: "column", overflow: "hidden", boxShadow: "0 10px 30px rgba(0,0,0,0.25)" }}>
+        <div style={{ padding: isMobile ? "12px 14px" : "14px 18px", borderBottom: "1px solid #e5e7eb", display: "flex", gap: 12, alignItems: "flex-start", justifyContent: "space-between" }}>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 17, fontWeight: 700, color: "#111827" }}>Conferência do IFC</div>
+            <div style={{ fontSize: 13, color: conf.graves && !conf.aceito ? "#b91c1c" : "#4b5563", lineHeight: 1.45 }}>{!itens.length ? "O desenho bate com o arquivo." : conf.graves ? `${icPl(conf.graves, "diferença grave", "diferenças graves")}${conf.total > conf.graves ? ` e ${icPl(conf.total - conf.graves, "pequena", "pequenas")}` : ""} entre o arquivo e o desenho.` : `${icPl(conf.total || itens.length, "diferença pequena", "diferenças pequenas")} entre o arquivo e o desenho.`}</div>
+            {r && <div style={{ fontSize: 12, color: "#6b7280", marginTop: 2 }}>Bate com o arquivo: paredes {icPct(r.paredeOkM2, r.paredeM2)} · lajes e pisos {icPct(r.lajeOkM2, r.lajeM2)} · portas e janelas {r.esquadriasOk} de {r.esquadrias}</div>}
+          </div>
+          <button type="button" style={{ ...bt, flexShrink: 0 }} onClick={aoFechar}>Fechar</button>
+        </div>
+        <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: isMobile ? "column" : "row" }}>
+          <div style={{ ...(isMobile ? { height: "46%", flexShrink: 0, borderBottom: "1px solid #e5e7eb" } : { flex: 1, minWidth: 0 }) }}>
+            {pecas ? <IcVista pecas={pecas} pavimentos={pavs} itens={itens} foco={foco} aoFocar={setFoco} isMobile={isMobile} />
+              : <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, textAlign: "center", fontSize: 13, color: "#6b7280", lineHeight: 1.5 }}>As imagens lado a lado aparecem logo depois de importar. Para vê-las de novo, importe o arquivo outra vez em Arquivos IFC.</div>}
+          </div>
+          <div data-ic-lista="1" style={{ ...(isMobile ? { flex: 1, minHeight: 0 } : { width: 370, borderLeft: "1px solid #e5e7eb" }), overflowY: "auto" }}>
+            {itens.map((i) => (
+              <button key={i.n} type="button" onClick={() => setFoco(foco === i.n ? null : i.n)} style={{ display: "flex", gap: 10, width: "100%", textAlign: "left", background: foco === i.n ? "#eef5ff" : "#fff", border: "none", borderBottom: "1px solid #f0f2f5", padding: "10px 14px", cursor: "pointer", fontFamily: "inherit" }}>
+                <span style={{ flexShrink: 0, width: 24, height: 24, borderRadius: 999, background: i.grave ? "#dc2626" : "#4b5563", color: "#fff", fontSize: 11, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center" }}>{i.n}</span>
+                <span style={{ minWidth: 0 }}><span style={{ display: "block", fontSize: 13.5, fontWeight: 600, color: "#111827" }}>{i.titulo}</span><span style={{ display: "block", fontSize: 12.5, color: "#4b5563", lineHeight: 1.45, overflowWrap: "anywhere" }}>{i.texto}</span></span>
+              </button>))}
+            {conf.total > itens.length && <div style={{ padding: "10px 14px", fontSize: 12, color: "#6b7280" }}>E mais {icPl(conf.total - itens.length, "diferença", "diferenças")}.</div>}
+            {!itens.length && <div style={{ padding: 16, fontSize: 13, color: "#4b5563" }}>Nenhuma diferença.</div>}
+          </div>
+        </div>
+        <div style={{ padding: isMobile ? "10px 14px" : "12px 18px", borderTop: "1px solid #e5e7eb", display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", justifyContent: "flex-end" }}>
+          <span style={{ flex: "1 1 220px", fontSize: 12.5, color: "#4b5563", lineHeight: 1.45 }}>{bloq ? (aoSeguir ? "O orçamento da obra não recebe este desenho até você decidir." : "Depois de criar o projeto, o orçamento fica parado até você decidir.") : conf.aceito ? `Liberado${conf.aceito.quem ? ` por ${conf.aceito.quem}` : ""} em ${new Date(conf.aceito.em).toLocaleDateString("pt-BR")}.` : ""}</span>
+          {aoRefazer && pecas && itens.length > 0 && <button type="button" data-ic-refazer="1" style={bt} onClick={aoRefazer}>Conferir de novo</button>}
+          {bloq && aoSeguir && <button type="button" data-ic-seguir="1" style={{ ...bt, background: "#111827", borderColor: "#111827", color: "#fff" }} onClick={aoSeguir}>Seguir mesmo assim</button>}
+        </div>
+      </div>
+    </div>
+  );
 }
 
 
@@ -121035,9 +121451,25 @@ const TP_TOMADA_DA_PECA = {
   rack: [{ alts: ["media", "baixa"], it: { t10: 2 } }],
   escrivaninha: [{ alts: ["baixa", "media"], it: { t10: 1 } }],
 };
+// Lado do aparelho que encosta na parede: as costas ou, se ele foi desenhado virado,
+// a frente ou um dos lados. Folga de até 0,20 m. → { x, y, ang, L, P } na face da parede
+function tpEncostoDaPeca(p, paredes) {
+  const { L, P } = tpPecaDims(p), g = +p.ang || 0;
+  for (const [la, lb, gira, l, pr] of [[0, 0, 0, L, P], [0, P, Math.PI, L, P], [L / 2, P / 2, -Math.PI / 2, P, L], [-L / 2, P / 2, Math.PI / 2, P, L]]) {
+    const q = tpPecaPonto(p, la, lb), ang = g + gira, n = { x: Math.cos(ang), y: Math.sin(ang) }; let m = null;
+    for (const w of paredes || []) {
+      const C = tpLen(w); if (!C) continue; const u = { x: (w.b.x - w.a.x) / C, y: (w.b.y - w.a.y) / C }; if (Math.abs(u.x * n.x + u.y * n.y) > 0.03) continue;
+      const s = (q.x - w.a.x) * u.x + (q.y - w.a.y) * u.y, f = (q.x - w.a.x) * n.x + (q.y - w.a.y) * n.y - (w.t || 0.14) / 2; if (s < -0.02 || s > C + 0.02 || f < -0.06 || f > 0.2) continue;
+      if (m == null || f < m) m = f;
+    }
+    if (m != null) return { x: q.x - n.x * m, y: q.y - n.y * m, ang, L: l, P: pr };
+  }
+  return { x: p.x, y: p.y, ang: g, L, P };
+}
 // a caixa o atende o aparelho p? (atrás dele; na bancada, também na parede do lado)
-function tpAtendePeca(o, p) {
-  const { L, P } = tpPecaDims(p), g = +p.ang || 0, dx = o.x - p.x, dy = o.y - p.y, la = Math.abs(-dx * Math.sin(g) + dy * Math.cos(g)), lb = dx * Math.cos(g) + dy * Math.sin(g);
+function tpAtendePeca(o, p, paredes) {
+  const z = ["chuveiro", "pia", "lavatorio", "escrivaninha"].includes(p.peca) ? { ...tpPecaDims(p), x: p.x, y: p.y, ang: p.ang } : tpEncostoDaPeca(p, paredes), { L, P } = z, g = +z.ang || 0; p = { peca: p.peca, x: z.x, y: z.y };
+  const dx = o.x - p.x, dy = o.y - p.y, la = Math.abs(-dx * Math.sin(g) + dy * Math.cos(g)), lb = dx * Math.cos(g) + dy * Math.sin(g);
   if (la <= L / 2 + 0.05 && Math.abs(lb) < 0.12) return true;
   if (p.peca === "chuveiro") return la <= L / 2 + 0.12 && lb > -0.12 && lb < P + 0.05;
   return ["pia", "lavatorio", "escrivaninha"].includes(p.peca) && la <= L / 2 + 0.45 && lb > -0.12 && lb < P + 0.15;
@@ -121053,16 +121485,16 @@ function tpCompletarTomadas(areas, paredes, repor = false) {
       const req = p.tipo === "peca" && TP_TOMADA_DA_PECA[p.peca]; if (!req || !tpDentroPoli(tpCentro(tpPecaContorno(p)), amb.pts)) continue;
       for (const q of req) {
         const tom = [...areas, ...novas].filter((a) => a.tipo === "tomada"), tipos = Object.keys(q.it), serve = (a) => q.alts.includes(a.alt || "baixa") && a.itens && (a.itens[tipos[tipos.length - 1]] || (!q.it.t220 && !q.it.t20 && (a.itens.t10 || a.itens.t20)) || (p.peca === "pia" && (a.itens.t10 || a.itens.t20))), base = { peca: p, amb, para: q.para || "" };
-        const tem = tom.find((a) => serve(a) && tpAtendePeca(a, p)); if (tem) { lista.push({ ...base, ok: true, nova: novas.includes(tem), alt: tem.alt || "baixa", it: tem.itens }); continue; }
+        const tem = tom.find((a) => serve(a) && tpAtendePeca(a, p, paredes)); if (tem) { lista.push({ ...base, ok: true, nova: novas.includes(tem), alt: tem.alt || "baixa", it: tem.itens }); continue; }
         if (p.semTom && !repor) { lista.push({ ...base, ok: false, motivo: "apagada por você" }); continue; }
         const caixas = [...areas, ...novas].filter((a) => ["interruptor", "tomada", "quadro"].includes(a.tipo)), hDe = (a) => (a.tipo === "tomada" ? a.alt || "baixa" : "media"); let onde = null;
         if (p.peca === "chuveiro") { const vaso = areas.find((a) => a.tipo === "peca" && a.peca === "vaso" && tpDentroPoli(tpCentro(tpPecaContorno(a)), amb.pts)), D = tpDuchaBox(p, vaso, paredes), { L, P } = tpPecaDims(p), sg = D.lado === "D" ? 1 : -1, g = +p.ang || 0; onde = D.lado === "fundo" ? { ...tpPecaPonto(p, 0, 0), ang: g, alt: "alta" } : { ...tpPecaPonto(p, sg * L / 2, P / 2), ang: g - sg * Math.PI / 2, alt: "alta" }; }
         else if (p.peca === "lavatorio") { const z = tpPontoLavatorio(amb, paredes, [...areas, ...novas]); if (z) onde = { ...z, alt: "media" }; }
         else {
-          const g = +p.ang || 0, m = Math.max(0, tpPecaDims(p).L / 2 - 0.08), n = { x: Math.cos(g), y: Math.sin(g) };
-          for (const alt of q.alts) { for (let k = 0; k <= m + 1e-9 && !onde; k += 0.05) for (const sg of k ? [1, -1] : [1]) { const z = tpPecaPonto(p, k * sg, 0); if (!tpDentroPoli({ x: z.x + n.x * 0.04, y: z.y + n.y * 0.04 }, amb.pts) || !tpFaceLivre(paredes, z, g, TP_TOM_ALT[alt].h) || caixas.some((o) => Math.hypot(o.x - z.x, o.y - z.y) < (hDe(o) === alt ? 0.16 : 0.001) && !(hDe(o) !== alt))) continue; onde = { ...z, ang: g, alt }; break; } if (onde) break; }
+          const pe = tpEncostoDaPeca(p, paredes), g = pe.ang, m = Math.max(0, pe.L / 2 - 0.08), n = { x: Math.cos(g), y: Math.sin(g) };
+          for (const alt of q.alts) { for (let k = 0; k <= m + 1e-9 && !onde; k += 0.05) for (const sg of k ? [1, -1] : [1]) { const z = tpPecaPonto(pe, k * sg, 0); if (!tpDentroPoli({ x: z.x + n.x * 0.04, y: z.y + n.y * 0.04 }, amb.pts) || !tpFaceLivre(paredes, z, g, TP_TOM_ALT[alt].h) || caixas.some((o) => Math.hypot(o.x - z.x, o.y - z.y) < (hDe(o) === alt ? 0.16 : 0.001) && !(hDe(o) !== alt))) continue; onde = { ...z, ang: g, alt }; break; } if (onde) break; }
         }
-        if (!onde) { lista.push({ ...base, ok: false, motivo: "sem parede livre atrás" }); continue; }
+        if (!onde) { lista.push({ ...base, ok: false, motivo: "não encosta em parede livre" }); continue; }
         novas.push({ tipo: "tomada", id: id0 + novas.length, x: r3(onde.x), y: r3(onde.y), ang: Math.round(onde.ang * 1e6) / 1e6, alt: onde.alt, itens: { ...q.it }, amb: amb.id || null, ...(p.peca === "chuveiro" ? { chuveiro: true } : {}) });
         lista.push({ ...base, ok: true, nova: true, alt: onde.alt, it: q.it });
       }
@@ -121702,23 +122134,23 @@ function tpCotasEletrica(areas, paredes) {
 // outra caixa, luz, número ou parede, afasta e a linha de chamada estica até o
 // ponto, no menor desvio que resolve. Medidas em metros (R = raio do símbolo).
 // grupos: [{ x, y, n, t, s: [{ e, d, fio }] }] (e = ao longo da parede, d = para dentro)
-// luzes: [{ x, y, r }] · barras: [{ a, b, r, w }] (w = quanto incomoda, 1 = não pode)
+// (alt: outros arranjos dos mesmos símbolos, na mesma ordem; o primeiro que couber evita puxar linha)
+// luzes: [{ x, y, r }] (só para os números: as caixas passam por cima das luminárias) · barras: [{ a, b, r, w }] (w = quanto incomoda, 1 = não pode)
 // etiquetas: [{ c: [{ x, y }], hw, hh }] (números das luzes; c = lugares possíveis, o padrão primeiro)
 // etiqueta presa a um símbolo: { rel: { g, s, o: [{ x, y }] }, hw, hh } (o = lugares em volta dele)
-// → { grupos: [{ e, d }], etiquetas: [{ x, y } | null] }
+// → { grupos: [{ e, d, v }] (v = arranjo), etiquetas: [{ x, y } | null] }
 function tpAfastarSimbolos({ grupos, luzes = [], barras = [], etiquetas = [], paredes = [], R, passo }) {
   const alc = passo * 9, D = (p, q) => Math.hypot(p.x - q.x, p.y - q.y), sob = (d, m) => (d < m ? 1 - d / m : 0);
   const caixaD = (p, c, et) => Math.hypot(Math.max(0, Math.abs(p.x - c.x) - et.hw), Math.max(0, Math.abs(p.y - c.y) - et.hh));
   const lado = (p, a, b) => (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x), cruza = (a, b, c, d) => (lado(a, c, d) > 0) !== (lado(b, c, d) > 0) && (lado(c, a, b) > 0) !== (lado(d, a, b) > 0);
-  const pos = (g, m) => g.s.map((q) => ({ x: g.x + g.t.x * (q.e + m.e) + g.n.x * (q.d + m.d), y: g.y + g.t.y * (q.e + m.e) + g.n.y * (q.d + m.d), fio: q.fio }));
-  const mov = grupos.map(() => ({ e: 0, d: 0 })), P = grupos.map((g, i) => pos(g, mov[i])), et0 = etiquetas.map((e) => ({ ...e, p: e.rel ? null : e.c[0] }));
-  const perto = grupos.map((g) => ({ g: grupos.map((h, j) => j).filter((j) => grupos[j] !== g && D(g, grupos[j]) < alc * 1.6), l: luzes.filter((l) => D(l, g) < alc), b: barras.filter((b) => tpDistSeg(g, b.a, b.b) < alc), e: et0.filter((e) => e.p && D(e.p, g) < alc), w: paredes.filter((w) => w.a && w.b && tpDistSeg(g, w.a, w.b) < alc) }));
+  const arr = (g) => [g.s, ...(g.alt || [])], pos = (g, m) => arr(g)[m.v || 0].map((q) => ({ x: g.x + g.t.x * (q.e + m.e) + g.n.x * (q.d + m.d), y: g.y + g.t.y * (q.e + m.e) + g.n.y * (q.d + m.d), fio: q.fio }));
+  const mov = grupos.map(() => ({ e: 0, d: 0, v: 0 })), P = grupos.map((g, i) => pos(g, mov[i])), et0 = etiquetas.map((e) => ({ ...e, p: e.rel ? null : e.c[0] }));
+  const perto = grupos.map((g) => ({ g: grupos.map((h, j) => j).filter((j) => grupos[j] !== g && D(g, grupos[j]) < alc * 1.6), b: barras.filter((b) => tpDistSeg(g, b.a, b.b) < alc), e: et0.filter((e) => e.p && D(e.p, g) < alc), w: paredes.filter((w) => w.a && w.b && tpDistSeg(g, w.a, w.b) < alc) }));
   // duro = sobreposição de verdade; o resto só desempata
   const custo = (i, m) => {
-    const g = grupos[i], v = perto[i], S = pos(g, m), o = { x: g.x + g.n.x * 0.03, y: g.y + g.n.y * 0.03 }; let duro = 0, leve = 0.13 * m.d / passo + 0.17 * Math.abs(m.e) / passo;
+    const g = grupos[i], v = perto[i], S = pos(g, m), o = { x: g.x + g.n.x * 0.03, y: g.y + g.n.y * 0.03 }; let duro = 0, leve = 0.25 * m.d / passo + 0.3 * Math.abs(m.e) / passo + 0.08 * (m.v || 0);
     S.forEach((p, k) => {
-      for (const j of v.g) { const h = grupos[j]; for (const q of P[j]) { const c = sob(D(p, q), 2.08 * R); if (c) duro += 0.5 + 3 * c; if (q.fio && sob(tpDistSeg(p, h, q), R)) duro += 0.6; if (p.fio && sob(tpDistSeg(q, o, p), R)) duro += 0.6; if (p.fio && q.fio && cruza(o, p, h, q)) duro += 0.35; } }
-      for (const l of v.l) { const c = sob(D(p, l), R * 0.7 + l.r); if (c) duro += 0.4 + 2 * c; if (p.fio && sob(tpDistSeg(l, o, p), l.r)) leve += 0.12; }
+      for (const j of v.g) { const h = grupos[j]; for (const q of P[j]) { const c = sob(D(p, q), 1.97 * R); if (c) duro += 0.5 + 3 * c; if (q.fio && sob(tpDistSeg(p, h, q), R)) duro += 0.6; if (p.fio && sob(tpDistSeg(q, o, p), R)) duro += 0.6; if (p.fio && q.fio && cruza(o, p, h, q)) duro += 0.35; } }
       for (const b of v.b) { const c = sob(tpDistSeg(p, b.a, b.b), R + b.r); if (c) { if (b.w >= 1) duro += 0.4 + 2 * c; else leve += b.w * (0.5 + c); } }
       for (const e of v.e) if (caixaD(p, e.p, e) < R) leve += 0.35;
       for (const w of v.w) { if (tpDistSeg(p, w.a, w.b) < (w.t || 0.14) / 2 + R * 0.95) duro += 1.5; if (cruza(o, p, w.a, w.b)) duro += 4; }
@@ -121726,12 +122158,12 @@ function tpAfastarSimbolos({ grupos, luzes = [], barras = [], etiquetas = [], pa
     });
     return { duro, tot: duro * 3 + leve };
   };
-  const cand = []; for (let d = 0; d <= 4; d += 0.5) for (let e = -3; e <= 3; e += 0.5) if (Math.hypot(d, e) * passo <= Math.max(1, passo)) cand.push({ e: e * passo, d: d * passo });   // no máximo 1 m: de longe, linha comprida confunde mais
+  const cand = []; for (let d = 0; d <= 1.5; d += 0.25) for (let e = -1.5; e <= 1.5; e += 0.25) if (Math.hypot(d, e) <= 1.5) cand.push({ e: e * passo, d: d * passo });   // no máximo um símbolo e meio: linha comprida confunde mais que encostar
   const ordem = grupos.map((_, i) => i).sort((a, b) => grupos[a].s.length - grupos[b].s.length || a - b);
   for (let volta = 0; volta < 6; volta++) { let mudou = false;
     for (const i of ordem) {
-      const c0 = custo(i, mov[i]); if (c0.duro < 0.01 && !mov[i].e && !mov[i].d) continue;   // quem já saiu tenta voltar para mais perto
-      let m = mov[i], c = c0.tot; for (const q of cand) { const k = custo(i, q).tot; if (k < c - 0.05) { c = k; m = q; } }
+      const c0 = custo(i, mov[i]); if (c0.duro < 0.01 && !mov[i].e && !mov[i].d && !mov[i].v) continue;   // quem já saiu tenta voltar para mais perto
+      let m = mov[i], c = c0.tot; for (let z = 0; z < arr(grupos[i]).length; z++) for (const q0 of cand) { const q = { ...q0, v: z }, k = custo(i, q).tot; if (k < c - 0.05) { c = k; m = q; } }
       if (m !== mov[i]) { mov[i] = m; P[i] = pos(grupos[i], m); mudou = true; }
     }
     if (!mudou) break;
@@ -121906,6 +122338,9 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   const [modoTraco, setModoTraco] = useState("linha"); // linha | retangulo | arco
   const [ancora, setAncora] = useState(null);          // { ret: p } ou { arcoIni: p, arcoFim: p }
   const [obraId, setObraId] = useState(projeto.obraId || null);
+  // conferência da importação do IFC (ifc-conferencia.jsx): diferença grave segura o orçamento
+  const [confIfc, setConfIfc] = useState(() => projeto.conferenciaIfc || null), [verConf, setVerConf] = useState(false), [conferindo, setConferindo] = useState(false);
+  const orcParado = icBloqueia(confIfc);
   const sincronizar = true; // o desenho manda: o que ele mede vai sempre para o orçamento da obra
   const [servicoId, setServicoId] = useState(projeto.servicoId || null);
   const [ultimaSinc, setUltimaSinc] = useState(null);
@@ -121995,10 +122430,11 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     if (estrutura.ativa) dados.estrutura = estrutura; else delete dados.estrutura;
     if (norte != null) dados.norte = norte; else delete dados.norte;
     if (zonaBio) dados.zonaBio = zonaBio; else delete dados.zonaBio;
+    if (confIfc) dados.conferenciaIfc = confIfc; else delete dados.conferenciaIfc;
     gravarPendente.current = () => { gravarPendente.current = null; onAlterar(dados); };
     const t = setTimeout(() => gravarPendente.current && gravarPendente.current(), 400);
     return () => clearTimeout(t);
-  }, [paredes, areas, obraId, servicoId, sincronizar, escala, pavimentos, dadosPav, pavAtivo, cortes, estrutura, varsOrc, ocultos, faseVista, etapa, subfase, norte, zonaBio, rebForro]);
+  }, [paredes, areas, obraId, servicoId, sincronizar, escala, pavimentos, dadosPav, pavAtivo, cortes, estrutura, varsOrc, ocultos, faseVista, etapa, subfase, norte, zonaBio, rebForro, confIfc]);
   useEffect(() => {
     const sair = () => gravarPendente.current && gravarPendente.current();
     window.addEventListener("beforeunload", sair);
@@ -122016,7 +122452,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   // Histórico guarda a foto do projeto inteiro (pavimento ativo, todos os
   // pavimentos e os cortes): o Ctrl+Z atravessa a troca de pavimento e desfaz
   // também criar/excluir pavimento, levar parede para cima e os cortes.
-  const fotoAtual = () => ({ estrutura, pavAtivo, paredes, areas, pavimentos, dadosPav, cortes, ocultos, faseVista, norte, zonaBio });
+  const fotoAtual = () => ({ estrutura, pavAtivo, paredes, areas, pavimentos, dadosPav, cortes, ocultos, faseVista, norte, zonaBio, confIfc });
   const registrar = (extra) => {
     historico.current.push({ ...fotoAtual(), ...(extra || {}) });
     if (historico.current.length > 200) historico.current.shift();
@@ -122032,6 +122468,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     if (f.faseVista) setFaseVista(f.faseVista);
     if ("norte" in f) setNorte(f.norte);
     if ("zonaBio" in f) setZonaBio(f.zonaBio);
+    if ("confIfc" in f) setConfIfc(f.confIfc);
     if (f.ocultos) { setParedes(f.paredes); setAreas(f.areas); setOcultos(f.ocultos); }
     else { const s = tpSepararFase({ paredes: f.paredes, areas: f.areas }, f.faseVista && vistaEf ? f.faseVista : vistaEf); setParedes(s.paredes); setAreas(s.areas); setOcultos(s.ocultos); }
     setSel([]);
@@ -122179,7 +122616,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     if (fl.size && sel.every((k) => k[0] === "l")) { mudar(paredes.map((w, i) => (fl.has(i) ? { ...w, semCota: true } : w))); setSel([]); return; }
     const fp = new Set(selP), fa = new Set(selA), fo = new Set(selO.map((x) => x.o.id));
     const nOutros = excluirOutros();
-    mudar(paredes.filter((_, i) => !fp.has(i)).map((w) => ((w.ab || []).some((o) => fo.has(o.id)) ? { ...w, ab: w.ab.filter((o) => !fo.has(o.id)) } : w)), tpAtualizarCotas(areas.filter((_, i) => !fa.has(i)).map((a) => (a.tipo === "peca" && TP_TOMADA_DA_PECA[a.peca] && selA.some((i) => areas[i] && areas[i].tipo === "tomada" && tpAtendePeca(areas[i], a)) ? { ...a, semTom: 1 } : a)).map((a) => { const f = a.tipo === "ambiente" && a.id ? fora.filter((x) => x.amb === a.id) : []; return f.length ? { ...a, semFita: [...(a.semFita || []), ...f.map((x) => [(x.x + x.x2) / 2, (x.y + x.y2) / 2])] } : a; }), paredes));
+    mudar(paredes.filter((_, i) => !fp.has(i)).map((w) => ((w.ab || []).some((o) => fo.has(o.id)) ? { ...w, ab: w.ab.filter((o) => !fo.has(o.id)) } : w)), tpAtualizarCotas(areas.filter((_, i) => !fa.has(i)).map((a) => (a.tipo === "peca" && TP_TOMADA_DA_PECA[a.peca] && selA.some((i) => areas[i] && areas[i].tipo === "tomada" && tpAtendePeca(areas[i], a, paredes)) ? { ...a, semTom: 1 } : a)).map((a) => { const f = a.tipo === "ambiente" && a.id ? fora.filter((x) => x.amb === a.id) : []; return f.length ? { ...a, semFita: [...(a.semFita || []), ...f.map((x) => [(x.x + x.x2) / 2, (x.y + x.y2) / 2])] } : a; }), paredes));
     if (nOutros) { setDadosPav(nOutros); setSelOutros({}); }
   };
   // Edita esquadrias por id; se alguma não couber mais, não muda nada e avisa
@@ -122870,7 +123307,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   // recalculado no botão (fica marcado como desatualizado na obra).
   const sincronizarAgora = useRef(null);
   sincronizarAgora.current = () => {
-    if (!sincronizar || !obraLigada || !data || !save) return;
+    if (!sincronizar || orcParado || !obraLigada || !data || !save) return;
     const conv = convObra();
     const mesclado = tpMesclarProjetoObra(obraLigada.projeto, conv, projeto.id, varsOrc);
     if (tpAssinaturaDesenho(mesclado) === tpAssinaturaDesenho(obraLigada.projeto)) return;
@@ -122880,13 +123317,22 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   };
   const sincPendente = useRef(false);
   useEffect(() => {
-    if (!sincronizar || !obraLigada) return;
+    if (!sincronizar || orcParado || !obraLigada) return;
     sincPendente.current = true;
     const t = setTimeout(() => { sincPendente.current = false; sincronizarAgora.current(); }, 1500);
     return () => clearTimeout(t);
-  }, [paredes, areas, obraId, sincronizar, !!obraLigada, dadosPav, pavimentos, estOrc, madOrc]);
+  }, [paredes, areas, obraId, sincronizar, orcParado, !!obraLigada, dadosPav, pavimentos, estOrc, madOrc]);
   useEffect(() => () => { if (sincPendente.current) sincronizarAgora.current(); }, []);
+  // o desenho inteiro, com o pavimento aberto e o que a fase esconde
+  const pavsDaConferencia = () => { const at = tpJuntarFase({ paredes, areas }, ocultos); return [...pavimentos].sort((a, b) => a.nivel - b.nivel).map((p) => ({ ...p, ...(p.id === pavAtivo ? at : (dadosPav[p.id] || { paredes: [], areas: [] })) })); };
+  const seguirSemConferir = async () => {
+    const ok = typeof dialogo !== "undefined" && dialogo.confirmar ? await dialogo.confirmar({ titulo: "Seguir mesmo assim?", mensagem: `O desenho tem ${icPl(confIfc.graves, "diferença grave", "diferenças graves")} em relação ao arquivo. O orçamento da obra vai receber o desenho como está, e as quantidades podem sair erradas.`, confirmar: "Seguir mesmo assim" }) : window.confirm("Seguir mesmo assim? As quantidades podem sair erradas.");
+    if (!ok) return; let quem = ""; try { quem = JSON.parse(localStorage.getItem("vicke-user") || "{}").nome || ""; } catch (e) { quem = ""; }
+    setConfIfc((c) => (c ? { ...c, aceito: { em: new Date().toISOString(), quem } } : c)); setVerConf(false); avisar("Orçamento liberado com as diferenças.");
+  };
+  const conferirDeNovo = () => { const pecas = icPecasDe(confIfc); if (!pecas) return; const c = icFazer(pecas, pavsDaConferencia(), confIfc.em); setConfIfc({ ...c, refeito: new Date().toISOString() }); avisar(c.graves ? `Ainda ${c.graves === 1 ? "resta" : "restam"} ${icPl(c.graves, "diferença grave", "diferenças graves")}.` : "Nenhuma diferença grave: o orçamento está liberado."); };
   const gerarObra = () => {
+    if (orcParado) { setPainelObra(null); setVerConf(true); return; }
     const conv = convObra();
     const base = obraLigada || {
       id: "obra_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), clienteId: projeto.clienteId, nome: projeto.nome,
@@ -122945,6 +123391,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       ? await dialogo.confirmar({ titulo: "Usar o IFC no desenho?", mensagem: msg, confirmar: "Usar no desenho" })
       : window.confirm(msg);
     if (!ok) return;
+    if (!res.conferenciaIfc) { setConferindo(true); try { res.conferenciaIfc = await icConferirImportacao(res); } finally { setConferindo(false); } }
     const novo = tpProjetoDoIfc(res);
     let L = Array.isArray(novo.pavimentos) && novo.pavimentos.length
       ? [...novo.pavimentos].sort((a, b) => (a.nivel || 0) - (b.nivel || 0))
@@ -122955,8 +123402,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     registrar();
     restaurar({ pavimentos: L.map(({ paredes: _p, areas: _a, ...m }) => ({ ...m, nivel: +m.nivel || 0 })),
       dadosPav: Object.fromEntries(L.map((p) => [p.id, { paredes: p.paredes || [], areas: p.areas || [] }])),
-      pavAtivo: L[0].id, paredes: L[0].paredes || [], areas: L[0].areas || [] });
-    setIfcAberto(false); setIfcSolto(null);
+      pavAtivo: L[0].id, paredes: L[0].paredes || [], areas: L[0].areas || [], confIfc: res.conferenciaIfc || null });
+    setIfcAberto(false); setIfcSolto(null); if (icBloqueia(res.conferenciaIfc)) setVerConf(true);
     // enquadra o desenho novo (depois que a tela redesenhar com ele)
     setTimeout(() => { try { if (atual.current && atual.current.ajustar) atual.current.ajustar(); } catch (err) { /* sem vista */ } }, 120);
     avisar(ehReforma && (cont.nova || cont.dem)
@@ -124679,18 +125126,20 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       ctx.setLineDash([]);
       const fT = fonteAnot(2.2, 8, 12), tipoTecla = tpTiposTecla(areas), verTextoLed = v.s >= 110 * dpr;   // de perto, o texto; de longe, só "LED" no triângulo
       // caixas: símbolos de cada uma e, onde se sobrepõem, quanto afastar
-      const Rs = Math.max(6.5 * dpr, 0.07 * v.s), passoS = Rs * 2.25, chaveCx = (a) => [Math.round(a.x * 20), Math.round(a.y * 20), Math.round(Math.cos(+a.ang || 0)), Math.round(Math.sin(+a.ang || 0))].join("|"), ehLed = (a) => a.tipo === "luz" && a.tipoLuz === "espelho", ehCaixa = (a) => a.tipo === "interruptor" || a.tipo === "tomada" || ehLed(a);
+      const Rs = Math.max(6.5 * dpr, 0.055 * v.s), passoS = Rs * 2.03, saiS = Rs * 1.45, tpS = (q) => (q.c ? "c" : q.esp || tpEhTomada(q.m) ? "t" : "q"), dentroS = { c: 1, t: 0.8, q: 0.85 }, foraS = { c: 1.03, t: 1, q: 0.88 },
+        // distância de cada fileira à parede: cada símbolo encosta no anterior (ponta do triângulo na base do outro)
+        fileiras = (ls, d0) => { const o = [d0]; for (let k = 1; k < ls.length; k++) o.push(o[k - 1] + Rs * (Math.max(...ls[k - 1].map((t) => foraS[t])) + Math.max(...ls[k].map((t) => dentroS[t])))); return o; }, chaveCx = (a) => [Math.round(a.x * 20), Math.round(a.y * 20), Math.round(Math.cos(+a.ang || 0)), Math.round(Math.sin(+a.ang || 0))].join("|"), ehLed = (a) => a.tipo === "luz" && a.tipoLuz === "espelho", ehCaixa = (a) => a.tipo === "interruptor" || a.tipo === "tomada" || ehLed(a);
       const simDe = (a, fant) => ehLed(a) ? [{ esp: true, alt: "alta" }] : [...(a.tipo === "interruptor" ? letras(a).map((c) => ({ c, k: fant ? "simples" : tipoTecla(a, c) })) : []), ...(a.tipo === "interruptor" ? (a.tom ? [{ m: "t10", alt: a.tom }] : []) : tpItensDe(a).map((m) => ({ m, alt: a.alt || "baixa" })))], colsDe = (n) => (n <= 3 ? n : Math.ceil(n / 2));
       // caixas no mesmo ponto da parede: uma prumada só, da mais baixa para a mais alta; na mesma altura, lado a lado
       const lugar = new Map(), gsCx = new Map();
       if (!forro) {
         const alt = (a) => (ehLed(a) ? 2 : a.tipo === "interruptor" ? 1 : { baixa: 0, media: 1, alta: 2 }[a.alt || "baixa"]);
-        for (const { a, i } of lums) if (ehCaixa(a)) { const k = chaveCx(a); if (!gsCx.has(k)) gsCx.set(k, { a, l: [] }); gsCx.get(k).l.push({ i, h: alt(a), sim: simDe(a) }); }
+        for (const { a, i } of lums) if (ehCaixa(a)) { const k = chaveCx(a); if (!gsCx.has(k)) gsCx.set(k, { a, l: [] }); gsCx.get(k).l.push({ i, a0: a, h: alt(a), sim: simDe(a) }); }
         for (const g of gsCx.values()) {
           let lin = 0; g.s = [];
           for (const h of [0, 1, 2]) {
             const f = g.l.filter((q) => q.h === h).flatMap((q) => q.sim.map((_, z) => ({ i: q.i, z }))), cols = colsDe(f.length); if (!f.length) continue;
-            f.forEach((q, z) => { const li = Math.floor(z / cols), na = Math.min(cols, f.length - li * cols), s = { e: (z % cols) - (na - 1) / 2, lin: lin + li }; if (!lugar.has(q.i)) lugar.set(q.i, []); lugar.get(q.i)[q.z] = { ...s, n: g.s.length }; g.s.push(s); });
+            f.forEach((q, z) => { const li = Math.floor(z / cols), na = Math.min(cols, f.length - li * cols), s = { e: (z % cols) - (na - 1) / 2, lin: lin + li, tp: tpS(g.l.find((w) => w.i === q.i).sim[q.z]) }; if (!lugar.has(q.i)) lugar.set(q.i, []); lugar.get(q.i)[q.z] = { ...s, n: g.s.length }; g.s.push(s); });
             lin += Math.ceil(f.length / cols);
           }
         }
@@ -124704,12 +125153,16 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
           for (const { a, i } of lums) {
             const g = +a.ang || 0, n = { x: Math.cos(g), y: Math.sin(g) }, t = { x: -n.y, y: n.x };
             if (ehCaixa(a)) {
-              const k = chaveCx(a); if (!gs.has(k)) gs.set(k, { x: a.x, y: a.y, n, t, s: gsCx.get(k).s.map((q) => ({ e: q.e * ps, d: R * 1.7 + q.lin * ps, fio: q.lin === 0 })) });
+              const k = chaveCx(a); const sC = gsCx.get(k).s, d0 = sC.length && gsCx.get(k).l.some((q) => ehLed(q.a0)) ? Rs * 2 : saiS, dA = fileiras([...new Set(sC.map((q) => q.lin))].map((l) => sC.filter((q) => q.lin === l).map((q) => q.tp)), d0), dB = fileiras(sC.map((q) => [q.tp]), d0);
+              if (!gs.has(k)) gs.set(k, { x: a.x, y: a.y, n, t, s: sC.map((q) => ({ e: q.e * ps, d: dA[q.lin] / v.s, fio: q.lin === 0 })) });
+              // outros arranjos: em fila para dentro do cômodo; e tudo lado a lado (menos a prumada do LED)
+              const gx = gs.get(k), nS = gx.s.length; if (!gx.alt) gx.alt = nS < 2 || nS > 4 ? [] : [gx.s.map((_, z) => ({ e: 0, d: dB[z] / v.s, fio: z === 0 })), ...(nS <= 3 && !gsCx.get(k).l.some((q) => q.h === 2) ? [gx.s.map((_, z) => ({ e: (z - (nS - 1) / 2) * ps, d: saiS / v.s, fio: true }))] : [])];
               if (ehLed(a)) {
                 // LED do espelho: número do comando e, de perto, o texto com a altura, presos ao triângulo
                 const rel = (hw, hh, o) => ({ rel: { g: [...gs.keys()].indexOf(k), s: lugar.get(i)[0].n, o }, hw, hh }), volta = (hw, hh, ks) => ks.flatMap((f) => [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]].map(([p, q]) => ({ x: p * (hw + R * (0.6 + f)), y: q * (hh + R * (0.6 + f)) })));
-                const w1 = String(a.cmd || "").length * F * 0.27 + F * 0.4; if (a.cmd) { ets.push(rel(w1, F * 0.66, volta(w1, F * 0.66, [0.5, 1.2, 2]))); etI.push(i); }
-                if (verTextoLed) { const w2 = F * 4.9; ets.push(rel(w2, F * 0.6, volta(w2, F * 0.6, [1.2, 2.2, 3.5, 5]))); etI.push("t" + i); }
+                const w1 = String(a.cmd || "").length * F * 0.27 + F * 0.4; if (a.cmd) { ets.push(rel(w1, F * 0.66, [...[1, -1].map((z) => { const b = R * 0.95 + (Math.abs(n.x) * w1 + Math.abs(n.y) * F * 0.66), l = z * 0.6 * (Math.abs(t.x) * w1 + Math.abs(t.y) * F * 0.66); return { x: n.x * b + t.x * l, y: n.y * b + t.y * l }; }), ...volta(w1, F * 0.66, [0.5, 1.2, 2])])); etI.push(i); }
+                if (verTextoLed) { const w2 = F * 4.9; const pL = gs.get(k).s[lugar.get(i)[0].n].d - R, perto = Math.abs(n.y) > 0.7 ? [1.3, 2.2, 3.2, 4.5].flatMap((f) => [1, -1].map((z) => ({ x: z * (w2 + R * f), y: -n.y * pL }))) : [1.5, 2.3, 3.2].flatMap((f) => [-1, 1].map((z) => ({ x: n.x * (w2 + R * 0.6 - pL), y: z * (F * 0.6 + R * f) })));
+                  ets.push(rel(w2, F * 0.6, [...perto, ...volta(w2, F * 0.6, [1.2, 2.2, 3.5])])); etI.push("t" + i); }
               }
             } else if (a.tipo === "ar" || a.tipo === "quadro") {
               const m = a.tipo === "ar" ? (+a.larg || 0.85) / 2 : Math.max(0.2, 15 * dpr / v.s), pr = a.tipo === "ar" ? TP_AR_PROF : Math.max(0.1, 8 * dpr / v.s), c = { x: a.x + n.x * pr / 2, y: a.y + n.y * pr / 2 }, h = Math.max(0, m - pr / 2);
@@ -124730,14 +125183,17 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
           }
           for (const c of cotasL) { const k = c.ar ? Math.max(0.3, 20 * dpr / v.s) : Math.max(0.5, 38 * dpr / v.s); if (c.d * v.s < 16 * dpr) continue; const a = { x: c.a.x + c.lado.x * k, y: c.a.y + c.lado.y * k }, b = { x: c.b.x + c.lado.x * k, y: c.b.y + c.lado.y * k }, sg = c.outroLado ? -1 : 1, m = { x: (a.x + b.x) / 2 + c.lado.x * F * 0.7 * sg, y: (a.y + b.y) / 2 + c.lado.y * F * 0.7 * sg }; barras.push({ a, b, r: 0, w: 0.04 }, { a: m, b: m, r: F * 0.8, w: 0.15 }); }
           const ks = [...gs.keys()], out = tpAfastarSimbolos({ grupos: [...gs.values()], luzes, barras, etiquetas: ets, paredes, R, passo: ps });
-          afasta = { g: new Map(ks.map((k, z) => [k, out.grupos[z]])), e: new Map(etI.map((i, z) => [i, out.etiquetas[z]])) };
+          afasta = { g: new Map(ks.map((k, z) => { const m = out.grupos[z], g = gs.get(k); return [k, { ...m, s: m.v ? g.alt[m.v - 1] : g.s }]; })), e: new Map(etI.map((i, z) => [i, out.etiquetas[z]])) };
           afastaLum.current = { areas, paredes, k: kA, v: afasta };
         }
       }
-      let etqDe = -1; const etq = (txt, cx, cy) => { if (!txt) return; const oE = afasta.e.get(etqDe); if (oE) [cx, cy] = T(oE); ctx.font = `600 ${fT * 0.9}px system-ui, sans-serif`; const w = ctx.measureText(txt).width + fT * 0.7, h = fT * 1.25; ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(cx - w / 2, cy - h / 2, w, h, fT * 0.35); else ctx.rect(cx - w / 2, cy - h / 2, w, h); ctx.fillStyle = "#fff"; ctx.fill(); ctx.strokeStyle = "#ea580c"; ctx.lineWidth = 0.9 * dpr; ctx.stroke(); ctx.fillStyle = "#9a3412"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(txt, cx, cy + 0.5 * dpr); };
+      let etqDe = -1; const etq = (txt, cx, cy) => { if (!txt) return; ctx.globalAlpha = 1; const oE = afasta.e.get(etqDe); if (oE) [cx, cy] = T(oE); ctx.font = `600 ${fT * 0.9}px system-ui, sans-serif`; const w = ctx.measureText(txt).width + fT * 0.7, h = fT * 1.25; ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(cx - w / 2, cy - h / 2, w, h, fT * 0.35); else ctx.rect(cx - w / 2, cy - h / 2, w, h); ctx.fillStyle = "#fff"; ctx.fill(); ctx.strokeStyle = "#ea580c"; ctx.lineWidth = 0.9 * dpr; ctx.stroke(); ctx.fillStyle = "#9a3412"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(txt, cx, cy + 0.5 * dpr); };
       // o ar por baixo das caixas; as linhas de chamada antes dos símbolos, para não riscar nenhum
-      for (const { a, i, fantasma, soFio } of [...lums.filter((q) => q.a.tipo === "ar"), ...lums.filter((q) => ehCaixa(q.a)).map((q) => ({ ...q, soFio: true })), ...lums.filter((q) => q.a.tipo !== "ar"), ...prev]) {
+      // (na de interruptores, as luminárias vêm antes de tudo e transparentes: a informação das caixas passa por cima)
+      const ehLumin = (q) => q.a.tipo === "luz" && !ehLed(q.a);
+      for (const { a, i, fantasma, soFio } of [...lums.filter((q) => q.a.tipo === "ar"), ...lums.filter(ehLumin), ...lums.filter((q) => ehCaixa(q.a)).map((q) => ({ ...q, soFio: true })), ...lums.filter((q) => q.a.tipo !== "ar" && !ehLumin(q)), ...prev]) {
         const marc = i >= 0 && marcadas.has("a" + i), cor = fantasma || marc ? TP_AZUL : COR_L, [x, y] = T(a); etqDe = i;
+        ctx.globalAlpha = !forro && !fantasma && !marc && a.tipo === "luz" && !ehLed(a) ? 0.35 : 1;
         ctx.font = `600 ${fT}px system-ui, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.strokeStyle = cor; ctx.fillStyle = cor;
         if (a.tipo === "luz" && !ehLed(a)) {
           const t = a.tipoLuz || "plafon", r = px(t === "plafon" || t === "painel" ? 0.14 : 0.08);
@@ -124792,13 +125248,13 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
           // caixa: uma bolinha por tecla (branca = simples, preta = paralelo, meia = intermediário,
           // com o número do comando) e um triângulo por tomada (branco = baixa, meio = média, preto = alta)
           const g = +a.ang || 0, n = { x: Math.cos(g), y: Math.sin(g) }, t = { x: -n.y, y: n.x }, INK = fantasma || marc ? TP_AZUL : "#111827", R = Rs, passo = passoS;
-          const sim = simDe(a, fantasma), lg = (!fantasma && lugar.get(i)) || sim.map((_, k) => { const c = colsDe(sim.length), li = Math.floor(k / c), na = Math.min(c, sim.length - li * c); return { e: (k % c) - (na - 1) / 2, lin: li }; }), af = (!fantasma && afasta.g.get(chaveCx(a))) || { e: 0, d: 0 }, foi = af.e || af.d, ae = af.e * v.s, ad = af.d * v.s;
+          const sim = simDe(a, fantasma), lg = (!fantasma && lugar.get(i)) || sim.map((_, k) => { const c = colsDe(sim.length), li = Math.floor(k / c), na = Math.min(c, sim.length - li * c); return { e: (k % c) - (na - 1) / 2, lin: li }; }), af = (!fantasma && afasta.g.get(chaveCx(a))) || { e: 0, d: 0 }, foi = af.e || af.d || af.v, ae = af.e * v.s, ad = af.d * v.s;
           if (!fantasma) simbLum.current.m.set(i, []);
           ctx.beginPath(); ctx.arc(x, y, 1.8 * dpr, 0, 7); ctx.fillStyle = INK; ctx.fill();
           sim.forEach((q, k) => {
-            const lin = lg[k].lin, e = lg[k].e * passo, d = R * 1.7 + lin * passo, cx = x + t.x * (e + ae) + n.x * (d + ad), cy = y + t.y * (e + ae) + n.y * (d + ad);
+            const pS = af.s && lg[k].n != null ? af.s[lg[k].n] : null, e = pS ? pS.e * v.s : lg[k].e * passo, d = pS ? pS.d * v.s : saiS + lg[k].lin * passo, comFio = pS ? pS.fio : lg[k].lin === 0, cx = x + t.x * (e + ae) + n.x * (d + ad), cy = y + t.y * (e + ae) + n.y * (d + ad);
             if (!fantasma && !soFio) simbLum.current.m.get(i).push({ x: (cx - v.ox) / v.s, y: (cy - v.oy) / v.s });
-            if ((soFio || fantasma) && lin === 0) {
+            if ((soFio || fantasma) && comFio) {
               // afastado: a linha de chamada sai do ponto na parede e chega na borda do símbolo
               const x0 = x, y0 = y, lf = Math.hypot(cx - x0, cy - y0) || 1, tri = q.esp || (!q.c && tpEhTomada(q.m)), rx = foi && !tri ? (cx - x0) / lf * R : n.x * R * (tri ? 0.8 : 1), ry = foi && !tri ? (cy - y0) / lf * R : n.y * R * (tri ? 0.8 : 1);
               ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(cx - rx, cy - ry); ctx.strokeStyle = INK; ctx.lineWidth = 0.8 * dpr; ctx.stroke(); }
@@ -124816,8 +125272,11 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
               if (rot) { ctx.font = `700 ${R * 0.72}px system-ui, sans-serif`; const lx = cx - n.x * R * 0.3, ly = cy - n.y * R * 0.3; ctx.lineWidth = 2 * dpr; ctx.lineJoin = "round"; ctx.strokeStyle = "rgba(255,255,255,0.95)"; ctx.strokeText(rot, lx, ly); ctx.fillStyle = "#dc2626"; ctx.fillText(rot, lx, ly); }
               if (q.esp && !fantasma) {
                 if (tL) {   // chamada como nas pranchas: ponto no triângulo, linha e texto
-                  const txt = `LED ESPELHO H=${tpFmt(a.altura || 2)}`, [tx, ty] = T(tL); ctx.font = `600 ${fT * 0.86}px system-ui, sans-serif`; const w = ctx.measureText(txt).width / 2, px0 = tx + (Math.abs(cx - tx) <= w ? cx - tx : Math.sign(cx - tx) * (w + 3 * dpr)), py0 = Math.abs(cx - tx) <= w ? ty + Math.sign(cy - ty) * fT * 0.6 : ty;
-                  ctx.strokeStyle = "#ea580c"; ctx.lineWidth = 0.9 * dpr; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(px0, py0); ctx.stroke(); ctx.beginPath(); ctx.arc(cx, cy, 2 * dpr, 0, 7); ctx.fillStyle = "#ea580c"; ctx.fill();
+                  const txt = `LED ESPELHO H=${tpFmt(a.altura || 2)}`, [tx, ty] = T(tL); ctx.font = `600 ${fT * 0.86}px system-ui, sans-serif`; const w = ctx.measureText(txt).width / 2 + 3 * dpr, ho = R * 1.6 / 2 + R * 0.2, ox = x + n.x * ho + t.x * ae * 0.5, oy = y + n.y * ho + t.y * ae * 0.5;
+                  // vertical e depois horizontal até o texto (ou direto, quando o texto está na altura do ponto)
+                  ctx.strokeStyle = "#ea580c"; ctx.lineWidth = 0.9 * dpr; ctx.beginPath(); ctx.moveTo(ox, oy);
+                  if (Math.abs(ox - tx) <= w) ctx.lineTo(ox, ty + Math.sign(oy - ty) * fT * 0.6); else { const bx = tx + Math.sign(ox - tx) * w; if (Math.abs(n.x) > 0.7) ctx.lineTo(ox, ty); ctx.lineTo(bx, ty); }
+                  ctx.stroke(); ctx.beginPath(); ctx.arc(ox, oy, 2.4 * dpr, 0, 7); ctx.fillStyle = "#ea580c"; ctx.fill();
                   ctx.lineWidth = 3 * dpr; ctx.lineJoin = "round"; ctx.strokeStyle = "rgba(255,255,255,0.95)"; ctx.strokeText(txt, tx, ty); ctx.fillStyle = "#c2410c"; ctx.fillText(txt, tx, ty);
                 }
                 etq(a.cmd, cx + t.x * R * 2, cy + t.y * R * 2);
@@ -124830,6 +125289,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         }
         ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
       }
+      ctx.globalAlpha = 1;
     }
     // fita, perfil, cortineiro ou nicho selecionado sozinho: quadradinhos nas pontas (comprimento)
     if (emLum && ferramenta === "selecionar" && sel.length === 1 && selA.length === 1 && areas[selA[0]].tipo === "luz" && areas[selA[0]].x2 != null) {
@@ -128728,7 +129188,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       )}
       {podeOrcar && obraAberta && (
         <div style={{ marginTop: 12, padding: 8, border: "1px solid #e5e7eb", borderRadius: 8, background: "#fff" }}>
-          <button style={{ ...btn, width: "100%", minHeight: 32, fontSize: 12.5, marginTop: 0, background: "#111827", borderColor: "#111827", color: "#fff" }} onClick={() => setPainelObra("confirmar")}>
+          <button style={{ ...btn, width: "100%", minHeight: 32, fontSize: 12.5, marginTop: 0, background: "#111827", borderColor: "#111827", color: "#fff" }} onClick={() => (orcParado ? setVerConf(true) : setPainelObra("confirmar"))}>
             {obraLigada ? "Atualizar orçamento da obra" : "Gerar orçamento de obra"}
           </button>
           <div style={{ fontSize: 11.5, color: "#6b7280", marginTop: 6, lineHeight: 1.4 }}>
@@ -128839,7 +129299,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
           )}
           {obraLigada && (
             <div data-tp-sinc="1" style={{ fontSize: 12.5, color: "#374151", marginTop: 8, lineHeight: 1.4 }}>
-              O desenho manda no orçamento da obra
+              {orcParado ? <span style={{ color: "#b91c1c" }}>Orçamento parado: confira a importação do IFC</span> : "O desenho manda no orçamento da obra"}
               <span style={{ display: "block", fontSize: 11.5, color: "#6b7280" }}>
                 {ultimaSinc ? `Atualizado às ${ultimaSinc.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}. ` : ""}{ehReforma ? "Reforma: o novo vai para os blocos; demolir e esquadria em parede existente, para a Construção existente." : "Paredes, área coberta, laje, telhado, cômodos, portas e esquadrias."}
               </span>
@@ -129780,9 +130240,18 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         </div>
       )}
 
+      {orcParado && !verConf && (
+        <button type="button" data-tp-conf-aviso="1" onClick={() => setVerConf(true)} style={{ position: "fixed", zIndex: 15, top: isMobile ? 62 : 12, left: "50%", transform: "translateX(-50%)", maxWidth: "calc(100vw - 24px)", background: "#fff", border: "1px solid #dc2626", color: "#b91c1c", borderRadius: 999, padding: "8px 16px", fontSize: 13, cursor: "pointer", fontFamily: "inherit", boxShadow: "0 2px 8px rgba(0,0,0,0.12)", lineHeight: 1.35 }}>
+          {icPl(confIfc.graves, "diferença grave", "diferenças graves")} no IFC · <span style={{ fontWeight: 700, textDecoration: "underline" }}>Conferir</span>
+        </button>
+      )}
+      {conferindo && <div style={{ position: "fixed", inset: 0, zIndex: 41, background: "rgba(255,255,255,0.7)", display: "flex", alignItems: "center", justifyContent: "center" }}><div style={{ background: "#fff", border: "1px solid #e5e7eb", borderRadius: 10, padding: "14px 20px", fontSize: 14, color: "#111827", boxShadow: "0 6px 20px rgba(0,0,0,0.12)" }}>Conferindo com o arquivo…</div></div>}
+      {verConf && confIfc && <IcJanela conf={confIfc} pavimentos={pavsDaConferencia()} isMobile={isMobile} aoFechar={() => setVerConf(false)} aoSeguir={seguirSemConferir} aoRefazer={conferirDeNovo} />}
+
       {ifcAberto && (
         <div style={{ position: "fixed", inset: 0, zIndex: 20, background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "center", justifyContent: "center", padding: isMobile ? 8 : 16 }}>
           <div role="dialog" aria-modal="true" data-tp-ifc-janela="1" style={{ background: "#fff", borderRadius: 12, width: "100%", maxWidth: 640, maxHeight: "90vh", overflowY: "auto", padding: isMobile ? 14 : 20, boxSizing: "border-box", boxShadow: "0 10px 30px rgba(0,0,0,0.2)" }}>
+            {confIfc && !(ifcSolto && ifcSolto.conferenciaIfc) && <div style={{ background: "#f6f9ff", border: "1px solid #dbe7ff", borderRadius: 8, padding: "2px 10px 8px", marginBottom: 12 }}><IcSelo conf={confIfc} aoVer={() => { setIfcAberto(false); setVerConf(true); }} /></div>}
             {obraLigada && typeof ProjetoDaObra === "function" ? (
               <ProjetoDaObra obra={obraLigada} obras={(data.obras || []).filter((o) => o.clienteId === obraLigada.clienteId)} cliente={null} data={data} save={save}
                 isMobile={isMobile} embutido quem={(() => { try { const u = JSON.parse(localStorage.getItem("vicke-user") || "{}"); return u.nome || ""; } catch (err) { return ""; } })()}
@@ -130349,20 +130818,22 @@ function tpProjetoDoIfc(res) {
     return { id: p.id, nome: p.nome, nivel: p.nivel, paredes: p.paredes, areas: [...(p.areas || []), ...ambs] };
   });
   if (!comAmb.length) return {};
-  const t = comAmb[0];
-  return comAmb.length > 1 ? { paredes: t.paredes, areas: t.areas, pavimentos: comAmb } : { paredes: t.paredes, areas: t.areas };
+  const t = comAmb[0], conf = res.conferenciaIfc ? { conferenciaIfc: res.conferenciaIfc } : {};
+  return comAmb.length > 1 ? { paredes: t.paredes, areas: t.areas, pavimentos: comAmb, ...conf } : { paredes: t.paredes, areas: t.areas, ...conf };
 }
 // campo "Começar de um arquivo IFC": lê, mostra o que achou; onLido(res | null, nomeArquivo)
 function TpCampoIfc({ res, onLido }) {
-  const [lendo, setLendo] = useState(false), [erro, setErro] = useState("");
+  const [lendo, setLendo] = useState(false), [erro, setErro] = useState(""), [verConf, setVerConf] = useState(false);
   const ler = (file) => {
     if (!file) return; setErro(""); setLendo(true);
     const fr = new FileReader();
     fr.onerror = () => { setLendo(false); setErro("Não consegui abrir o arquivo."); };
     fr.onload = () => {
       // deixa a tela mostrar "Lendo…" antes do trabalho pesado
-      setTimeout(() => {
+      setTimeout(async () => {
         let r = null; try { r = tpLerIfc(String(fr.result || "")); } catch (err) { r = { erro: "O arquivo não pôde ser lido como IFC." }; }
+        // segunda leitura, por outro caminho: o que entrou no desenho bate com o arquivo?
+        if (r && !r.erro) { setLendo("conferindo"); r.fonte = file; r.conferenciaIfc = await icConferirImportacao(r); }
         setLendo(false);
         if (!r || r.erro) { setErro((r && r.erro) || "O arquivo não pôde ser lido como IFC."); onLido(null); return; }
         onLido(r, file.name.replace(/\.ifc$/i, ""));
@@ -130376,14 +130847,16 @@ function TpCampoIfc({ res, onLido }) {
       <div style={{ fontSize: 12, fontWeight: 600, color: "#374151", marginBottom: 4 }}>Começar de um arquivo IFC <span style={{ fontWeight: 400, color: "#6b7280" }}>(opcional)</span></div>
       <label style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, minHeight: 40, border: "1px dashed #c3c9d2", borderRadius: 8, fontSize: 13, color: lendo ? "#6b7280" : TP_AZUL, cursor: lendo ? "wait" : "pointer", background: "#fafbfc" }}>
         <input type="file" accept=".ifc,.IFC" style={{ display: "none" }} disabled={lendo} onChange={(e) => { ler(e.target.files && e.target.files[0]); e.target.value = ""; }} />
-        {lendo ? "Lendo o arquivo…" : R ? "Trocar o arquivo IFC" : "Escolher arquivo .ifc (Revit, ArchiCAD…)"}
+        {lendo === "conferindo" ? "Conferindo com o arquivo…" : lendo ? "Lendo o arquivo…" : R ? "Trocar o arquivo IFC" : "Escolher arquivo .ifc (Revit, ArchiCAD…)"}
       </label>
       {erro && <div style={{ fontSize: 12, color: "#b91c1c", marginTop: 6 }}>{erro}</div>}
       {R && (
         <div style={{ marginTop: 8, background: "#f6f9ff", border: "1px solid #dbe7ff", borderRadius: 8, padding: "8px 10px", fontSize: 12.5, color: "#1f2937", lineHeight: 1.5 }}>
           <div style={{ fontWeight: 600 }}>{R.schema}{R.programa ? ` · ${R.programa.split(" - ")[0].slice(0, 40)}` : ""}</div>
           <div>{plur(R.pavimentos, "pavimento", "pavimentos")} · {plur(R.paredes, "parede", "paredes")} · {plur(R.portas, "porta", "portas")} · {plur(R.janelas, "janela", "janelas")}{R.vaos ? ` · ${plur(R.vaos, "vão", "vãos")}` : ""} · {plur(R.lajes, "laje", "lajes")} · {plur(R.ambientes, "ambiente", "ambientes")}</div>
-          {(res.avisos || []).length > 0 && <ul style={{ margin: "4px 0 0", paddingLeft: 16, color: "#6b7280", fontSize: 12 }}>{res.avisos.map((a, i) => <li key={i}>{a}</li>)}</ul>}
+          <IcSelo conf={res.conferenciaIfc} aoVer={() => setVerConf(true)} />
+          {(res.avisos || []).length > 0 && <ul style={{ margin: "6px 0 0", paddingLeft: 16, color: "#6b7280", fontSize: 12 }}>{res.avisos.map((a, i) => <li key={i}>{a}</li>)}</ul>}
+          {verConf && res.conferenciaIfc && <IcJanela conf={res.conferenciaIfc} pavimentos={res.pavimentos} isMobile={typeof window !== "undefined" && window.innerWidth < 768} aoFechar={() => setVerConf(false)} />}
           <button type="button" onClick={() => onLido(null)} style={{ marginTop: 6, background: "none", border: "none", padding: 0, color: "#b91c1c", fontSize: 12, cursor: "pointer" }}>Não usar o arquivo</button>
         </div>
       )}
