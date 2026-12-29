@@ -1720,6 +1720,10 @@ const TP_ESQ = [
   { id: "porta_correr", rotulo: "Porta de correr", curto: "Porta de correr", cat: "P", familia: "PORTA_CORRER", folhas: 2, larg: 2.00, alt: 2.10, peit: 0, mat: "aluminio" },
   { id: "janela_correr", rotulo: "Janela de correr", curto: "Janela", cat: "J", familia: "JANELA_CORRER", folhas: 2, larg: 1.20, alt: 1.20, peit: 1.00, mat: "aluminio" },
   { id: "maxim_ar", rotulo: "Janela maxim-ar", curto: "Maxim-ar", cat: "J", familia: "MAXIM_AR", folhas: 1, larg: 0.60, alt: 0.60, peit: 1.50, mat: "aluminio" },
+  { id: "janela_abrir", rotulo: "Janela de abrir", curto: "Janela de abrir", cat: "J", familia: "JANELA_ABRIR", folhas: 2, larg: 1.20, alt: 1.20, peit: 1.00, mat: "aluminio" },
+  { id: "janela_guilhotina", rotulo: "Janela guilhotina", curto: "Guilhotina", cat: "J", familia: "JANELA_GUILHOTINA", folhas: 2, larg: 0.80, alt: 1.20, peit: 1.00, mat: "aluminio" },
+  { id: "janela_basculante", rotulo: "Janela basculante", curto: "Janela basculante", cat: "J", familia: "JANELA_BASCULANTE", folhas: 2, larg: 0.80, alt: 0.60, peit: 1.50, mat: "aluminio" },
+  { id: "janela_pivotante", rotulo: "Janela pivotante", curto: "Pivotante", cat: "J", familia: "JANELA_PIVOTANTE", folhas: 1, larg: 0.60, alt: 1.20, peit: 1.00, mat: "aluminio" },
   { id: "fixo", rotulo: "Vidro fixo", curto: "Fixo", cat: "J", familia: "QUADRO_FIXO", folhas: 1, larg: 1.00, alt: 1.00, peit: 1.00, mat: "aluminio" },
   // portões (cat "G", código PT no quadro): serralheria em aço — vão para Portões do orçamento (m² + motor)
   { id: "portao_basculante", rotulo: "Portão basculante", curto: "Basculante", cat: "G", familia: null, portao: "BASCULANTE", folhas: 1, larg: 3.00, alt: 2.50, peit: 0, mat: "aco" },
@@ -1738,7 +1742,53 @@ const tpMatRotulo = (m) => ({ madeira: "madeira", aco: "aço", aluminio: "alumí
 const tpEsq = (id) => TP_ESQ.find((t) => t.id === id) || TP_ESQ[0];
 // Folhas: escolhidas nas propriedades (paramétrico, como família do Revit).
 // Porta de giro: 1 ou 2 folhas troca o tipo (porta_giro / porta_giro2).
-const TP_FOLHAS_OPC = { porta_giro: [1, 2], porta_giro2: [1, 2], porta_correr: [2, 3, 4, 5, 6, 7, 8], janela_correr: [2, 3, 4, 5, 6, 7, 8], maxim_ar: [1, 2, 3, 4, 5, 6], fixo: [1, 2, 3, 4, 5, 6], portao_giro: [1, 2], portao_correr: [1, 2] };
+const TP_FOLHAS_OPC = { porta_giro: [1, 2], porta_giro2: [1, 2], porta_correr: [2, 3, 4, 5, 6, 7, 8], janela_correr: [2, 3, 4, 5, 6, 7, 8], maxim_ar: [1, 2, 3, 4, 5, 6], fixo: [1, 2, 3, 4, 5, 6], portao_giro: [1, 2], portao_correr: [1, 2], janela_abrir: [1, 2, 3, 4], janela_guilhotina: [2], janela_basculante: [1, 2, 3, 4], janela_pivotante: [1, 2, 3, 4] };
+// Modelos de cada porta e janela (o.modelo), escolhidos em Propriedades. O primeiro é o
+// padrão. folhas = as que o modelo aceita; familia = como entra no orçamento da obra.
+const TP_ESQ_MODELOS = {
+  janela_correr: [{ id: "vidro", nome: "Só vidro" }, { id: "venez", nome: "Veneziana comum", folhas: [3, 6], familia: "JANELA_VENEZIANA" }, { id: "integrada", nome: "Persiana integrada", folhas: [2, 3, 4], familia: "JANELA_PERSIANA" }],
+  janela_abrir: [{ id: "vidro", nome: "Só vidro" }, { id: "venez", nome: "Vidro por dentro e veneziana por fora", folhas: [2, 4], familia: "JANELA_ABRIR_VENEZIANA" }],
+  fixo: [{ id: "vidro", nome: "Vidro" }, { id: "venez", nome: "Veneziana fixa (ventilação permanente)", folhas: [1, 2, 3, 4], familia: "VENEZIANA_FIXA" }],
+  porta_correr: [{ id: "vidro", nome: "Só vidro" }, { id: "venez", nome: "Veneziana comum", folhas: [3, 6], familia: "PORTA_VENEZIANA" }, { id: "integrada", nome: "Persiana integrada", folhas: [2, 3, 4], familia: "PORTA_PERSIANA" }],
+  porta_correr_madeira: [{ id: "aparente", nome: "Por fora da parede, com trilho" }, { id: "embutida", nome: "Embutida na parede", folhas: [1, 2] }],
+  porta_giro: [{ id: "vidro", nome: "Com vidro" }, { id: "fechada", nome: "Fechada (lambril)" }, { id: "venez", nome: "Veneziana (ventilada)", familia: "PORTA_GIRO_VENEZIANA" }],
+  porta_giro_madeira: [{ id: "lisa", nome: "Lisa" }, { id: "frisada", nome: "Frisada" }, { id: "almofadada", nome: "Almofadada" }, { id: "venez", nome: "Veneziana (ventilada)" }, { id: "visor", nome: "Com visor de vidro" }],
+};
+function tpModelosEsq(o) {
+  const t = o.tipo === "porta_giro2" ? "porta_giro" : o.tipo, mad = /^porta_(giro|correr)$/.test(t) && (o.mat || tpEsq(o.tipo).mat) === "madeira";
+  return TP_ESQ_MODELOS[mad ? t + "_madeira" : t] || null;
+}
+const tpModeloEsq = (o) => { const l = tpModelosEsq(o); return l ? l.find((m) => m.id === o.modelo) || l[0] : null; };
+// folhas que a porta ou janela aceita com o modelo dela
+const tpFolhasOpc = (o) => { const m = tpModeloEsq(o); return (m && m.folhas) || TP_FOLHAS_OPC[o.tipo] || null; };
+// troca o modelo: as folhas vão para uma quantidade que ele aceita (veneziana: 3, ou 6 a partir de 1,60 m)
+function tpComModelo(o, id) {
+  const n = { ...o, modelo: id }, m = tpModeloEsq(n), op = m && m.folhas, f = tpFolhas(o); if (tpGiro(o.tipo)) return n;
+  const veio = tpModeloEsq(o), tinha = veio && veio.folhas;
+  if (!op) return tinha ? { ...n, folhas: undefined, folhasReais: undefined } : n;
+  return { ...n, folhasReais: undefined, folhas: op.includes(f) && veio && veio.id !== "vidro" ? f : m.id === "venez" && op.includes(6) ? ((o.larg || 0) >= 1.6 - 1e-9 ? 6 : 3) : m.id === "venez" && op.includes(4) && !op.includes(1) ? ((o.larg || 0) >= 1.8 ? 4 : 2) : op.includes(f) ? f : op[0] };
+}
+const tpNomeEsq = (o) => { const t = tpEsq(o.tipo), l = tpModelosEsq(o), m = tpModeloEsq(o); if (!m || m === l[0]) return t.rotulo; return m.id === "venez" && t.cat === "J" && t.id !== "fixo" ? `${t.rotulo} com veneziana` : t.id === "fixo" ? "Veneziana fixa" : `${t.rotulo}, ${m.nome[0].toLowerCase()}${m.nome.slice(1)}`; };
+const tpFamiliaEsq = (o) => (tpModeloEsq(o) || {}).familia || tpEsq(o.tipo).familia;
+// parte do vão com vidro: na veneziana de correr, metade; na fixa e na porta fechada, nenhuma
+const tpParteVidro = (o) => { const m = tpModeloEsq(o); return !m || m.id !== "venez" ? 1 : /correr$/.test(o.tipo) ? 0.5 : o.tipo === "fixo" ? 0 : 1; };
+// ---- janela de dormitório leva veneziana (escurece e ventila de noite) ----
+const TP_DORMITORIOS = ["dormitorio", "suite", "suiteMaster"];
+// ids das janelas de correr dos dormitórios, na parede de fora, ainda sem modelo escolhido.
+// Janela pequena (menos de 0,80 m) fica como está.
+function tpJanelasDeDormitorio(paredes, areas, ambs) {
+  const out = [], todos = (areas || []).filter((a) => a.tipo === "ambiente" && a.pts && a.pts.length >= 3 && !a.aberto), dorm = (ambs || todos).filter((a) => TP_DORMITORIOS.includes(tpComodoDoNome(a.nome || ""))); if (!dorm.length) return out;
+  for (const w of paredes || []) {
+    const L = tpLen(w); if (!(L > 0.05) || !(w.ab || []).length) continue; const ux = (w.b.x - w.a.x) / L, uy = (w.b.y - w.a.y) / L, d = (w.t || 0.14) / 2 + 0.15;
+    for (const o of w.ab) {
+      if (o.tipo !== "janela_correr" || o.modelo || (o.larg || 0) < 0.8 - 1e-9 || (o.alt || 0) < 0.8 - 1e-9) continue;
+      const m = { x: w.a.x + ux * o.x, y: w.a.y + uy * o.x }, p = [1, -1].map((k) => ({ x: m.x - uy * d * k, y: m.y + ux * d * k }));
+      if (p.some((q, k) => dorm.some((a) => tpDentroPoli(q, a.pts)) && !todos.some((a) => tpDentroPoli(p[1 - k], a.pts)))) out.push(o.id);
+    }
+  }
+  return out;
+}
+const tpPorVeneziana = (paredes, ids) => { const s = new Set(ids); return paredes.map((w) => ((w.ab || []).some((o) => s.has(o.id)) ? { ...w, ab: w.ab.map((o) => (s.has(o.id) ? tpComModelo(o, "venez") : o)) } : w)); };
 // Cota de ambiente (padrão de prancha): medida interna de face a face, numa
 // linha paralela à parede de referência, a "desl" metros dela (desl >= 0: a
 // partir da parede de cima/esquerda; < 0: a partir da de baixo/direita).
@@ -2160,7 +2210,7 @@ function tpCargaAr(amb, areas, paredes, op) {
 // (Tabela 16); fachada sul em latitude abaixo de −15°, se for a única: 30% / 6 m².
 const TP_APP = ["salaTV", "living", "salaJantar", "dormitorio", "suite", "suiteMaster", "escritorio"];
 const TP_ZONAS_BIO = [{ id: "1-4", rotulo: "Zonas 1 a 4", pv: 7 }, { id: "5A6A", rotulo: "Zonas 5A e 6A", pv: 12 }, { id: "5B6B", rotulo: "Zonas 5B e 6B", pv: 8 }];
-const TP_VENT_FATOR = { janela_correr: 0.45, maxim_ar: 0.5, fixo: 0, porta_correr: 0.45, vao: 1 };
+const TP_VENT_FATOR = { janela_correr: 0.45, janela_abrir: 0.9, janela_guilhotina: 0.45, janela_basculante: 0.5, janela_pivotante: 0.7, maxim_ar: 0.5, fixo: 0, porta_correr: 0.45, vao: 1 };
 // aberturas nas paredes externas do ambiente: [{ ab, area, rumo }]
 function tpAberturasExternas(amb, paredes, norte, pegada) {
   const pts = amb.pts; let peg = pegada; if (!peg) { try { peg = tpPegadaConstruida(tpParedesDesenho(paredes)) || []; } catch (e) { peg = []; } }
@@ -2182,8 +2232,8 @@ function tpDesempenhoAPP(amb, paredes, op) {
   const o = op || {}, id = tpComodoDoNome(amb.nome);
   if (!TP_APP.includes(id) || !amb.pts || amb.pts.length < 3 || amb.aberto) return null;
   const Ap = tpAreaPoli(amb.pts), abs = tpAberturasExternas(amb, paredes, o.norte, o.pegada);
-  const Av = abs.reduce((t, x) => t + x.area * (TP_VENT_FATOR[x.ab.tipo] != null ? (x.ab.tipo === "porta_correr" && tpVidroEsq(x.ab) === false ? 0 : TP_VENT_FATOR[x.ab.tipo]) : 0), 0);
-  const vid = abs.filter((x) => tpVidroEsq(x.ab)), At = vid.reduce((t, x) => t + x.area, 0);
+  const Av = abs.reduce((t, x) => t + x.area * (TP_VENT_FATOR[x.ab.tipo] != null ? (x.ab.tipo === "porta_correr" && tpVidroEsq(x.ab) === false ? 0 : x.ab.tipo === "fixo" && x.ab.modelo === "venez" ? 0.5 : TP_VENT_FATOR[x.ab.tipo]) : 0), 0);
+  const vid = abs.filter((x) => tpVidroEsq(x.ab)), At = vid.reduce((t, x) => t + x.area * tpParteVidro(x.ab), 0);
   const Pv = Ap > 0 ? 100 * Av / Ap : 0, Pt = Ap > 0 ? 100 * At / Ap : 0;
   const sulUnica = vid.length === 1 && vid[0].rumo === "S";
   const ptMax = sulUnica ? 30 : 20, atMax = sulUnica ? 6 : 4;
@@ -2560,10 +2610,10 @@ function tpQuadroEsquadrias(paredes) {
   const grupos = [], mapa = new Map(), codigoDe = new Map(), cont = { P: 0, J: 0, V: 0, G: 0 };
   paredes.forEach((w) => [...tpAbsVisiveis(w)].sort((a, b) => a.x - b.x).forEach((o) => {
     const t = tpEsq(o.tipo), mat = t.mat ? (o.mat || t.mat) : null, pt = t.cat === "G";
-    const k = [t.id, mat, r2(o.larg), r2(o.alt), r2(o.peit), tpFolhas(o), pt ? o.modelo || "barras" : "", pt && o.motor ? 1 : 0, pt && (o.modelo || "barras") === "barras" ? `${tpPortaoParams(o).perfil}/${tpPortaoParams(o).vaoBarras}` : ""].join("|");
+    const k = [t.id, mat, r2(o.larg), r2(o.alt), r2(o.peit), tpFolhas(o), pt ? o.modelo || "barras" : "", pt && o.motor ? 1 : 0, pt && (o.modelo || "barras") === "barras" ? `${tpPortaoParams(o).perfil}/${tpPortaoParams(o).vaoBarras}` : "", pt ? "" : (tpModeloEsq(o) || {}).id || ""].join("|");
     let g = mapa.get(k);
     const pre = pt ? (t.portao === "GRADE" ? "GR" : "PT") : t.cat;
-    if (!g) { cont[pre] = (cont[pre] || 0) + 1; g = { codigo: pre + cont[pre], tipo: t.id, rot: t.rotulo, mat, larg: o.larg, alt: o.alt, peit: o.peit || 0, qtd: 0, ids: [], familia: t.familia, folhas: tpFolhas(o),
+    if (!g) { cont[pre] = (cont[pre] || 0) + 1; g = { codigo: pre + cont[pre], tipo: t.id, rot: tpNomeEsq(o), mat, larg: o.larg, alt: o.alt, peit: o.peit || 0, qtd: 0, ids: [], familia: tpFamiliaEsq(o), folhas: tpFolhas(o),
       ...(pt ? { portao: t.portao, modelo: o.modelo || "barras", motor: !!o.motor, perfil: tpPortaoParams(o).perfil, vaoBarras: tpPortaoParams(o).vaoBarras } : {}) }; mapa.set(k, g); grupos.push(g); }
     g.qtd++; g.ids.push(o.id); codigoDe.set(o.id, g.codigo);
   }));
@@ -5551,6 +5601,17 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     avisar(`${ids.length > 1 ? `${ids.length} ventiladores` : "Ventilador"} com luz própria e tecla separada para o motor.${perto ? ` Atenção: ${perto} ponto${perto > 1 ? "s" : ""} de luz no giro das pás (a luz pisca); afaste.` : ""}`);
   };
   const novoNaParede = () => (ferramenta === "tomada" ? { tipo: "tomada", alt: novaTom.alt, itens: { ...novaTom.itens } } : ferramenta === "quadro" ? { tipo: "quadro", altura: 1.5 } : { tipo: "ar", larg: 0.85, h: 0.3 });
+  // dormitório novo no desenho (ou janela que já estava lá): a janela de correr ganha
+  // veneziana, uma vez por cômodo. Desenho vindo de IFC ou ligado a uma obra não muda
+  // sozinho (mudaria o orçamento): só avisa, e o botão está em Propriedades da janela.
+  const venezVistos = useRef(new Set()), venezAvisou = useRef(false);
+  useEffect(() => {
+    const dorm = areas.filter((a) => a.tipo === "ambiente" && a.pts && a.pts.length >= 3 && !a.aberto && TP_DORMITORIOS.includes(tpComodoDoNome(a.nome || ""))), chave = (a) => `${pavAtivo}|${a.id || a.nome}`, novos = dorm.filter((a) => !a.regraVenez && !venezVistos.current.has(chave(a))); if (!novos.length) return;
+    novos.forEach((a) => venezVistos.current.add(chave(a)));
+    const ids = tpJanelasDeDormitorio(paredes, areas, novos); if (!ids.length) return; const nj = `${ids.length} janela${ids.length > 1 ? "s" : ""} de dormitório`;
+    if (confIfc || obraId) { if (!venezAvisou.current) { venezAvisou.current = true; avisar(`${nj} sem veneziana. Clique numa delas: em Propriedades há um botão que põe em todas.`); } return; }
+    mudar(tpPorVeneziana(paredes, ids), areas.map((a) => (novos.includes(a) ? { ...a, regraVenez: 1 } : a)), true); avisar(`Veneziana em ${nj}.${isMobile ? "" : " Ctrl+Z desfaz."} O modelo se troca em Propriedades.`);
+  }, [paredes, areas, pavAtivo]);
   // ao abrir cada planta do Luminotécnico, o lançamento entra sozinho (uma vez por abertura)
   const autoLum = useRef("");
   useEffect(() => {
@@ -6307,7 +6368,10 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     const dm = dimsEsq[tipoEsq] || tpEsq(tipoEsq);
     const h = hospedar(pt, dm.larg); if (!h) return null;
     const ab = { x: h.x, larg: dm.larg, alt: dm.alt, peit: dm.peit || 0 };
-    const pp = tpEhPortao(tipoEsq) ? Object.fromEntries(Object.entries({ modelo: dm.modelo, motor: dm.motor || undefined, folhas: dm.folhas, perfil: dm.perfil, vaoBarras: dm.vaoBarras }).filter(([, v]) => v != null && v !== "")) : null;
+    const pp = tpEhPortao(tipoEsq) ? Object.fromEntries(Object.entries({ modelo: dm.modelo, motor: dm.motor || undefined, folhas: dm.folhas, perfil: dm.perfil, vaoBarras: dm.vaoBarras }).filter(([, v]) => v != null && v !== "")) : (() => {
+      // modelo escolhido no painel; sem escolha, janela de dormitório já entra com veneziana
+      const o0 = { id: "_nova", tipo: tipoEsq, ...ab, mat: dm.mat }, mod = dm.modelo || (tpJanelasDeDormitorio([{ ...paredes[h.i], ab: [o0] }], areas).length ? "venez" : null); if (!mod) return null; const q = tpComModelo(o0, mod); return { modelo: mod, ...(q.folhas != null ? { folhas: q.folhas } : {}) };
+    })();
     return { ...h, tipo: tipoEsq, ...ab, mao, mat: dm.mat, ...(pp ? { portaoP: pp } : {}), motivo: tpValidarAbertura(paredes, h.i, ab, null) };
   };
   const colocarEsquadria = (p) => {
@@ -7206,7 +7270,11 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
           for (let k = 0; k <= 32; k++) { const an = (k / 32) * Math.PI / 2; const [x, y] = T(P(sh + dir * r * Math.sin(an), ld * (h * 0.15 + r * Math.cos(an)))); k ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
           ctx.stroke(); ctx.setLineDash([]);
         }
-      } else if (o.tipo === "porta_correr") {
+      } else if (o.tipo === "porta_correr" && (tpModeloEsq(o) || {}).id === "embutida") {
+        // embutida: folha no meio do vão e o bolso tracejado dentro da parede
+        const nF = Math.max(1, tpFolhas(o)), e = Math.min(0.02, h * 0.3), lf = o.larg / nF; if (normal) ret(e0, e1, -h, h, "#ebe8e5", 0);
+        for (const [a, b, dir] of nF > 1 ? [[e0, o.x, -1], [o.x, e1, 1]] : [[e0, e1, md > 0 ? 1 : -1]]) { ret(a, b, -e, e, normal ? "#fff" : claro, 1); const k0 = dir > 0 ? e1 : e0, k1 = k0 + dir * lf, tr = [5 * dpr, 4 * dpr]; ctx.strokeStyle = normal ? "#fff" : cor; seg(P(k0, -e * 1.6), P(k1, -e * 1.6), 1, tr); seg(P(k0, e * 1.6), P(k1, e * 1.6), 1, tr); seg(P(k1, -e * 1.6), P(k1, e * 1.6), 1, tr); ctx.strokeStyle = traco; }
+      } else if (o.tipo === "porta_correr" && (tpModeloEsq(o) || {}).id !== "venez") {
         // caixilho branco com as linhas finas das faces, duas folhas escuras
         // sobrepostas no meio e as peças pretas (puxador/roldana) nas pontas
         ret(e0, e1, -h * 0.7, h * 0.7, normal ? "#fff" : claro, 0);
@@ -7223,11 +7291,28 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
           caminho([P(sa, nn - fol / 2), P(sbb, nn - fol / 2), P(sbb, nn + fol / 2), P(sa, nn + fol / 2)]); ctx.fillStyle = escuro; ctx.fill();
           for (const pp of [sa, sbb]) { caminho([P(pp - q / 2, nn - q / 2), P(pp + q / 2, nn - q / 2), P(pp + q / 2, nn + q / 2), P(pp - q / 2, nn + q / 2)]); ctx.fillStyle = pecaCor; ctx.fill(); }
         }
-      } else if (o.tipo === "janela_correr" || o.tipo === "maxim_ar" || o.tipo === "fixo") {
+        if ((tpModeloEsq(o) || {}).id === "integrada") seg(P(e0, fora * h * 0.62), P(e1, fora * h * 0.62), 1.6, [2.5 * dpr, 2.5 * dpr]);
+      } else if (tpEsq(o.tipo).cat === "J" || o.tipo === "porta_correr") {
+        const modJ = (tpModeloEsq(o) || {}).id;
+        // folha de veneziana: contorno com as palhetas riscadas
+        const venezP = (sa, sbb, na, nb) => { ret(sa, sbb, na, nb, normal ? "#fff" : claro, 0.9); const np = Math.max(3, Math.round((sbb - sa) / 0.06)); ctx.strokeStyle = normal ? "#4b4b4b" : cor; for (let k = 1; k < np; k++) seg(P(sa + (sbb - sa) * k / np, na), P(sa + (sbb - sa) * k / np, nb), 0.6); ctx.strokeStyle = traco; };
         ret(e0, e1, -h * 0.45, h * 0.45, claro, 0);                 // vidro / caixilho
         seg(P(e0, -h), P(e1, -h), 0.8); seg(P(e0, h), P(e1, h), 0.8); // faces
         const nF = Math.max(1, tpFolhas(o));
-        if (o.tipo === "janela_correr") {
+        if (modJ === "venez" && o.tipo !== "janela_abrir" && o.tipo !== "fixo") {
+          // três trilhos: veneziana por fora (a fixa e a que corre) e vidro por dentro
+          const V = nF >= 6 ? [[0, 0.25], [0.75, 1]] : md > 0 ? [[0, 0.5]] : [[0.5, 1]], G = nF >= 6 ? [[0.25, 0.5], [0.5, 0.75]] : md > 0 ? [[0.5, 1]] : [[0, 0.5]], q = h * 0.22;
+          for (const [i, j] of V) { venezP(e0 + o.larg * i, e0 + o.larg * j, fora * h * 0.62, fora * (h * 0.62 - q)); venezP(e0 + o.larg * i, e0 + o.larg * j, fora * h * 0.28, fora * (h * 0.28 - q)); }
+          for (const [i, j] of G) seg(P(e0 + o.larg * i, -fora * h * 0.32), P(e0 + o.larg * j, -fora * h * 0.32), 1.8);
+        } else if (modJ === "venez" && o.tipo === "fixo") venezP(e0, e1, -h * 0.3, h * 0.3);
+        else if (o.tipo === "janela_abrir") {
+          // folhas de vidro abrindo para dentro (giro tracejado); a veneziana aberta para fora
+          const gr = nF === 1 ? [[md > 0 ? e0 : e1, md > 0 ? 1 : -1]] : [[e0, 1], [e1, -1]], rf = o.larg / nF; seg(P(e0, 0), P(e1, 0), 1.4); for (let k = 1; k < nF; k++) { const sk = e0 + o.larg * k / nF; seg(P(sk, -h * 0.45), P(sk, h * 0.45), 1.4); }
+          ctx.strokeStyle = fraco; for (const [sh, dir] of gr) { ctx.lineWidth = 0.9 * dpr; ctx.setLineDash([4 * dpr, 3 * dpr]); ctx.beginPath(); for (let k = 0; k <= 20; k++) { const an = k / 20 * Math.PI / 2, [x, y] = T(P(sh + dir * rf * Math.sin(an), ld * (h + rf * Math.cos(an)))); k ? ctx.lineTo(x, y) : ctx.moveTo(x, y); } ctx.stroke(); ctx.setLineDash([]); seg(P(sh, ld * h), P(sh, ld * (h + rf)), 1); } ctx.strokeStyle = traco;
+          if (modJ === "venez") for (const s of [e0, e1]) { const n0 = fora * h, n1 = fora * (h + o.larg / 2), a = s === e0 ? s : s - 0.035; ret(a, a + 0.035, Math.min(n0, n1), Math.max(n0, n1), normal ? "#fff" : claro, 0.9); const np = Math.max(3, Math.round(o.larg / 2 / 0.06)); for (let k = 1; k < np; k++) seg(P(a, n0 + (n1 - n0) * k / np), P(a + 0.035, n0 + (n1 - n0) * k / np), 0.6); }
+        } else if (o.tipo === "janela_guilhotina") { seg(P(e0, h * 0.18), P(e1, h * 0.18), 1.4); seg(P(e0, -h * 0.18), P(e1, -h * 0.18), 1.4); }
+        else if (o.tipo === "janela_pivotante") { for (let k = 0; k < nF; k++) { const w0 = o.larg / nF, sm = e0 + w0 * (k + 0.5), a = w0 * 0.46; ctx.strokeStyle = traco; seg(P(sm - a * 0.8, -a * 0.6), P(sm + a * 0.8, a * 0.6), 1.4); const [cx, cy] = T(P(sm, 0)); ctx.beginPath(); ctx.arc(cx, cy, 1.8 * dpr, 0, 7); ctx.fillStyle = traco; ctx.fill(); } }
+        else if (o.tipo === "janela_correr") {
           // N folhas de correr, cada uma num trilho, em sequência (escalonadas)
           const n2 = Math.max(2, nF), Fc = e3Folhas(n2, o.larg, 0.05), A = (n2 > 2 ? 0.3 : 0.15) * h;
           for (const f of Fc.folhas) { const sa = e0 + f.x, nn = A * (1 - 2 * f.tr / (Fc.trilhos - 1)); seg(P(sa, nn), P(Math.min(e1, sa + f.w), nn), 1.4); }
@@ -7236,7 +7321,9 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
           // montantes entre as folhas (maxim-ar / fixo com mais de uma)
           for (let k = 1; k < nF; k++) { const sk = e0 + o.larg * k / nF; seg(P(sk, -h * 0.45), P(sk, h * 0.45), 1.4); }
         }
-        ret(e0 - 0.03, e1 + 0.03, fora * h, fora * (h + 0.035), normal ? "#7a7a76" : claro, 0.8); // peitoril
+        if (modJ === "integrada") seg(P(e0, fora * h * 0.62), P(e1, fora * h * 0.62), 1.6, [2.5 * dpr, 2.5 * dpr]);   // a persiana, tracejada
+        if (o.tipo !== "porta_correr") ret(e0 - 0.03, e1 + 0.03, fora * h, fora * (h + 0.035), normal ? "#7a7a76" : claro, 0.8); // peitoril
+        if (o.tipo === "janela_basculante") { ctx.strokeStyle = fraco; const q = Math.min(0.2, (o.alt || 0.6) / nF * 0.5); for (const g of [1, -1]) { seg(P(e0, g * (h + q)), P(e1, g * (h + q)), 0.9, [4 * dpr, 3 * dpr]); seg(P(e0, g * h), P(e0, g * (h + q)), 0.9, [4 * dpr, 3 * dpr]); seg(P(e1, g * h), P(e1, g * (h + q)), 0.9, [4 * dpr, 3 * dpr]); } ctx.strokeStyle = traco; }
         if (o.tipo === "maxim_ar") {
           ctx.strokeStyle = fraco;
           for (let k = 0; k < nF; k++) { const sa = e0 + o.larg * k / nF, sbb = e0 + o.larg * (k + 1) / nF, sm = (sa + sbb) / 2, q = Math.min(0.3, (sbb - sa) * 0.4);
@@ -10622,20 +10709,36 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
               <div style={{ gridColumn: "1 / -1" }}>
                 <label htmlFor="tp-o-tipo" style={{ display: "block", fontSize: 12, color: "#4b5563", marginBottom: 4 }}>Tipo</label>
                 <select id="tp-o-tipo" value={t ? t.id : ""} style={selStyle}
-                  onChange={(e) => { const n = tpEsq(e.target.value); editarAberturas(ids, (o) => ({ ...o, tipo: n.id, ...((tpEsq(o.tipo).cat === "J") === (n.cat === "J") ? {} : { alt: n.alt, peit: n.peit }), ...(n.cat === "G" && tpEhPortao(o.tipo) ? {} : n.mat ? { mat: n.mat } : { mat: undefined }), ...(n.cat === "G" && !(TP_FOLHAS_OPC[n.id] || []).includes(o.folhas) ? { folhas: undefined } : {}) })); }}>
+                  onChange={(e) => { const n = tpEsq(e.target.value); editarAberturas(ids, (o) => ({ ...o, tipo: n.id, ...(n.cat === "G" && tpEhPortao(o.tipo) ? {} : { modelo: undefined }), ...(!(TP_FOLHAS_OPC[n.id] || []).includes(tpFolhas(o)) || (tpModeloEsq(o) || {}).folhas ? { folhas: undefined, folhasReais: undefined } : {}), ...((tpEsq(o.tipo).cat === "J") === (n.cat === "J") ? {} : { alt: n.alt, peit: n.peit }), ...(n.cat === "G" && tpEhPortao(o.tipo) ? {} : n.mat ? { mat: n.mat } : { mat: undefined }), ...(n.cat === "G" && !(TP_FOLHAS_OPC[n.id] || []).includes(o.folhas) ? { folhas: undefined } : {}) })); }}>
                   {!t && <option value="">vários</option>}
                   {TP_ESQ.map((x) => <option key={x.id} value={x.id}>{x.rotulo}</option>)}
                 </select>
               </div>
+              {t && t.cat !== "G" && tpModelosEsq(selO[0].o) && selO.every((x) => tpModelosEsq(x.o) === tpModelosEsq(selO[0].o)) && (() => {
+                const l = tpModelosEsq(selO[0].o), m0 = tpModeloEsq(selO[0].o).id, igual = selO.every((x) => tpModeloEsq(x.o).id === m0);
+                return (
+                  <div style={{ gridColumn: "1 / -1", minWidth: 0 }}>
+                    <label htmlFor="tp-o-modesq" style={{ display: "block", fontSize: 12, color: "#4b5563", marginBottom: 4 }}>Modelo</label>
+                    <select id="tp-o-modesq" value={igual ? m0 : ""} style={selStyle} onChange={(e) => editarAberturas(ids, (o) => tpComModelo(o, e.target.value))}>
+                      {!igual && <option value="">vários</option>}
+                      {l.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}
+                    </select>
+                  </div>
+                );
+              })()}
+              {t && t.id === "janela_correr" && (() => {
+                const falta = tpJanelasDeDormitorio(paredes, areas); if (!falta.length || !ids.some((id) => falta.includes(id))) return null;
+                return <button data-tp-venez-todas="1" style={{ ...btn, gridColumn: "1 / -1", minHeight: 32, padding: "4px 8px", fontSize: 12.5 }} onClick={() => { mudar(tpPorVeneziana(paredes, falta), null, true); avisar(`Veneziana em ${falta.length} janela${falta.length > 1 ? "s" : ""} de dormitório.`); }}>Pôr veneziana nas janelas dos dormitórios ({falta.length})</button>;
+              })()}
               {t && TP_FOLHAS_OPC[t.id] && (() => {
-                const fc = comum(selO, (x) => tpFolhas(x.o));
+                const fc = comum(selO, (x) => tpFolhas(x.o)), opM = tpFolhasOpc(selO[0].o), mesmas = selO.every((x) => tpFolhasOpc(x.o) === opM);
                 return (
                   <div style={{ gridColumn: "1 / -1" }}>
                     <label htmlFor="tp-o-folhas" style={{ display: "block", fontSize: 12, color: "#4b5563", marginBottom: 4 }}>Folhas</label>
                     <select id="tp-o-folhas" value={fc == null ? "" : String(fc)} style={selStyle}
                       onChange={(e) => { const n = +e.target.value; editarAberturas(ids, (o) => (tpGiro(o.tipo) ? { ...o, tipo: n === 2 ? "porta_giro2" : "porta_giro", folhas: undefined } : { ...o, folhas: n, folhasReais: undefined })); }}>
                       {fc == null && <option value="">várias</option>}
-                      {(t.id === "porta_correr" && madeiraSel ? [1, ...TP_FOLHAS_OPC[t.id]] : TP_FOLHAS_OPC[t.id]).map((n) => <option key={n} value={n}>{n} folha{n > 1 ? "s" : ""}</option>)}
+                      {(mesmas && opM !== TP_FOLHAS_OPC[t.id] ? opM : t.id === "porta_correr" && madeiraSel ? [1, ...TP_FOLHAS_OPC[t.id]] : TP_FOLHAS_OPC[t.id]).map((n) => <option key={n} value={n}>{n} folha{n > 1 ? "s" : ""}</option>)}
                     </select>
                   </div>
                 );
@@ -10643,10 +10746,10 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
               <TpCampo id="tp-o-larg" rotulo="Largura (m)" valor={comum(selO, (x) => x.o.larg)} onConfirmar={(v) => editarAberturas(ids, (o) => ({ ...o, larg: v }))} />
               <TpCampo id="tp-o-alt" rotulo="Altura (m)" valor={comum(selO, (x) => x.o.alt)} onConfirmar={(v) => editarAberturas(ids, (o) => ({ ...o, alt: v }))} />
               <TpCampo id="tp-o-peit" rotulo="Peitoril (m)" min={-0.0001} valor={comum(selO, (x) => x.o.peit || 0)} somenteLeitura={!!t && t.cat !== "J" && t.cat !== "G"} onConfirmar={(v) => editarAberturas(ids, (o) => ({ ...o, peit: v }))} />
-              {t && t.mat && tpGiro(t.id) ? (
+              {t && t.mat && (tpGiro(t.id) || t.id === "porta_correr") ? (
                 <div style={{ minWidth: 0 }}>
                   <label htmlFor="tp-o-mat" style={{ display: "block", fontSize: 12, color: "#4b5563", marginBottom: 4 }}>Material</label>
-                  <select id="tp-o-mat" value={madeiraSel ? "madeira" : "aluminio"} style={selStyle} onChange={(e) => editarAberturas(ids, (o) => ({ ...o, mat: e.target.value }))}>
+                  <select id="tp-o-mat" value={madeiraSel ? "madeira" : "aluminio"} style={selStyle} onChange={(e) => editarAberturas(ids, (o) => ({ ...o, mat: e.target.value, modelo: undefined, ...((tpModeloEsq(o) || {}).folhas || (o.folhas === 1 && e.target.value !== "madeira") ? { folhas: undefined, folhasReais: undefined } : {}) }))}>
                     <option value="madeira">Madeira</option><option value="aluminio">Alumínio</option>
                   </select>
                 </div>
@@ -12482,10 +12585,20 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                   </label>}
                 </>);
               })()}
-              {tpGiro(t.id) && (
+              {(() => {
+                const q = { tipo: t.id, mat: dm.mat }, l = t.cat === "G" ? null : tpModelosEsq(q); if (!l) return null;
+                return (
+                  <div style={{ gridColumn: "1 / -1", minWidth: 0 }}><label htmlFor="tp-ne-modesq" style={{ display: "block", fontSize: 12, color: "#4b5563", marginBottom: 4 }}>Modelo</label>
+                    <select id="tp-ne-modesq" value={l.some((m) => m.id === dm.modelo) ? dm.modelo : ""} onChange={(e) => setDm({ modelo: e.target.value || undefined })} style={{ width: "100%", minWidth: 0, boxSizing: "border-box", padding: "7px 8px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 13.5, fontFamily: "inherit", background: "#fff" }}>
+                      {t.id === "janela_correr" ? <option value="">Automático: veneziana no dormitório, vidro no resto</option> : null}
+                      {l.map((m, k) => <option key={m.id} value={t.id !== "janela_correr" && k === 0 ? "" : m.id}>{m.nome}</option>)}
+                    </select></div>
+                );
+              })()}
+              {(tpGiro(t.id) || t.id === "porta_correr") && (
                 <div style={{ minWidth: 0 }}>
                   <label htmlFor="tp-ne-mat" style={{ display: "block", fontSize: 12, color: "#4b5563", marginBottom: 4 }}>Material</label>
-                  <select id="tp-ne-mat" value={dm.mat || "madeira"} onChange={(e) => setDm({ mat: e.target.value })} style={{ width: "100%", padding: "7px 8px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 13.5, fontFamily: "inherit", background: "#fff" }}>
+                  <select id="tp-ne-mat" value={dm.mat || t.mat} onChange={(e) => setDm({ mat: e.target.value, modelo: undefined })} style={{ width: "100%", padding: "7px 8px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 13.5, fontFamily: "inherit", background: "#fff" }}>
                     <option value="madeira">Madeira</option><option value="aluminio">Alumínio</option>
                   </select>
                 </div>

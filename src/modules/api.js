@@ -577,6 +577,15 @@ const api = {
   licitacoes: {
     listar: (filtros) => get("/api/licitacoes?" + new URLSearchParams(filtros || {})),
     buscar: ()        => post("/api/licitacoes/buscar", {}),
+    // a documentação do escritório: { perfil, docs }
+    perfil:       ()  => get("/api/licitacoes/perfil"),
+    salvarPerfil: (p) => put("/api/licitacoes/perfil", p),
+    // leitura do edital pela IA (guardada no servidor) e o resultado dela
+    analise:  (id)    => get("/api/licitacoes/analise?id=" + encodeURIComponent(id)),
+    analisar: (id, aoProgresso) => {
+      const fd = new FormData(); fd.append("id", id);
+      return api.ia._ler("/api/licitacoes/analisar", fd, "do edital", aoProgresso, { tempoMaxMs: 14 * 60 * 1000 });
+    },
   },
 
   // ── ONBOARDING (Sprint 3 — modelo pricing baseado em CUB) ──

@@ -2855,7 +2855,17 @@ const ESQUADRIAS_FAMILIAS = [
   { id: "PORTA_GIRO",      nome: "Porta de giro",                  folhas: [1, 2] },
   { id: "MAXIM_AR",        nome: "Janela maxim-ar",                folhas: [1, 2, 3, 4, 5, 6] },
   { id: "QUADRO_FIXO",     nome: "Quadro fixo (vidro fixo)",       folhas: [1, 2, 3, 4, 5, 6] },
-  { id: "JANELA_PERSIANA", nome: "Janela com persiana integrada",  folhas: [2] },
+  { id: "JANELA_PERSIANA", nome: "Janela com persiana integrada",  folhas: [2, 3, 4] },
+  { id: "JANELA_VENEZIANA", nome: "Janela veneziana de correr",    folhas: [3, 6] },
+  { id: "JANELA_ABRIR",    nome: "Janela de abrir",                folhas: [1, 2, 3, 4] },
+  { id: "JANELA_ABRIR_VENEZIANA", nome: "Janela de abrir com veneziana", folhas: [2, 4] },
+  { id: "JANELA_BASCULANTE", nome: "Janela basculante",            folhas: [1, 2, 3, 4] },
+  { id: "JANELA_PIVOTANTE", nome: "Janela pivotante",              folhas: [1, 2, 3, 4] },
+  { id: "JANELA_GUILHOTINA", nome: "Janela guilhotina",            folhas: [2] },
+  { id: "VENEZIANA_FIXA",  nome: "Janela de veneziana fixa",       folhas: [1, 2, 3, 4] },
+  { id: "PORTA_PERSIANA",  nome: "Porta de correr com persiana integrada", folhas: [2, 3, 4] },
+  { id: "PORTA_VENEZIANA", nome: "Porta de correr veneziana",      folhas: [3, 6] },
+  { id: "PORTA_GIRO_VENEZIANA", nome: "Porta de giro veneziana",   folhas: [1, 2] },
 ];
 const ESQUADRIAS_LINHAS = [
   { id: "GOLD",    nome: "Gold",    disponivel: true },
@@ -2873,6 +2883,11 @@ const ESQUADRIAS_VIDRO = {
   PORTA_GIRO:  { descLPorFolhas: { 1: 0.205, 2: 0.3735 }, descH: 0.2863, porFolha: false },
   MAXIM_AR:    { descL: 0.1269, descH: 0.1526, porFolha: true, montante: 0.032 },
   QUADRO_FIXO: { descL: 0.1179, descH: 0.1179, porFolha: false },
+  // veneziana de correr: só metade do vão tem folha de vidro (1 de 3 folhas, 2 de 6)
+  JANELA_VENEZIANA: { descL: 0, descH: ESQUADRIAS_DESCONTO_ALTURA, porFolha: false, fracao: 0.5, vidros: { 3: 1, 6: 2 } },
+  PORTA_VENEZIANA:  { descL: 0, descH: ESQUADRIAS_DESCONTO_ALTURA, porFolha: false, fracao: 0.5, vidros: { 3: 1, 6: 2 } },
+  VENEZIANA_FIXA:   { semVidro: true },
+  PORTA_GIRO_VENEZIANA: { semVidro: true },
 };
 
 // Acessórios por tipo (códigos Alcoa dos desenhos de montagem). Unidade
@@ -3297,6 +3312,51 @@ function comporEsquadria(linha, familia, n) {
 }
 for (const linha of ["GOLD", "SUPREMA"]) for (const f of ESQUADRIAS_FAMILIAS) for (const n of f.folhas) if (!ESQUADRIAS_CATALOGO[linha][`${f.id}|${n}`] && /CORRER|MAXIM|FIXO/.test(f.id)) ESQUADRIAS_CATALOGO[linha][`${f.id}|${n}`] = comporEsquadria(linha, f.id, n);
 
+// ── Venezianas, persianas e janelas sem montagem no catálogo ──
+// Montadas com os perfis da mesma linha:
+//   persiana integrada: a janela (ou porta) de correr de n folhas + o rolo, a caixa e as guias
+//     da montagem JANELA_PERSIANA|2 (só na Gold);
+//   veneziana de correr: três trilhos; 3 folhas = 2 de veneziana e 1 de vidro, cada uma com
+//     metade do vão; 6 folhas = 4 de veneziana e 2 de vidro, cada uma com um quarto;
+//   abrir, basculante e pivotante: folhas do maxim-ar; guilhotina: folhas da de correr.
+// Palheta da folha de veneziana: 0,17 kg/m, pelo desenvolvimento da palheta (6,3 cm × 1 mm de
+// alumínio a cada 4 cm). É estimativa: por isso todas saem com aviso para conferir.
+{
+  const PALHETA = { codigo: "PALHETA", perfil: "Palheta da folha de veneziana", kgPorMetro: 0.17, regra: "PALHETAS DA FOLHA" };
+  const daPersiana = new Set(["MN015", "DS238", "GN038", "GN032", "GUA483", "GN039", "VZC122", "VZP04", "MN055", "MH006"]);
+  const semVidro = (l) => l.filter((p) => !/baguete/i.test(p.perfil)), marca = (l) => { l.aproximada = true; return l; };
+  const AC = ESQUADRIAS_ACESSORIOS, sv = (l) => l.filter((a) => !/vidro/i.test(a.descricao));
+  Object.assign(AC, { JANELA_VENEZIANA: AC.JANELA_CORRER, JANELA_GUILHOTINA: AC.JANELA_CORRER, JANELA_BASCULANTE: AC.MAXIM_AR, JANELA_PIVOTANTE: AC.MAXIM_AR, VENEZIANA_FIXA: sv(AC.QUADRO_FIXO),
+    JANELA_ABRIR: [{ codigo: "DOB", descricao: "Dobradiça da folha", porFolha: 2 }, ...AC.MAXIM_AR.filter((a) => a.codigo !== "BRA832")],
+    JANELA_ABRIR_VENEZIANA: [{ codigo: "DOB", descricao: "Dobradiça das folhas (vidro e veneziana)", porFolha: 4 }, ...AC.MAXIM_AR.filter((a) => a.codigo !== "BRA832")],
+    PORTA_VENEZIANA: AC.PORTA_CORRER, PORTA_PERSIANA: [...AC.PORTA_CORRER, AC.JANELA_PERSIANA.find((a) => a.codigo === "NYL743")], PORTA_GIRO_VENEZIANA: sv(AC.PORTA_GIRO) });
+  for (const f of ["JANELA_ABRIR", "JANELA_ABRIR_VENEZIANA", "JANELA_BASCULANTE", "JANELA_PIVOTANTE"]) ESQUADRIAS_VIDRO[f] = ESQUADRIAS_VIDRO.MAXIM_AR;
+  for (const linha of ["GOLD", "SUPREMA"]) {
+    const cat = ESQUADRIAS_CATALOGO[linha], montante = cat["JANELA_CORRER|3"].find((p) => /^montante lateral/i.test(p.perfil)), travessa = cat["JANELA_CORRER|3"].find((p) => /^travessa/i.test(p.perfil));
+    for (const n of [1, 2, 3, 4]) {
+      for (const f of ["JANELA_ABRIR", "JANELA_BASCULANTE", "JANELA_PIVOTANTE"]) cat[`${f}|${n}`] = marca([...cat[`MAXIM_AR|${n}`]]);
+      cat[`VENEZIANA_FIXA|${n}`] = marca([...semVidro(cat[`QUADRO_FIXO|${n}`]), PALHETA]);
+    }
+    for (const n of [2, 4]) cat[`JANELA_ABRIR_VENEZIANA|${n}`] = marca([...cat[`MAXIM_AR|${n}`], { ...montante, perfil: "Montante da folha de veneziana", regra: `${2 * n} ALTURAS` }, { ...travessa, perfil: "Travessa da folha de veneziana", regra: "2 LARGURAS" }, PALHETA]);
+    cat["JANELA_GUILHOTINA|2"] = marca([...cat["JANELA_CORRER|2"]]);
+    for (const n of [1, 2]) cat[`PORTA_GIRO_VENEZIANA|${n}`] = marca([...semVidro(cat[`PORTA_GIRO|${n}`]), PALHETA]);
+    for (const b of ["JANELA", "PORTA"]) for (const n of [3, 6]) {
+      const l = []; let feito = false;
+      for (const p of cat[`${b}_CORRER|3`]) {
+        if (/m[ãa]o (de )?amig/i.test(p.perfil)) { l.push(/intern|escovinha/i.test(p.perfil) ? { ...p, regra: `${n / 3 * 2} ALTURAS` } : { ...p, regra: `${n / 3 * 4} ALTURAS` }); continue; }
+        if (/^montante lateral/i.test(p.perfil)) { l.push({ ...p, regra: `${n / 3 * 2} ALTURAS` }); continue; }
+        if (/^travessa/i.test(p.perfil)) { const m = /^(\d+) LARGURA/.exec(p.regra); l.push({ ...p, regra: m ? `${Math.max(1, Math.round(Number(m[1]) * 1.5))} LARGURAS` : p.regra }); continue; }   // três folhas de meio vão
+        if (/baguete/i.test(p.perfil)) { if (!feito) { feito = true; l.push({ ...p, perfil: "Baguete da folha de vidro", regra: `${n / 3 * 2} ALTURAS` }, { ...p, perfil: "Baguete da folha de vidro (travessas)", regra: "1 LARGURA" }); } continue; }
+        l.push(p);
+      }
+      cat[`${b}_VENEZIANA|${n}`] = marca([...l, PALHETA]);
+    }
+  }
+  const G = ESQUADRIAS_CATALOGO.GOLD, extras = G["JANELA_PERSIANA|2"].filter((p) => daPersiana.has(p.codigo));
+  for (const n of [3, 4]) G[`JANELA_PERSIANA|${n}`] = marca([...G[`JANELA_CORRER|${n}`], ...extras]);
+  for (const n of [2, 3, 4]) G[`PORTA_PERSIANA|${n}`] = marca([...G[`PORTA_CORRER|${n}`], ...extras]);
+}
+
 // ── Regras de metragem ───────────────────────────────────────
 // A aba escreve a regra em texto ("2 ALTURAS POR FOLHA", "1 LARGURA E 2
 // ALTURAS"...). Aqui cada padrão vira uma função (largura, altura, folhas)
@@ -3306,6 +3366,7 @@ function metrosPorRegra(regra, L, H, folhas) {
   const Hu = Math.max(0, H - ESQUADRIAS_DESCONTO_ALTURA);
   if (r === "PALHETA_CEGA" || r === "PALHETA_VENTILADA") return null; // tratadas à parte
   if (r === "2 ALTURAS MENOS 14 CM") return 2 * Hu;
+  if (r === "PALHETAS DA FOLHA") return Math.floor(Hu / 0.04) * L; // uma palheta a cada 4 cm, na largura do vão
   if (r === "2 ALTURAS + 2 LARGURAS") return 2 * H + 2 * L;
   if (r === "1 LARGURA E 2 ALTURAS") return L + 2 * H;
   if (r === "2 ALTURAS POR FOLHA") return 2 * H * folhas;
@@ -3318,7 +3379,8 @@ function metrosPorRegra(regra, L, H, folhas) {
 // Área e perímetros de vidro de uma esquadria, pela regra da família.
 function vidroEsquadria(familia, L, H, folhas) {
   const v = ESQUADRIAS_VIDRO[familia] || ESQUADRIAS_VIDRO.PADRAO;
-  const n = Math.max(1, folhas || 1);
+  if (v.semVidro) return { area: 0, perimetro: 0 };
+  const n = v.vidros ? v.vidros[folhas] || 1 : Math.max(1, folhas || 1);
   const hV = Math.max(0, H - v.descH);
   if (v.porFolha) {
     // cada folha tem seu vidro: largura da folha menos o desconto
@@ -3327,7 +3389,7 @@ function vidroEsquadria(familia, L, H, folhas) {
     return { area: lV * hV * n, perimetro: 2 * (lV + hV) * n };
   }
   const descL = v.descLPorFolhas ? (v.descLPorFolhas[n] != null ? v.descLPorFolhas[n] : v.descLPorFolhas[1]) : v.descL;
-  const lV = Math.max(0, L - descL);
+  const lV = Math.max(0, L * (v.fracao || 1) - descL);
   // correr/giro: um pano de vidro por folha, somando a largura total
   return { area: lV * hV, perimetro: 2 * (lV / n + hV) * n };
 }
@@ -3388,6 +3450,8 @@ function calcularEsquadria(e, avisos) {
   }
 
   if (perfis.composta && avisos && !avisos.some((a) => a.tipo === "esquadria_composta" && a.mensagem.startsWith(rotulo))) avisos.push({ tipo: "esquadria_composta", mensagem: `${rotulo}: montagem composta com os perfis da linha (o catálogo vai até 4 folhas) — conferir com a serralheria.` });
+
+  if (perfis.aproximada && avisos && !avisos.some((a) => a.tipo === "esquadria_montagem" && a.mensagem.startsWith(rotulo))) avisos.push({ tipo: "esquadria_montagem", mensagem: `${rotulo}: montagem estimada com os perfis da linha (não está no catálogo) — conferir com a serralheria.` });
 
   for (const p of perfis) {
     if (p.regra === "PALHETA_CEGA" || p.regra === "PALHETA_VENTILADA") {
@@ -4021,7 +4085,7 @@ function estimarPelosComodos(projeto) {
     r.detalhes.push({ id, nome: NOME_AMBIENTE(id), n, L: cfg.L, W: cfg.W, area: r1(n * c.area), revestimento: r1(n * c.revestimento), bancadaM2: r1(n * c.bancadaM2) });
   }
   for (const e of (Array.isArray(p.esquadrias) ? p.esquadrias : [])) {
-    if (/JANELA|MAXIM|FIXO/.test(String(e && e.familia || ""))) r.soleirasM += numOrZero(e.qtd) * numOrZero(e.largura);
+    if (/JANELA|MAXIM|FIXO|VENEZIANA_FIXA/.test(String(e && e.familia || ""))) r.soleirasM += numOrZero(e.qtd) * numOrZero(e.largura);
   }
   // Desenho do Projetar: o revestimento de parede sai de cada ambiente
   // desenhado — só o trecho que é parede (separador e lado aberto não têm

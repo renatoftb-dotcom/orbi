@@ -31,7 +31,7 @@ function e3Folhas(n, larg, b) {
 function e3Esquadria(o, fam, folhas, mat, espParede) {
   const L = Math.max(0.1, +o.larg || 0.1), H = Math.max(0.1, +o.alt || 0.1), T = Math.max(0.04, +espParede || 0.14), out = { perfil: [], vidro: [], metal: [], pedra: [] };
   const cx = (l, x0, x1, y0, y1, z0, z1) => { if (x1 - x0 > 1e-4 && y1 - y0 > 1e-4 && z1 - z0 > 1e-4) l.push([(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, x1 - x0, y1 - y0, z1 - z0]); };
-  const n = Math.max(1, Math.round(+folhas || 1)), porta = !(+o.peit > 0.05) && fam !== "maxim_ar" && fam !== "janela_correr", lado = (+o.lado || 1) >= 0 ? 1 : -1, mao = (+o.mao || 1) >= 0 ? 1 : -1;
+  const n = Math.max(1, Math.round(+folhas || 1)), porta = !(+o.peit > 0.05) && fam !== "maxim_ar" && !/^janela_/.test(fam), lado = (+o.lado || 1) >= 0 ? 1 : -1, mao = (+o.mao || 1) >= 0 ? 1 : -1;
   // quadro (dois montantes em pé e duas travessas) com vidro no meio
   const quadro = (x0, x1, y0, y1, z, esp, m, sup, inf, comVidro = true) => {
     cx(out.perfil, x0, x0 + m, y0, y1, z - esp / 2, z + esp / 2); cx(out.perfil, x1 - m, x1, y0, y1, z - esp / 2, z + esp / 2);
@@ -42,6 +42,33 @@ function e3Esquadria(o, fam, folhas, mat, espParede) {
   // pingadeira da janela: passa 2 cm de cada face da parede
   if (!porta && +o.peit > 0.3) cx(out.pedra, -L / 2, L / 2, 0, 0.02, -T / 2 - 0.02, T / 2 + 0.02);
   const pequeno = Math.min(L, H) < 0.35; if (pequeno) { quadro(-L / 2, L / 2, 0, H, 0, 0.04, 0.025, 0.025, 0.025); return out; }
+  const mod = o.modelo || "", fora = -lado; // fora = lado contrário ao que a esquadria abre
+  // folha de veneziana: quadro sem vidro com palhetas a cada 5 cm
+  const veneziana = (x0, x1, y0, y1, z, esp, m = 0.045) => { quadro(x0, x1, y0, y1, z, esp, m, m, m, false); const n2 = Math.floor((y1 - y0 - 2 * m) / 0.05); for (let k = 0; k < n2; k++) { const y = y0 + m + 0.012 + k * 0.05; cx(out.perfil, x0 + m, x1 - m, y, y + 0.03, z - esp * 0.3, z + esp * 0.3); } };
+  // persiana integrada: caixa do rolo em cima e a persiana recolhida até um terço
+  if (mod === "integrada") {
+    const cxa = Math.min(0.2, H * 0.18), d = e3Esquadria({ ...o, alt: H - cxa, modelo: undefined }, fam, folhas, mat, espParede), z = fora * Math.min(T * 0.3, 0.06); for (const k in out) out[k] = d[k];
+    cx(out.perfil, -L / 2, L / 2, H - cxa, H, -T * 0.42, T * 0.42); const y0 = (H - cxa) * 0.68; for (let y = H - cxa; y > y0; y -= 0.045) cx(out.perfil, -L / 2 + 0.03, L / 2 - 0.03, y - 0.04, y, z - 0.006, z + 0.006); return out;
+  }
+  // veneziana de correr: as folhas de veneziana por fora e as de vidro por dentro, meio aberta
+  if (mod === "venez" && (fam === "janela_correr" || (fam === "porta_correr" && mat !== "madeira"))) {
+    const m = 0.04, w0 = L - 2 * m, ps = Math.min(0.042, (Math.max(0.1, T) - 0.02) / 3), ef = Math.max(0.018, ps - 0.012), inf = porta ? 0.025 : 0.035, a = -L / 2 + m; marco(m, 3 * ps + 0.02, inf);
+    const V = n >= 6 ? [[0, 0.25], [0.75, 1]] : mao > 0 ? [[0, 0.5]] : [[0.5, 1]], G = n >= 6 ? [[0.25, 0.5], [0.5, 0.75]] : mao > 0 ? [[0.5, 1]] : [[0, 0.5]];
+    for (const [i, j] of V) { veneziana(a + w0 * i, a + w0 * j, inf, H - m, fora * ps, ef); veneziana(a + w0 * i, a + w0 * j, inf, H - m, 0, ef); }
+    for (const [i, j] of G) { const x0 = a + w0 * i, x1 = a + w0 * j, z = -fora * ps, xp = mao > 0 ? x0 + 0.022 : x1 - 0.022, y0 = porta ? 0.9 : Math.max(0.1, (H - 0.16) / 2); quadro(x0, x1, inf, H - m, z, ef, 0.045, 0.05, porta ? 0.08 : 0.05); cx(out.metal, xp - 0.01, xp + 0.01, y0, y0 + (porta ? 0.3 : 0.14), Math.min(z, z - fora * (ef / 2 + 0.018)), Math.max(z, z - fora * (ef / 2 + 0.018))); }
+    return out;
+  }
+  if (fam === "janela_abrir") {
+    const m = 0.035, w = (L - 2 * m) / n; marco(m, Math.min(T, 0.09));
+    for (let k = 0; k < n; k++) { const x0 = -L / 2 + m + k * w; quadro(x0 + 0.004, x0 + w - 0.004, m + 0.004, H - m - 0.004, lado * 0.02, 0.035, 0.045, 0.045, 0.045); }
+    // folhas de veneziana abertas a 90°, para fora
+    if (mod === "venez") for (const s of [-1, 1]) { const x = s * (L / 2 - 0.018), c = w * Math.max(1, Math.floor(n / 2)), z0 = fora * T / 2, z1 = fora * (T / 2 + c), za = Math.min(z0, z1), zb = Math.max(z0, z1), b = 0.045; cx(out.perfil, x - 0.015, x + 0.015, 0.02, H, za, za + b); cx(out.perfil, x - 0.015, x + 0.015, 0.02, H, zb - b, zb); cx(out.perfil, x - 0.015, x + 0.015, 0.02, 0.02 + b, za + b, zb - b); cx(out.perfil, x - 0.015, x + 0.015, H - b, H, za + b, zb - b); for (let y = 0.02 + b + 0.012; y < H - b - 0.03; y += 0.05) cx(out.perfil, x - 0.009, x + 0.009, y, y + 0.03, za + b, zb - b); }
+    const xm = n > 1 ? 0 : mao * (L / 2 - m - 0.03); cx(out.metal, xm - 0.012, xm + 0.012, H * 0.45, H * 0.45 + 0.12, lado > 0 ? 0.04 : -0.06, lado > 0 ? 0.06 : -0.04); return out;
+  }
+  if (fam === "janela_guilhotina") { const m = 0.035; marco(m, Math.min(T, 0.1)); quadro(-L / 2 + m, L / 2 - m, H / 2 - 0.02, H - m, fora * 0.02, 0.03, 0.045, 0.045, 0.04); quadro(-L / 2 + m, L / 2 - m, m, H / 2 + 0.02, lado * 0.02, 0.03, 0.045, 0.04, 0.045); cx(out.metal, -0.05, 0.05, H / 2 - 0.005, H / 2 + 0.01, Math.min(lado * 0.035, lado * 0.055), Math.max(lado * 0.035, lado * 0.055)); return out; }
+  if (fam === "janela_basculante") { const m = 0.035, hb = (H - 2 * m) / n; marco(m, Math.min(T, 0.07)); for (let k = 0; k < n; k++) quadro(-L / 2 + m, L / 2 - m, m + k * hb + 0.003, m + (k + 1) * hb - 0.003, 0, 0.03, 0.03, 0.028, 0.028); cx(out.metal, L / 2 - m - 0.02, L / 2 - m - 0.008, H * 0.3, H * 0.7, Math.min(lado * 0.02, lado * 0.045), Math.max(lado * 0.02, lado * 0.045)); return out; }
+  if (fam === "janela_pivotante") { const m = 0.035, w = (L - 2 * m) / n; marco(m, Math.min(T, 0.08)); for (let k = 0; k < n; k++) { const x0 = -L / 2 + m + k * w; quadro(x0 + 0.004, x0 + w - 0.004, m + 0.004, H - m - 0.004, 0, 0.04, 0.045, 0.045, 0.045); cx(out.metal, x0 + w - 0.03, x0 + w - 0.015, H * 0.45, H * 0.45 + 0.12, Math.min(lado * 0.02, lado * 0.045), Math.max(lado * 0.02, lado * 0.045)); } return out; }
+  if (fam === "fixo" && mod === "venez") { const m = 0.04, w = (L - 2 * m) / n; marco(m, Math.min(T, 0.08)); for (let k = 0; k < n; k++) veneziana(-L / 2 + m + k * w, -L / 2 + m + (k + 1) * w, m, H - m, 0, 0.04, 0.025); return out; }
   if (fam === "porta_giro" || fam === "porta_giro2") {
     const nf = fam === "porta_giro2" ? 2 : 1, a = 0.035, dentro = L - 2 * a, w = dentro / nf, z = lado * (T / 2 - 0.03);
     // batente da largura da parede e a guarnição nas duas faces
@@ -49,7 +76,16 @@ function e3Esquadria(o, fam, folhas, mat, espParede) {
     if (mat === "madeira") for (const s of [-1, 1]) { const z0 = s > 0 ? T / 2 : -T / 2 - 0.012, z1 = z0 + 0.012, g = 0.05; cx(out.perfil, -L / 2 - g + a, -L / 2 + a - 0.008, 0, H + g - a, z0, z1); cx(out.perfil, L / 2 - a + 0.008, L / 2 + g - a, 0, H + g - a, z0, z1); cx(out.perfil, -L / 2 + a - 0.008, L / 2 - a + 0.008, H - a + 0.008, H + g - a, z0, z1); }
     for (let k = 0; k < nf; k++) {
       const x0 = -dentro / 2 + k * w + 0.004, x1 = x0 + w - 0.008, abre = nf === 2 ? (k ? 1 : -1) : -mao; // lado da dobradiça
-      if (mat === "madeira") cx(out.perfil, x0, x1, 0.008, H - a - 0.004, z - 0.0175, z + 0.0175);
+      const y1 = H - a - 0.004;
+      if (mod === "venez") veneziana(x0, x1, 0.008, y1, z, 0.035, mat === "madeira" ? 0.1 : 0.07);
+      else if (mod === "visor") { const v0 = abre < 0 ? x1 - 0.3 : x0 + 0.18, v1 = v0 + 0.12, ya = H * 0.3, yb = y1 - 0.15; cx(out.perfil, x0, v0, 0.008, y1, z - 0.0175, z + 0.0175); cx(out.perfil, v1, x1, 0.008, y1, z - 0.0175, z + 0.0175); cx(out.perfil, v0, v1, 0.008, ya, z - 0.0175, z + 0.0175); cx(out.perfil, v0, v1, yb, y1, z - 0.0175, z + 0.0175); cx(out.vidro, v0, v1, ya, yb, z - 0.004, z + 0.004); }
+      else if (mat === "madeira") {
+        cx(out.perfil, x0, x1, 0.008, y1, z - 0.0175, z + 0.0175);
+        // relevo nas duas faces: frisos deitados ou almofadas
+        const rel = mod === "frisada" ? [0.2, 0.4, 0.6, 0.8].map((f) => [x0 + 0.02, x1 - 0.02, y1 * f - 0.006, y1 * f + 0.006]) : mod === "almofadada" ? [[0.1, 0.4], [0.5, 0.93]].map(([i, j]) => [x0 + 0.12, x1 - 0.12, y1 * i, y1 * j]) : [];
+        for (const [i, j, p, q] of rel) for (const s of [-1, 1]) cx(out.perfil, i, j, p, q, Math.min(z + s * 0.0175, z + s * 0.0235), Math.max(z + s * 0.0175, z + s * 0.0235));
+      }
+      else if (mod === "fechada") { quadro(x0, x1, 0.008, y1, z, 0.04, 0.07, 0.07, 0.12, false); const nl = Math.max(2, Math.round((x1 - x0 - 0.14) / 0.1)), wl = (x1 - x0 - 0.14) / nl; for (let q = 0; q < nl; q++) cx(out.perfil, x0 + 0.07 + q * wl + 0.002, x0 + 0.07 + (q + 1) * wl - 0.002, 0.128, y1 - 0.07, z - 0.01, z + 0.01); }
       else quadro(x0, x1, 0.008, H - a - 0.004, z, 0.04, 0.07, 0.07, 0.12);
       // maçaneta (ou puxador) do lado contrário ao da dobradiça
       const xm = abre < 0 ? x1 - 0.06 : x0 + 0.06, d = abre < 0 ? -1 : 1, ym = Math.min(1.05, H * 0.5);
@@ -60,6 +96,8 @@ function e3Esquadria(o, fam, folhas, mat, espParede) {
   if (fam === "porta_correr" || fam === "janela_correr") {
     if (mat === "madeira" && fam === "porta_correr") {
       // porta de correr lisa de madeira (interna): folhas cheias por fora da face, com trilho e puxador concha
+      // embutida: corre para dentro da parede; fica no meio dela
+      if (mod === "embutida") { marco(0.03, T + 0.004, 0); const w = (L - 0.06) / n; for (let k = 0; k < n; k++) { const x0 = -L / 2 + 0.03 + k * w, x1 = x0 + w, xp = (n > 1 ? k === 0 : mao > 0) ? x1 - 0.07 : x0 + 0.07; cx(out.perfil, x0 + 0.002, x1 - 0.002, 0.01, H - 0.03, -0.0175, 0.0175); cx(out.metal, xp - 0.018, xp + 0.018, 0.95, 1.15, -0.021, 0.021); } return out; }
       const w = L / n; marco(0.03, T + 0.004, 0); for (let k = 0; k < n; k++) { const z = lado * (T / 2 + 0.03 + (k % 2) * 0.045), x0 = -L / 2 + k * w - 0.025, x1 = x0 + w + 0.05; cx(out.perfil, x0, x1, 0.01, H + 0.03, z - 0.0175, z + 0.0175); const xp = k % 2 ? x0 + 0.07 : x1 - 0.07; cx(out.metal, xp - 0.018, xp + 0.018, 0.95, 1.15, z - 0.021, z + 0.021); }
       cx(out.metal, -L / 2 - 0.03, L / 2 + 0.03, H + 0.04, H + 0.075, lado > 0 ? T / 2 : -T / 2 - 0.05, lado > 0 ? T / 2 + 0.05 : -T / 2); return out;
     }

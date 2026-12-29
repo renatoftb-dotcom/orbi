@@ -3730,6 +3730,15 @@ const api = {
   licitacoes: {
     listar: (filtros) => get("/api/licitacoes?" + new URLSearchParams(filtros || {})),
     buscar: ()        => post("/api/licitacoes/buscar", {}),
+    // a documentação do escritório: { perfil, docs }
+    perfil:       ()  => get("/api/licitacoes/perfil"),
+    salvarPerfil: (p) => put("/api/licitacoes/perfil", p),
+    // leitura do edital pela IA (guardada no servidor) e o resultado dela
+    analise:  (id)    => get("/api/licitacoes/analise?id=" + encodeURIComponent(id)),
+    analisar: (id, aoProgresso) => {
+      const fd = new FormData(); fd.append("id", id);
+      return api.ia._ler("/api/licitacoes/analisar", fd, "do edital", aoProgresso, { tempoMaxMs: 14 * 60 * 1000 });
+    },
   },
 
   // ── ONBOARDING (Sprint 3 — modelo pricing baseado em CUB) ──
@@ -32064,7 +32073,17 @@ const ESQUADRIAS_FAMILIAS = [
   { id: "PORTA_GIRO",      nome: "Porta de giro",                  folhas: [1, 2] },
   { id: "MAXIM_AR",        nome: "Janela maxim-ar",                folhas: [1, 2, 3, 4, 5, 6] },
   { id: "QUADRO_FIXO",     nome: "Quadro fixo (vidro fixo)",       folhas: [1, 2, 3, 4, 5, 6] },
-  { id: "JANELA_PERSIANA", nome: "Janela com persiana integrada",  folhas: [2] },
+  { id: "JANELA_PERSIANA", nome: "Janela com persiana integrada",  folhas: [2, 3, 4] },
+  { id: "JANELA_VENEZIANA", nome: "Janela veneziana de correr",    folhas: [3, 6] },
+  { id: "JANELA_ABRIR",    nome: "Janela de abrir",                folhas: [1, 2, 3, 4] },
+  { id: "JANELA_ABRIR_VENEZIANA", nome: "Janela de abrir com veneziana", folhas: [2, 4] },
+  { id: "JANELA_BASCULANTE", nome: "Janela basculante",            folhas: [1, 2, 3, 4] },
+  { id: "JANELA_PIVOTANTE", nome: "Janela pivotante",              folhas: [1, 2, 3, 4] },
+  { id: "JANELA_GUILHOTINA", nome: "Janela guilhotina",            folhas: [2] },
+  { id: "VENEZIANA_FIXA",  nome: "Janela de veneziana fixa",       folhas: [1, 2, 3, 4] },
+  { id: "PORTA_PERSIANA",  nome: "Porta de correr com persiana integrada", folhas: [2, 3, 4] },
+  { id: "PORTA_VENEZIANA", nome: "Porta de correr veneziana",      folhas: [3, 6] },
+  { id: "PORTA_GIRO_VENEZIANA", nome: "Porta de giro veneziana",   folhas: [1, 2] },
 ];
 const ESQUADRIAS_LINHAS = [
   { id: "GOLD",    nome: "Gold",    disponivel: true },
@@ -32082,6 +32101,11 @@ const ESQUADRIAS_VIDRO = {
   PORTA_GIRO:  { descLPorFolhas: { 1: 0.205, 2: 0.3735 }, descH: 0.2863, porFolha: false },
   MAXIM_AR:    { descL: 0.1269, descH: 0.1526, porFolha: true, montante: 0.032 },
   QUADRO_FIXO: { descL: 0.1179, descH: 0.1179, porFolha: false },
+  // veneziana de correr: só metade do vão tem folha de vidro (1 de 3 folhas, 2 de 6)
+  JANELA_VENEZIANA: { descL: 0, descH: ESQUADRIAS_DESCONTO_ALTURA, porFolha: false, fracao: 0.5, vidros: { 3: 1, 6: 2 } },
+  PORTA_VENEZIANA:  { descL: 0, descH: ESQUADRIAS_DESCONTO_ALTURA, porFolha: false, fracao: 0.5, vidros: { 3: 1, 6: 2 } },
+  VENEZIANA_FIXA:   { semVidro: true },
+  PORTA_GIRO_VENEZIANA: { semVidro: true },
 };
 
 // Acessórios por tipo (códigos Alcoa dos desenhos de montagem). Unidade
@@ -32506,6 +32530,51 @@ function comporEsquadria(linha, familia, n) {
 }
 for (const linha of ["GOLD", "SUPREMA"]) for (const f of ESQUADRIAS_FAMILIAS) for (const n of f.folhas) if (!ESQUADRIAS_CATALOGO[linha][`${f.id}|${n}`] && /CORRER|MAXIM|FIXO/.test(f.id)) ESQUADRIAS_CATALOGO[linha][`${f.id}|${n}`] = comporEsquadria(linha, f.id, n);
 
+// ── Venezianas, persianas e janelas sem montagem no catálogo ──
+// Montadas com os perfis da mesma linha:
+//   persiana integrada: a janela (ou porta) de correr de n folhas + o rolo, a caixa e as guias
+//     da montagem JANELA_PERSIANA|2 (só na Gold);
+//   veneziana de correr: três trilhos; 3 folhas = 2 de veneziana e 1 de vidro, cada uma com
+//     metade do vão; 6 folhas = 4 de veneziana e 2 de vidro, cada uma com um quarto;
+//   abrir, basculante e pivotante: folhas do maxim-ar; guilhotina: folhas da de correr.
+// Palheta da folha de veneziana: 0,17 kg/m, pelo desenvolvimento da palheta (6,3 cm × 1 mm de
+// alumínio a cada 4 cm). É estimativa: por isso todas saem com aviso para conferir.
+{
+  const PALHETA = { codigo: "PALHETA", perfil: "Palheta da folha de veneziana", kgPorMetro: 0.17, regra: "PALHETAS DA FOLHA" };
+  const daPersiana = new Set(["MN015", "DS238", "GN038", "GN032", "GUA483", "GN039", "VZC122", "VZP04", "MN055", "MH006"]);
+  const semVidro = (l) => l.filter((p) => !/baguete/i.test(p.perfil)), marca = (l) => { l.aproximada = true; return l; };
+  const AC = ESQUADRIAS_ACESSORIOS, sv = (l) => l.filter((a) => !/vidro/i.test(a.descricao));
+  Object.assign(AC, { JANELA_VENEZIANA: AC.JANELA_CORRER, JANELA_GUILHOTINA: AC.JANELA_CORRER, JANELA_BASCULANTE: AC.MAXIM_AR, JANELA_PIVOTANTE: AC.MAXIM_AR, VENEZIANA_FIXA: sv(AC.QUADRO_FIXO),
+    JANELA_ABRIR: [{ codigo: "DOB", descricao: "Dobradiça da folha", porFolha: 2 }, ...AC.MAXIM_AR.filter((a) => a.codigo !== "BRA832")],
+    JANELA_ABRIR_VENEZIANA: [{ codigo: "DOB", descricao: "Dobradiça das folhas (vidro e veneziana)", porFolha: 4 }, ...AC.MAXIM_AR.filter((a) => a.codigo !== "BRA832")],
+    PORTA_VENEZIANA: AC.PORTA_CORRER, PORTA_PERSIANA: [...AC.PORTA_CORRER, AC.JANELA_PERSIANA.find((a) => a.codigo === "NYL743")], PORTA_GIRO_VENEZIANA: sv(AC.PORTA_GIRO) });
+  for (const f of ["JANELA_ABRIR", "JANELA_ABRIR_VENEZIANA", "JANELA_BASCULANTE", "JANELA_PIVOTANTE"]) ESQUADRIAS_VIDRO[f] = ESQUADRIAS_VIDRO.MAXIM_AR;
+  for (const linha of ["GOLD", "SUPREMA"]) {
+    const cat = ESQUADRIAS_CATALOGO[linha], montante = cat["JANELA_CORRER|3"].find((p) => /^montante lateral/i.test(p.perfil)), travessa = cat["JANELA_CORRER|3"].find((p) => /^travessa/i.test(p.perfil));
+    for (const n of [1, 2, 3, 4]) {
+      for (const f of ["JANELA_ABRIR", "JANELA_BASCULANTE", "JANELA_PIVOTANTE"]) cat[`${f}|${n}`] = marca([...cat[`MAXIM_AR|${n}`]]);
+      cat[`VENEZIANA_FIXA|${n}`] = marca([...semVidro(cat[`QUADRO_FIXO|${n}`]), PALHETA]);
+    }
+    for (const n of [2, 4]) cat[`JANELA_ABRIR_VENEZIANA|${n}`] = marca([...cat[`MAXIM_AR|${n}`], { ...montante, perfil: "Montante da folha de veneziana", regra: `${2 * n} ALTURAS` }, { ...travessa, perfil: "Travessa da folha de veneziana", regra: "2 LARGURAS" }, PALHETA]);
+    cat["JANELA_GUILHOTINA|2"] = marca([...cat["JANELA_CORRER|2"]]);
+    for (const n of [1, 2]) cat[`PORTA_GIRO_VENEZIANA|${n}`] = marca([...semVidro(cat[`PORTA_GIRO|${n}`]), PALHETA]);
+    for (const b of ["JANELA", "PORTA"]) for (const n of [3, 6]) {
+      const l = []; let feito = false;
+      for (const p of cat[`${b}_CORRER|3`]) {
+        if (/m[ãa]o (de )?amig/i.test(p.perfil)) { l.push(/intern|escovinha/i.test(p.perfil) ? { ...p, regra: `${n / 3 * 2} ALTURAS` } : { ...p, regra: `${n / 3 * 4} ALTURAS` }); continue; }
+        if (/^montante lateral/i.test(p.perfil)) { l.push({ ...p, regra: `${n / 3 * 2} ALTURAS` }); continue; }
+        if (/^travessa/i.test(p.perfil)) { const m = /^(\d+) LARGURA/.exec(p.regra); l.push({ ...p, regra: m ? `${Math.max(1, Math.round(Number(m[1]) * 1.5))} LARGURAS` : p.regra }); continue; }   // três folhas de meio vão
+        if (/baguete/i.test(p.perfil)) { if (!feito) { feito = true; l.push({ ...p, perfil: "Baguete da folha de vidro", regra: `${n / 3 * 2} ALTURAS` }, { ...p, perfil: "Baguete da folha de vidro (travessas)", regra: "1 LARGURA" }); } continue; }
+        l.push(p);
+      }
+      cat[`${b}_VENEZIANA|${n}`] = marca([...l, PALHETA]);
+    }
+  }
+  const G = ESQUADRIAS_CATALOGO.GOLD, extras = G["JANELA_PERSIANA|2"].filter((p) => daPersiana.has(p.codigo));
+  for (const n of [3, 4]) G[`JANELA_PERSIANA|${n}`] = marca([...G[`JANELA_CORRER|${n}`], ...extras]);
+  for (const n of [2, 3, 4]) G[`PORTA_PERSIANA|${n}`] = marca([...G[`PORTA_CORRER|${n}`], ...extras]);
+}
+
 // ── Regras de metragem ───────────────────────────────────────
 // A aba escreve a regra em texto ("2 ALTURAS POR FOLHA", "1 LARGURA E 2
 // ALTURAS"...). Aqui cada padrão vira uma função (largura, altura, folhas)
@@ -32515,6 +32584,7 @@ function metrosPorRegra(regra, L, H, folhas) {
   const Hu = Math.max(0, H - ESQUADRIAS_DESCONTO_ALTURA);
   if (r === "PALHETA_CEGA" || r === "PALHETA_VENTILADA") return null; // tratadas à parte
   if (r === "2 ALTURAS MENOS 14 CM") return 2 * Hu;
+  if (r === "PALHETAS DA FOLHA") return Math.floor(Hu / 0.04) * L; // uma palheta a cada 4 cm, na largura do vão
   if (r === "2 ALTURAS + 2 LARGURAS") return 2 * H + 2 * L;
   if (r === "1 LARGURA E 2 ALTURAS") return L + 2 * H;
   if (r === "2 ALTURAS POR FOLHA") return 2 * H * folhas;
@@ -32527,7 +32597,8 @@ function metrosPorRegra(regra, L, H, folhas) {
 // Área e perímetros de vidro de uma esquadria, pela regra da família.
 function vidroEsquadria(familia, L, H, folhas) {
   const v = ESQUADRIAS_VIDRO[familia] || ESQUADRIAS_VIDRO.PADRAO;
-  const n = Math.max(1, folhas || 1);
+  if (v.semVidro) return { area: 0, perimetro: 0 };
+  const n = v.vidros ? v.vidros[folhas] || 1 : Math.max(1, folhas || 1);
   const hV = Math.max(0, H - v.descH);
   if (v.porFolha) {
     // cada folha tem seu vidro: largura da folha menos o desconto
@@ -32536,7 +32607,7 @@ function vidroEsquadria(familia, L, H, folhas) {
     return { area: lV * hV * n, perimetro: 2 * (lV + hV) * n };
   }
   const descL = v.descLPorFolhas ? (v.descLPorFolhas[n] != null ? v.descLPorFolhas[n] : v.descLPorFolhas[1]) : v.descL;
-  const lV = Math.max(0, L - descL);
+  const lV = Math.max(0, L * (v.fracao || 1) - descL);
   // correr/giro: um pano de vidro por folha, somando a largura total
   return { area: lV * hV, perimetro: 2 * (lV / n + hV) * n };
 }
@@ -32597,6 +32668,8 @@ function calcularEsquadria(e, avisos) {
   }
 
   if (perfis.composta && avisos && !avisos.some((a) => a.tipo === "esquadria_composta" && a.mensagem.startsWith(rotulo))) avisos.push({ tipo: "esquadria_composta", mensagem: `${rotulo}: montagem composta com os perfis da linha (o catálogo vai até 4 folhas) — conferir com a serralheria.` });
+
+  if (perfis.aproximada && avisos && !avisos.some((a) => a.tipo === "esquadria_montagem" && a.mensagem.startsWith(rotulo))) avisos.push({ tipo: "esquadria_montagem", mensagem: `${rotulo}: montagem estimada com os perfis da linha (não está no catálogo) — conferir com a serralheria.` });
 
   for (const p of perfis) {
     if (p.regra === "PALHETA_CEGA" || p.regra === "PALHETA_VENTILADA") {
@@ -33230,7 +33303,7 @@ function estimarPelosComodos(projeto) {
     r.detalhes.push({ id, nome: NOME_AMBIENTE(id), n, L: cfg.L, W: cfg.W, area: r1(n * c.area), revestimento: r1(n * c.revestimento), bancadaM2: r1(n * c.bancadaM2) });
   }
   for (const e of (Array.isArray(p.esquadrias) ? p.esquadrias : [])) {
-    if (/JANELA|MAXIM|FIXO/.test(String(e && e.familia || ""))) r.soleirasM += numOrZero(e.qtd) * numOrZero(e.largura);
+    if (/JANELA|MAXIM|FIXO|VENEZIANA_FIXA/.test(String(e && e.familia || ""))) r.soleirasM += numOrZero(e.qtd) * numOrZero(e.largura);
   }
   // Desenho do Projetar: o revestimento de parede sai de cada ambiente
   // desenhado — só o trecho que é parede (separador e lado aberto não têm
@@ -116420,7 +116493,7 @@ function e3Folhas(n, larg, b) {
 function e3Esquadria(o, fam, folhas, mat, espParede) {
   const L = Math.max(0.1, +o.larg || 0.1), H = Math.max(0.1, +o.alt || 0.1), T = Math.max(0.04, +espParede || 0.14), out = { perfil: [], vidro: [], metal: [], pedra: [] };
   const cx = (l, x0, x1, y0, y1, z0, z1) => { if (x1 - x0 > 1e-4 && y1 - y0 > 1e-4 && z1 - z0 > 1e-4) l.push([(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, x1 - x0, y1 - y0, z1 - z0]); };
-  const n = Math.max(1, Math.round(+folhas || 1)), porta = !(+o.peit > 0.05) && fam !== "maxim_ar" && fam !== "janela_correr", lado = (+o.lado || 1) >= 0 ? 1 : -1, mao = (+o.mao || 1) >= 0 ? 1 : -1;
+  const n = Math.max(1, Math.round(+folhas || 1)), porta = !(+o.peit > 0.05) && fam !== "maxim_ar" && !/^janela_/.test(fam), lado = (+o.lado || 1) >= 0 ? 1 : -1, mao = (+o.mao || 1) >= 0 ? 1 : -1;
   // quadro (dois montantes em pé e duas travessas) com vidro no meio
   const quadro = (x0, x1, y0, y1, z, esp, m, sup, inf, comVidro = true) => {
     cx(out.perfil, x0, x0 + m, y0, y1, z - esp / 2, z + esp / 2); cx(out.perfil, x1 - m, x1, y0, y1, z - esp / 2, z + esp / 2);
@@ -116431,6 +116504,33 @@ function e3Esquadria(o, fam, folhas, mat, espParede) {
   // pingadeira da janela: passa 2 cm de cada face da parede
   if (!porta && +o.peit > 0.3) cx(out.pedra, -L / 2, L / 2, 0, 0.02, -T / 2 - 0.02, T / 2 + 0.02);
   const pequeno = Math.min(L, H) < 0.35; if (pequeno) { quadro(-L / 2, L / 2, 0, H, 0, 0.04, 0.025, 0.025, 0.025); return out; }
+  const mod = o.modelo || "", fora = -lado; // fora = lado contrário ao que a esquadria abre
+  // folha de veneziana: quadro sem vidro com palhetas a cada 5 cm
+  const veneziana = (x0, x1, y0, y1, z, esp, m = 0.045) => { quadro(x0, x1, y0, y1, z, esp, m, m, m, false); const n2 = Math.floor((y1 - y0 - 2 * m) / 0.05); for (let k = 0; k < n2; k++) { const y = y0 + m + 0.012 + k * 0.05; cx(out.perfil, x0 + m, x1 - m, y, y + 0.03, z - esp * 0.3, z + esp * 0.3); } };
+  // persiana integrada: caixa do rolo em cima e a persiana recolhida até um terço
+  if (mod === "integrada") {
+    const cxa = Math.min(0.2, H * 0.18), d = e3Esquadria({ ...o, alt: H - cxa, modelo: undefined }, fam, folhas, mat, espParede), z = fora * Math.min(T * 0.3, 0.06); for (const k in out) out[k] = d[k];
+    cx(out.perfil, -L / 2, L / 2, H - cxa, H, -T * 0.42, T * 0.42); const y0 = (H - cxa) * 0.68; for (let y = H - cxa; y > y0; y -= 0.045) cx(out.perfil, -L / 2 + 0.03, L / 2 - 0.03, y - 0.04, y, z - 0.006, z + 0.006); return out;
+  }
+  // veneziana de correr: as folhas de veneziana por fora e as de vidro por dentro, meio aberta
+  if (mod === "venez" && (fam === "janela_correr" || (fam === "porta_correr" && mat !== "madeira"))) {
+    const m = 0.04, w0 = L - 2 * m, ps = Math.min(0.042, (Math.max(0.1, T) - 0.02) / 3), ef = Math.max(0.018, ps - 0.012), inf = porta ? 0.025 : 0.035, a = -L / 2 + m; marco(m, 3 * ps + 0.02, inf);
+    const V = n >= 6 ? [[0, 0.25], [0.75, 1]] : mao > 0 ? [[0, 0.5]] : [[0.5, 1]], G = n >= 6 ? [[0.25, 0.5], [0.5, 0.75]] : mao > 0 ? [[0.5, 1]] : [[0, 0.5]];
+    for (const [i, j] of V) { veneziana(a + w0 * i, a + w0 * j, inf, H - m, fora * ps, ef); veneziana(a + w0 * i, a + w0 * j, inf, H - m, 0, ef); }
+    for (const [i, j] of G) { const x0 = a + w0 * i, x1 = a + w0 * j, z = -fora * ps, xp = mao > 0 ? x0 + 0.022 : x1 - 0.022, y0 = porta ? 0.9 : Math.max(0.1, (H - 0.16) / 2); quadro(x0, x1, inf, H - m, z, ef, 0.045, 0.05, porta ? 0.08 : 0.05); cx(out.metal, xp - 0.01, xp + 0.01, y0, y0 + (porta ? 0.3 : 0.14), Math.min(z, z - fora * (ef / 2 + 0.018)), Math.max(z, z - fora * (ef / 2 + 0.018))); }
+    return out;
+  }
+  if (fam === "janela_abrir") {
+    const m = 0.035, w = (L - 2 * m) / n; marco(m, Math.min(T, 0.09));
+    for (let k = 0; k < n; k++) { const x0 = -L / 2 + m + k * w; quadro(x0 + 0.004, x0 + w - 0.004, m + 0.004, H - m - 0.004, lado * 0.02, 0.035, 0.045, 0.045, 0.045); }
+    // folhas de veneziana abertas a 90°, para fora
+    if (mod === "venez") for (const s of [-1, 1]) { const x = s * (L / 2 - 0.018), c = w * Math.max(1, Math.floor(n / 2)), z0 = fora * T / 2, z1 = fora * (T / 2 + c), za = Math.min(z0, z1), zb = Math.max(z0, z1), b = 0.045; cx(out.perfil, x - 0.015, x + 0.015, 0.02, H, za, za + b); cx(out.perfil, x - 0.015, x + 0.015, 0.02, H, zb - b, zb); cx(out.perfil, x - 0.015, x + 0.015, 0.02, 0.02 + b, za + b, zb - b); cx(out.perfil, x - 0.015, x + 0.015, H - b, H, za + b, zb - b); for (let y = 0.02 + b + 0.012; y < H - b - 0.03; y += 0.05) cx(out.perfil, x - 0.009, x + 0.009, y, y + 0.03, za + b, zb - b); }
+    const xm = n > 1 ? 0 : mao * (L / 2 - m - 0.03); cx(out.metal, xm - 0.012, xm + 0.012, H * 0.45, H * 0.45 + 0.12, lado > 0 ? 0.04 : -0.06, lado > 0 ? 0.06 : -0.04); return out;
+  }
+  if (fam === "janela_guilhotina") { const m = 0.035; marco(m, Math.min(T, 0.1)); quadro(-L / 2 + m, L / 2 - m, H / 2 - 0.02, H - m, fora * 0.02, 0.03, 0.045, 0.045, 0.04); quadro(-L / 2 + m, L / 2 - m, m, H / 2 + 0.02, lado * 0.02, 0.03, 0.045, 0.04, 0.045); cx(out.metal, -0.05, 0.05, H / 2 - 0.005, H / 2 + 0.01, Math.min(lado * 0.035, lado * 0.055), Math.max(lado * 0.035, lado * 0.055)); return out; }
+  if (fam === "janela_basculante") { const m = 0.035, hb = (H - 2 * m) / n; marco(m, Math.min(T, 0.07)); for (let k = 0; k < n; k++) quadro(-L / 2 + m, L / 2 - m, m + k * hb + 0.003, m + (k + 1) * hb - 0.003, 0, 0.03, 0.03, 0.028, 0.028); cx(out.metal, L / 2 - m - 0.02, L / 2 - m - 0.008, H * 0.3, H * 0.7, Math.min(lado * 0.02, lado * 0.045), Math.max(lado * 0.02, lado * 0.045)); return out; }
+  if (fam === "janela_pivotante") { const m = 0.035, w = (L - 2 * m) / n; marco(m, Math.min(T, 0.08)); for (let k = 0; k < n; k++) { const x0 = -L / 2 + m + k * w; quadro(x0 + 0.004, x0 + w - 0.004, m + 0.004, H - m - 0.004, 0, 0.04, 0.045, 0.045, 0.045); cx(out.metal, x0 + w - 0.03, x0 + w - 0.015, H * 0.45, H * 0.45 + 0.12, Math.min(lado * 0.02, lado * 0.045), Math.max(lado * 0.02, lado * 0.045)); } return out; }
+  if (fam === "fixo" && mod === "venez") { const m = 0.04, w = (L - 2 * m) / n; marco(m, Math.min(T, 0.08)); for (let k = 0; k < n; k++) veneziana(-L / 2 + m + k * w, -L / 2 + m + (k + 1) * w, m, H - m, 0, 0.04, 0.025); return out; }
   if (fam === "porta_giro" || fam === "porta_giro2") {
     const nf = fam === "porta_giro2" ? 2 : 1, a = 0.035, dentro = L - 2 * a, w = dentro / nf, z = lado * (T / 2 - 0.03);
     // batente da largura da parede e a guarnição nas duas faces
@@ -116438,7 +116538,16 @@ function e3Esquadria(o, fam, folhas, mat, espParede) {
     if (mat === "madeira") for (const s of [-1, 1]) { const z0 = s > 0 ? T / 2 : -T / 2 - 0.012, z1 = z0 + 0.012, g = 0.05; cx(out.perfil, -L / 2 - g + a, -L / 2 + a - 0.008, 0, H + g - a, z0, z1); cx(out.perfil, L / 2 - a + 0.008, L / 2 + g - a, 0, H + g - a, z0, z1); cx(out.perfil, -L / 2 + a - 0.008, L / 2 - a + 0.008, H - a + 0.008, H + g - a, z0, z1); }
     for (let k = 0; k < nf; k++) {
       const x0 = -dentro / 2 + k * w + 0.004, x1 = x0 + w - 0.008, abre = nf === 2 ? (k ? 1 : -1) : -mao; // lado da dobradiça
-      if (mat === "madeira") cx(out.perfil, x0, x1, 0.008, H - a - 0.004, z - 0.0175, z + 0.0175);
+      const y1 = H - a - 0.004;
+      if (mod === "venez") veneziana(x0, x1, 0.008, y1, z, 0.035, mat === "madeira" ? 0.1 : 0.07);
+      else if (mod === "visor") { const v0 = abre < 0 ? x1 - 0.3 : x0 + 0.18, v1 = v0 + 0.12, ya = H * 0.3, yb = y1 - 0.15; cx(out.perfil, x0, v0, 0.008, y1, z - 0.0175, z + 0.0175); cx(out.perfil, v1, x1, 0.008, y1, z - 0.0175, z + 0.0175); cx(out.perfil, v0, v1, 0.008, ya, z - 0.0175, z + 0.0175); cx(out.perfil, v0, v1, yb, y1, z - 0.0175, z + 0.0175); cx(out.vidro, v0, v1, ya, yb, z - 0.004, z + 0.004); }
+      else if (mat === "madeira") {
+        cx(out.perfil, x0, x1, 0.008, y1, z - 0.0175, z + 0.0175);
+        // relevo nas duas faces: frisos deitados ou almofadas
+        const rel = mod === "frisada" ? [0.2, 0.4, 0.6, 0.8].map((f) => [x0 + 0.02, x1 - 0.02, y1 * f - 0.006, y1 * f + 0.006]) : mod === "almofadada" ? [[0.1, 0.4], [0.5, 0.93]].map(([i, j]) => [x0 + 0.12, x1 - 0.12, y1 * i, y1 * j]) : [];
+        for (const [i, j, p, q] of rel) for (const s of [-1, 1]) cx(out.perfil, i, j, p, q, Math.min(z + s * 0.0175, z + s * 0.0235), Math.max(z + s * 0.0175, z + s * 0.0235));
+      }
+      else if (mod === "fechada") { quadro(x0, x1, 0.008, y1, z, 0.04, 0.07, 0.07, 0.12, false); const nl = Math.max(2, Math.round((x1 - x0 - 0.14) / 0.1)), wl = (x1 - x0 - 0.14) / nl; for (let q = 0; q < nl; q++) cx(out.perfil, x0 + 0.07 + q * wl + 0.002, x0 + 0.07 + (q + 1) * wl - 0.002, 0.128, y1 - 0.07, z - 0.01, z + 0.01); }
       else quadro(x0, x1, 0.008, H - a - 0.004, z, 0.04, 0.07, 0.07, 0.12);
       // maçaneta (ou puxador) do lado contrário ao da dobradiça
       const xm = abre < 0 ? x1 - 0.06 : x0 + 0.06, d = abre < 0 ? -1 : 1, ym = Math.min(1.05, H * 0.5);
@@ -116449,6 +116558,8 @@ function e3Esquadria(o, fam, folhas, mat, espParede) {
   if (fam === "porta_correr" || fam === "janela_correr") {
     if (mat === "madeira" && fam === "porta_correr") {
       // porta de correr lisa de madeira (interna): folhas cheias por fora da face, com trilho e puxador concha
+      // embutida: corre para dentro da parede; fica no meio dela
+      if (mod === "embutida") { marco(0.03, T + 0.004, 0); const w = (L - 0.06) / n; for (let k = 0; k < n; k++) { const x0 = -L / 2 + 0.03 + k * w, x1 = x0 + w, xp = (n > 1 ? k === 0 : mao > 0) ? x1 - 0.07 : x0 + 0.07; cx(out.perfil, x0 + 0.002, x1 - 0.002, 0.01, H - 0.03, -0.0175, 0.0175); cx(out.metal, xp - 0.018, xp + 0.018, 0.95, 1.15, -0.021, 0.021); } return out; }
       const w = L / n; marco(0.03, T + 0.004, 0); for (let k = 0; k < n; k++) { const z = lado * (T / 2 + 0.03 + (k % 2) * 0.045), x0 = -L / 2 + k * w - 0.025, x1 = x0 + w + 0.05; cx(out.perfil, x0, x1, 0.01, H + 0.03, z - 0.0175, z + 0.0175); const xp = k % 2 ? x0 + 0.07 : x1 - 0.07; cx(out.metal, xp - 0.018, xp + 0.018, 0.95, 1.15, z - 0.021, z + 0.021); }
       cx(out.metal, -L / 2 - 0.03, L / 2 + 0.03, H + 0.04, H + 0.075, lado > 0 ? T / 2 : -T / 2 - 0.05, lado > 0 ? T / 2 + 0.05 : -T / 2); return out;
     }
@@ -120165,6 +120276,10 @@ const TP_ESQ = [
   { id: "porta_correr", rotulo: "Porta de correr", curto: "Porta de correr", cat: "P", familia: "PORTA_CORRER", folhas: 2, larg: 2.00, alt: 2.10, peit: 0, mat: "aluminio" },
   { id: "janela_correr", rotulo: "Janela de correr", curto: "Janela", cat: "J", familia: "JANELA_CORRER", folhas: 2, larg: 1.20, alt: 1.20, peit: 1.00, mat: "aluminio" },
   { id: "maxim_ar", rotulo: "Janela maxim-ar", curto: "Maxim-ar", cat: "J", familia: "MAXIM_AR", folhas: 1, larg: 0.60, alt: 0.60, peit: 1.50, mat: "aluminio" },
+  { id: "janela_abrir", rotulo: "Janela de abrir", curto: "Janela de abrir", cat: "J", familia: "JANELA_ABRIR", folhas: 2, larg: 1.20, alt: 1.20, peit: 1.00, mat: "aluminio" },
+  { id: "janela_guilhotina", rotulo: "Janela guilhotina", curto: "Guilhotina", cat: "J", familia: "JANELA_GUILHOTINA", folhas: 2, larg: 0.80, alt: 1.20, peit: 1.00, mat: "aluminio" },
+  { id: "janela_basculante", rotulo: "Janela basculante", curto: "Janela basculante", cat: "J", familia: "JANELA_BASCULANTE", folhas: 2, larg: 0.80, alt: 0.60, peit: 1.50, mat: "aluminio" },
+  { id: "janela_pivotante", rotulo: "Janela pivotante", curto: "Pivotante", cat: "J", familia: "JANELA_PIVOTANTE", folhas: 1, larg: 0.60, alt: 1.20, peit: 1.00, mat: "aluminio" },
   { id: "fixo", rotulo: "Vidro fixo", curto: "Fixo", cat: "J", familia: "QUADRO_FIXO", folhas: 1, larg: 1.00, alt: 1.00, peit: 1.00, mat: "aluminio" },
   // portões (cat "G", código PT no quadro): serralheria em aço — vão para Portões do orçamento (m² + motor)
   { id: "portao_basculante", rotulo: "Portão basculante", curto: "Basculante", cat: "G", familia: null, portao: "BASCULANTE", folhas: 1, larg: 3.00, alt: 2.50, peit: 0, mat: "aco" },
@@ -120183,7 +120298,53 @@ const tpMatRotulo = (m) => ({ madeira: "madeira", aco: "aço", aluminio: "alumí
 const tpEsq = (id) => TP_ESQ.find((t) => t.id === id) || TP_ESQ[0];
 // Folhas: escolhidas nas propriedades (paramétrico, como família do Revit).
 // Porta de giro: 1 ou 2 folhas troca o tipo (porta_giro / porta_giro2).
-const TP_FOLHAS_OPC = { porta_giro: [1, 2], porta_giro2: [1, 2], porta_correr: [2, 3, 4, 5, 6, 7, 8], janela_correr: [2, 3, 4, 5, 6, 7, 8], maxim_ar: [1, 2, 3, 4, 5, 6], fixo: [1, 2, 3, 4, 5, 6], portao_giro: [1, 2], portao_correr: [1, 2] };
+const TP_FOLHAS_OPC = { porta_giro: [1, 2], porta_giro2: [1, 2], porta_correr: [2, 3, 4, 5, 6, 7, 8], janela_correr: [2, 3, 4, 5, 6, 7, 8], maxim_ar: [1, 2, 3, 4, 5, 6], fixo: [1, 2, 3, 4, 5, 6], portao_giro: [1, 2], portao_correr: [1, 2], janela_abrir: [1, 2, 3, 4], janela_guilhotina: [2], janela_basculante: [1, 2, 3, 4], janela_pivotante: [1, 2, 3, 4] };
+// Modelos de cada porta e janela (o.modelo), escolhidos em Propriedades. O primeiro é o
+// padrão. folhas = as que o modelo aceita; familia = como entra no orçamento da obra.
+const TP_ESQ_MODELOS = {
+  janela_correr: [{ id: "vidro", nome: "Só vidro" }, { id: "venez", nome: "Veneziana comum", folhas: [3, 6], familia: "JANELA_VENEZIANA" }, { id: "integrada", nome: "Persiana integrada", folhas: [2, 3, 4], familia: "JANELA_PERSIANA" }],
+  janela_abrir: [{ id: "vidro", nome: "Só vidro" }, { id: "venez", nome: "Vidro por dentro e veneziana por fora", folhas: [2, 4], familia: "JANELA_ABRIR_VENEZIANA" }],
+  fixo: [{ id: "vidro", nome: "Vidro" }, { id: "venez", nome: "Veneziana fixa (ventilação permanente)", folhas: [1, 2, 3, 4], familia: "VENEZIANA_FIXA" }],
+  porta_correr: [{ id: "vidro", nome: "Só vidro" }, { id: "venez", nome: "Veneziana comum", folhas: [3, 6], familia: "PORTA_VENEZIANA" }, { id: "integrada", nome: "Persiana integrada", folhas: [2, 3, 4], familia: "PORTA_PERSIANA" }],
+  porta_correr_madeira: [{ id: "aparente", nome: "Por fora da parede, com trilho" }, { id: "embutida", nome: "Embutida na parede", folhas: [1, 2] }],
+  porta_giro: [{ id: "vidro", nome: "Com vidro" }, { id: "fechada", nome: "Fechada (lambril)" }, { id: "venez", nome: "Veneziana (ventilada)", familia: "PORTA_GIRO_VENEZIANA" }],
+  porta_giro_madeira: [{ id: "lisa", nome: "Lisa" }, { id: "frisada", nome: "Frisada" }, { id: "almofadada", nome: "Almofadada" }, { id: "venez", nome: "Veneziana (ventilada)" }, { id: "visor", nome: "Com visor de vidro" }],
+};
+function tpModelosEsq(o) {
+  const t = o.tipo === "porta_giro2" ? "porta_giro" : o.tipo, mad = /^porta_(giro|correr)$/.test(t) && (o.mat || tpEsq(o.tipo).mat) === "madeira";
+  return TP_ESQ_MODELOS[mad ? t + "_madeira" : t] || null;
+}
+const tpModeloEsq = (o) => { const l = tpModelosEsq(o); return l ? l.find((m) => m.id === o.modelo) || l[0] : null; };
+// folhas que a porta ou janela aceita com o modelo dela
+const tpFolhasOpc = (o) => { const m = tpModeloEsq(o); return (m && m.folhas) || TP_FOLHAS_OPC[o.tipo] || null; };
+// troca o modelo: as folhas vão para uma quantidade que ele aceita (veneziana: 3, ou 6 a partir de 1,60 m)
+function tpComModelo(o, id) {
+  const n = { ...o, modelo: id }, m = tpModeloEsq(n), op = m && m.folhas, f = tpFolhas(o); if (tpGiro(o.tipo)) return n;
+  const veio = tpModeloEsq(o), tinha = veio && veio.folhas;
+  if (!op) return tinha ? { ...n, folhas: undefined, folhasReais: undefined } : n;
+  return { ...n, folhasReais: undefined, folhas: op.includes(f) && veio && veio.id !== "vidro" ? f : m.id === "venez" && op.includes(6) ? ((o.larg || 0) >= 1.6 - 1e-9 ? 6 : 3) : m.id === "venez" && op.includes(4) && !op.includes(1) ? ((o.larg || 0) >= 1.8 ? 4 : 2) : op.includes(f) ? f : op[0] };
+}
+const tpNomeEsq = (o) => { const t = tpEsq(o.tipo), l = tpModelosEsq(o), m = tpModeloEsq(o); if (!m || m === l[0]) return t.rotulo; return m.id === "venez" && t.cat === "J" && t.id !== "fixo" ? `${t.rotulo} com veneziana` : t.id === "fixo" ? "Veneziana fixa" : `${t.rotulo}, ${m.nome[0].toLowerCase()}${m.nome.slice(1)}`; };
+const tpFamiliaEsq = (o) => (tpModeloEsq(o) || {}).familia || tpEsq(o.tipo).familia;
+// parte do vão com vidro: na veneziana de correr, metade; na fixa e na porta fechada, nenhuma
+const tpParteVidro = (o) => { const m = tpModeloEsq(o); return !m || m.id !== "venez" ? 1 : /correr$/.test(o.tipo) ? 0.5 : o.tipo === "fixo" ? 0 : 1; };
+// ---- janela de dormitório leva veneziana (escurece e ventila de noite) ----
+const TP_DORMITORIOS = ["dormitorio", "suite", "suiteMaster"];
+// ids das janelas de correr dos dormitórios, na parede de fora, ainda sem modelo escolhido.
+// Janela pequena (menos de 0,80 m) fica como está.
+function tpJanelasDeDormitorio(paredes, areas, ambs) {
+  const out = [], todos = (areas || []).filter((a) => a.tipo === "ambiente" && a.pts && a.pts.length >= 3 && !a.aberto), dorm = (ambs || todos).filter((a) => TP_DORMITORIOS.includes(tpComodoDoNome(a.nome || ""))); if (!dorm.length) return out;
+  for (const w of paredes || []) {
+    const L = tpLen(w); if (!(L > 0.05) || !(w.ab || []).length) continue; const ux = (w.b.x - w.a.x) / L, uy = (w.b.y - w.a.y) / L, d = (w.t || 0.14) / 2 + 0.15;
+    for (const o of w.ab) {
+      if (o.tipo !== "janela_correr" || o.modelo || (o.larg || 0) < 0.8 - 1e-9 || (o.alt || 0) < 0.8 - 1e-9) continue;
+      const m = { x: w.a.x + ux * o.x, y: w.a.y + uy * o.x }, p = [1, -1].map((k) => ({ x: m.x - uy * d * k, y: m.y + ux * d * k }));
+      if (p.some((q, k) => dorm.some((a) => tpDentroPoli(q, a.pts)) && !todos.some((a) => tpDentroPoli(p[1 - k], a.pts)))) out.push(o.id);
+    }
+  }
+  return out;
+}
+const tpPorVeneziana = (paredes, ids) => { const s = new Set(ids); return paredes.map((w) => ((w.ab || []).some((o) => s.has(o.id)) ? { ...w, ab: w.ab.map((o) => (s.has(o.id) ? tpComModelo(o, "venez") : o)) } : w)); };
 // Cota de ambiente (padrão de prancha): medida interna de face a face, numa
 // linha paralela à parede de referência, a "desl" metros dela (desl >= 0: a
 // partir da parede de cima/esquerda; < 0: a partir da de baixo/direita).
@@ -120605,7 +120766,7 @@ function tpCargaAr(amb, areas, paredes, op) {
 // (Tabela 16); fachada sul em latitude abaixo de −15°, se for a única: 30% / 6 m².
 const TP_APP = ["salaTV", "living", "salaJantar", "dormitorio", "suite", "suiteMaster", "escritorio"];
 const TP_ZONAS_BIO = [{ id: "1-4", rotulo: "Zonas 1 a 4", pv: 7 }, { id: "5A6A", rotulo: "Zonas 5A e 6A", pv: 12 }, { id: "5B6B", rotulo: "Zonas 5B e 6B", pv: 8 }];
-const TP_VENT_FATOR = { janela_correr: 0.45, maxim_ar: 0.5, fixo: 0, porta_correr: 0.45, vao: 1 };
+const TP_VENT_FATOR = { janela_correr: 0.45, janela_abrir: 0.9, janela_guilhotina: 0.45, janela_basculante: 0.5, janela_pivotante: 0.7, maxim_ar: 0.5, fixo: 0, porta_correr: 0.45, vao: 1 };
 // aberturas nas paredes externas do ambiente: [{ ab, area, rumo }]
 function tpAberturasExternas(amb, paredes, norte, pegada) {
   const pts = amb.pts; let peg = pegada; if (!peg) { try { peg = tpPegadaConstruida(tpParedesDesenho(paredes)) || []; } catch (e) { peg = []; } }
@@ -120627,8 +120788,8 @@ function tpDesempenhoAPP(amb, paredes, op) {
   const o = op || {}, id = tpComodoDoNome(amb.nome);
   if (!TP_APP.includes(id) || !amb.pts || amb.pts.length < 3 || amb.aberto) return null;
   const Ap = tpAreaPoli(amb.pts), abs = tpAberturasExternas(amb, paredes, o.norte, o.pegada);
-  const Av = abs.reduce((t, x) => t + x.area * (TP_VENT_FATOR[x.ab.tipo] != null ? (x.ab.tipo === "porta_correr" && tpVidroEsq(x.ab) === false ? 0 : TP_VENT_FATOR[x.ab.tipo]) : 0), 0);
-  const vid = abs.filter((x) => tpVidroEsq(x.ab)), At = vid.reduce((t, x) => t + x.area, 0);
+  const Av = abs.reduce((t, x) => t + x.area * (TP_VENT_FATOR[x.ab.tipo] != null ? (x.ab.tipo === "porta_correr" && tpVidroEsq(x.ab) === false ? 0 : x.ab.tipo === "fixo" && x.ab.modelo === "venez" ? 0.5 : TP_VENT_FATOR[x.ab.tipo]) : 0), 0);
+  const vid = abs.filter((x) => tpVidroEsq(x.ab)), At = vid.reduce((t, x) => t + x.area * tpParteVidro(x.ab), 0);
   const Pv = Ap > 0 ? 100 * Av / Ap : 0, Pt = Ap > 0 ? 100 * At / Ap : 0;
   const sulUnica = vid.length === 1 && vid[0].rumo === "S";
   const ptMax = sulUnica ? 30 : 20, atMax = sulUnica ? 6 : 4;
@@ -121005,10 +121166,10 @@ function tpQuadroEsquadrias(paredes) {
   const grupos = [], mapa = new Map(), codigoDe = new Map(), cont = { P: 0, J: 0, V: 0, G: 0 };
   paredes.forEach((w) => [...tpAbsVisiveis(w)].sort((a, b) => a.x - b.x).forEach((o) => {
     const t = tpEsq(o.tipo), mat = t.mat ? (o.mat || t.mat) : null, pt = t.cat === "G";
-    const k = [t.id, mat, r2(o.larg), r2(o.alt), r2(o.peit), tpFolhas(o), pt ? o.modelo || "barras" : "", pt && o.motor ? 1 : 0, pt && (o.modelo || "barras") === "barras" ? `${tpPortaoParams(o).perfil}/${tpPortaoParams(o).vaoBarras}` : ""].join("|");
+    const k = [t.id, mat, r2(o.larg), r2(o.alt), r2(o.peit), tpFolhas(o), pt ? o.modelo || "barras" : "", pt && o.motor ? 1 : 0, pt && (o.modelo || "barras") === "barras" ? `${tpPortaoParams(o).perfil}/${tpPortaoParams(o).vaoBarras}` : "", pt ? "" : (tpModeloEsq(o) || {}).id || ""].join("|");
     let g = mapa.get(k);
     const pre = pt ? (t.portao === "GRADE" ? "GR" : "PT") : t.cat;
-    if (!g) { cont[pre] = (cont[pre] || 0) + 1; g = { codigo: pre + cont[pre], tipo: t.id, rot: t.rotulo, mat, larg: o.larg, alt: o.alt, peit: o.peit || 0, qtd: 0, ids: [], familia: t.familia, folhas: tpFolhas(o),
+    if (!g) { cont[pre] = (cont[pre] || 0) + 1; g = { codigo: pre + cont[pre], tipo: t.id, rot: tpNomeEsq(o), mat, larg: o.larg, alt: o.alt, peit: o.peit || 0, qtd: 0, ids: [], familia: tpFamiliaEsq(o), folhas: tpFolhas(o),
       ...(pt ? { portao: t.portao, modelo: o.modelo || "barras", motor: !!o.motor, perfil: tpPortaoParams(o).perfil, vaoBarras: tpPortaoParams(o).vaoBarras } : {}) }; mapa.set(k, g); grupos.push(g); }
     g.qtd++; g.ids.push(o.id); codigoDe.set(o.id, g.codigo);
   }));
@@ -123996,6 +124157,17 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     avisar(`${ids.length > 1 ? `${ids.length} ventiladores` : "Ventilador"} com luz própria e tecla separada para o motor.${perto ? ` Atenção: ${perto} ponto${perto > 1 ? "s" : ""} de luz no giro das pás (a luz pisca); afaste.` : ""}`);
   };
   const novoNaParede = () => (ferramenta === "tomada" ? { tipo: "tomada", alt: novaTom.alt, itens: { ...novaTom.itens } } : ferramenta === "quadro" ? { tipo: "quadro", altura: 1.5 } : { tipo: "ar", larg: 0.85, h: 0.3 });
+  // dormitório novo no desenho (ou janela que já estava lá): a janela de correr ganha
+  // veneziana, uma vez por cômodo. Desenho vindo de IFC ou ligado a uma obra não muda
+  // sozinho (mudaria o orçamento): só avisa, e o botão está em Propriedades da janela.
+  const venezVistos = useRef(new Set()), venezAvisou = useRef(false);
+  useEffect(() => {
+    const dorm = areas.filter((a) => a.tipo === "ambiente" && a.pts && a.pts.length >= 3 && !a.aberto && TP_DORMITORIOS.includes(tpComodoDoNome(a.nome || ""))), chave = (a) => `${pavAtivo}|${a.id || a.nome}`, novos = dorm.filter((a) => !a.regraVenez && !venezVistos.current.has(chave(a))); if (!novos.length) return;
+    novos.forEach((a) => venezVistos.current.add(chave(a)));
+    const ids = tpJanelasDeDormitorio(paredes, areas, novos); if (!ids.length) return; const nj = `${ids.length} janela${ids.length > 1 ? "s" : ""} de dormitório`;
+    if (confIfc || obraId) { if (!venezAvisou.current) { venezAvisou.current = true; avisar(`${nj} sem veneziana. Clique numa delas: em Propriedades há um botão que põe em todas.`); } return; }
+    mudar(tpPorVeneziana(paredes, ids), areas.map((a) => (novos.includes(a) ? { ...a, regraVenez: 1 } : a)), true); avisar(`Veneziana em ${nj}.${isMobile ? "" : " Ctrl+Z desfaz."} O modelo se troca em Propriedades.`);
+  }, [paredes, areas, pavAtivo]);
   // ao abrir cada planta do Luminotécnico, o lançamento entra sozinho (uma vez por abertura)
   const autoLum = useRef("");
   useEffect(() => {
@@ -124752,7 +124924,10 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     const dm = dimsEsq[tipoEsq] || tpEsq(tipoEsq);
     const h = hospedar(pt, dm.larg); if (!h) return null;
     const ab = { x: h.x, larg: dm.larg, alt: dm.alt, peit: dm.peit || 0 };
-    const pp = tpEhPortao(tipoEsq) ? Object.fromEntries(Object.entries({ modelo: dm.modelo, motor: dm.motor || undefined, folhas: dm.folhas, perfil: dm.perfil, vaoBarras: dm.vaoBarras }).filter(([, v]) => v != null && v !== "")) : null;
+    const pp = tpEhPortao(tipoEsq) ? Object.fromEntries(Object.entries({ modelo: dm.modelo, motor: dm.motor || undefined, folhas: dm.folhas, perfil: dm.perfil, vaoBarras: dm.vaoBarras }).filter(([, v]) => v != null && v !== "")) : (() => {
+      // modelo escolhido no painel; sem escolha, janela de dormitório já entra com veneziana
+      const o0 = { id: "_nova", tipo: tipoEsq, ...ab, mat: dm.mat }, mod = dm.modelo || (tpJanelasDeDormitorio([{ ...paredes[h.i], ab: [o0] }], areas).length ? "venez" : null); if (!mod) return null; const q = tpComModelo(o0, mod); return { modelo: mod, ...(q.folhas != null ? { folhas: q.folhas } : {}) };
+    })();
     return { ...h, tipo: tipoEsq, ...ab, mao, mat: dm.mat, ...(pp ? { portaoP: pp } : {}), motivo: tpValidarAbertura(paredes, h.i, ab, null) };
   };
   const colocarEsquadria = (p) => {
@@ -125651,7 +125826,11 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
           for (let k = 0; k <= 32; k++) { const an = (k / 32) * Math.PI / 2; const [x, y] = T(P(sh + dir * r * Math.sin(an), ld * (h * 0.15 + r * Math.cos(an)))); k ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
           ctx.stroke(); ctx.setLineDash([]);
         }
-      } else if (o.tipo === "porta_correr") {
+      } else if (o.tipo === "porta_correr" && (tpModeloEsq(o) || {}).id === "embutida") {
+        // embutida: folha no meio do vão e o bolso tracejado dentro da parede
+        const nF = Math.max(1, tpFolhas(o)), e = Math.min(0.02, h * 0.3), lf = o.larg / nF; if (normal) ret(e0, e1, -h, h, "#ebe8e5", 0);
+        for (const [a, b, dir] of nF > 1 ? [[e0, o.x, -1], [o.x, e1, 1]] : [[e0, e1, md > 0 ? 1 : -1]]) { ret(a, b, -e, e, normal ? "#fff" : claro, 1); const k0 = dir > 0 ? e1 : e0, k1 = k0 + dir * lf, tr = [5 * dpr, 4 * dpr]; ctx.strokeStyle = normal ? "#fff" : cor; seg(P(k0, -e * 1.6), P(k1, -e * 1.6), 1, tr); seg(P(k0, e * 1.6), P(k1, e * 1.6), 1, tr); seg(P(k1, -e * 1.6), P(k1, e * 1.6), 1, tr); ctx.strokeStyle = traco; }
+      } else if (o.tipo === "porta_correr" && (tpModeloEsq(o) || {}).id !== "venez") {
         // caixilho branco com as linhas finas das faces, duas folhas escuras
         // sobrepostas no meio e as peças pretas (puxador/roldana) nas pontas
         ret(e0, e1, -h * 0.7, h * 0.7, normal ? "#fff" : claro, 0);
@@ -125668,11 +125847,28 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
           caminho([P(sa, nn - fol / 2), P(sbb, nn - fol / 2), P(sbb, nn + fol / 2), P(sa, nn + fol / 2)]); ctx.fillStyle = escuro; ctx.fill();
           for (const pp of [sa, sbb]) { caminho([P(pp - q / 2, nn - q / 2), P(pp + q / 2, nn - q / 2), P(pp + q / 2, nn + q / 2), P(pp - q / 2, nn + q / 2)]); ctx.fillStyle = pecaCor; ctx.fill(); }
         }
-      } else if (o.tipo === "janela_correr" || o.tipo === "maxim_ar" || o.tipo === "fixo") {
+        if ((tpModeloEsq(o) || {}).id === "integrada") seg(P(e0, fora * h * 0.62), P(e1, fora * h * 0.62), 1.6, [2.5 * dpr, 2.5 * dpr]);
+      } else if (tpEsq(o.tipo).cat === "J" || o.tipo === "porta_correr") {
+        const modJ = (tpModeloEsq(o) || {}).id;
+        // folha de veneziana: contorno com as palhetas riscadas
+        const venezP = (sa, sbb, na, nb) => { ret(sa, sbb, na, nb, normal ? "#fff" : claro, 0.9); const np = Math.max(3, Math.round((sbb - sa) / 0.06)); ctx.strokeStyle = normal ? "#4b4b4b" : cor; for (let k = 1; k < np; k++) seg(P(sa + (sbb - sa) * k / np, na), P(sa + (sbb - sa) * k / np, nb), 0.6); ctx.strokeStyle = traco; };
         ret(e0, e1, -h * 0.45, h * 0.45, claro, 0);                 // vidro / caixilho
         seg(P(e0, -h), P(e1, -h), 0.8); seg(P(e0, h), P(e1, h), 0.8); // faces
         const nF = Math.max(1, tpFolhas(o));
-        if (o.tipo === "janela_correr") {
+        if (modJ === "venez" && o.tipo !== "janela_abrir" && o.tipo !== "fixo") {
+          // três trilhos: veneziana por fora (a fixa e a que corre) e vidro por dentro
+          const V = nF >= 6 ? [[0, 0.25], [0.75, 1]] : md > 0 ? [[0, 0.5]] : [[0.5, 1]], G = nF >= 6 ? [[0.25, 0.5], [0.5, 0.75]] : md > 0 ? [[0.5, 1]] : [[0, 0.5]], q = h * 0.22;
+          for (const [i, j] of V) { venezP(e0 + o.larg * i, e0 + o.larg * j, fora * h * 0.62, fora * (h * 0.62 - q)); venezP(e0 + o.larg * i, e0 + o.larg * j, fora * h * 0.28, fora * (h * 0.28 - q)); }
+          for (const [i, j] of G) seg(P(e0 + o.larg * i, -fora * h * 0.32), P(e0 + o.larg * j, -fora * h * 0.32), 1.8);
+        } else if (modJ === "venez" && o.tipo === "fixo") venezP(e0, e1, -h * 0.3, h * 0.3);
+        else if (o.tipo === "janela_abrir") {
+          // folhas de vidro abrindo para dentro (giro tracejado); a veneziana aberta para fora
+          const gr = nF === 1 ? [[md > 0 ? e0 : e1, md > 0 ? 1 : -1]] : [[e0, 1], [e1, -1]], rf = o.larg / nF; seg(P(e0, 0), P(e1, 0), 1.4); for (let k = 1; k < nF; k++) { const sk = e0 + o.larg * k / nF; seg(P(sk, -h * 0.45), P(sk, h * 0.45), 1.4); }
+          ctx.strokeStyle = fraco; for (const [sh, dir] of gr) { ctx.lineWidth = 0.9 * dpr; ctx.setLineDash([4 * dpr, 3 * dpr]); ctx.beginPath(); for (let k = 0; k <= 20; k++) { const an = k / 20 * Math.PI / 2, [x, y] = T(P(sh + dir * rf * Math.sin(an), ld * (h + rf * Math.cos(an)))); k ? ctx.lineTo(x, y) : ctx.moveTo(x, y); } ctx.stroke(); ctx.setLineDash([]); seg(P(sh, ld * h), P(sh, ld * (h + rf)), 1); } ctx.strokeStyle = traco;
+          if (modJ === "venez") for (const s of [e0, e1]) { const n0 = fora * h, n1 = fora * (h + o.larg / 2), a = s === e0 ? s : s - 0.035; ret(a, a + 0.035, Math.min(n0, n1), Math.max(n0, n1), normal ? "#fff" : claro, 0.9); const np = Math.max(3, Math.round(o.larg / 2 / 0.06)); for (let k = 1; k < np; k++) seg(P(a, n0 + (n1 - n0) * k / np), P(a + 0.035, n0 + (n1 - n0) * k / np), 0.6); }
+        } else if (o.tipo === "janela_guilhotina") { seg(P(e0, h * 0.18), P(e1, h * 0.18), 1.4); seg(P(e0, -h * 0.18), P(e1, -h * 0.18), 1.4); }
+        else if (o.tipo === "janela_pivotante") { for (let k = 0; k < nF; k++) { const w0 = o.larg / nF, sm = e0 + w0 * (k + 0.5), a = w0 * 0.46; ctx.strokeStyle = traco; seg(P(sm - a * 0.8, -a * 0.6), P(sm + a * 0.8, a * 0.6), 1.4); const [cx, cy] = T(P(sm, 0)); ctx.beginPath(); ctx.arc(cx, cy, 1.8 * dpr, 0, 7); ctx.fillStyle = traco; ctx.fill(); } }
+        else if (o.tipo === "janela_correr") {
           // N folhas de correr, cada uma num trilho, em sequência (escalonadas)
           const n2 = Math.max(2, nF), Fc = e3Folhas(n2, o.larg, 0.05), A = (n2 > 2 ? 0.3 : 0.15) * h;
           for (const f of Fc.folhas) { const sa = e0 + f.x, nn = A * (1 - 2 * f.tr / (Fc.trilhos - 1)); seg(P(sa, nn), P(Math.min(e1, sa + f.w), nn), 1.4); }
@@ -125681,7 +125877,9 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
           // montantes entre as folhas (maxim-ar / fixo com mais de uma)
           for (let k = 1; k < nF; k++) { const sk = e0 + o.larg * k / nF; seg(P(sk, -h * 0.45), P(sk, h * 0.45), 1.4); }
         }
-        ret(e0 - 0.03, e1 + 0.03, fora * h, fora * (h + 0.035), normal ? "#7a7a76" : claro, 0.8); // peitoril
+        if (modJ === "integrada") seg(P(e0, fora * h * 0.62), P(e1, fora * h * 0.62), 1.6, [2.5 * dpr, 2.5 * dpr]);   // a persiana, tracejada
+        if (o.tipo !== "porta_correr") ret(e0 - 0.03, e1 + 0.03, fora * h, fora * (h + 0.035), normal ? "#7a7a76" : claro, 0.8); // peitoril
+        if (o.tipo === "janela_basculante") { ctx.strokeStyle = fraco; const q = Math.min(0.2, (o.alt || 0.6) / nF * 0.5); for (const g of [1, -1]) { seg(P(e0, g * (h + q)), P(e1, g * (h + q)), 0.9, [4 * dpr, 3 * dpr]); seg(P(e0, g * h), P(e0, g * (h + q)), 0.9, [4 * dpr, 3 * dpr]); seg(P(e1, g * h), P(e1, g * (h + q)), 0.9, [4 * dpr, 3 * dpr]); } ctx.strokeStyle = traco; }
         if (o.tipo === "maxim_ar") {
           ctx.strokeStyle = fraco;
           for (let k = 0; k < nF; k++) { const sa = e0 + o.larg * k / nF, sbb = e0 + o.larg * (k + 1) / nF, sm = (sa + sbb) / 2, q = Math.min(0.3, (sbb - sa) * 0.4);
@@ -129067,20 +129265,36 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
               <div style={{ gridColumn: "1 / -1" }}>
                 <label htmlFor="tp-o-tipo" style={{ display: "block", fontSize: 12, color: "#4b5563", marginBottom: 4 }}>Tipo</label>
                 <select id="tp-o-tipo" value={t ? t.id : ""} style={selStyle}
-                  onChange={(e) => { const n = tpEsq(e.target.value); editarAberturas(ids, (o) => ({ ...o, tipo: n.id, ...((tpEsq(o.tipo).cat === "J") === (n.cat === "J") ? {} : { alt: n.alt, peit: n.peit }), ...(n.cat === "G" && tpEhPortao(o.tipo) ? {} : n.mat ? { mat: n.mat } : { mat: undefined }), ...(n.cat === "G" && !(TP_FOLHAS_OPC[n.id] || []).includes(o.folhas) ? { folhas: undefined } : {}) })); }}>
+                  onChange={(e) => { const n = tpEsq(e.target.value); editarAberturas(ids, (o) => ({ ...o, tipo: n.id, ...(n.cat === "G" && tpEhPortao(o.tipo) ? {} : { modelo: undefined }), ...(!(TP_FOLHAS_OPC[n.id] || []).includes(tpFolhas(o)) || (tpModeloEsq(o) || {}).folhas ? { folhas: undefined, folhasReais: undefined } : {}), ...((tpEsq(o.tipo).cat === "J") === (n.cat === "J") ? {} : { alt: n.alt, peit: n.peit }), ...(n.cat === "G" && tpEhPortao(o.tipo) ? {} : n.mat ? { mat: n.mat } : { mat: undefined }), ...(n.cat === "G" && !(TP_FOLHAS_OPC[n.id] || []).includes(o.folhas) ? { folhas: undefined } : {}) })); }}>
                   {!t && <option value="">vários</option>}
                   {TP_ESQ.map((x) => <option key={x.id} value={x.id}>{x.rotulo}</option>)}
                 </select>
               </div>
+              {t && t.cat !== "G" && tpModelosEsq(selO[0].o) && selO.every((x) => tpModelosEsq(x.o) === tpModelosEsq(selO[0].o)) && (() => {
+                const l = tpModelosEsq(selO[0].o), m0 = tpModeloEsq(selO[0].o).id, igual = selO.every((x) => tpModeloEsq(x.o).id === m0);
+                return (
+                  <div style={{ gridColumn: "1 / -1", minWidth: 0 }}>
+                    <label htmlFor="tp-o-modesq" style={{ display: "block", fontSize: 12, color: "#4b5563", marginBottom: 4 }}>Modelo</label>
+                    <select id="tp-o-modesq" value={igual ? m0 : ""} style={selStyle} onChange={(e) => editarAberturas(ids, (o) => tpComModelo(o, e.target.value))}>
+                      {!igual && <option value="">vários</option>}
+                      {l.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}
+                    </select>
+                  </div>
+                );
+              })()}
+              {t && t.id === "janela_correr" && (() => {
+                const falta = tpJanelasDeDormitorio(paredes, areas); if (!falta.length || !ids.some((id) => falta.includes(id))) return null;
+                return <button data-tp-venez-todas="1" style={{ ...btn, gridColumn: "1 / -1", minHeight: 32, padding: "4px 8px", fontSize: 12.5 }} onClick={() => { mudar(tpPorVeneziana(paredes, falta), null, true); avisar(`Veneziana em ${falta.length} janela${falta.length > 1 ? "s" : ""} de dormitório.`); }}>Pôr veneziana nas janelas dos dormitórios ({falta.length})</button>;
+              })()}
               {t && TP_FOLHAS_OPC[t.id] && (() => {
-                const fc = comum(selO, (x) => tpFolhas(x.o));
+                const fc = comum(selO, (x) => tpFolhas(x.o)), opM = tpFolhasOpc(selO[0].o), mesmas = selO.every((x) => tpFolhasOpc(x.o) === opM);
                 return (
                   <div style={{ gridColumn: "1 / -1" }}>
                     <label htmlFor="tp-o-folhas" style={{ display: "block", fontSize: 12, color: "#4b5563", marginBottom: 4 }}>Folhas</label>
                     <select id="tp-o-folhas" value={fc == null ? "" : String(fc)} style={selStyle}
                       onChange={(e) => { const n = +e.target.value; editarAberturas(ids, (o) => (tpGiro(o.tipo) ? { ...o, tipo: n === 2 ? "porta_giro2" : "porta_giro", folhas: undefined } : { ...o, folhas: n, folhasReais: undefined })); }}>
                       {fc == null && <option value="">várias</option>}
-                      {(t.id === "porta_correr" && madeiraSel ? [1, ...TP_FOLHAS_OPC[t.id]] : TP_FOLHAS_OPC[t.id]).map((n) => <option key={n} value={n}>{n} folha{n > 1 ? "s" : ""}</option>)}
+                      {(mesmas && opM !== TP_FOLHAS_OPC[t.id] ? opM : t.id === "porta_correr" && madeiraSel ? [1, ...TP_FOLHAS_OPC[t.id]] : TP_FOLHAS_OPC[t.id]).map((n) => <option key={n} value={n}>{n} folha{n > 1 ? "s" : ""}</option>)}
                     </select>
                   </div>
                 );
@@ -129088,10 +129302,10 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
               <TpCampo id="tp-o-larg" rotulo="Largura (m)" valor={comum(selO, (x) => x.o.larg)} onConfirmar={(v) => editarAberturas(ids, (o) => ({ ...o, larg: v }))} />
               <TpCampo id="tp-o-alt" rotulo="Altura (m)" valor={comum(selO, (x) => x.o.alt)} onConfirmar={(v) => editarAberturas(ids, (o) => ({ ...o, alt: v }))} />
               <TpCampo id="tp-o-peit" rotulo="Peitoril (m)" min={-0.0001} valor={comum(selO, (x) => x.o.peit || 0)} somenteLeitura={!!t && t.cat !== "J" && t.cat !== "G"} onConfirmar={(v) => editarAberturas(ids, (o) => ({ ...o, peit: v }))} />
-              {t && t.mat && tpGiro(t.id) ? (
+              {t && t.mat && (tpGiro(t.id) || t.id === "porta_correr") ? (
                 <div style={{ minWidth: 0 }}>
                   <label htmlFor="tp-o-mat" style={{ display: "block", fontSize: 12, color: "#4b5563", marginBottom: 4 }}>Material</label>
-                  <select id="tp-o-mat" value={madeiraSel ? "madeira" : "aluminio"} style={selStyle} onChange={(e) => editarAberturas(ids, (o) => ({ ...o, mat: e.target.value }))}>
+                  <select id="tp-o-mat" value={madeiraSel ? "madeira" : "aluminio"} style={selStyle} onChange={(e) => editarAberturas(ids, (o) => ({ ...o, mat: e.target.value, modelo: undefined, ...((tpModeloEsq(o) || {}).folhas || (o.folhas === 1 && e.target.value !== "madeira") ? { folhas: undefined, folhasReais: undefined } : {}) }))}>
                     <option value="madeira">Madeira</option><option value="aluminio">Alumínio</option>
                   </select>
                 </div>
@@ -130927,10 +131141,20 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                   </label>}
                 </>);
               })()}
-              {tpGiro(t.id) && (
+              {(() => {
+                const q = { tipo: t.id, mat: dm.mat }, l = t.cat === "G" ? null : tpModelosEsq(q); if (!l) return null;
+                return (
+                  <div style={{ gridColumn: "1 / -1", minWidth: 0 }}><label htmlFor="tp-ne-modesq" style={{ display: "block", fontSize: 12, color: "#4b5563", marginBottom: 4 }}>Modelo</label>
+                    <select id="tp-ne-modesq" value={l.some((m) => m.id === dm.modelo) ? dm.modelo : ""} onChange={(e) => setDm({ modelo: e.target.value || undefined })} style={{ width: "100%", minWidth: 0, boxSizing: "border-box", padding: "7px 8px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 13.5, fontFamily: "inherit", background: "#fff" }}>
+                      {t.id === "janela_correr" ? <option value="">Automático: veneziana no dormitório, vidro no resto</option> : null}
+                      {l.map((m, k) => <option key={m.id} value={t.id !== "janela_correr" && k === 0 ? "" : m.id}>{m.nome}</option>)}
+                    </select></div>
+                );
+              })()}
+              {(tpGiro(t.id) || t.id === "porta_correr") && (
                 <div style={{ minWidth: 0 }}>
                   <label htmlFor="tp-ne-mat" style={{ display: "block", fontSize: 12, color: "#4b5563", marginBottom: 4 }}>Material</label>
-                  <select id="tp-ne-mat" value={dm.mat || "madeira"} onChange={(e) => setDm({ mat: e.target.value })} style={{ width: "100%", padding: "7px 8px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 13.5, fontFamily: "inherit", background: "#fff" }}>
+                  <select id="tp-ne-mat" value={dm.mat || t.mat} onChange={(e) => setDm({ mat: e.target.value, modelo: undefined })} style={{ width: "100%", padding: "7px 8px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 13.5, fontFamily: "inherit", background: "#fff" }}>
                     <option value="madeira">Madeira</option><option value="aluminio">Alumínio</option>
                   </select>
                 </div>
@@ -132470,14 +132694,86 @@ function licFaltam(fecha) {
   return d < 1 ? "Menos de 1 dia" : `${d === 1 ? "Falta" : "Faltam"} ${d} ${d === 1 ? "dia" : "dias"}`;
 }
 
-function LicitacaoCartao({ i, isMobile }) {
+const LIC_SITUACAO = {
+  participar: "Participar", falta_pouco: "Falta pouco", nao: "Não participar",
+  boa: "Boa para começar", avaliar: "Avaliar", dificil: "Difícil agora",
+};
+const LIC_EXIG = { falta: "Falta", falta_rapido: "Providenciar", conferir: "Conferir", fazer: "Preencher", tem: "Vocês têm" };
+const LIC_ETAPA = { fila: "Na fila", ligando: "Baixando o edital", lendo: "Lendo o edital", conferindo: "Conferindo", reconectando: "Reconectando", sem_sinal: "Sem sinal, tentando" };
+
+// ── O resultado da leitura do edital ──────────────────────────
+function LicitacaoAnalise({ a, isMobile }) {
+  const [tudo, setTudo] = useState(false);
+  const tit = { fontSize: 13, fontWeight: 700, color: "#111827", margin: "16px 0 6px" };
+  const p = { fontSize: 13, color: "#111827", lineHeight: 1.5, margin: 0, overflowWrap: "anywhere" };
+  const pend = a.exigencias.filter((e) => e.situacao !== "tem");
+  const lista = tudo ? a.exigencias : pend;
+  const bloco = (t, l) => (l && l.length ? <><div style={tit}>{t}</div><ul style={{ margin: 0, paddingLeft: 18 }}>{l.map((x, n) => <li key={n} style={{ ...p, marginBottom: 3 }}>{x}</li>)}</ul></> : null);
+  const dado = (t, v) => (v ? <div style={{ ...p, marginBottom: 3 }}><span style={{ color: "#4b5563" }}>{t}: </span>{v}</div> : null);
+  return (
+    <div data-lic-analise="1" style={{ borderTop: LIC_BORDA, marginTop: 14, paddingTop: 14 }}>
+      <div style={{ fontSize: 15, fontWeight: 700, color: "#111827" }}>{LIC_SITUACAO[a.veredito]}</div>
+      <p style={{ ...p, color: "#4b5563", marginTop: 2 }}>{a.motivo}</p>
+      {a.desatualizada && <p style={{ ...p, color: LIC_AZUL, marginTop: 6 }}>A documentação mudou depois desta leitura. Leia de novo para comparar os atestados e a equipe.</p>}
+      <p style={{ ...p, marginTop: 10 }}>{a.resumo}</p>
+      <div style={{ marginTop: 10 }}>
+        {dado("Julgamento", a.criterio)}{dado("Enviar em", a.ondeEnviar)}{dado("Propostas até", a.prazoPropostas)}{dado("Execução", a.prazoExecucao)}{dado("Pagamento", a.pagamento)}
+      </div>
+      <div style={tit}>{tudo ? `Exigências (${a.exigencias.length})` : pend.length ? `O que falta ou precisa conferir (${pend.length})` : "Exigências"}</div>
+      <div>
+        {lista.map((e, n) => (
+          <div key={n} style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "110px minmax(0, 1fr)", columnGap: 14, padding: "8px 0", borderTop: n ? "1px solid rgba(38,36,33,0.08)" : "none" }}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: e.situacao === "falta" ? "#111827" : e.situacao === "tem" ? "#4b5563" : LIC_AZUL, lineHeight: 1.6 }}>{LIC_EXIG[e.situacao]}</div>
+            <div>
+              <p style={p}>{e.d}{!e.impede && <span style={{ color: "#4b5563" }}> (não impede de participar)</span>}</p>
+              {(e.porque || e.pagina > 0) && <p style={{ ...p, fontSize: 12, color: "#4b5563" }}>{[e.porque, e.pagina > 0 ? `${e.documento}, p. ${e.pagina}` : ""].filter(Boolean).join(" · ")}</p>}
+            </div>
+          </div>
+        ))}
+      </div>
+      {pend.length < a.exigencias.length && <button onClick={() => setTudo(!tudo)} style={{ background: "none", border: "none", padding: isMobile ? "10px 0" : "6px 0", color: LIC_AZUL, fontWeight: 600, fontSize: 13, fontFamily: "inherit", cursor: "pointer" }}>{tudo ? "Mostrar só o que falta" : `Ver todas as ${a.exigencias.length} exigências`}</button>}
+      {bloco("O que entregar", a.entregas)}
+      {bloco("Pontuação técnica", a.pontuacao)}
+      {bloco("Atenção", a.riscos)}
+      {bloco("Não encontrado nos arquivos", [...(a.naoEncontrado || []), ...(a.naoLidos || []).map((x) => `Arquivo não lido: ${x}`)])}
+      <p style={{ ...p, fontSize: 12, color: "#4b5563", marginTop: 14 }}>Lido por IA em {licData(a.em ? new Date(Date.parse(a.em) - 3 * 3600e3).toISOString().slice(0, 16) : "")}. Confira no edital antes de decidir.</p>
+    </div>
+  );
+}
+
+function LicitacaoCartao({ i, isMobile, podeAnalisar, aoAnalisar }) {
+  const [analise, setAnalise] = useState(null);
+  const [verAnalise, setVerAnalise] = useState(false);
+  const [lendo, setLendo] = useState(null);
+  const [erro, setErro] = useState("");
+  const vivo = useRef(true);
+  useEffect(() => { vivo.current = true; return () => { vivo.current = false; }; }, []);
+  async function abrir() {
+    if (verAnalise) { setVerAnalise(false); return; }
+    setErro("");
+    try { const a = await api.licitacoes.analise(i.id); if (vivo.current) { setAnalise(a); setVerAnalise(!!a); } }
+    catch (e) { if (vivo.current) setErro(e.message || "Não foi possível abrir a análise"); }
+  }
+  async function analisar() {
+    setErro(""); setLendo({ etapa: "ligando" });
+    try {
+      await api.licitacoes.analisar(i.id, (p) => { if (vivo.current) setLendo(p); });
+      const a = await api.licitacoes.analise(i.id);
+      if (vivo.current) { setAnalise(a); setVerAnalise(!!a); }
+      if (a && aoAnalisar) aoAnalisar(i.id, { veredito: a.veredito, motivo: a.motivo });
+    } catch (e) { if (vivo.current) setErro(e.message || "Não foi possível ler o edital"); }
+    finally { if (vivo.current) setLendo(null); }
+  }
+  const sit = i.analise ? i.analise.veredito : i.triagem ? i.triagem.nivel : "";
+  const porques = i.analise ? [i.analise.motivo] : i.triagem ? [...i.triagem.contra, ...i.triagem.pro] : [];
   const [aberta, setAberta] = useState(false);
   const longa = i.objeto.length > 200;
   const perto = licInstante(i.fecha) - Date.now() < 5 * 864e5;
   const link = { color: LIC_AZUL, fontSize: 13, fontWeight: 600, textDecoration: "none", padding: isMobile ? "8px 0" : 0 };
   const proposta = licLink(i.sistema);
   return (
-    <div data-lic-item="1" style={{ background: "#fff", border: LIC_BORDA, borderRadius: 16, padding: "14px 16px", display: "flex", flexDirection: isMobile ? "column" : "row", gap: isMobile ? 10 : 24 }}>
+    <div data-lic-item="1" style={{ background: "#fff", border: LIC_BORDA, borderRadius: 16, padding: "14px 16px" }}>
+     <div style={{ display: "flex", flexDirection: isMobile ? "column" : "row", gap: isMobile ? 10 : 24 }}>
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: 14, fontWeight: 600, color: "#111827", lineHeight: 1.45, overflowWrap: "anywhere",
           ...(aberta || !longa ? {} : { display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }) }}>
@@ -132487,7 +132783,13 @@ function LicitacaoCartao({ i, isMobile }) {
         <div style={{ fontSize: 12, color: "#4b5563", marginTop: 5, overflowWrap: "anywhere" }}>
           {[i.orgao, i.cidade + (i.uf ? "/" + i.uf : ""), i.modalidade + (i.numero ? " nº " + i.numero : "")].filter(Boolean).join(" · ")}
         </div>
+        {sit && <div data-lic-situacao={sit} style={{ fontSize: 13, color: "#4b5563", marginTop: 8, lineHeight: 1.45 }}>
+          <b style={{ color: sit === "participar" || sit === "boa" || sit === "falta_pouco" ? LIC_AZUL : "#111827" }}>{LIC_SITUACAO[sit]}{i.analise ? "" : " (sem ler o edital)"}</b>{porques.length ? ". " + porques.join(". ").replace(/\.+$/, "") + "." : ""}
+        </div>}
         <div style={{ display: "flex", flexWrap: "wrap", columnGap: 18, rowGap: 4, marginTop: 8, alignItems: "center" }}>
+          {i.triagem && i.analise && <button onClick={abrir} style={{ ...link, background: "none", border: "none", cursor: "pointer", fontFamily: "inherit" }}>{verAnalise ? "Fechar análise" : "Ver análise"}</button>}
+          {i.triagem && podeAnalisar && !lendo && <button onClick={analisar} style={{ ...link, background: "none", border: "none", cursor: "pointer", fontFamily: "inherit" }}>{i.analise ? "Ler de novo" : "Analisar edital"}</button>}
+          {lendo && <span role="status" style={{ fontSize: 13, color: "#4b5563" }}>{LIC_ETAPA[lendo.etapa] || "Lendo o edital"}… {lendo.decorridoMs > 1000 ? `${Math.round(lendo.decorridoMs / 1000)} s` : ""}</span>}
           <a href={licLink(i.link)} target="_blank" rel="noopener noreferrer" style={link}>Ver edital</a>
           {proposta && <a href={proposta} target="_blank" rel="noopener noreferrer" style={link}>Enviar proposta</a>}
           {(i.tambem || []).map((u, n) => <a key={u} href={licLink(u)} target="_blank" rel="noopener noreferrer" style={link}>{i.tambem.length > 1 ? `Outra publicação ${n + 1}` : "Outra publicação"}</a>)}
@@ -132499,7 +132801,110 @@ function LicitacaoCartao({ i, isMobile }) {
         <div style={{ fontSize: 12, color: "#111827", marginTop: 4 }}>{i.fecha ? "Propostas até " + licData(i.fecha) : "Prazo não informado"}</div>
         <div style={{ fontSize: 12, marginTop: 2, color: perto ? LIC_AZUL : "#4b5563", fontWeight: perto ? 700 : 400 }}>{licFaltam(i.fecha)}</div>
       </div>
+     </div>
+      {erro && <div role="alert" style={{ fontSize: 13, color: "#dc2626", marginTop: 10 }}>{erro}</div>}
+      {verAnalise && analise && <LicitacaoAnalise a={analise} isMobile={isMobile} />}
     </div>
+  );
+}
+
+// ── Documentação do escritório ────────────────────────────────
+// O que vocês têm pronto. É com isto que cada edital é comparado.
+const LIC_TIPO_AT = { residencial: "Residencial", comercial: "Comercial", industrial: "Industrial", educacao: "Educação", saude: "Saúde", publico: "Prédio público", restauro: "Restauro", urbanismo: "Urbanismo", outro: "Outro" };
+const LIC_PARC = { estrutural: "Estrutural", eletrico: "Elétrico", hidrossanitario: "Hidrossanitário", incendio: "Incêndio", climatizacao: "Climatização", orcamento: "Orçamento", topografia: "Topografia" };
+const licLerNum = (s) => { const n = Number(String(s || "").replace(/[^\d,]/g, "").replace(",", ".")); return Number.isFinite(n) ? n : 0; };
+// número em pt-BR: livre enquanto digita, formatado ao sair
+function LicNumero({ valor, casas, aoMudar, ...resto }) {
+  const f = (v) => (v ? Number(v).toLocaleString("pt-BR", { minimumFractionDigits: casas || 0, maximumFractionDigits: casas || 0 }) : "");
+  const [t, setT] = useState(f(valor));
+  const foco = useRef(false);
+  useEffect(() => { if (!foco.current) setT(f(valor)); }, [valor]);
+  return <input {...resto} inputMode="decimal" value={t} onFocus={() => { foco.current = true; }} onChange={(e) => { setT(e.target.value); aoMudar(licLerNum(e.target.value)); }} onBlur={() => { foco.current = false; setT(f(licLerNum(t))); }} />;
+}
+function LicitacoesDocumentos({ isMobile, podeEditar }) {
+  const [p, setP] = useState(null);
+  const [docs, setDocs] = useState([]);
+  const [estado, setEstado] = useState("");
+  const espera = useRef(null), pendente = useRef(null);
+  useEffect(() => {
+    let vivo = true;
+    api.licitacoes.perfil().then((r) => { if (vivo) { setP(r.perfil); setDocs(r.docs); } }).catch((e) => { if (vivo) setEstado(e.message || "Não foi possível carregar"); });
+    return () => { vivo = false; if (pendente.current) enviar(); };
+  }, []);
+  async function enviar() {
+    clearTimeout(espera.current);
+    const x = pendente.current; pendente.current = null;
+    if (!x) return;
+    try { await api.licitacoes.salvarPerfil(x); if (!pendente.current) setEstado("Salvo"); }
+    catch (e) { if (!pendente.current) pendente.current = x; setEstado("Não salvou: " + (e.message || "tente de novo")); }
+  }
+  function mudar(novo) {
+    setP(novo); pendente.current = novo; setEstado("Salvando…");
+    clearTimeout(espera.current); espera.current = setTimeout(enviar, 900);
+  }
+  if (!p) return <div style={{ fontSize: 13, color: "#4b5563" }}>{estado || "Carregando…"}</div>;
+  const hoje = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10), em30 = new Date(Date.now() + 27 * 864e5).toISOString().slice(0, 10);
+  const campo = { fontFamily: "inherit", fontSize: isMobile ? 16 : 13, height: isMobile ? 44 : 36, padding: "0 10px", border: LIC_BORDA, borderRadius: 12, background: "#fff", color: "#111827", boxSizing: "border-box", width: "100%", minWidth: 0 };
+  const cartao = { background: "#fff", border: LIC_BORDA, borderRadius: 16, padding: "14px 16px", marginBottom: 14 };
+  const h = { fontSize: 15, fontWeight: 700, margin: 0 }, sub = { fontSize: 13, color: "#4b5563", margin: "2px 0 12px", lineHeight: 1.45 };
+  const rot = { display: "block", fontSize: 12, color: "#4b5563", marginBottom: 4 };
+  const check = { width: 18, height: 18, minHeight: 0, margin: 0, accentColor: LIC_AZUL, flexShrink: 0 };
+  const btn = { fontFamily: "inherit", fontSize: 13, fontWeight: 600, height: isMobile ? 44 : 36, padding: "0 14px", border: LIC_BORDA, borderRadius: 12, background: "#fff", color: "#111827", cursor: "pointer" };
+  const doc = (k, x) => mudar({ ...p, docs: { ...p.docs, [k]: { ...p.docs[k], ...x } } });
+  const at = (id, x) => mudar({ ...p, atestados: p.atestados.map((a) => (a.id === id ? { ...a, ...x } : a)) });
+  const regra = (x) => mudar({ ...p, regras: { ...p.regras, ...x } });
+  const prontos = docs.filter((d) => p.docs[d.k].tem && !(p.docs[d.k].validade && p.docs[d.k].validade < hoje)).length;
+  return (
+    <fieldset disabled={!podeEditar} style={{ border: "none", margin: 0, padding: 0, minWidth: 0 }} data-lic-docs="1">
+      <div role="status" style={{ fontSize: 12, color: /^Não/.test(estado) ? "#dc2626" : "#4b5563", minHeight: 18, marginBottom: 8 }}>{estado}{/^Não salvou/.test(estado) && <button onClick={enviar} style={{ background: "none", border: "none", color: LIC_AZUL, fontWeight: 600, fontFamily: "inherit", fontSize: 12, cursor: "pointer" }}>Tentar de novo</button>}</div>
+      <section style={cartao}>
+        <h3 style={h}>Documentos ({prontos} de {docs.length} prontos)</h3>
+        <p style={sub}>Marque o que já têm. A validade avisa quando renovar.</p>
+        {docs.map((d, n) => {
+          const x = p.docs[d.k], venc = x.tem && x.validade ? (x.validade < hoje ? "Vencido" : x.validade <= em30 ? "Vence em breve" : "") : "";
+          return (
+            <div key={d.k} style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "minmax(0, 1fr) 110px 160px", columnGap: 12, rowGap: 6, alignItems: "center", padding: "7px 0", borderTop: n ? "1px solid rgba(38,36,33,0.08)" : "none", minHeight: isMobile ? 44 : 36 }}>
+              <label style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13, cursor: "pointer", minHeight: isMobile ? 36 : 0 }}><input type="checkbox" style={check} checked={x.tem} onChange={(e) => doc(d.k, { tem: e.target.checked })} />{d.rot}</label>
+              {(!isMobile || venc) && <span style={{ fontSize: 12, fontWeight: 700, color: venc === "Vencido" ? "#dc2626" : LIC_AZUL }}>{venc}</span>}
+              {d.vence && x.tem ? <input type="date" aria-label={`Validade: ${d.rot}`} value={x.validade} onChange={(e) => doc(d.k, { validade: e.target.value })} style={campo} /> : !isMobile && <span />}
+            </div>
+          );
+        })}
+      </section>
+      <section style={cartao}>
+        <h3 style={h}>Atestados de projetos</h3>
+        <p style={sub}>Liste os projetos concluídos. Só contam na análise depois de assinados pelo cliente. Com a CAT-A do CAU, valem mais.</p>
+        {p.atestados.map((a) => (
+          <div key={a.id} data-lic-atestado="1" style={{ borderTop: "1px solid rgba(38,36,33,0.08)", padding: "12px 0", display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "2fr 1.5fr 1fr 1fr 90px 80px 1.2fr auto", gap: 10, alignItems: "end" }}>
+            <label style={{ gridColumn: isMobile ? "1 / -1" : "auto" }}><span style={rot}>Projeto</span><input style={campo} placeholder="Digite o nome do projeto" value={a.titulo} onChange={(e) => at(a.id, { titulo: e.target.value })} /></label>
+            <label style={{ gridColumn: isMobile ? "1 / -1" : "auto" }}><span style={rot}>Cliente</span><input style={campo} placeholder="Digite o nome do cliente" value={a.cliente} onChange={(e) => at(a.id, { cliente: e.target.value })} /></label>
+            <label><span style={rot}>Cliente é</span><select style={campo} value={a.de} onChange={(e) => at(a.id, { de: e.target.value })}><option value="empresa">Empresa</option><option value="orgao">Órgão público</option><option value="pessoa">Pessoa física</option></select></label>
+            <label><span style={rot}>Tipo</span><select style={campo} value={a.tipo} onChange={(e) => at(a.id, { tipo: e.target.value })}>{Object.entries(LIC_TIPO_AT).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+            <label><span style={rot}>Área (m²)</span><LicNumero style={campo} valor={a.m2} aoMudar={(v) => at(a.id, { m2: v })} /></label>
+            <label><span style={rot}>Ano</span><input style={campo} inputMode="numeric" maxLength={4} value={a.ano || ""} onChange={(e) => at(a.id, { ano: e.target.value.replace(/\D/g, "") })} /></label>
+            <label><span style={rot}>Situação</span><select style={campo} value={a.situacao} onChange={(e) => at(a.id, { situacao: e.target.value })}><option value="pedir">A pedir</option><option value="assinado">Assinado</option><option value="cat">Com CAT-A</option></select></label>
+            <button style={btn} onClick={async () => { if (await dialogo.confirmar({ titulo: "Remover atestado?", mensagem: a.titulo || "Atestado sem nome", confirmar: "Remover", destrutivo: true })) mudar({ ...p, atestados: p.atestados.filter((x) => x.id !== a.id) }); }}>Remover</button>
+          </div>
+        ))}
+        <button style={{ ...btn, marginTop: 6 }} onClick={() => setP({ ...p, atestados: [...p.atestados, { id: "at" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), titulo: "", cliente: "", de: "empresa", tipo: "comercial", m2: 0, ano: "", situacao: "pedir" }] })}>+ Atestado</button>
+      </section>
+      <section style={cartao}>
+        <h3 style={h}>Parceiros para os complementares</h3>
+        <p style={sub}>Marque os que já têm profissional certo para assinar.</p>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "10px 22px" }}>
+          {Object.entries(LIC_PARC).map(([k, v]) => <label key={k} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, minHeight: isMobile ? 36 : 0, cursor: "pointer" }}><input type="checkbox" style={check} checked={!!p.parceiros[k]} onChange={(e) => mudar({ ...p, parceiros: { ...p.parceiros, [k]: e.target.checked } })} />{v}</label>)}
+        </div>
+      </section>
+      <section style={cartao}>
+        <h3 style={h}>Regras</h3>
+        <p style={sub}>Valor em branco quer dizer sem limite. Não vale para credenciamento, em que o valor é dividido entre todos.</p>
+        <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "repeat(3, minmax(0, 220px))", gap: 12 }}>
+          <label><span style={rot}>Valor mínimo (R$)</span><LicNumero casas={2} style={campo} valor={p.regras.valorMin} aoMudar={(v) => regra({ valorMin: v })} /></label>
+          <label><span style={rot}>Valor máximo (R$)</span><LicNumero casas={2} style={campo} valor={p.regras.valorMax} aoMudar={(v) => regra({ valorMax: v })} /></label>
+          <label><span style={rot}>Editais lidos sozinho por dia</span><select style={campo} value={p.regras.porDia} onChange={(e) => regra({ porDia: Number(e.target.value) })}>{[0, 3, 5, 10, 20].map((n) => <option key={n} value={n}>{n || "Nenhum"}</option>)}</select></label>
+        </div>
+      </section>
+    </fieldset>
   );
 }
 
@@ -132516,7 +132921,9 @@ function LicitacoesRadar({ usuario }) {
   const [texto, setTexto] = useState("");
   const [busca, setBusca] = useState("");
   const [uf, setUf] = useState("");
-  const [ordem, setOrdem] = useState("prazo");
+  const [ordem, setOrdem] = useState("indicadas");
+  const [situacao, setSituacao] = useState("");
+  const perm = getPermissoes("projetos");
   const [novas, setNovas] = useState(false);
   const [r, setR] = useState(null);
   const [itens, setItens] = useState([]);
@@ -132532,23 +132939,23 @@ function LicitacoesRadar({ usuario }) {
     const n = ++pedido.current;
     if (!silencioso) { setCarregando(true); setErro(""); }
     try {
-      const d = await api.licitacoes.listar({ area, tipo, busca, uf, ordem, novas: novas ? "1" : "", inicio: inicio || "" });
+      const d = await api.licitacoes.listar({ area, tipo, busca, uf, ordem: area === "obras" && ordem === "indicadas" ? "prazo" : ordem, situacao: area === "projetos" ? situacao : "", novas: novas ? "1" : "", inicio: inicio || "" });
       if (n !== pedido.current) return; // chegou atrasada: outro filtro já foi pedido
       setR(d); setErro("");
       setItens((a) => (inicio ? [...a, ...d.itens.filter((x) => !a.some((y) => y.id === x.id))] : d.itens));
     } catch (e) { if (n === pedido.current && !silencioso) setErro(e.message || "Não foi possível carregar as licitações"); }
     finally { if (n === pedido.current) setCarregando(false); }
-  }, [area, tipo, busca, uf, ordem, novas]);
-  useEffect(() => { carregar(0); }, [carregar]);
+  }, [area, tipo, busca, uf, ordem, situacao, novas]);
+  useEffect(() => { if (area !== "docs") carregar(0); }, [carregar, area]);
 
   // com a busca rodando, atualiza sozinha enquanto a lista está no começo
   const rodando = !!(r && r.rodando);
   const noComeco = itens.length <= 30;
   useEffect(() => {
-    if (!rodando || !noComeco) return;
-    const t = setInterval(() => { if (!document.hidden) carregar(0, true); }, 30000);
+    if (!rodando || !noComeco || area === "docs") return;
+    const t = setInterval(() => { if (!document.hidden && !document.querySelector("[data-lic-analise]")) carregar(0, true); }, 30000);
     return () => clearInterval(t);
-  }, [rodando, noComeco, carregar]);
+  }, [rodando, noComeco, carregar, area]);
 
   async function buscarAgora() {
     setPedindo(true); setErro("");
@@ -132557,7 +132964,8 @@ function LicitacoesRadar({ usuario }) {
     finally { setPedindo(false); }
   }
 
-  const A = LIC_AREAS.find((a) => a.k === area);
+  const A = LIC_AREAS.find((a) => a.k === area) || LIC_AREAS[0];
+  const emDocs = area === "docs";
   const cont = (r && r.contagem) || {};
   const nuncaRodou = !!(r && !r.lidaEm);
   const podeBuscar = usuario && usuario.nivel === "admin";
@@ -132578,7 +132986,7 @@ function LicitacoesRadar({ usuario }) {
       </div>
 
       {/* abas: Projetos e Obras, sempre separadas */}
-      <div role="tablist" style={{ display: "flex", gap: 10, marginBottom: 12 }}>
+      <div role="tablist" style={{ display: "flex", flexWrap: "wrap", gap: 10, marginBottom: 12 }}>
         {LIC_AREAS.map((a) => {
           const on = a.k === area;
           return (
@@ -132588,7 +132996,10 @@ function LicitacoesRadar({ usuario }) {
             </button>
           );
         })}
+        <button role="tab" aria-selected={emDocs} data-lic-area="docs" onClick={() => setArea("docs")}
+          style={{ ...btn, height: 46, fontSize: 15, flex: isMobile ? "1 1 100%" : "0 0 200px", border: `1.5px solid ${emDocs ? LIC_AZUL : "rgba(38,36,33,0.14)"}`, color: emDocs ? LIC_AZUL : "#4b5563" }}>Documentação</button>
       </div>
+      {emDocs ? <LicitacoesDocumentos isMobile={isMobile} podeEditar={perm.podeEditar} /> : (<>
       <div style={{ display: "flex", flexWrap: "wrap", columnGap: 22, borderBottom: LIC_BORDA, marginBottom: 14 }}>
         {A.tipos.map((t) => {
           const on = t.k === tipo;
@@ -132601,13 +133012,18 @@ function LicitacoesRadar({ usuario }) {
         })}
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "minmax(0, 1fr) 170px 190px auto", gap: 10, alignItems: "center", marginBottom: 12 }}>
+      <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : area === "projetos" ? "minmax(0, 1fr) 160px 170px 170px auto" : "minmax(0, 1fr) 170px 190px auto", gap: 10, alignItems: "center", marginBottom: 12 }}>
         <input aria-label="Buscar" placeholder="Digite uma palavra, órgão ou cidade" value={texto} onChange={(e) => setTexto(e.target.value)} style={{ ...campo, gridColumn: isMobile ? "1 / -1" : "auto", width: "100%" }} />
         <select aria-label="Estado" value={uf} onChange={(e) => setUf(e.target.value)} style={{ ...campo, width: "100%" }}>
           <option value="">Todos os estados</option>
           {((r && r.ufs) || []).map((u) => <option key={u} value={u}>{u}</option>)}
         </select>
-        <select aria-label="Ordem" value={ordem} onChange={(e) => setOrdem(e.target.value)} style={{ ...campo, width: "100%" }}>
+        {area === "projetos" && <select aria-label="Situação" value={situacao} onChange={(e) => setSituacao(e.target.value)} style={{ ...campo, width: "100%" }}>
+          <option value="">Todas as situações</option>
+          {["participar", "falta_pouco", "nao", "boa", "avaliar", "dificil"].map((k) => <option key={k} value={k}>{LIC_SITUACAO[k]}</option>)}
+        </select>}
+        <select aria-label="Ordem" value={area === "obras" && ordem === "indicadas" ? "prazo" : ordem} onChange={(e) => setOrdem(e.target.value)} style={{ ...campo, width: "100%" }}>
+          {area === "projetos" && <option value="indicadas">Mais indicadas</option>}
           <option value="prazo">Prazo próximo</option>
           <option value="publicada">Mais recentes</option>
           <option value="valor">Maior valor</option>
@@ -132629,9 +133045,10 @@ function LicitacoesRadar({ usuario }) {
           {!r && carregando ? "Carregando…" : r ? (r.total ? `${licNum(r.total)} ${r.total === 1 ? "licitação" : "licitações"}` : "Nenhuma licitação com esses filtros.") : ""}
         </div>
         <div style={{ display: "grid", gap: 10, opacity: carregando && itens.length ? 0.6 : 1 }}>
-          {itens.map((i) => <LicitacaoCartao key={i.id} i={i} isMobile={isMobile} />)}
+          {itens.map((i) => <LicitacaoCartao key={i.id} i={i} isMobile={isMobile} podeAnalisar={perm.podeEditar} aoAnalisar={(id, analise) => setItens((l) => l.map((x) => (x.id === id ? { ...x, analise } : x)))} />)}
         </div>
         {r && itens.length < r.total && <button style={{ ...btn, marginTop: 14 }} disabled={carregando} onClick={() => carregar(itens.length)}>{carregando ? "Carregando…" : "Mostrar mais"}</button>}
+      </>)}
       </>)}
     </div>
   );
