@@ -2834,11 +2834,11 @@ const ESQUADRIAS_DESCONTO_ALTURA = 0.14; // "desconta 14 cm para altura útil, f
 const ESQUADRIAS_BARRA_MTS = 6;          // palhetas vendem em barra de 6 m
 
 const ESQUADRIAS_FAMILIAS = [
-  { id: "JANELA_CORRER",   nome: "Janela de correr",               folhas: [2, 3, 4] },
-  { id: "PORTA_CORRER",    nome: "Porta de correr",                folhas: [2, 3, 4] },
+  { id: "JANELA_CORRER",   nome: "Janela de correr",               folhas: [2, 3, 4, 5, 6, 7, 8] },
+  { id: "PORTA_CORRER",    nome: "Porta de correr",                folhas: [2, 3, 4, 5, 6, 7, 8] },
   { id: "PORTA_GIRO",      nome: "Porta de giro",                  folhas: [1, 2] },
-  { id: "MAXIM_AR",        nome: "Janela maxim-ar",                folhas: [1, 2] },
-  { id: "QUADRO_FIXO",     nome: "Quadro fixo (vidro fixo)",       folhas: [1] },
+  { id: "MAXIM_AR",        nome: "Janela maxim-ar",                folhas: [1, 2, 3, 4, 5, 6] },
+  { id: "QUADRO_FIXO",     nome: "Quadro fixo (vidro fixo)",       folhas: [1, 2, 3, 4, 5, 6] },
   { id: "JANELA_PERSIANA", nome: "Janela com persiana integrada",  folhas: [2] },
 ];
 const ESQUADRIAS_LINHAS = [
@@ -3252,6 +3252,35 @@ SUPREMA: {
 },
 };
 
+// ── Mais folhas que as montagens do catálogo ──
+// Com os mesmos perfis, pela contagem de montantes (cada folha tem dois):
+//   correr de 6 e 8 folhas: abertura central (3 + 3 e 4 + 4), 3 e 4 trilhos, montante
+//     lateral também no encontro do meio, como na montagem de 4 folhas da Suprema;
+//   correr de 5 e 7 folhas: uma folha por trilho, com dois conjuntos de trilho e marco
+//     lado a lado (a Suprema só tem 2 e 3 trilhos: 7 = 2 + 2 + 3, 8 = 2 + 2);
+//   maxim-ar e fixo: um montante entre cada duas folhas (ou panos de vidro).
+// Correr acima de 4 folhas sai marcado como montagem composta, para conferir com a serralheria.
+const ESQUADRIAS_TRILHOS = { GOLD: { 5: [2, 3], 6: [3], 7: [3, 4], 8: [4] }, SUPREMA: { 5: [2, 3], 6: [3], 7: [2, 2, 3], 8: [2, 2] } };
+function comporEsquadria(linha, familia, n) {
+  const cat = ESQUADRIAS_CATALOGO[linha], alt = (k) => `${k} ALTURA${k > 1 ? "S" : ""}`, porFolha = "2 ALTURAS POR FOLHA + 2 LARGURAS";
+  if (familia === "MAXIM_AR") return cat["MAXIM_AR|2"].map((p) => (/entre folhas/i.test(p.perfil) ? { ...p, regra: alt(n - 1) } : p));
+  if (familia === "QUADRO_FIXO") {
+    const entre = cat["MAXIM_AR|2"].find((p) => /entre folhas/i.test(p.perfil));
+    return [...cat["QUADRO_FIXO|1"].map((p) => (/adaptador|baguete/i.test(p.perfil) ? { ...p, regra: porFolha } : p)), { ...entre, perfil: "Montante entre vidros", regra: alt(n - 1) }];
+  }
+  const trilhos = ESQUADRIAS_TRILHOS[linha][n], meio = n === 6 || n === 8, doTrilho = /^(trilho|marco lateral|complemento de marco)/i, encontros = n - (meio ? 2 : 1), lista = [];
+  for (const t of [...new Set(trilhos)]) { const c = trilhos.filter((x) => x === t).length; for (const p of cat[`${familia}|${t}`]) if (doTrilho.test(p.perfil)) { const m = /^(\d+) (LARGURA|ALTURA)/.exec(p.regra), k = Number(m[1]) * c; lista.push({ ...p, regra: m[2] === "LARGURA" ? `${k} LARGURA${k > 1 ? "S" : ""}` : alt(k) }); } }
+  for (const p of cat[`${familia}|3`]) {
+    if (doTrilho.test(p.perfil)) continue;
+    if (/^montante lateral/i.test(p.perfil)) lista.push({ ...p, ...(meio ? { perfil: p.perfil.replace(/lateral/i, "lateral e central") } : {}), regra: alt(meio ? 4 : 2) });
+    else if (/m[ãa]o (de )?amig/i.test(p.perfil)) lista.push({ ...p, regra: alt(/intern|escovinha/i.test(p.perfil) ? encontros : 2 * encontros) });
+    else lista.push(p);
+  }
+  lista.composta = true;
+  return lista;
+}
+for (const linha of ["GOLD", "SUPREMA"]) for (const f of ESQUADRIAS_FAMILIAS) for (const n of f.folhas) if (!ESQUADRIAS_CATALOGO[linha][`${f.id}|${n}`] && /CORRER|MAXIM|FIXO/.test(f.id)) ESQUADRIAS_CATALOGO[linha][`${f.id}|${n}`] = comporEsquadria(linha, f.id, n);
+
 // ── Regras de metragem ───────────────────────────────────────
 // A aba escreve a regra em texto ("2 ALTURAS POR FOLHA", "1 LARGURA E 2
 // ALTURAS"...). Aqui cada padrão vira uma função (largura, altura, folhas)
@@ -3341,6 +3370,8 @@ function calcularEsquadria(e, avisos) {
   if (linhaDef && linhaDef.aproximada && avisos && !avisos.some((a) => a.tipo === "esquadria_linha_aproximada" && a.linha === e.linha)) {
     avisos.push({ tipo: "esquadria_linha_aproximada", linha: e.linha, mensagem: `Linha ${linhaDef.nome}: ${linhaDef.aviso}` });
   }
+
+  if (perfis.composta && avisos && !avisos.some((a) => a.tipo === "esquadria_composta" && a.mensagem.startsWith(rotulo))) avisos.push({ tipo: "esquadria_composta", mensagem: `${rotulo}: montagem composta com os perfis da linha (o catálogo vai até 4 folhas) — conferir com a serralheria.` });
 
   for (const p of perfis) {
     if (p.regra === "PALHETA_CEGA" || p.regra === "PALHETA_VENTILADA") {

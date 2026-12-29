@@ -243,7 +243,8 @@ teste("regras de metragem da aba viram metros", () => {
 });
 
 teste("catálogo GOLD tem os 7 tipos da aba + giro, maxim-ar e fixo do catálogo Alcoa", () => {
-  const chaves = Object.keys(ESQUADRIAS_CATALOGO.GOLD).sort();
+  const montadas = new Set(["MAXIM_AR|3", "MAXIM_AR|4", "MAXIM_AR|5", "MAXIM_AR|6", "QUADRO_FIXO|2", "QUADRO_FIXO|3", "QUADRO_FIXO|4", "QUADRO_FIXO|5", "QUADRO_FIXO|6"]);
+  const chaves = Object.keys(ESQUADRIAS_CATALOGO.GOLD).filter((c) => !ESQUADRIAS_CATALOGO.GOLD[c].composta && !montadas.has(c)).sort();
   assert.deepStrictEqual(chaves, [
     "JANELA_CORRER|2", "JANELA_CORRER|3", "JANELA_CORRER|4", "JANELA_PERSIANA|2",
     "MAXIM_AR|1", "MAXIM_AR|2", "PORTA_CORRER|2", "PORTA_CORRER|3", "PORTA_CORRER|4",
@@ -253,6 +254,20 @@ teste("catálogo GOLD tem os 7 tipos da aba + giro, maxim-ar e fixo do catálogo
   for (const f of ESQUADRIAS_FAMILIAS) for (const n of f.folhas) assert.ok(ESQUADRIAS_CATALOGO.GOLD[`${f.id}|${n}`], `${f.id}|${n}`);
   // toda família tem lista de acessórios
   for (const f of ESQUADRIAS_FAMILIAS) assert.ok(ESQUADRIAS_ACESSORIOS[f.id].length > 0, f.id);
+});
+
+teste("mais de 4 folhas de correr: cada folha tem dois montantes, tudo tem peso e o preço cresce com as folhas", () => {
+  const alt = (l, re) => l.filter((p) => re.test(p.perfil)).reduce((t, p) => t + Number(/^(\d+) ALTURA/.exec(p.regra)[1]), 0);
+  for (const linha of ["GOLD", "SUPREMA"]) for (const f of ["PORTA_CORRER", "JANELA_CORRER"]) {
+    let antes = 0;
+    for (const n of [2, 3, 4, 5, 6, 7, 8]) {
+      const l = ESQUADRIAS_CATALOGO[linha][`${f}|${n}`]; assert.strictEqual(alt(l, /^montante lateral|m[ãa]o (de )?amig/i), 2 * n, `${linha} ${f} ${n}`); assert.ok(l.every((p) => p.kgPorMetro > 0));
+      const avisos = [], kg = calcularEsquadria({ familia: f, linha, folhas: n, qtd: 1, largura: 8, altura: 2.4 }, avisos).filter((c) => c.unidade === "Kg").reduce((t, c) => t + c.qtd, 0);
+      assert.ok(!avisos.some((a) => a.tipo === "esquadria_regra"), JSON.stringify(avisos)); assert.strictEqual(avisos.some((a) => a.tipo === "esquadria_composta"), n > 4);
+      if (linha === "GOLD" && n !== 6 && n !== 8) { assert.ok(kg > antes, `${linha} ${f} ${n}: ${kg} <= ${antes}`); antes = kg; }
+    }
+  }
+  for (const linha of ["GOLD", "SUPREMA"]) for (const f of ["MAXIM_AR", "QUADRO_FIXO"]) { const kg = (n) => calcularEsquadria({ familia: f, linha, folhas: n, qtd: 1, largura: 3, altura: 1 }, []).filter((c) => c.unidade === "Kg").reduce((t, c) => t + c.qtd, 0); for (let n = 2; n <= 6; n++) assert.ok(kg(n) > kg(n - 1), `${linha} ${f} ${n}`); }
 });
 
 teste("regra '2 ALTURAS POR FOLHA + 2 LARGURAS' (maxim-ar/baguete)", () => {

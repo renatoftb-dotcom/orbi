@@ -12736,13 +12736,13 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         </div>
       )}
 
-      {orcParado && !verConf && (
+      {orcParado && !verConf && !(isMobile && menuAberto) && (
         <button type="button" data-tp-conf-aviso="1" onClick={() => setVerConf(true)} style={{ position: "fixed", zIndex: 15, top: isMobile ? 62 : 12, left: "50%", transform: "translateX(-50%)", width: "max-content", maxWidth: "calc(100vw - 24px)", background: "#fff", border: "1px solid #dc2626", color: "#b91c1c", borderRadius: 999, padding: "8px 16px", fontSize: 13, cursor: "pointer", fontFamily: "inherit", boxShadow: "0 2px 8px rgba(0,0,0,0.12)", lineHeight: 1.35 }}>
           {icResumoGraves(confIfc)} no IFC · <span style={{ fontWeight: 700, textDecoration: "underline" }}>Conferir</span>
         </button>
       )}
-      {!orcParado && !verConf && confIfc && confIfc.ia && confIfc.ia.estado === "revendo" && <IcPilulaIA desde={confIfc.ia.desde} isMobile={isMobile} aoVer={() => setVerConf(true)} />}
-      {!orcParado && !verConf && icPendentes(confIfc).length > 0 && (
+      {!orcParado && !verConf && !(isMobile && menuAberto) && confIfc && confIfc.ia && confIfc.ia.estado === "revendo" && <IcPilulaIA desde={confIfc.ia.desde} isMobile={isMobile} aoVer={() => setVerConf(true)} />}
+      {!orcParado && !verConf && !(isMobile && menuAberto) && icPendentes(confIfc).length > 0 && (
         <button type="button" data-tp-ia-aviso="1" onClick={() => setVerConf(true)} style={{ position: "fixed", zIndex: 15, top: isMobile ? 62 : 12, left: "50%", transform: "translateX(-50%)", width: "max-content", maxWidth: "calc(100vw - 24px)", background: "#fff", border: "1px solid #0474f4", color: "#0474f4", borderRadius: 999, padding: "8px 16px", fontSize: 13, cursor: "pointer", fontFamily: "inherit", boxShadow: "0 2px 8px rgba(0,0,0,0.12)", lineHeight: 1.35 }}>
           A IA terminou: {icPl(icPendentes(confIfc).length, "sugestão", "sugestões")} sobre o IFC · <span style={{ fontWeight: 700, textDecoration: "underline" }}>Ver</span>
         </button>
