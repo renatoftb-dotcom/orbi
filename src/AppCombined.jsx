@@ -3730,15 +3730,6 @@ const api = {
   licitacoes: {
     listar: (filtros) => get("/api/licitacoes?" + new URLSearchParams(filtros || {})),
     buscar: ()        => post("/api/licitacoes/buscar", {}),
-    // a documentação do escritório: { perfil, docs }
-    perfil:       ()  => get("/api/licitacoes/perfil"),
-    salvarPerfil: (p) => put("/api/licitacoes/perfil", p),
-    // leitura do edital pela IA (guardada no servidor) e o resultado dela
-    analise:  (id)    => get("/api/licitacoes/analise?id=" + encodeURIComponent(id)),
-    analisar: (id, aoProgresso) => {
-      const fd = new FormData(); fd.append("id", id);
-      return api.ia._ler("/api/licitacoes/analisar", fd, "do edital", aoProgresso, { tempoMaxMs: 14 * 60 * 1000 });
-    },
   },
 
   // ── ONBOARDING (Sprint 3 — modelo pricing baseado em CUB) ──
@@ -118992,6 +118983,36 @@ function tpRecortar(pts, f) {
 // coincidência de medidas pode embaralhar a conta: confere a área e, se não
 // fechar, repete com o contorno mexido em décimos de milímetro
 function tpAguasRecortado(contorno, lados, cota) {
+  return tpAguasBeirais(contorno, lados, cota) || tpAguasFechadas(contorno, lados, cota);
+}
+// Inclinações (ou beirais) diferentes: cada beiral termina numa altura. Para o
+// espigão e o rincão passarem pelo canto da parede, onde as águas se igualam, o
+// contorno sai até a altura do beiral mais baixo em todos os lados, a conta é
+// feita ali e as pontas voltam para o beiral de cada um.
+function tpAguasBeirais(contorno, lados, cota) {
+  const n = lados.length, agua = (L) => L.inclina && L.s > 0, hs = lados.filter(agua).map((L) => cota - L.s * L.bei), h0 = Math.min(...hs);
+  if (!hs.length || Math.max(...hs) - h0 < 1e-6) return null;
+  const ls = lados.map((L) => (agua(L) ? { ...L, bei: (cota - h0) / L.s } : L)), c0 = tpContornoBeiral(ls); if (!tpContornoOk(c0, lados.map((L) => L.a))) return null;
+  const r = tpAguasFechadas(c0, ls, cota); if (!r) return null;
+  const d = (p, q) => Math.hypot(p.x - q.x, p.y - q.y), horario = lados.reduce((s, L) => s + L.a.x * L.b.y - L.b.x * L.a.y, 0) < 0;
+  for (let k = 0; k < n; k++) {
+    const j = (k - 1 + n) % n, J = lados[j], K = lados[k], C = c0[k], E = contorno[k], V = K.a; if (d(C, E) < 1e-6) continue;
+    let X = E, dono = -1; // o ponto do espigão/rincão no beiral, e a água que acaba nele
+    if (agua(J) && agua(K)) {
+      const uj = J.bei / ls[j].bei, uk = K.bei / ls[k].bei, dentro = ((J.b.x - J.a.x) * (K.b.y - K.a.y) - (J.b.y - J.a.y) * (K.b.x - K.a.x) > 0) !== horario;
+      if (Math.abs(uj - uk) > 1e-6) { const u = dentro ? Math.min(uj, uk) : Math.max(uj, uk); dono = u === uj ? j : k; X = { x: V.x + (C.x - V.x) * u, y: V.y + (C.y - V.y) * u }; }
+    }
+    for (const f of r.aguas) for (let i = 0; i < f.pts.length; i++) {
+      if (d(f.pts[i], C) > 2e-3) continue;
+      if (dono < 0 || f.k === dono || (f.k !== j && f.k !== k)) { f.pts[i] = X; continue; }
+      const L = ls[f.k], q = f.pts[(i + 1) % f.pts.length], dq = (q.x - L.a.x) * L.nx + (q.y - L.a.y) * L.ny, noBeiral = Math.abs(dq + L.bei) < 2e-3 || Math.abs(dq + lados[f.k].bei) < 2e-3; // a ponta do beiral fica do lado do beiral
+      f.pts.splice(i, 1, ...(noBeiral ? [X, E] : [E, X])); i++;
+    }
+  }
+  const A = tpAreaPoli(contorno); // não fechou (lado mais curto que o beiral): fica a conta direta
+  return Math.abs([...r.aguas, ...r.planos].reduce((s, f) => s + tpAreaPoli(f.pts), 0) - A) < 0.002 * A ? r : null;
+}
+function tpAguasFechadas(contorno, lados, cota) {
   const A = tpAreaPoli(contorno);
   for (let v = 0; v < 6; v++) {
     const r = tpSubirContorno(contorno.map((p, k) => ({ x: p.x + v * 5e-5 * Math.sin(7.3 * k + v), y: p.y + v * 5e-5 * Math.cos(4.1 * k + 2 * v) })), lados, cota);
@@ -119155,6 +119176,20 @@ function tpLimparContorno(pts) {
   }
   return P;
 }
+// contorno com beiral: cada lado sai o seu beiral para fora; vértices = cruzamento dos lados vizinhos
+function tpContornoBeiral(ls) {
+  const n = ls.length, nulo = (L) => Math.hypot(L.b.x - L.a.x, L.b.y - L.a.y) < 1e-6; // ponto repetido no contorno: vale o lado seguinte
+  return ls.map((_, k) => {
+    let i = k, j = (k - 1 + n) % n; for (let g = 0; g < n && nulo(ls[i]); g++) i = (i + 1) % n; for (let g = 0; g < n && nulo(ls[j]); g++) j = (j - 1 + n) % n;
+    const L = ls[i], P = ls[j];
+    const p1 = { x: P.a.x - P.nx * P.bei, y: P.a.y - P.ny * P.bei }, d1 = { x: P.b.x - P.a.x, y: P.b.y - P.a.y };
+    const p2 = { x: L.a.x - L.nx * L.bei, y: L.a.y - L.ny * L.bei }, d2 = { x: L.b.x - L.a.x, y: L.b.y - L.a.y };
+    const den = d1.x * d2.y - d1.y * d2.x;
+    if (Math.abs(den) < 1e-12) return p2;
+    const u = ((p2.x - p1.x) * d2.y - (p2.y - p1.y) * d2.x) / den;
+    return { x: p1.x + d1.x * u, y: p1.y + d1.y * u };
+  });
+}
 // o contorno com beiral ainda é o mesmo desenho? (recorte mais estreito que o beiral dobra sobre si)
 function tpContornoOk(novo, pts) {
   const n = pts.length, cr = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
@@ -119179,23 +119214,11 @@ function tpTelhadoGeo(t) {
     const bei = cfg.beiral != null ? Math.max(0, Number(cfg.beiral) || 0) : beiral;
     return { a, b, l, nx, ny, inclina, bei, s: inclina ? Math.max(0, Number(cfg.pct != null ? cfg.pct : tpTelha(t.telha).pct)) / 100 : 0 };
   });
-  // contorno com beiral: cada lado sai o seu beiral para fora; vértices = cruzamento dos lados vizinhos
   let contorno = pts, beiralMenor = false;
-  const nulo = (L) => Math.hypot(L.b.x - L.a.x, L.b.y - L.a.y) < 1e-6; // ponto repetido no contorno: vale o lado seguinte
-  const comBeiral = (ls) => ls.map((_, k) => {
-      let i = k, j = (k - 1 + n) % n; for (let g = 0; g < n && nulo(ls[i]); g++) i = (i + 1) % n; for (let g = 0; g < n && nulo(ls[j]); g++) j = (j - 1 + n) % n;
-      const L = ls[i], P = ls[j];
-      const p1 = { x: P.a.x - P.nx * P.bei, y: P.a.y - P.ny * P.bei }, d1 = { x: P.b.x - P.a.x, y: P.b.y - P.a.y };
-      const p2 = { x: L.a.x - L.nx * L.bei, y: L.a.y - L.ny * L.bei }, d2 = { x: L.b.x - L.a.x, y: L.b.y - L.a.y };
-      const den = d1.x * d2.y - d1.y * d2.x;
-      if (Math.abs(den) < 1e-12) return p2;
-      const u = ((p2.x - p1.x) * d2.y - (p2.y - p1.y) * d2.x) / den;
-      return { x: p1.x + d1.x * u, y: p1.y + d1.y * u };
-    });
   if (n >= 3 && lados.some((L) => L.bei > 0)) {
-    if (convexo) contorno = comBeiral(lados);
+    if (convexo) contorno = tpContornoBeiral(lados);
     else for (const f of [1, 0.8, 0.6, 0.4, 0.2, 0]) { // recorte mais estreito que o beiral: o beiral encurta até caber
-      const ls = lados.map((L) => ({ ...L, bei: L.bei * f })), c = comBeiral(ls);
+      const ls = lados.map((L) => ({ ...L, bei: L.bei * f })), c = tpContornoBeiral(ls);
       if (f && !tpContornoOk(c, pts)) continue;
       beiralMenor = f < 1; lados = ls; contorno = f ? c : pts; break;
     }
@@ -123404,6 +123427,10 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   const [confirmarLimpar, setConfirmarLimpar] = useState(false);
   const [ferramenta, setFerramenta] = useState(() => ((projeto.paredes || []).length || (projeto.areas || []).length ? "selecionar" : "parede"));
   const [sel, setSel] = useState([]);
+  // lado do telhado em edição: aceso no 3D, na planta e na lista (o do mouse em cima da lista vale na hora)
+  const [ladoTel, setLadoTel] = useState(null), [ladoSobre, setLadoSobre] = useState(null); // { i: telhado, k: lado }
+  const ladoAtivo = ((l) => (l && sel.length === 1 && sel[0] === "a" + l.i ? l.k : null))(ladoSobre || ladoTel);
+  useEffect(() => { setLadoSobre(null); setLadoTel((l) => (l && sel.length === 1 && sel[0] === "a" + l.i ? l : null)); }, [sel]);
   const [selOutros, setSelOutros] = useState({}); // seleção "no projeto": chaves dos outros pavimentos
   const manterOutros = useRef(false);
   useEffect(() => { if (manterOutros.current) { manterOutros.current = false; return; } setSelOutros((o) => (Object.keys(o).length ? {} : o)); }, [sel, pavAtivo]);
@@ -125089,12 +125116,13 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       caminho(g.contorno); ctx.fillStyle = marc ? "rgba(4,116,244,0.08)" : "rgba(181,86,47,0.06)"; ctx.fill();
       ctx.setLineDash([10 * dpr, 4 * dpr, 2 * dpr, 4 * dpr]); ctx.strokeStyle = cor; ctx.lineWidth = (marc ? 2.5 : 1.5) * dpr; ctx.stroke(); ctx.setLineDash([]);
       ctx.strokeStyle = cor; ctx.lineWidth = 1 * dpr;
-      for (const f of g.facetas) { caminho(f.pts); ctx.stroke(); }
+      for (const f of g.facetas) { caminho(f.pts); if (marc && ladoAtivo != null && f.k === ladoAtivo) { ctx.fillStyle = "rgba(4,116,244,0.3)"; ctx.fill(); } ctx.stroke(); }
       if (g.contorno !== a.pts) { caminho(a.pts); ctx.strokeStyle = marc ? "rgba(4,116,244,0.5)" : "rgba(154,74,38,0.35)"; ctx.setLineDash([3 * dpr, 3 * dpr]); ctx.stroke(); ctx.setLineDash([]); }
       ctx.font = `600 ${11 * dpr}px system-ui, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
       g.lados.forEach((L, k) => {
         const m = { x: (L.a.x + L.b.x) / 2, y: (L.a.y + L.b.y) / 2 };
-        if (marc) { const [nx, ny] = T({ x: m.x - L.nx * 0.35, y: m.y - L.ny * 0.35 }); ctx.fillStyle = TP_AZUL; ctx.beginPath(); ctx.arc(nx, ny, 8 * dpr, 0, 7); ctx.fill(); ctx.fillStyle = "#fff"; ctx.fillText(String(k + 1), nx, ny); }
+        if (marc) { const [nx, ny] = T({ x: m.x - L.nx * 0.35, y: m.y - L.ny * 0.35 }); const ac = k === ladoAtivo; if (ac) { const [ax, ay] = T(L.a), [bx, by] = T(L.b); ctx.strokeStyle = "#111827"; ctx.lineWidth = 4 * dpr; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke(); }
+          ctx.fillStyle = ac ? "#111827" : TP_AZUL; ctx.beginPath(); ctx.arc(nx, ny, (ac ? 10 : 8) * dpr, 0, 7); ctx.fill(); ctx.fillStyle = "#fff"; ctx.fillText(String(k + 1), nx, ny); }
         if (!L.inclina || !L.s) return;
         // seta apontando para baixo (para o lado), do meio da água até perto da borda
         const p0 = { x: m.x + L.nx * 1.1, y: m.y + L.ny * 1.1 }, p1 = { x: m.x + L.nx * 0.35, y: m.y + L.ny * 0.35 };
@@ -126775,8 +126803,44 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     }
     if (exp) return;
     e3Sombras(THREE, T.group, T.renderer, T.luz);
+    marcarLados3d();
     girar3d();
   };
+  // Telhado selecionado no 3D: o número e a inclinação de cada lado, sempre à
+  // frente, e a água do lado em edição acesa. Fica num grupo à parte: trocar de
+  // lado não remonta a cena, e não vai para a exportação nem para o quantitativo.
+  const marcarLados3d = () => {
+    const T = three.current, THREE = window.THREE, c = v3dRef.current; if (!T || !THREE || !c) return;
+    if (!T.lados) { T.lados = new THREE.Group(); T.scene.add(T.lados); }
+    for (const o of [...T.lados.children]) { T.lados.remove(o); if (o.material.map) o.material.map.dispose(); o.material.dispose(); if (!o.isSprite) o.geometry.dispose(); }
+    const i = sel.length === 1 && sel[0][0] === "a" ? +sel[0].slice(1) : -1, a = areas[i];
+    if (!a || a.tipo !== "telhado" || !a.pts || a.pts.length < 3 || modoQtd || !T.centro || !T.grupoAtivo || !T.grupoAtivo.children.some((o) => o.userData.chave === "a" + i)) return;
+    let g; try { g = geoTelhado(a); } catch (e) { return; }
+    T.lados.position.y = T.grupoAtivo.position.y;
+    const { cx, cz } = T.centro, n = g.lados.length, hTela = c.getBoundingClientRect().height || 600;
+    g.lados.forEach((L, k) => {
+      const ac = k === ladoAtivo, agua = L.inclina && L.s > 0, A = agua ? g.contorno[k] : L.a, B = agua ? g.contorno[(k + 1) % n] : L.b, zb = agua ? g.cota - L.s * L.bei : g.cota;
+      if (L.l < 0.02) return;
+      if (ac) {
+        for (const f of g.facetas) if (f.k === k) {
+          const zf = f.z || g.z, pos = []; for (const t of THREE.ShapeUtils.triangulateShape(f.pts.map((q) => new THREE.Vector2(q.x, q.y)), [])) for (const v of t) pos.push(f.pts[v].x - cx, zf(f.pts[v]) + 0.02, f.pts[v].y - cz);
+          const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+          T.lados.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0x0474f4, side: THREE.DoubleSide, transparent: true, opacity: 0.75 })));
+        }
+        const barra = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(B.x - A.x, B.y - A.y), 0.09, 0.09), new THREE.MeshBasicMaterial({ color: 0x111827 }));
+        barra.position.set((A.x + B.x) / 2 - cx, zb, (A.y + B.y) / 2 - cz); barra.rotation.y = -Math.atan2(B.y - A.y, B.x - A.x); T.lados.add(barra);
+      }
+      // etiqueta: número do lado (o mesmo da lista) e a inclinação
+      const cv = document.createElement("canvas"); cv.width = 192; cv.height = 72; const x = cv.getContext("2d"), txt = agua ? `${tpFmt(L.s * 100, 0)}%` : "oitão";
+      x.beginPath(); x.arc(36, 36, 33, Math.PI / 2, -Math.PI / 2); x.arc(156, 36, 33, -Math.PI / 2, Math.PI / 2); x.closePath(); x.fillStyle = ac ? "#111827" : "#ffffff"; x.fill(); x.lineWidth = 4; x.strokeStyle = ac ? "#111827" : "#0474f4"; x.stroke();
+      x.beginPath(); x.arc(36, 36, 27, 0, 7); x.fillStyle = "#0474f4"; x.fill(); x.textAlign = "center"; x.textBaseline = "middle";
+      x.font = "700 34px system-ui, sans-serif"; x.fillStyle = "#ffffff"; x.fillText(String(k + 1), 36, 38); x.font = "600 34px system-ui, sans-serif"; x.fillStyle = ac ? "#ffffff" : "#111827"; x.fillText(txt, 122, 38);
+      const mat = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), depthTest: false, depthWrite: false, transparent: true, sizeAttenuation: false }), s = new THREE.Sprite(mat);
+      const alt = (ac ? 28 : 23) * 0.728 / hTela; s.scale.set(alt * 192 / 72, alt, 1); s.renderOrder = ac ? 11 : 10; s.userData.lado = k; // tamanho fixo na tela (câmera de 40°)
+      s.position.set((A.x + B.x) / 2 - L.nx * 0.3 - cx, zb + 0.05, (A.y + B.y) / 2 - L.ny * 0.3 - cz); T.lados.add(s);
+    });
+  };
+  useEffect(() => { marcarLados3d(); girar3d(); }, [ladoAtivo]); // eslint-disable-line react-hooks/exhaustive-deps
   // só a câmera: girar, aproximar e arrastar não remontam a cena
   const girar3d = () => {
     const T = three.current, c = v3dRef.current; if (!T || !c || !c.width || modo === "planta" || modo === "corte") return;
@@ -127109,16 +127173,24 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     const T = three.current, c = v3dRef.current; if (!T || !c) return null;
     const r = c.getBoundingClientRect();
     const ndc = new window.THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
-    const ray = new window.THREE.Raycaster(); ray.setFromCamera(ndc, T.camera);
+    const ray = new window.THREE.Raycaster(); ray.setFromCamera(ndc, T.camera); pegouLado.current = null;
+    const et = T.lados ? ray.intersectObjects(T.lados.children.filter((o) => o.isSprite)) : []; // a etiqueta de um lado do telhado selecionado
+    if (et.length) { pegouPav.current = pavAtivo; pegouLado.current = et.reduce((m, h) => (h.object.renderOrder > m.object.renderOrder ? h : m)).object.userData.lado; return sel[0]; }
     // todos os pavimentos visíveis: o mais perto da câmera vence; o pavimento
     // de onde ele veio também volta (clicar em outro andar troca para ele)
     const hits = ray.intersectObjects(T.group.children, true).filter((h) => h.object.userData && h.object.userData.chave && h.object.visible);
     if (!hits.length) return null;
     let o = hits[0].object, pav = null; while (o && !pav) { pav = o.userData && o.userData.pav; o = o.parent; }
     pegouPav.current = pav || pavAtivo;
-    return hits[0].object.userData.chave;
+    const ch = hits[0].object.userData.chave, tl = ch[0] === "a" && pegouPav.current === pavAtivo ? areas[+ch.slice(1)] : null;
+    if (tl && tl.tipo === "telhado" && T.centro) { // em qual água (ou oitão) foi o clique
+      const h = hits[0].point, p = { x: h.x + T.centro.cx, y: h.z + T.centro.cz }, z = h.y - T.grupoAtivo.position.y, g = geoTelhado(tl), f = g.facetas.find((x) => x.k >= 0 && tpDentroPoli(p, x.pts) && Math.abs((x.z || g.z)(p) - z) < 0.08);
+      if (f) pegouLado.current = f.k;
+      else { let m = 0.3; g.lados.forEach((L, k) => { if (L.inclina && L.s > 0) return; const t = Math.max(0, Math.min(1, ((p.x - L.a.x) * (L.b.x - L.a.x) + (p.y - L.a.y) * (L.b.y - L.a.y)) / (L.l * L.l))), d = Math.hypot(L.a.x + (L.b.x - L.a.x) * t - p.x, L.a.y + (L.b.y - L.a.y) * t - p.y); if (d < m) { m = d; pegouLado.current = k; } }); }
+    }
+    return ch;
   };
-  const pegouPav = useRef(null);
+  const pegouPav = useRef(null), pegouLado = useRef(null);
   // menu do botão direito só age no pavimento ativo
   const pegar3dAtivo = (e) => { const k = pegar3d(e); return k && pegouPav.current === pavAtivo ? k : null; };
 
@@ -127202,7 +127274,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   }, []);
 
   // desenha antes da tela pintar (no mesmo quadro da mudança), não depois
-  tpUseLayoutEffect(() => { desenharPlanta(); }, [previaPeca, previaLum, emLum, plantaLum, cotasLuz, distLuz, novaLuz, mostrarGrade, paredes, areas, inicio, poli, hover, espM, sel, caixa, ferramenta, ancora, modoTraco, previaEsq, editNome, escala, pavAtivo, dadosPav, cortes, estPorPav, estrutura, focoEst, preSel, vistaEf, estMadeira]);
+  tpUseLayoutEffect(() => { desenharPlanta(); }, [previaPeca, previaLum, emLum, plantaLum, cotasLuz, distLuz, novaLuz, mostrarGrade, paredes, areas, inicio, poli, hover, espM, sel, caixa, ferramenta, ancora, modoTraco, previaEsq, editNome, escala, pavAtivo, dadosPav, cortes, estPorPav, estrutura, focoEst, preSel, vistaEf, estMadeira, ladoAtivo]);
   // o círculo do aviso some sozinho
   useEffect(() => { if (!focoEst) return; const t = setTimeout(() => setFocoEst(null), 4000); return () => clearTimeout(t); }, [focoEst]);
   useEffect(() => { const t = setTimeout(() => atual.current.desenharPlanta(), 230); return () => clearTimeout(t); }, [painelOculto]); // escala gráfica acompanha o painel
@@ -128519,7 +128591,10 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       return;
     }
     aplicarSelecao([k], g);
+    if (!g.shift && !g.ctrl) setLadoTel(pegouLado.current != null ? { i: +k.slice(1), k: pegouLado.current } : null); // telhado: já marca a água clicada
   };
+  // o lado clicado no 3D aparece na lista do painel
+  useEffect(() => { if (!ladoTel) return; const t = setTimeout(() => { const el = document.getElementById("tp-t-lado" + ladoTel.k); if (el && el.offsetParent) el.scrollIntoView({ block: "nearest" }); }, 60); return () => clearTimeout(t); }, [ladoTel, menuAberto]);
 
   // ---------- números ----------
   const L = paredes.reduce((s, w) => s + tpLen(w), 0);
@@ -129297,11 +129372,14 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                   ? <button style={{ border: "none", background: "none", color: TP_AZUL, fontSize: 11.5, padding: "3px 0 0", cursor: "pointer", fontFamily: "inherit" }} onClick={() => editarAreas([ai], (x) => ({ ...x, cotaManual: false }))}>Voltar ao automático</button>
                   : <div style={{ fontSize: 11, color: "#6b7280", paddingTop: 3 }}>automático: topo da laje/paredes</div>}
               </div>
-              <div style={{ gridColumn: "1 / -1", fontSize: 12, color: "#4b5563", marginTop: 2 }}>Lados: medida e inclinação (%). O número aparece na planta.</div>
-              <div style={{ gridColumn: "1 / -1", display: "flex", flexDirection: "column", gap: 6 }}>
+              <div style={{ gridColumn: "1 / -1", fontSize: 12, color: "#4b5563", marginTop: 2 }}>Lados: medida e inclinação (%). O número é o mesmo na planta e no 3D; clique num lado aqui, ou na água no 3D, para acender.</div>
+              <div style={{ gridColumn: "1 / -1", display: "flex", flexDirection: "column", gap: 0 }}>
                 {g.lados.map((L, k) => (
-                  <div key={k} style={{ display: "grid", gridTemplateColumns: "20px minmax(0, 1fr) 58px", gap: 6, alignItems: "center" }}>
-                    <span style={{ width: 20, height: 20, borderRadius: 10, background: TP_AZUL, color: "#fff", fontSize: 11, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center" }}>{k + 1}</span>
+                  <div key={k} id={"tp-t-lado" + k} data-tp-lado-ativo={ladoAtivo === k ? "1" : undefined}
+                    onPointerEnter={(e) => { if (e.pointerType === "mouse") setLadoSobre({ i: ai, k }); }} onPointerLeave={() => setLadoSobre(null)}
+                    onClick={() => setLadoTel({ i: ai, k })} onFocus={() => setLadoTel({ i: ai, k })}
+                    style={{ display: "grid", gridTemplateColumns: "20px minmax(0, 1fr) 58px", gap: 6, alignItems: "center", margin: "0 -5px", padding: "3px 4px", borderRadius: 8, border: `1px solid ${ladoAtivo === k ? TP_AZUL : "transparent"}`, background: ladoAtivo === k ? "#eaf3ff" : "transparent", cursor: "pointer" }}>
+                    <span style={{ width: 20, height: 20, borderRadius: 10, background: ladoAtivo === k ? "#111827" : TP_AZUL, color: "#fff", fontSize: 11, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center" }}>{k + 1}</span>
                     <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, color: "#111827", cursor: "pointer", minWidth: 0 }}>
                       <input type="checkbox" id={"tp-t-l" + k} checked={L.inclina} onChange={(e) => mudarLado(k, { inclina: e.target.checked })} />
                       <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{tpFmt(L.l)} m</span>
@@ -132392,86 +132470,14 @@ function licFaltam(fecha) {
   return d < 1 ? "Menos de 1 dia" : `${d === 1 ? "Falta" : "Faltam"} ${d} ${d === 1 ? "dia" : "dias"}`;
 }
 
-const LIC_SITUACAO = {
-  participar: "Participar", falta_pouco: "Falta pouco", nao: "Não participar",
-  boa: "Boa para começar", avaliar: "Avaliar", dificil: "Difícil agora",
-};
-const LIC_EXIG = { falta: "Falta", falta_rapido: "Providenciar", conferir: "Conferir", fazer: "Preencher", tem: "Vocês têm" };
-const LIC_ETAPA = { fila: "Na fila", ligando: "Baixando o edital", lendo: "Lendo o edital", conferindo: "Conferindo", reconectando: "Reconectando", sem_sinal: "Sem sinal, tentando" };
-
-// ── O resultado da leitura do edital ──────────────────────────
-function LicitacaoAnalise({ a, isMobile }) {
-  const [tudo, setTudo] = useState(false);
-  const tit = { fontSize: 13, fontWeight: 700, color: "#111827", margin: "16px 0 6px" };
-  const p = { fontSize: 13, color: "#111827", lineHeight: 1.5, margin: 0, overflowWrap: "anywhere" };
-  const pend = a.exigencias.filter((e) => e.situacao !== "tem");
-  const lista = tudo ? a.exigencias : pend;
-  const bloco = (t, l) => (l && l.length ? <><div style={tit}>{t}</div><ul style={{ margin: 0, paddingLeft: 18 }}>{l.map((x, n) => <li key={n} style={{ ...p, marginBottom: 3 }}>{x}</li>)}</ul></> : null);
-  const dado = (t, v) => (v ? <div style={{ ...p, marginBottom: 3 }}><span style={{ color: "#4b5563" }}>{t}: </span>{v}</div> : null);
-  return (
-    <div data-lic-analise="1" style={{ borderTop: LIC_BORDA, marginTop: 14, paddingTop: 14 }}>
-      <div style={{ fontSize: 15, fontWeight: 700, color: "#111827" }}>{LIC_SITUACAO[a.veredito]}</div>
-      <p style={{ ...p, color: "#4b5563", marginTop: 2 }}>{a.motivo}</p>
-      {a.desatualizada && <p style={{ ...p, color: LIC_AZUL, marginTop: 6 }}>A documentação mudou depois desta leitura. Leia de novo para comparar os atestados e a equipe.</p>}
-      <p style={{ ...p, marginTop: 10 }}>{a.resumo}</p>
-      <div style={{ marginTop: 10 }}>
-        {dado("Julgamento", a.criterio)}{dado("Enviar em", a.ondeEnviar)}{dado("Propostas até", a.prazoPropostas)}{dado("Execução", a.prazoExecucao)}{dado("Pagamento", a.pagamento)}
-      </div>
-      <div style={tit}>{tudo ? `Exigências (${a.exigencias.length})` : pend.length ? `O que falta ou precisa conferir (${pend.length})` : "Exigências"}</div>
-      <div>
-        {lista.map((e, n) => (
-          <div key={n} style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "110px minmax(0, 1fr)", columnGap: 14, padding: "8px 0", borderTop: n ? "1px solid rgba(38,36,33,0.08)" : "none" }}>
-            <div style={{ fontSize: 12, fontWeight: 700, color: e.situacao === "falta" ? "#111827" : e.situacao === "tem" ? "#4b5563" : LIC_AZUL, lineHeight: 1.6 }}>{LIC_EXIG[e.situacao]}</div>
-            <div>
-              <p style={p}>{e.d}{!e.impede && <span style={{ color: "#4b5563" }}> (não impede de participar)</span>}</p>
-              {(e.porque || e.pagina > 0) && <p style={{ ...p, fontSize: 12, color: "#4b5563" }}>{[e.porque, e.pagina > 0 ? `${e.documento}, p. ${e.pagina}` : ""].filter(Boolean).join(" · ")}</p>}
-            </div>
-          </div>
-        ))}
-      </div>
-      {pend.length < a.exigencias.length && <button onClick={() => setTudo(!tudo)} style={{ background: "none", border: "none", padding: isMobile ? "10px 0" : "6px 0", color: LIC_AZUL, fontWeight: 600, fontSize: 13, fontFamily: "inherit", cursor: "pointer" }}>{tudo ? "Mostrar só o que falta" : `Ver todas as ${a.exigencias.length} exigências`}</button>}
-      {bloco("O que entregar", a.entregas)}
-      {bloco("Pontuação técnica", a.pontuacao)}
-      {bloco("Atenção", a.riscos)}
-      {bloco("Não encontrado nos arquivos", [...(a.naoEncontrado || []), ...(a.naoLidos || []).map((x) => `Arquivo não lido: ${x}`)])}
-      <p style={{ ...p, fontSize: 12, color: "#4b5563", marginTop: 14 }}>Lido por IA em {licData(a.em ? new Date(Date.parse(a.em) - 3 * 3600e3).toISOString().slice(0, 16) : "")}. Confira no edital antes de decidir.</p>
-    </div>
-  );
-}
-
-function LicitacaoCartao({ i, isMobile, podeAnalisar, aoAnalisar }) {
-  const [analise, setAnalise] = useState(null);
-  const [verAnalise, setVerAnalise] = useState(false);
-  const [lendo, setLendo] = useState(null);
-  const [erro, setErro] = useState("");
-  const vivo = useRef(true);
-  useEffect(() => { vivo.current = true; return () => { vivo.current = false; }; }, []);
-  async function abrir() {
-    if (verAnalise) { setVerAnalise(false); return; }
-    setErro("");
-    try { const a = await api.licitacoes.analise(i.id); if (vivo.current) { setAnalise(a); setVerAnalise(!!a); } }
-    catch (e) { if (vivo.current) setErro(e.message || "Não foi possível abrir a análise"); }
-  }
-  async function analisar() {
-    setErro(""); setLendo({ etapa: "ligando" });
-    try {
-      await api.licitacoes.analisar(i.id, (p) => { if (vivo.current) setLendo(p); });
-      const a = await api.licitacoes.analise(i.id);
-      if (vivo.current) { setAnalise(a); setVerAnalise(!!a); }
-      if (a && aoAnalisar) aoAnalisar(i.id, { veredito: a.veredito, motivo: a.motivo });
-    } catch (e) { if (vivo.current) setErro(e.message || "Não foi possível ler o edital"); }
-    finally { if (vivo.current) setLendo(null); }
-  }
-  const sit = i.analise ? i.analise.veredito : i.triagem ? i.triagem.nivel : "";
-  const porques = i.analise ? [i.analise.motivo] : i.triagem ? [...i.triagem.contra, ...i.triagem.pro] : [];
+function LicitacaoCartao({ i, isMobile }) {
   const [aberta, setAberta] = useState(false);
   const longa = i.objeto.length > 200;
   const perto = licInstante(i.fecha) - Date.now() < 5 * 864e5;
   const link = { color: LIC_AZUL, fontSize: 13, fontWeight: 600, textDecoration: "none", padding: isMobile ? "8px 0" : 0 };
   const proposta = licLink(i.sistema);
   return (
-    <div data-lic-item="1" style={{ background: "#fff", border: LIC_BORDA, borderRadius: 16, padding: "14px 16px" }}>
-     <div style={{ display: "flex", flexDirection: isMobile ? "column" : "row", gap: isMobile ? 10 : 24 }}>
+    <div data-lic-item="1" style={{ background: "#fff", border: LIC_BORDA, borderRadius: 16, padding: "14px 16px", display: "flex", flexDirection: isMobile ? "column" : "row", gap: isMobile ? 10 : 24 }}>
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: 14, fontWeight: 600, color: "#111827", lineHeight: 1.45, overflowWrap: "anywhere",
           ...(aberta || !longa ? {} : { display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }) }}>
@@ -132481,13 +132487,7 @@ function LicitacaoCartao({ i, isMobile, podeAnalisar, aoAnalisar }) {
         <div style={{ fontSize: 12, color: "#4b5563", marginTop: 5, overflowWrap: "anywhere" }}>
           {[i.orgao, i.cidade + (i.uf ? "/" + i.uf : ""), i.modalidade + (i.numero ? " nº " + i.numero : "")].filter(Boolean).join(" · ")}
         </div>
-        {sit && <div data-lic-situacao={sit} style={{ fontSize: 13, color: "#4b5563", marginTop: 8, lineHeight: 1.45 }}>
-          <b style={{ color: sit === "participar" || sit === "boa" || sit === "falta_pouco" ? LIC_AZUL : "#111827" }}>{LIC_SITUACAO[sit]}{i.analise ? "" : " (sem ler o edital)"}</b>{porques.length ? ". " + porques.join(". ").replace(/\.+$/, "") + "." : ""}
-        </div>}
         <div style={{ display: "flex", flexWrap: "wrap", columnGap: 18, rowGap: 4, marginTop: 8, alignItems: "center" }}>
-          {i.triagem && i.analise && <button onClick={abrir} style={{ ...link, background: "none", border: "none", cursor: "pointer", fontFamily: "inherit" }}>{verAnalise ? "Fechar análise" : "Ver análise"}</button>}
-          {i.triagem && podeAnalisar && !lendo && <button onClick={analisar} style={{ ...link, background: "none", border: "none", cursor: "pointer", fontFamily: "inherit" }}>{i.analise ? "Ler de novo" : "Analisar edital"}</button>}
-          {lendo && <span role="status" style={{ fontSize: 13, color: "#4b5563" }}>{LIC_ETAPA[lendo.etapa] || "Lendo o edital"}… {lendo.decorridoMs > 1000 ? `${Math.round(lendo.decorridoMs / 1000)} s` : ""}</span>}
           <a href={licLink(i.link)} target="_blank" rel="noopener noreferrer" style={link}>Ver edital</a>
           {proposta && <a href={proposta} target="_blank" rel="noopener noreferrer" style={link}>Enviar proposta</a>}
           {(i.tambem || []).map((u, n) => <a key={u} href={licLink(u)} target="_blank" rel="noopener noreferrer" style={link}>{i.tambem.length > 1 ? `Outra publicação ${n + 1}` : "Outra publicação"}</a>)}
@@ -132499,110 +132499,7 @@ function LicitacaoCartao({ i, isMobile, podeAnalisar, aoAnalisar }) {
         <div style={{ fontSize: 12, color: "#111827", marginTop: 4 }}>{i.fecha ? "Propostas até " + licData(i.fecha) : "Prazo não informado"}</div>
         <div style={{ fontSize: 12, marginTop: 2, color: perto ? LIC_AZUL : "#4b5563", fontWeight: perto ? 700 : 400 }}>{licFaltam(i.fecha)}</div>
       </div>
-     </div>
-      {erro && <div role="alert" style={{ fontSize: 13, color: "#dc2626", marginTop: 10 }}>{erro}</div>}
-      {verAnalise && analise && <LicitacaoAnalise a={analise} isMobile={isMobile} />}
     </div>
-  );
-}
-
-// ── Documentação do escritório ────────────────────────────────
-// O que vocês têm pronto. É com isto que cada edital é comparado.
-const LIC_TIPO_AT = { residencial: "Residencial", comercial: "Comercial", industrial: "Industrial", educacao: "Educação", saude: "Saúde", publico: "Prédio público", restauro: "Restauro", urbanismo: "Urbanismo", outro: "Outro" };
-const LIC_PARC = { estrutural: "Estrutural", eletrico: "Elétrico", hidrossanitario: "Hidrossanitário", incendio: "Incêndio", climatizacao: "Climatização", orcamento: "Orçamento", topografia: "Topografia" };
-const licLerNum = (s) => { const n = Number(String(s || "").replace(/[^\d,]/g, "").replace(",", ".")); return Number.isFinite(n) ? n : 0; };
-// número em pt-BR: livre enquanto digita, formatado ao sair
-function LicNumero({ valor, casas, aoMudar, ...resto }) {
-  const f = (v) => (v ? Number(v).toLocaleString("pt-BR", { minimumFractionDigits: casas || 0, maximumFractionDigits: casas || 0 }) : "");
-  const [t, setT] = useState(f(valor));
-  const foco = useRef(false);
-  useEffect(() => { if (!foco.current) setT(f(valor)); }, [valor]);
-  return <input {...resto} inputMode="decimal" value={t} onFocus={() => { foco.current = true; }} onChange={(e) => { setT(e.target.value); aoMudar(licLerNum(e.target.value)); }} onBlur={() => { foco.current = false; setT(f(licLerNum(t))); }} />;
-}
-function LicitacoesDocumentos({ isMobile, podeEditar }) {
-  const [p, setP] = useState(null);
-  const [docs, setDocs] = useState([]);
-  const [estado, setEstado] = useState("");
-  const espera = useRef(null), pendente = useRef(null);
-  useEffect(() => {
-    let vivo = true;
-    api.licitacoes.perfil().then((r) => { if (vivo) { setP(r.perfil); setDocs(r.docs); } }).catch((e) => { if (vivo) setEstado(e.message || "Não foi possível carregar"); });
-    return () => { vivo = false; if (pendente.current) enviar(); };
-  }, []);
-  async function enviar() {
-    clearTimeout(espera.current);
-    const x = pendente.current; pendente.current = null;
-    if (!x) return;
-    try { await api.licitacoes.salvarPerfil(x); if (!pendente.current) setEstado("Salvo"); }
-    catch (e) { if (!pendente.current) pendente.current = x; setEstado("Não salvou: " + (e.message || "tente de novo")); }
-  }
-  function mudar(novo) {
-    setP(novo); pendente.current = novo; setEstado("Salvando…");
-    clearTimeout(espera.current); espera.current = setTimeout(enviar, 900);
-  }
-  if (!p) return <div style={{ fontSize: 13, color: "#4b5563" }}>{estado || "Carregando…"}</div>;
-  const hoje = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10), em30 = new Date(Date.now() + 27 * 864e5).toISOString().slice(0, 10);
-  const campo = { fontFamily: "inherit", fontSize: isMobile ? 16 : 13, height: isMobile ? 44 : 36, padding: "0 10px", border: LIC_BORDA, borderRadius: 12, background: "#fff", color: "#111827", boxSizing: "border-box", width: "100%", minWidth: 0 };
-  const cartao = { background: "#fff", border: LIC_BORDA, borderRadius: 16, padding: "14px 16px", marginBottom: 14 };
-  const h = { fontSize: 15, fontWeight: 700, margin: 0 }, sub = { fontSize: 13, color: "#4b5563", margin: "2px 0 12px", lineHeight: 1.45 };
-  const rot = { display: "block", fontSize: 12, color: "#4b5563", marginBottom: 4 };
-  const check = { width: 18, height: 18, minHeight: 0, margin: 0, accentColor: LIC_AZUL, flexShrink: 0 };
-  const btn = { fontFamily: "inherit", fontSize: 13, fontWeight: 600, height: isMobile ? 44 : 36, padding: "0 14px", border: LIC_BORDA, borderRadius: 12, background: "#fff", color: "#111827", cursor: "pointer" };
-  const doc = (k, x) => mudar({ ...p, docs: { ...p.docs, [k]: { ...p.docs[k], ...x } } });
-  const at = (id, x) => mudar({ ...p, atestados: p.atestados.map((a) => (a.id === id ? { ...a, ...x } : a)) });
-  const regra = (x) => mudar({ ...p, regras: { ...p.regras, ...x } });
-  const prontos = docs.filter((d) => p.docs[d.k].tem && !(p.docs[d.k].validade && p.docs[d.k].validade < hoje)).length;
-  return (
-    <fieldset disabled={!podeEditar} style={{ border: "none", margin: 0, padding: 0, minWidth: 0 }} data-lic-docs="1">
-      <div role="status" style={{ fontSize: 12, color: /^Não/.test(estado) ? "#dc2626" : "#4b5563", minHeight: 18, marginBottom: 8 }}>{estado}{/^Não salvou/.test(estado) && <button onClick={enviar} style={{ background: "none", border: "none", color: LIC_AZUL, fontWeight: 600, fontFamily: "inherit", fontSize: 12, cursor: "pointer" }}>Tentar de novo</button>}</div>
-      <section style={cartao}>
-        <h3 style={h}>Documentos ({prontos} de {docs.length} prontos)</h3>
-        <p style={sub}>Marque o que já têm. A validade avisa quando renovar.</p>
-        {docs.map((d, n) => {
-          const x = p.docs[d.k], venc = x.tem && x.validade ? (x.validade < hoje ? "Vencido" : x.validade <= em30 ? "Vence em breve" : "") : "";
-          return (
-            <div key={d.k} style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "minmax(0, 1fr) 110px 160px", columnGap: 12, rowGap: 6, alignItems: "center", padding: "7px 0", borderTop: n ? "1px solid rgba(38,36,33,0.08)" : "none", minHeight: isMobile ? 44 : 36 }}>
-              <label style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13, cursor: "pointer", minHeight: isMobile ? 36 : 0 }}><input type="checkbox" style={check} checked={x.tem} onChange={(e) => doc(d.k, { tem: e.target.checked })} />{d.rot}</label>
-              {(!isMobile || venc) && <span style={{ fontSize: 12, fontWeight: 700, color: venc === "Vencido" ? "#dc2626" : LIC_AZUL }}>{venc}</span>}
-              {d.vence && x.tem ? <input type="date" aria-label={`Validade: ${d.rot}`} value={x.validade} onChange={(e) => doc(d.k, { validade: e.target.value })} style={campo} /> : !isMobile && <span />}
-            </div>
-          );
-        })}
-      </section>
-      <section style={cartao}>
-        <h3 style={h}>Atestados de projetos</h3>
-        <p style={sub}>Liste os projetos concluídos. Só contam na análise depois de assinados pelo cliente. Com a CAT-A do CAU, valem mais.</p>
-        {p.atestados.map((a) => (
-          <div key={a.id} data-lic-atestado="1" style={{ borderTop: "1px solid rgba(38,36,33,0.08)", padding: "12px 0", display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "2fr 1.5fr 1fr 1fr 90px 80px 1.2fr auto", gap: 10, alignItems: "end" }}>
-            <label style={{ gridColumn: isMobile ? "1 / -1" : "auto" }}><span style={rot}>Projeto</span><input style={campo} placeholder="Digite o nome do projeto" value={a.titulo} onChange={(e) => at(a.id, { titulo: e.target.value })} /></label>
-            <label style={{ gridColumn: isMobile ? "1 / -1" : "auto" }}><span style={rot}>Cliente</span><input style={campo} placeholder="Digite o nome do cliente" value={a.cliente} onChange={(e) => at(a.id, { cliente: e.target.value })} /></label>
-            <label><span style={rot}>Cliente é</span><select style={campo} value={a.de} onChange={(e) => at(a.id, { de: e.target.value })}><option value="empresa">Empresa</option><option value="orgao">Órgão público</option><option value="pessoa">Pessoa física</option></select></label>
-            <label><span style={rot}>Tipo</span><select style={campo} value={a.tipo} onChange={(e) => at(a.id, { tipo: e.target.value })}>{Object.entries(LIC_TIPO_AT).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
-            <label><span style={rot}>Área (m²)</span><LicNumero style={campo} valor={a.m2} aoMudar={(v) => at(a.id, { m2: v })} /></label>
-            <label><span style={rot}>Ano</span><input style={campo} inputMode="numeric" maxLength={4} value={a.ano || ""} onChange={(e) => at(a.id, { ano: e.target.value.replace(/\D/g, "") })} /></label>
-            <label><span style={rot}>Situação</span><select style={campo} value={a.situacao} onChange={(e) => at(a.id, { situacao: e.target.value })}><option value="pedir">A pedir</option><option value="assinado">Assinado</option><option value="cat">Com CAT-A</option></select></label>
-            <button style={btn} onClick={async () => { if (await dialogo.confirmar({ titulo: "Remover atestado?", mensagem: a.titulo || "Atestado sem nome", confirmar: "Remover", destrutivo: true })) mudar({ ...p, atestados: p.atestados.filter((x) => x.id !== a.id) }); }}>Remover</button>
-          </div>
-        ))}
-        <button style={{ ...btn, marginTop: 6 }} onClick={() => setP({ ...p, atestados: [...p.atestados, { id: "at" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), titulo: "", cliente: "", de: "empresa", tipo: "comercial", m2: 0, ano: "", situacao: "pedir" }] })}>+ Atestado</button>
-      </section>
-      <section style={cartao}>
-        <h3 style={h}>Parceiros para os complementares</h3>
-        <p style={sub}>Marque os que já têm profissional certo para assinar.</p>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "10px 22px" }}>
-          {Object.entries(LIC_PARC).map(([k, v]) => <label key={k} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, minHeight: isMobile ? 36 : 0, cursor: "pointer" }}><input type="checkbox" style={check} checked={!!p.parceiros[k]} onChange={(e) => mudar({ ...p, parceiros: { ...p.parceiros, [k]: e.target.checked } })} />{v}</label>)}
-        </div>
-      </section>
-      <section style={cartao}>
-        <h3 style={h}>Regras</h3>
-        <p style={sub}>Valor em branco quer dizer sem limite. Não vale para credenciamento, em que o valor é dividido entre todos.</p>
-        <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "repeat(3, minmax(0, 220px))", gap: 12 }}>
-          <label><span style={rot}>Valor mínimo (R$)</span><LicNumero casas={2} style={campo} valor={p.regras.valorMin} aoMudar={(v) => regra({ valorMin: v })} /></label>
-          <label><span style={rot}>Valor máximo (R$)</span><LicNumero casas={2} style={campo} valor={p.regras.valorMax} aoMudar={(v) => regra({ valorMax: v })} /></label>
-          <label><span style={rot}>Editais lidos sozinho por dia</span><select style={campo} value={p.regras.porDia} onChange={(e) => regra({ porDia: Number(e.target.value) })}>{[0, 3, 5, 10, 20].map((n) => <option key={n} value={n}>{n || "Nenhum"}</option>)}</select></label>
-        </div>
-      </section>
-    </fieldset>
   );
 }
 
@@ -132619,9 +132516,7 @@ function LicitacoesRadar({ usuario }) {
   const [texto, setTexto] = useState("");
   const [busca, setBusca] = useState("");
   const [uf, setUf] = useState("");
-  const [ordem, setOrdem] = useState("indicadas");
-  const [situacao, setSituacao] = useState("");
-  const perm = getPermissoes("projetos");
+  const [ordem, setOrdem] = useState("prazo");
   const [novas, setNovas] = useState(false);
   const [r, setR] = useState(null);
   const [itens, setItens] = useState([]);
@@ -132637,23 +132532,23 @@ function LicitacoesRadar({ usuario }) {
     const n = ++pedido.current;
     if (!silencioso) { setCarregando(true); setErro(""); }
     try {
-      const d = await api.licitacoes.listar({ area, tipo, busca, uf, ordem: area === "obras" && ordem === "indicadas" ? "prazo" : ordem, situacao: area === "projetos" ? situacao : "", novas: novas ? "1" : "", inicio: inicio || "" });
+      const d = await api.licitacoes.listar({ area, tipo, busca, uf, ordem, novas: novas ? "1" : "", inicio: inicio || "" });
       if (n !== pedido.current) return; // chegou atrasada: outro filtro já foi pedido
       setR(d); setErro("");
       setItens((a) => (inicio ? [...a, ...d.itens.filter((x) => !a.some((y) => y.id === x.id))] : d.itens));
     } catch (e) { if (n === pedido.current && !silencioso) setErro(e.message || "Não foi possível carregar as licitações"); }
     finally { if (n === pedido.current) setCarregando(false); }
-  }, [area, tipo, busca, uf, ordem, situacao, novas]);
-  useEffect(() => { if (area !== "docs") carregar(0); }, [carregar, area]);
+  }, [area, tipo, busca, uf, ordem, novas]);
+  useEffect(() => { carregar(0); }, [carregar]);
 
   // com a busca rodando, atualiza sozinha enquanto a lista está no começo
   const rodando = !!(r && r.rodando);
   const noComeco = itens.length <= 30;
   useEffect(() => {
-    if (!rodando || !noComeco || area === "docs") return;
-    const t = setInterval(() => { if (!document.hidden && !document.querySelector("[data-lic-analise]")) carregar(0, true); }, 30000);
+    if (!rodando || !noComeco) return;
+    const t = setInterval(() => { if (!document.hidden) carregar(0, true); }, 30000);
     return () => clearInterval(t);
-  }, [rodando, noComeco, carregar, area]);
+  }, [rodando, noComeco, carregar]);
 
   async function buscarAgora() {
     setPedindo(true); setErro("");
@@ -132662,8 +132557,7 @@ function LicitacoesRadar({ usuario }) {
     finally { setPedindo(false); }
   }
 
-  const A = LIC_AREAS.find((a) => a.k === area) || LIC_AREAS[0];
-  const emDocs = area === "docs";
+  const A = LIC_AREAS.find((a) => a.k === area);
   const cont = (r && r.contagem) || {};
   const nuncaRodou = !!(r && !r.lidaEm);
   const podeBuscar = usuario && usuario.nivel === "admin";
@@ -132684,7 +132578,7 @@ function LicitacoesRadar({ usuario }) {
       </div>
 
       {/* abas: Projetos e Obras, sempre separadas */}
-      <div role="tablist" style={{ display: "flex", flexWrap: "wrap", gap: 10, marginBottom: 12 }}>
+      <div role="tablist" style={{ display: "flex", gap: 10, marginBottom: 12 }}>
         {LIC_AREAS.map((a) => {
           const on = a.k === area;
           return (
@@ -132694,10 +132588,7 @@ function LicitacoesRadar({ usuario }) {
             </button>
           );
         })}
-        <button role="tab" aria-selected={emDocs} data-lic-area="docs" onClick={() => setArea("docs")}
-          style={{ ...btn, height: 46, fontSize: 15, flex: isMobile ? "1 1 100%" : "0 0 200px", border: `1.5px solid ${emDocs ? LIC_AZUL : "rgba(38,36,33,0.14)"}`, color: emDocs ? LIC_AZUL : "#4b5563" }}>Documentação</button>
       </div>
-      {emDocs ? <LicitacoesDocumentos isMobile={isMobile} podeEditar={perm.podeEditar} /> : (<>
       <div style={{ display: "flex", flexWrap: "wrap", columnGap: 22, borderBottom: LIC_BORDA, marginBottom: 14 }}>
         {A.tipos.map((t) => {
           const on = t.k === tipo;
@@ -132710,18 +132601,13 @@ function LicitacoesRadar({ usuario }) {
         })}
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : area === "projetos" ? "minmax(0, 1fr) 160px 170px 170px auto" : "minmax(0, 1fr) 170px 190px auto", gap: 10, alignItems: "center", marginBottom: 12 }}>
+      <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "minmax(0, 1fr) 170px 190px auto", gap: 10, alignItems: "center", marginBottom: 12 }}>
         <input aria-label="Buscar" placeholder="Digite uma palavra, órgão ou cidade" value={texto} onChange={(e) => setTexto(e.target.value)} style={{ ...campo, gridColumn: isMobile ? "1 / -1" : "auto", width: "100%" }} />
         <select aria-label="Estado" value={uf} onChange={(e) => setUf(e.target.value)} style={{ ...campo, width: "100%" }}>
           <option value="">Todos os estados</option>
           {((r && r.ufs) || []).map((u) => <option key={u} value={u}>{u}</option>)}
         </select>
-        {area === "projetos" && <select aria-label="Situação" value={situacao} onChange={(e) => setSituacao(e.target.value)} style={{ ...campo, width: "100%" }}>
-          <option value="">Todas as situações</option>
-          {["participar", "falta_pouco", "nao", "boa", "avaliar", "dificil"].map((k) => <option key={k} value={k}>{LIC_SITUACAO[k]}</option>)}
-        </select>}
-        <select aria-label="Ordem" value={area === "obras" && ordem === "indicadas" ? "prazo" : ordem} onChange={(e) => setOrdem(e.target.value)} style={{ ...campo, width: "100%" }}>
-          {area === "projetos" && <option value="indicadas">Mais indicadas</option>}
+        <select aria-label="Ordem" value={ordem} onChange={(e) => setOrdem(e.target.value)} style={{ ...campo, width: "100%" }}>
           <option value="prazo">Prazo próximo</option>
           <option value="publicada">Mais recentes</option>
           <option value="valor">Maior valor</option>
@@ -132743,10 +132629,9 @@ function LicitacoesRadar({ usuario }) {
           {!r && carregando ? "Carregando…" : r ? (r.total ? `${licNum(r.total)} ${r.total === 1 ? "licitação" : "licitações"}` : "Nenhuma licitação com esses filtros.") : ""}
         </div>
         <div style={{ display: "grid", gap: 10, opacity: carregando && itens.length ? 0.6 : 1 }}>
-          {itens.map((i) => <LicitacaoCartao key={i.id} i={i} isMobile={isMobile} podeAnalisar={perm.podeEditar} aoAnalisar={(id, analise) => setItens((l) => l.map((x) => (x.id === id ? { ...x, analise } : x)))} />)}
+          {itens.map((i) => <LicitacaoCartao key={i.id} i={i} isMobile={isMobile} />)}
         </div>
         {r && itens.length < r.total && <button style={{ ...btn, marginTop: 14 }} disabled={carregando} onClick={() => carregar(itens.length)}>{carregando ? "Carregando…" : "Mostrar mais"}</button>}
-      </>)}
       </>)}
     </div>
   );

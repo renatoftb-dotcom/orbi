@@ -139,6 +139,17 @@ teste("recortado: 600 contornos sorteados fecham (as águas cobrem o contorno, s
     assert.ok(g.plano !== "conta" && perto(soma, g.areaProjecao, 0.002 * g.areaProjecao), `contorno ${q}: ${soma} × ${g.areaProjecao}`);
   }
 });
+teste("recortado com inclinação diferente em cada lado: o rincão e o espigão passam pelo canto da parede e as águas se encontram na mesma altura", () => {
+  const T_ = [[0, 0], [12, 0], [12, 4], [8, 4], [8, 9], [4, 9], [4, 4], [0, 4]];
+  for (const l of [emL, [...emL].reverse(), T_]) for (const pct of [(k) => (k === 2 ? 45 : 30), (k) => (k === 3 ? 20 : 30), (k) => 25 + 3 * k]) {
+    if (l === T_ && pct(2) !== pct(6)) continue; // no T, dois lados na mesma linha com inclinação diferente têm mesmo um degrau entre eles
+    const g = recorte(l, undefined, 0.6, pct); assert.strictEqual(g.plano, null);
+    assert.ok(perto(g.facetas.reduce((t, f) => t + T.tpAreaPoli(f.pts), 0), g.areaProjecao, 0.01), "cobre o contorno");
+    assert.strictEqual(g.degraus.length, 0);
+    for (const f of g.facetas) f.pts.forEach((p, i) => { const q = f.pts[(i + 1) % f.pts.length], ms = [0.1, 0.5, 0.9].map((u) => ({ x: p.x + (q.x - p.x) * u, y: p.y + (q.y - p.y) * u }));
+      for (const m of ms) for (const h of g.facetas) if (h !== f && [[1e-3, 0], [-1e-3, 0], [0, 1e-3], [0, -1e-3]].some(([dx, dy]) => T.tpDentroPoli({ x: m.x + dx, y: m.y + dy }, h.pts))) assert.ok(perto(f.z(m), h.z(m), 2e-3), `${JSON.stringify(m)}: ${f.z(m)} × ${h.z(m)}`); });
+  }
+});
 teste("contorno riscado à mão: ponto repetido, ponto quase na reta e degrau de milímetros não estragam o telhado", () => {
   const riscado = [[0, 0], [5, 0.004], [10, 0], [10, 0], [10, 6], [6, 6], [6, 6.03], [0, 6.03], [0, 0.005]];
   const l = T.tpLimparContorno(Pt(riscado)); assert.strictEqual(l.length, 4, JSON.stringify(l));

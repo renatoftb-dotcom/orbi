@@ -538,6 +538,36 @@ function tpRecortar(pts, f) {
 // coincidência de medidas pode embaralhar a conta: confere a área e, se não
 // fechar, repete com o contorno mexido em décimos de milímetro
 function tpAguasRecortado(contorno, lados, cota) {
+  return tpAguasBeirais(contorno, lados, cota) || tpAguasFechadas(contorno, lados, cota);
+}
+// Inclinações (ou beirais) diferentes: cada beiral termina numa altura. Para o
+// espigão e o rincão passarem pelo canto da parede, onde as águas se igualam, o
+// contorno sai até a altura do beiral mais baixo em todos os lados, a conta é
+// feita ali e as pontas voltam para o beiral de cada um.
+function tpAguasBeirais(contorno, lados, cota) {
+  const n = lados.length, agua = (L) => L.inclina && L.s > 0, hs = lados.filter(agua).map((L) => cota - L.s * L.bei), h0 = Math.min(...hs);
+  if (!hs.length || Math.max(...hs) - h0 < 1e-6) return null;
+  const ls = lados.map((L) => (agua(L) ? { ...L, bei: (cota - h0) / L.s } : L)), c0 = tpContornoBeiral(ls); if (!tpContornoOk(c0, lados.map((L) => L.a))) return null;
+  const r = tpAguasFechadas(c0, ls, cota); if (!r) return null;
+  const d = (p, q) => Math.hypot(p.x - q.x, p.y - q.y), horario = lados.reduce((s, L) => s + L.a.x * L.b.y - L.b.x * L.a.y, 0) < 0;
+  for (let k = 0; k < n; k++) {
+    const j = (k - 1 + n) % n, J = lados[j], K = lados[k], C = c0[k], E = contorno[k], V = K.a; if (d(C, E) < 1e-6) continue;
+    let X = E, dono = -1; // o ponto do espigão/rincão no beiral, e a água que acaba nele
+    if (agua(J) && agua(K)) {
+      const uj = J.bei / ls[j].bei, uk = K.bei / ls[k].bei, dentro = ((J.b.x - J.a.x) * (K.b.y - K.a.y) - (J.b.y - J.a.y) * (K.b.x - K.a.x) > 0) !== horario;
+      if (Math.abs(uj - uk) > 1e-6) { const u = dentro ? Math.min(uj, uk) : Math.max(uj, uk); dono = u === uj ? j : k; X = { x: V.x + (C.x - V.x) * u, y: V.y + (C.y - V.y) * u }; }
+    }
+    for (const f of r.aguas) for (let i = 0; i < f.pts.length; i++) {
+      if (d(f.pts[i], C) > 2e-3) continue;
+      if (dono < 0 || f.k === dono || (f.k !== j && f.k !== k)) { f.pts[i] = X; continue; }
+      const L = ls[f.k], q = f.pts[(i + 1) % f.pts.length], dq = (q.x - L.a.x) * L.nx + (q.y - L.a.y) * L.ny, noBeiral = Math.abs(dq + L.bei) < 2e-3 || Math.abs(dq + lados[f.k].bei) < 2e-3; // a ponta do beiral fica do lado do beiral
+      f.pts.splice(i, 1, ...(noBeiral ? [X, E] : [E, X])); i++;
+    }
+  }
+  const A = tpAreaPoli(contorno); // não fechou (lado mais curto que o beiral): fica a conta direta
+  return Math.abs([...r.aguas, ...r.planos].reduce((s, f) => s + tpAreaPoli(f.pts), 0) - A) < 0.002 * A ? r : null;
+}
+function tpAguasFechadas(contorno, lados, cota) {
   const A = tpAreaPoli(contorno);
   for (let v = 0; v < 6; v++) {
     const r = tpSubirContorno(contorno.map((p, k) => ({ x: p.x + v * 5e-5 * Math.sin(7.3 * k + v), y: p.y + v * 5e-5 * Math.cos(4.1 * k + 2 * v) })), lados, cota);
@@ -701,6 +731,20 @@ function tpLimparContorno(pts) {
   }
   return P;
 }
+// contorno com beiral: cada lado sai o seu beiral para fora; vértices = cruzamento dos lados vizinhos
+function tpContornoBeiral(ls) {
+  const n = ls.length, nulo = (L) => Math.hypot(L.b.x - L.a.x, L.b.y - L.a.y) < 1e-6; // ponto repetido no contorno: vale o lado seguinte
+  return ls.map((_, k) => {
+    let i = k, j = (k - 1 + n) % n; for (let g = 0; g < n && nulo(ls[i]); g++) i = (i + 1) % n; for (let g = 0; g < n && nulo(ls[j]); g++) j = (j - 1 + n) % n;
+    const L = ls[i], P = ls[j];
+    const p1 = { x: P.a.x - P.nx * P.bei, y: P.a.y - P.ny * P.bei }, d1 = { x: P.b.x - P.a.x, y: P.b.y - P.a.y };
+    const p2 = { x: L.a.x - L.nx * L.bei, y: L.a.y - L.ny * L.bei }, d2 = { x: L.b.x - L.a.x, y: L.b.y - L.a.y };
+    const den = d1.x * d2.y - d1.y * d2.x;
+    if (Math.abs(den) < 1e-12) return p2;
+    const u = ((p2.x - p1.x) * d2.y - (p2.y - p1.y) * d2.x) / den;
+    return { x: p1.x + d1.x * u, y: p1.y + d1.y * u };
+  });
+}
 // o contorno com beiral ainda é o mesmo desenho? (recorte mais estreito que o beiral dobra sobre si)
 function tpContornoOk(novo, pts) {
   const n = pts.length, cr = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
@@ -725,23 +769,11 @@ function tpTelhadoGeo(t) {
     const bei = cfg.beiral != null ? Math.max(0, Number(cfg.beiral) || 0) : beiral;
     return { a, b, l, nx, ny, inclina, bei, s: inclina ? Math.max(0, Number(cfg.pct != null ? cfg.pct : tpTelha(t.telha).pct)) / 100 : 0 };
   });
-  // contorno com beiral: cada lado sai o seu beiral para fora; vértices = cruzamento dos lados vizinhos
   let contorno = pts, beiralMenor = false;
-  const nulo = (L) => Math.hypot(L.b.x - L.a.x, L.b.y - L.a.y) < 1e-6; // ponto repetido no contorno: vale o lado seguinte
-  const comBeiral = (ls) => ls.map((_, k) => {
-      let i = k, j = (k - 1 + n) % n; for (let g = 0; g < n && nulo(ls[i]); g++) i = (i + 1) % n; for (let g = 0; g < n && nulo(ls[j]); g++) j = (j - 1 + n) % n;
-      const L = ls[i], P = ls[j];
-      const p1 = { x: P.a.x - P.nx * P.bei, y: P.a.y - P.ny * P.bei }, d1 = { x: P.b.x - P.a.x, y: P.b.y - P.a.y };
-      const p2 = { x: L.a.x - L.nx * L.bei, y: L.a.y - L.ny * L.bei }, d2 = { x: L.b.x - L.a.x, y: L.b.y - L.a.y };
-      const den = d1.x * d2.y - d1.y * d2.x;
-      if (Math.abs(den) < 1e-12) return p2;
-      const u = ((p2.x - p1.x) * d2.y - (p2.y - p1.y) * d2.x) / den;
-      return { x: p1.x + d1.x * u, y: p1.y + d1.y * u };
-    });
   if (n >= 3 && lados.some((L) => L.bei > 0)) {
-    if (convexo) contorno = comBeiral(lados);
+    if (convexo) contorno = tpContornoBeiral(lados);
     else for (const f of [1, 0.8, 0.6, 0.4, 0.2, 0]) { // recorte mais estreito que o beiral: o beiral encurta até caber
-      const ls = lados.map((L) => ({ ...L, bei: L.bei * f })), c = comBeiral(ls);
+      const ls = lados.map((L) => ({ ...L, bei: L.bei * f })), c = tpContornoBeiral(ls);
       if (f && !tpContornoOk(c, pts)) continue;
       beiralMenor = f < 1; lados = ls; contorno = f ? c : pts; break;
     }
@@ -4950,6 +4982,10 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   const [confirmarLimpar, setConfirmarLimpar] = useState(false);
   const [ferramenta, setFerramenta] = useState(() => ((projeto.paredes || []).length || (projeto.areas || []).length ? "selecionar" : "parede"));
   const [sel, setSel] = useState([]);
+  // lado do telhado em edição: aceso no 3D, na planta e na lista (o do mouse em cima da lista vale na hora)
+  const [ladoTel, setLadoTel] = useState(null), [ladoSobre, setLadoSobre] = useState(null); // { i: telhado, k: lado }
+  const ladoAtivo = ((l) => (l && sel.length === 1 && sel[0] === "a" + l.i ? l.k : null))(ladoSobre || ladoTel);
+  useEffect(() => { setLadoSobre(null); setLadoTel((l) => (l && sel.length === 1 && sel[0] === "a" + l.i ? l : null)); }, [sel]);
   const [selOutros, setSelOutros] = useState({}); // seleção "no projeto": chaves dos outros pavimentos
   const manterOutros = useRef(false);
   useEffect(() => { if (manterOutros.current) { manterOutros.current = false; return; } setSelOutros((o) => (Object.keys(o).length ? {} : o)); }, [sel, pavAtivo]);
@@ -6635,12 +6671,13 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       caminho(g.contorno); ctx.fillStyle = marc ? "rgba(4,116,244,0.08)" : "rgba(181,86,47,0.06)"; ctx.fill();
       ctx.setLineDash([10 * dpr, 4 * dpr, 2 * dpr, 4 * dpr]); ctx.strokeStyle = cor; ctx.lineWidth = (marc ? 2.5 : 1.5) * dpr; ctx.stroke(); ctx.setLineDash([]);
       ctx.strokeStyle = cor; ctx.lineWidth = 1 * dpr;
-      for (const f of g.facetas) { caminho(f.pts); ctx.stroke(); }
+      for (const f of g.facetas) { caminho(f.pts); if (marc && ladoAtivo != null && f.k === ladoAtivo) { ctx.fillStyle = "rgba(4,116,244,0.3)"; ctx.fill(); } ctx.stroke(); }
       if (g.contorno !== a.pts) { caminho(a.pts); ctx.strokeStyle = marc ? "rgba(4,116,244,0.5)" : "rgba(154,74,38,0.35)"; ctx.setLineDash([3 * dpr, 3 * dpr]); ctx.stroke(); ctx.setLineDash([]); }
       ctx.font = `600 ${11 * dpr}px system-ui, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
       g.lados.forEach((L, k) => {
         const m = { x: (L.a.x + L.b.x) / 2, y: (L.a.y + L.b.y) / 2 };
-        if (marc) { const [nx, ny] = T({ x: m.x - L.nx * 0.35, y: m.y - L.ny * 0.35 }); ctx.fillStyle = TP_AZUL; ctx.beginPath(); ctx.arc(nx, ny, 8 * dpr, 0, 7); ctx.fill(); ctx.fillStyle = "#fff"; ctx.fillText(String(k + 1), nx, ny); }
+        if (marc) { const [nx, ny] = T({ x: m.x - L.nx * 0.35, y: m.y - L.ny * 0.35 }); const ac = k === ladoAtivo; if (ac) { const [ax, ay] = T(L.a), [bx, by] = T(L.b); ctx.strokeStyle = "#111827"; ctx.lineWidth = 4 * dpr; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke(); }
+          ctx.fillStyle = ac ? "#111827" : TP_AZUL; ctx.beginPath(); ctx.arc(nx, ny, (ac ? 10 : 8) * dpr, 0, 7); ctx.fill(); ctx.fillStyle = "#fff"; ctx.fillText(String(k + 1), nx, ny); }
         if (!L.inclina || !L.s) return;
         // seta apontando para baixo (para o lado), do meio da água até perto da borda
         const p0 = { x: m.x + L.nx * 1.1, y: m.y + L.ny * 1.1 }, p1 = { x: m.x + L.nx * 0.35, y: m.y + L.ny * 0.35 };
@@ -8321,8 +8358,44 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     }
     if (exp) return;
     e3Sombras(THREE, T.group, T.renderer, T.luz);
+    marcarLados3d();
     girar3d();
   };
+  // Telhado selecionado no 3D: o número e a inclinação de cada lado, sempre à
+  // frente, e a água do lado em edição acesa. Fica num grupo à parte: trocar de
+  // lado não remonta a cena, e não vai para a exportação nem para o quantitativo.
+  const marcarLados3d = () => {
+    const T = three.current, THREE = window.THREE, c = v3dRef.current; if (!T || !THREE || !c) return;
+    if (!T.lados) { T.lados = new THREE.Group(); T.scene.add(T.lados); }
+    for (const o of [...T.lados.children]) { T.lados.remove(o); if (o.material.map) o.material.map.dispose(); o.material.dispose(); if (!o.isSprite) o.geometry.dispose(); }
+    const i = sel.length === 1 && sel[0][0] === "a" ? +sel[0].slice(1) : -1, a = areas[i];
+    if (!a || a.tipo !== "telhado" || !a.pts || a.pts.length < 3 || modoQtd || !T.centro || !T.grupoAtivo || !T.grupoAtivo.children.some((o) => o.userData.chave === "a" + i)) return;
+    let g; try { g = geoTelhado(a); } catch (e) { return; }
+    T.lados.position.y = T.grupoAtivo.position.y;
+    const { cx, cz } = T.centro, n = g.lados.length, hTela = c.getBoundingClientRect().height || 600;
+    g.lados.forEach((L, k) => {
+      const ac = k === ladoAtivo, agua = L.inclina && L.s > 0, A = agua ? g.contorno[k] : L.a, B = agua ? g.contorno[(k + 1) % n] : L.b, zb = agua ? g.cota - L.s * L.bei : g.cota;
+      if (L.l < 0.02) return;
+      if (ac) {
+        for (const f of g.facetas) if (f.k === k) {
+          const zf = f.z || g.z, pos = []; for (const t of THREE.ShapeUtils.triangulateShape(f.pts.map((q) => new THREE.Vector2(q.x, q.y)), [])) for (const v of t) pos.push(f.pts[v].x - cx, zf(f.pts[v]) + 0.02, f.pts[v].y - cz);
+          const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+          T.lados.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0x0474f4, side: THREE.DoubleSide, transparent: true, opacity: 0.75 })));
+        }
+        const barra = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(B.x - A.x, B.y - A.y), 0.09, 0.09), new THREE.MeshBasicMaterial({ color: 0x111827 }));
+        barra.position.set((A.x + B.x) / 2 - cx, zb, (A.y + B.y) / 2 - cz); barra.rotation.y = -Math.atan2(B.y - A.y, B.x - A.x); T.lados.add(barra);
+      }
+      // etiqueta: número do lado (o mesmo da lista) e a inclinação
+      const cv = document.createElement("canvas"); cv.width = 192; cv.height = 72; const x = cv.getContext("2d"), txt = agua ? `${tpFmt(L.s * 100, 0)}%` : "oitão";
+      x.beginPath(); x.arc(36, 36, 33, Math.PI / 2, -Math.PI / 2); x.arc(156, 36, 33, -Math.PI / 2, Math.PI / 2); x.closePath(); x.fillStyle = ac ? "#111827" : "#ffffff"; x.fill(); x.lineWidth = 4; x.strokeStyle = ac ? "#111827" : "#0474f4"; x.stroke();
+      x.beginPath(); x.arc(36, 36, 27, 0, 7); x.fillStyle = "#0474f4"; x.fill(); x.textAlign = "center"; x.textBaseline = "middle";
+      x.font = "700 34px system-ui, sans-serif"; x.fillStyle = "#ffffff"; x.fillText(String(k + 1), 36, 38); x.font = "600 34px system-ui, sans-serif"; x.fillStyle = ac ? "#ffffff" : "#111827"; x.fillText(txt, 122, 38);
+      const mat = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), depthTest: false, depthWrite: false, transparent: true, sizeAttenuation: false }), s = new THREE.Sprite(mat);
+      const alt = (ac ? 28 : 23) * 0.728 / hTela; s.scale.set(alt * 192 / 72, alt, 1); s.renderOrder = ac ? 11 : 10; s.userData.lado = k; // tamanho fixo na tela (câmera de 40°)
+      s.position.set((A.x + B.x) / 2 - L.nx * 0.3 - cx, zb + 0.05, (A.y + B.y) / 2 - L.ny * 0.3 - cz); T.lados.add(s);
+    });
+  };
+  useEffect(() => { marcarLados3d(); girar3d(); }, [ladoAtivo]); // eslint-disable-line react-hooks/exhaustive-deps
   // só a câmera: girar, aproximar e arrastar não remontam a cena
   const girar3d = () => {
     const T = three.current, c = v3dRef.current; if (!T || !c || !c.width || modo === "planta" || modo === "corte") return;
@@ -8655,16 +8728,24 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     const T = three.current, c = v3dRef.current; if (!T || !c) return null;
     const r = c.getBoundingClientRect();
     const ndc = new window.THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
-    const ray = new window.THREE.Raycaster(); ray.setFromCamera(ndc, T.camera);
+    const ray = new window.THREE.Raycaster(); ray.setFromCamera(ndc, T.camera); pegouLado.current = null;
+    const et = T.lados ? ray.intersectObjects(T.lados.children.filter((o) => o.isSprite)) : []; // a etiqueta de um lado do telhado selecionado
+    if (et.length) { pegouPav.current = pavAtivo; pegouLado.current = et.reduce((m, h) => (h.object.renderOrder > m.object.renderOrder ? h : m)).object.userData.lado; return sel[0]; }
     // todos os pavimentos visíveis: o mais perto da câmera vence; o pavimento
     // de onde ele veio também volta (clicar em outro andar troca para ele)
     const hits = ray.intersectObjects(T.group.children, true).filter((h) => h.object.userData && h.object.userData.chave && h.object.visible);
     if (!hits.length) return null;
     let o = hits[0].object, pav = null; while (o && !pav) { pav = o.userData && o.userData.pav; o = o.parent; }
     pegouPav.current = pav || pavAtivo;
-    return hits[0].object.userData.chave;
+    const ch = hits[0].object.userData.chave, tl = ch[0] === "a" && pegouPav.current === pavAtivo ? areas[+ch.slice(1)] : null;
+    if (tl && tl.tipo === "telhado" && T.centro) { // em qual água (ou oitão) foi o clique
+      const h = hits[0].point, p = { x: h.x + T.centro.cx, y: h.z + T.centro.cz }, z = h.y - T.grupoAtivo.position.y, g = geoTelhado(tl), f = g.facetas.find((x) => x.k >= 0 && tpDentroPoli(p, x.pts) && Math.abs((x.z || g.z)(p) - z) < 0.08);
+      if (f) pegouLado.current = f.k;
+      else { let m = 0.3; g.lados.forEach((L, k) => { if (L.inclina && L.s > 0) return; const t = Math.max(0, Math.min(1, ((p.x - L.a.x) * (L.b.x - L.a.x) + (p.y - L.a.y) * (L.b.y - L.a.y)) / (L.l * L.l))), d = Math.hypot(L.a.x + (L.b.x - L.a.x) * t - p.x, L.a.y + (L.b.y - L.a.y) * t - p.y); if (d < m) { m = d; pegouLado.current = k; } }); }
+    }
+    return ch;
   };
-  const pegouPav = useRef(null);
+  const pegouPav = useRef(null), pegouLado = useRef(null);
   // menu do botão direito só age no pavimento ativo
   const pegar3dAtivo = (e) => { const k = pegar3d(e); return k && pegouPav.current === pavAtivo ? k : null; };
 
@@ -8748,7 +8829,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   }, []);
 
   // desenha antes da tela pintar (no mesmo quadro da mudança), não depois
-  tpUseLayoutEffect(() => { desenharPlanta(); }, [previaPeca, previaLum, emLum, plantaLum, cotasLuz, distLuz, novaLuz, mostrarGrade, paredes, areas, inicio, poli, hover, espM, sel, caixa, ferramenta, ancora, modoTraco, previaEsq, editNome, escala, pavAtivo, dadosPav, cortes, estPorPav, estrutura, focoEst, preSel, vistaEf, estMadeira]);
+  tpUseLayoutEffect(() => { desenharPlanta(); }, [previaPeca, previaLum, emLum, plantaLum, cotasLuz, distLuz, novaLuz, mostrarGrade, paredes, areas, inicio, poli, hover, espM, sel, caixa, ferramenta, ancora, modoTraco, previaEsq, editNome, escala, pavAtivo, dadosPav, cortes, estPorPav, estrutura, focoEst, preSel, vistaEf, estMadeira, ladoAtivo]);
   // o círculo do aviso some sozinho
   useEffect(() => { if (!focoEst) return; const t = setTimeout(() => setFocoEst(null), 4000); return () => clearTimeout(t); }, [focoEst]);
   useEffect(() => { const t = setTimeout(() => atual.current.desenharPlanta(), 230); return () => clearTimeout(t); }, [painelOculto]); // escala gráfica acompanha o painel
@@ -10065,7 +10146,10 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       return;
     }
     aplicarSelecao([k], g);
+    if (!g.shift && !g.ctrl) setLadoTel(pegouLado.current != null ? { i: +k.slice(1), k: pegouLado.current } : null); // telhado: já marca a água clicada
   };
+  // o lado clicado no 3D aparece na lista do painel
+  useEffect(() => { if (!ladoTel) return; const t = setTimeout(() => { const el = document.getElementById("tp-t-lado" + ladoTel.k); if (el && el.offsetParent) el.scrollIntoView({ block: "nearest" }); }, 60); return () => clearTimeout(t); }, [ladoTel, menuAberto]);
 
   // ---------- números ----------
   const L = paredes.reduce((s, w) => s + tpLen(w), 0);
@@ -10843,11 +10927,14 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                   ? <button style={{ border: "none", background: "none", color: TP_AZUL, fontSize: 11.5, padding: "3px 0 0", cursor: "pointer", fontFamily: "inherit" }} onClick={() => editarAreas([ai], (x) => ({ ...x, cotaManual: false }))}>Voltar ao automático</button>
                   : <div style={{ fontSize: 11, color: "#6b7280", paddingTop: 3 }}>automático: topo da laje/paredes</div>}
               </div>
-              <div style={{ gridColumn: "1 / -1", fontSize: 12, color: "#4b5563", marginTop: 2 }}>Lados: medida e inclinação (%). O número aparece na planta.</div>
-              <div style={{ gridColumn: "1 / -1", display: "flex", flexDirection: "column", gap: 6 }}>
+              <div style={{ gridColumn: "1 / -1", fontSize: 12, color: "#4b5563", marginTop: 2 }}>Lados: medida e inclinação (%). O número é o mesmo na planta e no 3D; clique num lado aqui, ou na água no 3D, para acender.</div>
+              <div style={{ gridColumn: "1 / -1", display: "flex", flexDirection: "column", gap: 0 }}>
                 {g.lados.map((L, k) => (
-                  <div key={k} style={{ display: "grid", gridTemplateColumns: "20px minmax(0, 1fr) 58px", gap: 6, alignItems: "center" }}>
-                    <span style={{ width: 20, height: 20, borderRadius: 10, background: TP_AZUL, color: "#fff", fontSize: 11, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center" }}>{k + 1}</span>
+                  <div key={k} id={"tp-t-lado" + k} data-tp-lado-ativo={ladoAtivo === k ? "1" : undefined}
+                    onPointerEnter={(e) => { if (e.pointerType === "mouse") setLadoSobre({ i: ai, k }); }} onPointerLeave={() => setLadoSobre(null)}
+                    onClick={() => setLadoTel({ i: ai, k })} onFocus={() => setLadoTel({ i: ai, k })}
+                    style={{ display: "grid", gridTemplateColumns: "20px minmax(0, 1fr) 58px", gap: 6, alignItems: "center", margin: "0 -5px", padding: "3px 4px", borderRadius: 8, border: `1px solid ${ladoAtivo === k ? TP_AZUL : "transparent"}`, background: ladoAtivo === k ? "#eaf3ff" : "transparent", cursor: "pointer" }}>
+                    <span style={{ width: 20, height: 20, borderRadius: 10, background: ladoAtivo === k ? "#111827" : TP_AZUL, color: "#fff", fontSize: 11, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center" }}>{k + 1}</span>
                     <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, color: "#111827", cursor: "pointer", minWidth: 0 }}>
                       <input type="checkbox" id={"tp-t-l" + k} checked={L.inclina} onChange={(e) => mudarLado(k, { inclina: e.target.checked })} />
                       <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{tpFmt(L.l)} m</span>
