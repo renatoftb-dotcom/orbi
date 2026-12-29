@@ -613,6 +613,10 @@ function tpSubirContorno(contorno, lados, cota) {
         partiu = true;
       }
       if (partiu) continue;
+      // a água que sobe e chega na linha de um lado recuado sem água segue por cima dele: a
+      // parede dele vai até o telhado, e a água fica uma só (não no começo, com os dois ainda no beiral)
+      const segue = (g, w) => !g.s && g.k >= 0 && w.s && h > w.h0 + 1e-4 && g.ux * w.ux + g.uy * w.uy > 1 - 1e-9;
+      lc = lc.map((v) => ({ ...v })); for (let r = 0; r < 2; r++) lc.forEach((v, i) => { const a = lc[(i - 1 + lc.length) % lc.length]; if (segue(a.e, v.e)) a.e = v.e; else if (segue(v.e, a.e)) v.e = a.e; });
       // lados seguidos na mesma linha: ou são a mesma água, ou ganham um degrau entre eles
       const o = [];
       for (let i = 0; i < lc.length; i++) {
@@ -731,6 +735,15 @@ function tpLimparContorno(pts) {
   }
   return P;
 }
+// recuo da parede com água própria: lado que olha para o mesmo rumo de outra água, mais
+// para dentro, com um lado sem água entre os dois → [recuado, o de fora]
+function tpLadosRecuados(g) {
+  const n = g.lados.length, agua = (L) => L.inclina && L.s > 0, out = []; if (g.convexo || n < 6) return out;
+  g.lados.forEach((K, k) => { if (!agua(K)) return;
+    for (const p of [1, -1]) { const J = g.lados[(k + p + n) % n], m = (k + 2 * p + 2 * n) % n, M = g.lados[m]; if (agua(J) || !agua(M) || K.nx * M.nx + K.ny * M.ny < 0.999 || out.some((x) => x[0] === k)) continue;
+      if ((K.a.x - M.a.x) * M.nx + (K.a.y - M.a.y) * M.ny > 0.05) out.push([k, m]); } });
+  return out;
+}
 // contorno com beiral: cada lado sai o seu beiral para fora; vértices = cruzamento dos lados vizinhos
 function tpContornoBeiral(ls) {
   const n = ls.length, nulo = (L) => Math.hypot(L.b.x - L.a.x, L.b.y - L.a.y) < 1e-6; // ponto repetido no contorno: vale o lado seguinte
@@ -809,6 +822,53 @@ function tpTelhadoGeo(t) {
   return { lados, contorno, facetas, degraus, z, convexo, plano, beiralMenor, areaProjecao, areaReal, cumeeira, cota };
 }
 
+// Oitões: a alvenaria que sobe do topo da parede (ou da laje) até o telhado nos
+// lados sem água, e a que fica em pé entre duas alturas do mesmo telhado. É o que o
+// 3D mostra. Telhado que veio do IFC não entra: a parede dele já vem com a altura
+// do arquivo. Devolve um por trecho: { i: telhado, k: lado, a, b, L, m2, h (média),
+// hMax, t: espessura da parede embaixo, forro: tem laje embaixo (a face de dentro
+// fica no forro, sem reboco nem pintura) }.
+function tpOitoes(paredes, areas, padrao) {
+  const ps = (paredes || []).filter((w) => tpLen(w) > 0.05 && !tpSoPortao(w)), out = [];
+  const tels = (areas || []).map((a, i) => ({ a, i })).filter(({ a }) => a.tipo === "telhado" && a.pts && a.pts.length >= 3);
+  if (!tels.length) return out;
+  const geos = tels.map(({ a, i }) => { let g = null; try { g = tpTelhadoGeo({ ...a, cota: tpApoioTelhado(a, paredes, areas, padrao != null ? padrao : 2.8) }); } catch (e) { g = null; } return { a, i, g }; }).filter((x) => x.g);
+  const maior = ps.reduce((m, w) => (!m || tpLen(w) > tpLen(m) ? w : m), null), tPadrao = (maior && maior.t) || 0.14, r2 = (x) => Math.round(x * 100) / 100;
+  const temLaje = (p) => (areas || []).some((l) => l.tipo === "laje" && l.pts && l.pts.length >= 3 && tpDentroPoli(p, l.pts));
+  for (const { a, i, g } of geos) {
+    if (a.nomeIfc || a.telhaPor || (a.lados || []).some((l) => l && l.beiral != null) || tpTelha(a.telha).vidro) continue;
+    g.lados.forEach((L, k) => {
+      if ((L.inclina && L.s > 0) || L.l < 0.05) return;
+      const ux = (L.b.x - L.a.x) / L.l, uy = (L.b.y - L.a.y) / L.l, em = (t) => ({ x: L.a.x + ux * t, y: L.a.y + uy * t }), T = (p) => (p.x - L.a.x) * ux + (p.y - L.a.y) * uy, D = (p) => (p.x - L.a.x) * L.nx + (p.y - L.a.y) * L.ny;
+      // onde a altura muda de rumo: troca de água, ponta de parede, telhado vizinho
+      const cortes = [0, L.l], corta = (pts) => pts.forEach((p, m) => { const q = pts[(m + 1) % pts.length], dp = D(p), dq = D(q); if (Math.abs(dp) < 1e-6) cortes.push(T(p)); if (dp * dq < 0) cortes.push(T(p) + (T(q) - T(p)) * dp / (dp - dq)); });
+      for (const f of g.facetas) corta(f.pts);
+      const junto = ps.map((w) => { const lw = tpLen(w), par = Math.abs(((w.b.x - w.a.x) * uy - (w.b.y - w.a.y) * ux) / lw), d = Math.abs(D({ x: (w.a.x + w.b.x) / 2, y: (w.a.y + w.b.y) / 2 })), t0 = Math.min(T(w.a), T(w.b)), t1 = Math.max(T(w.a), T(w.b)); return { w, d, t0, t1, ok: par < 0.05 && d < 1.2 && Math.min(L.l, t1) - Math.max(0, t0) > 0.1 }; }).filter((x) => x.ok).sort((x, y) => x.d - y.d);
+      const naLinha = junto.filter((x) => x.d <= (x.w.t || 0) / 2 + 0.2); for (const x of naLinha) cortes.push(x.t0, x.t1);
+      const viz = geos.filter((x) => x.i !== i && x.g && Math.abs(x.g.cota - g.cota) < 0.3); for (const x of viz) x.a.pts.forEach((p) => cortes.push(T(p)));
+      const ts = [...new Set(cortes.filter((t) => t >= -1e-9 && t <= L.l + 1e-9).map((t) => Math.round(t * 1e5) / 1e5))].sort((x, y) => x - y);
+      let m2 = 0, hMax = 0, t0 = null, t1 = null;
+      for (let m = 0; m + 1 < ts.length; m++) {
+        const A = ts[m], B = ts[m + 1], w = B - A; if (w < 1e-3) continue; const meio = (A + B) / 2, pm = em(meio), fora = { x: pm.x - L.nx * 0.1, y: pm.y - L.ny * 0.1 };
+        const par = naLinha.find((x) => x.t0 <= meio && x.t1 >= meio), base = Math.max(g.cota, par ? par.w.h || 0 : 0);
+        // telhado vizinho no mesmo apoio encostado aqui: se chega com água, os dois se encontram (não há parede); se é outro oitão, só a diferença
+        const vz = viz.find((x) => tpDentroPoli(fora, x.a.pts)), vl = vz && vz.g.lados.find((q) => tpDistSeg(pm, q.a, q.b) < 0.15); if (vz && !(vl && !(vl.inclina && vl.s > 0))) continue;
+        const alt = (t) => { const p = em(t), q = { x: p.x + L.nx * 1e-4, y: p.y + L.ny * 1e-4 }; return g.z(q) - Math.max(base, vz ? vz.g.z({ x: p.x - L.nx * 1e-3, y: p.y - L.ny * 1e-3 }) : -Infinity); };
+        const e = Math.min(1e-3, w / 10), h0 = alt(A + e), h1 = alt(B - e); if (h0 <= 0.005 && h1 <= 0.005) continue;
+        m2 += h0 >= 0 && h1 >= 0 ? w * (h0 + h1) / 2 : w * Math.max(h0, h1) ** 2 / (2 * (Math.max(h0, h1) - Math.min(h0, h1)));
+        hMax = Math.max(hMax, h0, h1); if (t0 == null) t0 = A; t1 = B;
+      }
+      if (m2 < 0.05) return; const p0 = em(t0), p1 = em(t1), pm = em((t0 + t1) / 2);
+      out.push({ i, k, a: p0, b: p1, L: t1 - t0, m2, h: m2 / (t1 - t0), hMax, t: junto.length ? junto[0].w.t || tPadrao : tPadrao, forro: temLaje({ x: pm.x + L.nx * 0.3, y: pm.y + L.ny * 0.3 }) });
+    });
+    for (const d of g.degraus || []) { // parede em pé entre a parte alta e a baixa do telhado
+      let l = 0, a0 = d[0], b0 = d[0]; for (const p of d) for (const q of d) { const c = Math.hypot(q.x - p.x, q.y - p.y); if (c > l) { l = c; a0 = p; b0 = q; } } if (l < 0.02) continue;
+      const S = (p) => ((p.x - a0.x) * (b0.x - a0.x) + (p.y - a0.y) * (b0.y - a0.y)) / l, m2 = Math.abs(d.reduce((s, p, m) => { const q = d[(m + 1) % d.length]; return s + S(p) * q.z - S(q) * p.z; }, 0)) / 2, zs = d.map((p) => p.z);
+      if (m2 >= 0.05) out.push({ i, k: -1, a: { x: a0.x, y: a0.y }, b: { x: b0.x, y: b0.y }, L: l, m2, h: m2 / l, hMax: Math.max(...zs) - Math.min(...zs), t: tPadrao, forro: temLaje({ x: (a0.x + b0.x) / 2, y: (a0.y + b0.y) / 2 }) });
+    }
+  }
+  return out.map((o) => ({ ...o, m2: r2(o.m2) }));
+}
 // ───────────── Desenho → dados do orçamento de obra ─────────────
 // Traduz o que foi desenhado nos campos que o motor (orcamento-obra.jsx,
 // normalizarProjeto) já lê. Só obra térrea por enquanto.
@@ -1060,6 +1120,9 @@ function tpDesenhoParaObra(paredes, areas0, coberturaRef, paredesRef, refeitos) 
     if (cm <= 16.5) m15 += m2; else if (cm <= 22.5) m20 += m2; else m25 += m2;
     if (!w.alta) perim += L;
   }
+  // oitões: parede externa, na espessura da parede de baixo
+  const oits = tpOitoes(cercam, areas), m2Oit = oits.reduce((s, o) => s + o.m2, 0), m2OitForro = oits.reduce((s, o) => s + (o.forro ? o.m2 : 0), 0);
+  for (const o of oits) { const cm = o.t * 100; m2Ext += o.m2; if (cm <= 16.5) m15 += o.m2; else if (cm <= 22.5) m20 += o.m2; else m25 += o.m2; }
   // Piso e rodapé por ambiente: área e perímetro internos do próprio desenho;
   // toda abertura sem peitoril (porta, vão de passagem) interrompe o rodapé
   // dos dois ambientes que ela liga.
@@ -1179,7 +1242,7 @@ function tpDesenhoParaObra(paredes, areas0, coberturaRef, paredesRef, refeitos) 
     ...(com.temAmbientes ? { ambientes: com.ambientes, comodosCfg: com.comodosCfg } : {}),
     ...(ambientesDesenho.length ? { ambientesDesenho } : {}),
     ...(temAberturas ? { portasDesenho: { interna: portas.interna, banheiro: portas.banheiro, metros: r2(portas.metros), metrosBanheiro: r2(portas.metrosBanheiro) } } : {}),
-    arquitetura: { areaConstruida: r2(areaConstruida), m2ParedesInternas: r2(m2Int), m2ParedesExternas: r2(m2Ext), m2ParedesTotal: r2(m2Int + m2Ext),
+    arquitetura: { areaConstruida: r2(areaConstruida), m2ParedesInternas: r2(m2Int), m2ParedesExternas: r2(m2Ext), m2ParedesTotal: r2(m2Int + m2Ext), ...(m2OitForro > 0 ? { m2OitoesForro: r2(m2OitForro) } : {}),
       ...(gabarito > 0 ? { gabarito } : {}) },
     ...(an.pisoExterno > 0 || muro.L > 0 ? { externa: { ...(an.pisoExterno > 0 ? { pavimentacao: r2(an.pisoExterno) } : {}), ...(muro.L > 0 ? { muroDivisa: { comprimento: r2(muro.L), altura: r2(muro.A / muro.L) } } : {}) } } : {}),
     terreo: { area: r2(areaConstruida), ...(areaCpAmb > 0 ? { areaContrapiso: r2(areaCpAmb) } : {}), m2Parede15: r2(m15), m2Parede20: r2(m20), m2Parede25: r2(m25), perimetroParedes: r2(perim),
@@ -1195,7 +1258,7 @@ function tpDesenhoParaObra(paredes, areas0, coberturaRef, paredesRef, refeitos) 
     ...(an.pisoExterno > 0 ? [["Pavimentação externa", tpFmt(an.pisoExterno) + " m² (contrapiso fora da casa)"]] : []),
     ...(muro.L > 0 ? [["Muro", `${muro.n} trecho${muro.n > 1 ? "s" : ""}, ${tpFmt(muro.L)} m × altura média ${tpFmt(muro.A / muro.L)} m = ${tpFmt(muro.A)} m² (paredes fora da cobertura)`]] : []),
     ["Parede interna", tpFmt(m2Int) + " m²"],
-    ["Parede externa", `${tpFmt(m2Ext)} m² (${nExt} parede${nExt === 1 ? "" : "s"})`],
+    ["Parede externa", `${tpFmt(m2Ext)} m² (${nExt} parede${nExt === 1 ? "" : "s"}${m2Oit > 0 ? `, com ${tpFmt(m2Oit)} m² de oitão` : ""})`],
     ["Por espessura", `15 cm: ${tpFmt(m15)} · 20 cm: ${tpFmt(m20)} · 25 cm: ${tpFmt(m25)} m²`],
     ["Perímetro de paredes", tpFmt(perim) + " m"],
     ...(gabarito > 0 ? [["Gabarito", `${tpFmt(gabarito)} m (${pegadaCasa.length ? "contornando as paredes externas" : "retângulo em volta das paredes — feche a casa para contornar"}, ${tpFmt(TP_GABARITO_AFASTAMENTO)} m afastado da face de fora)`]] : []),
@@ -1245,7 +1308,7 @@ function tpDesenhoParaObraPavs(lista) {
     // piso e rodapé: cada pavimento com os seus ambientes (as portas são de cada um)
     ...(cs.some((c) => c.projeto.ambientesDesenho) ? { ambientesDesenho: cs.flatMap((c, k) => (c.projeto.ambientesDesenho || []).map((a) => ({ ...a, pavimento: lista[k].nome || (k ? "Pavimento " + k : "Térreo") }))) } : {}),
     // o gabarito marca o térreo: é o do primeiro pavimento
-    arquitetura: { areaConstruida: soma((p) => p.arquitetura.areaConstruida), m2ParedesInternas: soma((p) => p.arquitetura.m2ParedesInternas), m2ParedesExternas: soma((p) => p.arquitetura.m2ParedesExternas), m2ParedesTotal: soma((p) => p.arquitetura.m2ParedesTotal),
+    arquitetura: { areaConstruida: soma((p) => p.arquitetura.areaConstruida), m2ParedesInternas: soma((p) => p.arquitetura.m2ParedesInternas), m2ParedesExternas: soma((p) => p.arquitetura.m2ParedesExternas), m2ParedesTotal: soma((p) => p.arquitetura.m2ParedesTotal), ...(cs.some((c) => c.projeto.arquitetura.m2OitoesForro) ? { m2OitoesForro: soma((p) => p.arquitetura.m2OitoesForro) } : {}),
       ...(c0.arquitetura.gabarito > 0 ? { gabarito: c0.arquitetura.gabarito } : {}) },
     pav1: cs.length > 2 ? (() => {
       // 3 ou mais pavimentos: o orçamento tem um "pavimento superior"; soma os de cima
@@ -1288,7 +1351,7 @@ function tpMesclarProjetoObra(ant, conv, projetoId, vars) {
   const semLaje = { areaLoje: 0, perimetroLoje: 0, areaContrapiso: 0 };
   // a tipologia definida antes de projetar vale enquanto não há desenho
   const r = { ...ant, tipologia: temDes ? cp.tipologia : ((vars && vars.tipologia) || cp.tipologia),
-    arquitetura: { ...(ant.arquitetura || {}), gabarito: 0, ...cp.arquitetura },
+    arquitetura: { ...(({ m2OitoesForro: _o, ...x }) => x)(ant.arquitetura || {}), gabarito: 0, ...cp.arquitetura },
     terreo: { ...(ant.terreo || {}), ...semLaje, ...cp.terreo },
     ...(cp.pav1 ? { pav1: { ...(ant.pav1 || {}), ...semLaje, ...cp.pav1 } } : {}),
     cobertura: cp.cobertura || [],
@@ -1404,7 +1467,7 @@ function tpAssinaturaDesenho(pr) {
     pr.ambientes ? Object.keys(pr.ambientes).sort().map((id) => { const c = (pr.comodosCfg || {})[id] || {}; return [id, c.L, c.W, c.peDireito]; }) : null, pr.escadas || null, pr.ambientesDesenho || null,
     (pr.engenharia || {}).colunasTerreo || null, (pr.engenharia || {}).colunasPav1 || null, (((pr.engenharia || {}).fundacao || {}).ferro || {}) || null, (((pr.engenharia || {}).fundacao || {}).concreto || {}) || null, ((pr.engenharia || {}).fundacao || {}).qtdEstacas || 0, ((pr.engenharia || {}).fundacao || {}).profEstacas || 0,
     t.vigaRespaldo || null, t.concretoVigaRespaldo || 0, p1.vigaRespaldo || null, p1.concretoVigaRespaldo || 0,
-    ["alvenaria", "esquadria", "contrapiso", "piso", "banheiro"].map((id) => ((pr.existente || {})[id] || null)), !!pr.pav1, pr.memorialReforma || null, pr.madeiramentoDesenho || null, ...(pr.molduras && pr.molduras.length ? [pr.molduras] : [])]);
+    ["alvenaria", "esquadria", "contrapiso", "piso", "banheiro"].map((id) => ((pr.existente || {})[id] || null)), !!pr.pav1, pr.memorialReforma || null, pr.madeiramentoDesenho || null, ...(pr.molduras && pr.molduras.length ? [pr.molduras] : []), ...(a.m2OitoesForro ? [a.m2OitoesForro] : [])]);
 }
 
 // Arco por 3 pontos (início, fim e um ponto da curva), devolvido como
@@ -2043,7 +2106,7 @@ function tpClassificarQtd(paredes, areas0, opts = {}) {
       else pus(k, "esq", `${te.rotulo} ${dim} (alumínio)`, 1, true);
     }
   });
-  const cpAmb = new Map(tpContrapisosAmbientes(ars).map((c) => [c.i, c]));
+  const cpAmb = new Map(tpContrapisosAmbientes(ars).map((c) => [c.i, c])), oitoes = tpOitoes(ps, ars);
   const sobCob = (pts) => !cob.length || cob.some((P) => tpDentroPoli(tpCentro(pts), P));
   ars.forEach((a, i) => {
     const k = "a" + i, fa = faseDe(a);
@@ -2079,6 +2142,7 @@ function tpClassificarQtd(paredes, areas0, opts = {}) {
     if (fa === "existente") { pus(k, null, `${a.tipo === "laje" ? "Laje" : a.tipo === "telhado" ? "Telhado" : "Contrapiso"} existente`, 0, false, FORA_EX); return; }
     if (a.tipo === "laje") pus(k, "laje", `Laje ${Math.round((a.esp || 0.1) * 100)} cm — ${f2(A)} m²`, A, true);
     else if (a.tipo === "telhado") { let g = null; try { g = tpTelhadoGeo(a); } catch (e) { g = null; } const P = g ? g.areaProjecao : A, vid = !!tpTelha(a.telha).vidro;
+      const os = oitoes.filter((o) => o.i === i), mo = os.reduce((s, o) => s + o.m2, 0); if (mo > 0) pus(`${k}|oitao`, "alvenaria", `Oitão (parede até o telhado) — ${f2(mo)} m²`, mo, true);
       pus(k, vid ? "vidro" : "telhado", `${tpTelha(a.telha).rotulo} — ${f2(P)} m² em projeção${g ? ` (${f2(g.areaReal)} m² inclinado)` : ""}`, P, true); }
     else { const tipo = tpTipoContrapiso(a.pts, peg, cob), A2 = tipo === "furado" ? Math.max(0, A - tpAreaDentro(a.pts, peg)) : A;
       if (tipo === "interno") pus(k, "cpInt", `Contrapiso interno${a.acabamento ? ` (${a.acabamento})` : ""} — ${f2(A2)} m²`, A2, true);
@@ -2900,6 +2964,11 @@ function tpMemorialReforma(pavs) {
         }
       }
     }
+    for (const o of tpOitoes((d.paredes || []).filter((w) => !w.demolir), (d.areas || []).filter((a) => !a.demolir))) { // oitão do telhado novo
+      if (tpFaseEl((d.areas || []).filter((a) => !a.demolir)[o.i]) !== "nova") continue; const t = cm(o.t);
+      somar(con, "oit" + t, { ordem: 1, servico: `Alvenaria do oitão, até o telhado (${t} cm)`, memorial: "Bloco cerâmico assentado com argamassa, subindo do topo da parede ou da laje e cortado na inclinação do telhado", un: "m²" }, o.m2, { L: o.L, h: o.h });
+      somar(con, "reb", { ordem: 2, servico: "Chapisco e reboco das paredes novas", memorial: "Chapisco e reboco nas duas faces, sarrafeado e desempenado, pronto para pintura ou revestimento", un: "m²" }, (o.forro ? 1 : 2) * o.m2);
+    }
     for (const a of d.areas || []) {
       if (!a.pts || a.pts.length < 3) continue;
       const A = area(a.pts), nova = tpFaseEl(a) === "nova";
@@ -3007,6 +3076,7 @@ function tpTabelasDesenho(paredes, areas, coberturaRef) {
   const idxAreas = (tipo) => areas.map((a, i) => ({ a, i })).filter(({ a }) => a.tipo === tipo && ok(a));
   const altas = { idx: [], L: 0, A: 0 };
   areas.forEach((a, i) => { if (a.tipo !== "solido" || a.uso !== "parede") return; const md = tpMedidasSolido(a); if (!md) return; altas.idx.push(i); altas.L += md.L; altas.A += md.L * (a.esp || 0); });
+  const os = tpOitoes(paredes, areas), oitoes = { idx: [...new Set(os.map((o) => o.i))], n: os.length, L: os.reduce((s, o) => s + o.L, 0), A: os.reduce((s, o) => s + o.m2, 0) };
   const lajes = idxAreas("laje").map(({ a, i }) => { const A = tpAreaPoli(a.pts); return { i, area: A, esp: a.esp || 0.1, vol: A * (a.esp || 0.1) }; });
   const cob = cobertos.map((a) => a.pts), pegada = an.pegada || [];
   const cps = idxAreas("contrapiso").map(({ a, i }) => ({ i, area: tpAreaPoli(a.pts), esp: a.esp || 0.05, tipo: tpTipoContrapiso(a.pts, pegada, cob),
@@ -3016,7 +3086,7 @@ function tpTabelasDesenho(paredes, areas, coberturaRef) {
     return { i, telha: tpTelha(a.telha).rotulo, proj: g ? g.areaProjecao : tpAreaPoli(a.pts), real: g ? g.areaReal : tpAreaPoli(a.pts), pct }; });
   const escadas = idxAreas("escada").map(({ a, i }) => { let q = null; try { q = tpQuantEscada(a); } catch (e) { q = null; } return { i, degraus: q ? q.degraus : 0, concreto: q ? q.concreto : 0, forma: q ? q.forma : "" }; });
   const areaLajes = tpUniaoArea(lajes.map((l) => areas[l.i].pts));
-  return { altas,
+  return { altas, oitoes,
     paredes: [...porT.values()].sort((x, y) => x.t - y.t), muros: { ...muros, altura: muros.L ? muros.A / muros.L : 0 },
     lajes, cpAmbientes: tpContrapisosAmbientes(areas), cpInterno: cps.filter((c) => c.tipo === "interno"), cpExterno: cps.filter((c) => c.tipo !== "interno"), telhados, escadas,
     coberta: an.coberta, terreno: an.terreno, forro: { laje: areaLajes, semLaje: Math.max(0, an.coberta - areaLajes) },
@@ -5780,7 +5850,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   }, [estrutura.ativa, estrutura.params, estrutura.edicoesTelhado, paredes, areas, dadosPav, pavimentos, pavAtivo, ehReforma, ocultos, altM]); // eslint-disable-line react-hooks/exhaustive-deps
   const estLista = useMemo(() => {
     if (!estrutura.ativa) return null;
-    return pavsOrd.map((p, k) => { const d = dadosEst(p.id), acima = pavsOrd[k + 1]; return { paredes: d.paredes || [], areas: (d.areas || []).map((a, i) => { const m = estMadeira[p.id + ":" + i]; if (m) return { ...a, _apoiosTelhado: m.apoios }; const dono = Object.values(estMadeira).find((x) => x.pav === p.id && (x.juntos || []).includes(i)); return dono ? { ...a, _cobertoPor: dono.area } : a; }), nivel: p.nivel || 0, nome: p.nome, usoPadrao: acima && (dadosEst(acima.id).paredes || []).length ? "residencial" : "forro", escadas: tpEscadasEstrutura(d.areas || []), edicoes: (estrutura.edicoes || {})[p.id] || [] }; });
+    return pavsOrd.map((p, k) => { const d = dadosEst(p.id), acima = pavsOrd[k + 1]; return { paredes: d.paredes || [], areas: (d.areas || []).map((a, i) => { const m = estMadeira[p.id + ":" + i]; if (m) return { ...a, _apoiosTelhado: m.apoios }; const dono = Object.values(estMadeira).find((x) => x.pav === p.id && (x.juntos || []).includes(i)); return dono ? { ...a, _cobertoPor: dono.area } : a; }), nivel: p.nivel || 0, nome: p.nome, usoPadrao: acima && (dadosEst(acima.id).paredes || []).length ? "residencial" : "forro", escadas: tpEscadasEstrutura(d.areas || []), oitoes: tpOitoes(d.paredes || [], d.areas || [], altM), edicoes: (estrutura.edicoes || {})[p.id] || [] }; });
   }, [estrutura.ativa, estrutura.edicoes, paredes, areas, dadosPav, pavimentos, pavAtivo, ehReforma, ocultos, estMadeira]); // eslint-disable-line react-hooks/exhaustive-deps
   // lançamento na hora (planta); cargas e dimensionamento logo depois de parar de
   // mexer (são mais pesados) — enquanto isso a planta mostra o lançamento
@@ -5830,6 +5900,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       const d = dadosEst(p.id), acima = pavsOrd[k + 1], usoP = acima && (dadosEst(acima.id).paredes || []).length ? "residencial" : "forro";
       let par = 0, lg = 0, lq = 0, tel = 0, telQ = 0; const falta = [];
       for (const w of d.paredes || []) { const c = esCargaParede(w, hV); par += c.linha * c.L; }
+      for (const o of tpOitoes(d.paredes || [], d.areas || [], altM)) par += esCargaParede({ a: o.a, b: o.b, t: o.t, h: o.h }, 0).g * o.m2;
       for (const a of d.areas || []) {
         if (!a.pts || a.pts.length < 3) continue;
         if (a.tipo === "laje") { const c = esCargaLaje(a, usoP), A = tpAreaPoli(a.pts); lg += c.g * A; lq += c.q * A; }
@@ -8095,7 +8166,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   // pinta o pavimento já montado pela etapa do orçamento de cada peça
   const pintarQtd = (THREE, G, cls, ocultas) => {
     const cache = new Map(), fant = new THREE.MeshLambertMaterial({ color: 0xcbd2da, transparent: true, opacity: 0.16, depthWrite: false });
-    const matDe = (cor) => { if (!cache.has(cor)) cache.set(cor, new THREE.MeshLambertMaterial({ color: cor })); return cache.get(cor); };
+    const matDe = (cor) => { if (!cache.has(cor)) cache.set(cor, new THREE.MeshLambertMaterial({ color: cor, side: THREE.DoubleSide })); return cache.get(cor); }; // as duas faces: água do telhado e oitão são chapas
     const infoDe = (k, cam) => (!k ? null : k[0] === "e" ? { etapa: "estrutura", conta: true } : cls.get(cam ? `${k}|${cam}` : k) || null);
     for (const o of G.children) {
       const ud = o.userData || {};
@@ -8261,7 +8332,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       if (emp.length) {
         const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.Float32BufferAttribute(emp, 3)); geo.computeVertexNormals();
         const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: marc ? 0x8dbbff : 0xf0ede6, side: THREE.DoubleSide }));
-        mesh.userData.chave = "a" + i; G.add(mesh);
+        mesh.userData.chave = "a" + i; mesh.userData.camada = "oitao"; G.add(mesh);
       }
     });
     const nTel1 = G.children.length;
@@ -10132,7 +10203,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     const hex = (c) => "#" + c.toString(16).padStart(6, "0");
     const cls = qtdDados.porPav[pavAtivo] || new Map();
     let info = null;
-    if (sel.length === 1) { const k = sel[0]; info = k[0] === "e" ? { etapa: "estrutura", txt: "Peça da estrutura (pilar, viga, fundação)", conta: true } : cls.get(`${k}|piso`) ? [cls.get(`${k}|piso`), cls.get(`${k}|contrapiso`)].filter(Boolean) : cls.get(k) || null; }
+    if (sel.length === 1) { const k = sel[0]; info = k[0] === "e" ? { etapa: "estrutura", txt: "Peça da estrutura (pilar, viga, fundação)", conta: true } : cls.get(`${k}|piso`) ? [cls.get(`${k}|piso`), cls.get(`${k}|contrapiso`)].filter(Boolean) : cls.get(`${k}|oitao`) ? [cls.get(k), cls.get(`${k}|oitao`)].filter(Boolean) : cls.get(k) || null; }
     const lista = Array.isArray(info) ? info : info ? [info] : [];
     const etapas = TP_QTD_ETAPAS.filter((e) => qtdDados.tot[e.id] > 0 || (e.id === "estrutura" && estrutura.ativa && estrutura.mostrar !== false));
     const fmtV = (e) => (e.id === "estrutura" ? "" : e.un === "m²" ? `${tpFmt(qtdDados.tot[e.id] || 0)} m²` : `${Math.round(qtdDados.tot[e.id] || 0)} ${e.un}`);
@@ -10268,8 +10339,9 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     const cob = ars.filter((a) => (a.tipo === "laje" || a.tipo === "telhado") && a.pts && a.pts.length >= 3).map((a) => a.pts);
     const liq = (a) => (a.tipo === "contrapiso" && a.pts && a.pts.length >= 3 && tpTipoContrapiso(a.pts, an.pegada, cob) === "furado" ? Math.max(0, tpAreaPoli(a.pts) - tpAreaDentro(a.pts, an.pegada)) : tpAreaPoli(a.pts || []));
     const cpAmb = tpContrapisosAmbientes(ars), cpA = cpAmb.reduce((s, c) => s + c.area, 0), volA = cpAmb.reduce((s, c) => s + c.vol, 0);
+    const os = tpOitoes(ps, ars, altM), oit = os.reduce((t, o) => t + o.m2, 0), oitF = os.reduce((t, o) => t + (o.forro ? o.m2 : 0), 0);
     return {
-      n: ps.length, L: ps.reduce((t, w) => t + tpLen(w), 0), A: ps.reduce((t, w) => t + tpLen(w) * w.h, 0), ab: tpAreaAberturas(ps),
+      n: ps.length, L: ps.reduce((t, w) => t + tpLen(w), 0), A: ps.reduce((t, w) => t + tpLen(w) * w.h, 0) + oit, oit, oitF, ab: tpAreaAberturas(ps),
       coberta: an.coberta || 0, cp: soma("contrapiso", liq) + cpA, volCp: soma("contrapiso", (a) => liq(a) * (a.esp || 0)) + volA, cpAmb: cpA,
       cpInt: (an.pisoInterno || 0) + cpA, cpExt: an.pisoExterno || 0, mostraIntExt: !!(an.temCobertura || (an.pegada || []).length),
       lj: soma("laje", (a) => tpAreaPoli(a.pts)), volLj: soma("laje", (a) => tpAreaPoli(a.pts) * (a.esp || 0)),
@@ -11051,10 +11123,16 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
               <TpCampo id="tp-t-proj" rotulo="Projeção (m²)" valor={g.areaProjecao} somenteLeitura onConfirmar={() => {}} />
               <TpCampo id="tp-t-real" rotulo="Telhado real (m²)" valor={g.areaReal} somenteLeitura onConfirmar={() => {}} />
               <TpCampo id="tp-t-cume" rotulo="Altura da cumeeira (m)" valor={g.cumeeira} somenteLeitura onConfirmar={() => {}} />
+              {(() => { const mo = tpOitoes(paredes, areas, altM).filter((o) => o.i === ai).reduce((s, o) => s + o.m2, 0); return mo > 0 ? <TpCampo id="tp-t-oitao" rotulo="Oitões, alvenaria (m²)" valor={mo} somenteLeitura onConfirmar={() => {}} /> : null; })()}
               {(g.plano || g.beiralMenor) && <div data-tp-telhado-aviso="1" style={{ gridColumn: "1 / -1", fontSize: 11.5, color: "#111827", background: "#f3f4f6", border: "1px solid #e5e7eb", borderRadius: 6, padding: "6px 8px", lineHeight: 1.4 }}>
                 {g.plano === "nenhum" ? "Nenhum lado tem água: o telhado fica plano. Marque os lados por onde a chuva escorre." : g.plano === "trecho" ? "Um trecho do telhado não recebe água de nenhum lado marcado e fica plano. Marque mais um lado nesse trecho." : g.plano ? "Não deu para fechar as águas deste contorno. Confira os cantos na planta ou divida em dois telhados." : ""}
                 {g.beiralMenor ? `${g.plano ? " " : ""}O recorte é mais estreito que o beiral: aqui o beiral ficou com ${tpFmt(Math.max(...g.lados.map((L) => L.bei)) * 100, 0)} cm.` : ""}
               </div>}
+              {tpLadosRecuados(g).map(([k, m]) => (
+                <div key={"rec" + k} data-tp-telhado-recuo={k + 1} style={{ gridColumn: "1 / -1", fontSize: 11.5, color: "#111827", background: "#f3f4f6", border: "1px solid #e5e7eb", borderRadius: 6, padding: "6px 8px", lineHeight: 1.4 }}>
+                  O lado {k + 1} é um recuo do lado {m + 1}. Do jeito que está, cada um começa na mesma altura e o telhado do recuo fica mais baixo.
+                  <button style={{ ...btn, minHeight: 32, padding: "4px 8px", fontSize: 12, marginTop: 6, width: "100%" }} onClick={() => { mudarLado(k, { inclina: false }); setLadoTel({ i: ai, k: m }); }}>Seguir a água do lado {m + 1}</button>
+                </div>))}
               <div style={{ gridColumn: "1 / -1", fontSize: 11.5, color: "#4b5563", lineHeight: 1.4 }}>Marque os lados que têm água. Todos marcados = água em cada lado; dois opostos = 2 águas com oitões; um só = 1 água. Em contorno recortado (L, T, U) os rincões saem sozinhos. O contorno muda arrastando os cantos e lados na planta.</div>
             </div>
           );
@@ -11759,9 +11837,10 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         {linhaTab("Quantidade", qtd.n, "un")}
         {linhaTab("Comprimento", tpFmt(qtd.L), "m")}
         {linhaTab(qtd.ab > 0 ? "Área bruta" : "Área", tpFmt(qtd.A), "m²")}
+        {qtd.oit > 0 && linhaTab("oitões (já na área)", tpFmt(qtd.oit), "m²", true)}
         {qtd.ab > 0 && linhaTab("Aberturas", tpFmt(qtd.ab), "m²", true)}
         {qtd.ab > 0 && linhaTab("Área líquida", tpFmt(qtd.A - qtd.ab), "m²")}
-        {linhaTab("Reboco (2 faces)", tpFmt((qtd.A - qtd.ab) * 2), "m²")}
+        {linhaTab("Reboco (2 faces)", tpFmt((qtd.A - qtd.ab) * 2 - (qtd.oitF || 0)), "m²")}
         </>)}
         {grupoQ("are", "Áreas", `${tpFmt(qtd.coberta)} m²`)}
         {!qFechado("are") && (<>
@@ -12400,10 +12479,11 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         const total = (rot, val) => <div style={{ ...linhaQ, fontWeight: 600 }}><span>{rot}</span><span style={numQ}>{val}</span></div>;
         const m2 = (x) => `${tpFmt(x)} m²`, soma = (l, k = "area") => l.reduce((s, x) => s + (x[k] || 0), 0);
         return (<>
-          {(T.paredes.length > 0 || T.muros.idx.length > 0) && dobra("tpar", "Paredes", m2(soma(T.paredes, "A") + T.altas.A), (<div data-tp-tab="paredes">
+          {(T.paredes.length > 0 || T.muros.idx.length > 0) && dobra("tpar", "Paredes", m2(soma(T.paredes, "A") + T.altas.A + T.oitoes.A), (<div data-tp-tab="paredes">
             {T.paredes.map((g) => linha("t" + g.t, `Alvenaria ${g.t} cm`, `${g.idx.length} parede${g.idx.length > 1 ? "s" : ""} · ${tpFmt(g.L)} m`, m2(g.A), g.idx.map((i) => "p" + i)))}
             {T.altas.idx.length > 0 && linha("altas", "Platibanda e parede alta", `${T.altas.idx.length} trecho${T.altas.idx.length > 1 ? "s" : ""} · ${tpFmt(T.altas.L)} m`, m2(T.altas.A), T.altas.idx.map((i) => "a" + i))}
-            {total("Paredes da casa", m2(soma(T.paredes, "A") + T.altas.A))}
+            {T.oitoes.n > 0 && linha("oitoes", "Oitões (até o telhado)", `${T.oitoes.n} trecho${T.oitoes.n > 1 ? "s" : ""} · ${tpFmt(T.oitoes.L)} m`, m2(T.oitoes.A), T.oitoes.idx.map((i) => "a" + i))}
+            {total("Paredes da casa", m2(soma(T.paredes, "A") + T.altas.A + T.oitoes.A))}
             {T.muros.idx.length > 0 && linha("muro", "Muro (fora da cobertura)", `${T.muros.idx.length} trecho${T.muros.idx.length > 1 ? "s" : ""} · ${tpFmt(T.muros.L)} m × ${tpFmt(T.muros.altura)} m`, m2(T.muros.A), T.muros.idx.map((i) => "p" + i))}
             {orc(`Paredes — 15 cm ${m2(te.m2Parede15 || 0)} · 20 cm ${m2(te.m2Parede20 || 0)} · 25 cm ${m2(te.m2Parede25 || 0)} (internas ${m2(ar.m2ParedesInternas || 0)}, externas ${m2(ar.m2ParedesExternas || 0)})${ex.muroDivisa ? `; Muro de divisa ${tpFmt(ex.muroDivisa.comprimento)} m × ${tpFmt(ex.muroDivisa.altura)} m` : ""}. Chapisco, reboco e pintura saem dessas áreas.`)}
           </div>))}

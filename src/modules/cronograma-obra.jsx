@@ -302,7 +302,8 @@ function medicoesCronograma(projeto, data) {
 
   // Reboco e pintura — mesmas áreas do orçamento (duas faces das internas,
   // face interna + externa das externas)
-  const faceInt = cp.m2ParedesInternas * 2 + cp.m2ParedesExternas;
+  const noForro = numOrZero(cp.m2OitoesForro); // oitão sobre laje: a face de dentro não leva acabamento
+  const faceInt = cp.m2ParedesInternas * 2 + cp.m2ParedesExternas - noForro;
   const faceExt = cp.m2ParedesExternas;
   add("REBOCO", "CHAPISCO_INT", faceInt);
   add("REBOCO", "REBOCO_INT", faceInt);
@@ -338,7 +339,7 @@ function medicoesCronograma(projeto, data) {
   else add("REVESTIMENTOS", "PISO_CERAMICO", cp.areaConstruida, "área construída — informe os m² de piso no orçamento");
   add("FORROS", "FORRO_GESSO", cp.areaConstruida, "área construída — zere o serviço em Composições se a obra não tem forro");
   add("ESQUADRIAS", "ESQUADRIA", cp.esquadrias.reduce((a, e) => a + e.qtd * e.largura * e.altura, 0));
-  add("PINTURA", "PINTURA_INT", Math.max(0, cp.m2ParedesInternas - cp.revestimentoInterno) * 2 + cp.m2ParedesExternas);
+  add("PINTURA", "PINTURA_INT", Math.max(0, cp.m2ParedesInternas - cp.revestimentoInterno) * 2 + cp.m2ParedesExternas - noForro);
   add("PINTURA", "PINTURA_EXT", cp.m2ParedesExternas + m2Muro * 2);
   add("PORTAS", "PORTA", portas);
 

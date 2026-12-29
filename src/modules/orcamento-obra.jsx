@@ -789,7 +789,7 @@ function pintura(cp, out) {
   // subtração ficava negativa e TODA a pintura saía com quantidade e valor
   // negativos, subtraindo do total do orçamento.
   const internaLiquida = Math.max(0, cp.m2ParedesInternas - cp.revestimentoInterno);
-  const paredeInterna = (internaLiquida * 2 + cp.m2ParedesExternas) * PERDA;
+  const noForro = numOrZero(cp.m2OitoesForro), paredeInterna = (internaLiquida * 2 + cp.m2ParedesExternas - noForro) * PERDA;
   const paredeExterna = cp.m2ParedesExternas * PERDA;
   const paredeTotal = paredeInterna + paredeExterna;
 
@@ -810,7 +810,9 @@ function pintura(cp, out) {
     ...(cp.revestimentoInterno > cp.m2ParedesInternas ? [MEM.nota(
       "O revestimento cerâmico informado é maior que a área de parede interna, então não sobra parede interna para pintar — a conta usa zero em vez de um número negativo. Confira o m² de parede interna no bloco Geral.")] : []),
     MEM.conta("Parede interna que sobra para pintar", "internas − revestimento (nunca menos que zero)", [["internas", cp.m2ParedesInternas], ["revestimento", cp.revestimentoInterno]], internaLiquida, "m²"),
-    MEM.conta("Área interna, com 10% de perda", "(sobra × 2 + externas) × 1,10", [["sobra", internaLiquida], ["externas", cp.m2ParedesExternas]], paredeInterna, "m²"),
+    ...(noForro > 0 ? [MEM.dado("Oitão sobre laje (a face de dentro fica no forro e não se pinta)", noForro, "m²", "do desenho")] : []),
+    noForro > 0 ? MEM.conta("Área interna, com 10% de perda", "(sobra × 2 + externas − oitão no forro) × 1,10", [["sobra", internaLiquida], ["externas", cp.m2ParedesExternas], ["oitão no forro", noForro]], paredeInterna, "m²")
+      : MEM.conta("Área interna, com 10% de perda", "(sobra × 2 + externas) × 1,10", [["sobra", internaLiquida], ["externas", cp.m2ParedesExternas]], paredeInterna, "m²"),
     MEM.conta("Área externa, com 10% de perda", "externas × 1,10", [["externas", cp.m2ParedesExternas]], paredeExterna, "m²"),
     MEM.conta("Área total a pintar", "interna + externa", [["interna", paredeInterna], ["externa", paredeExterna]], paredeTotal, "m²"),
   ];
@@ -1977,7 +1979,7 @@ const ES_CHUVA = { I: 150, qCondutor: 287, calhas: [[100, 130], [125, 236], [150
 // L_CHAPISCO_REBOCO.bas
 // ═══════════════════════════════════════════════════════════════
 function chapiscoReboco(cp, out) {
-  const m2 = cp.m2ParedesTotal;
+  const noForro = numOrZero(cp.m2OitoesForro), m2 = cp.m2ParedesTotal - noForro / 2; // oitão sobre laje: só a face de fora
   const volumeChapisco = m2 * PERDA * 2 * 0.005;
   const cimentoChapisco = (volumeChapisco * 0.2 * 1200 / 50) * PERDA;
   const areiaGrossaChapiscoBruto = (volumeChapisco * 0.8) * PERDA;
@@ -1995,7 +1997,7 @@ function chapiscoReboco(cp, out) {
   const vedalit = teto(vedalitBruto);
 
   const memParedes = MEM.dado("Área total de paredes a revestir (duas faces das internas + externas)", m2, "m²", "calculado dos blocos de parede");
-  const notaCamadas = MEM.nota("Duas camadas por face: chapisco de 5 mm e reboco de 25 mm. O volume já entra com 10% de perda.");
+  const notaCamadas = MEM.nota(`Duas camadas por face: chapisco de 5 mm e reboco de 25 mm. O volume já entra com 10% de perda.${noForro > 0 ? ` Os ${numMem(noForro)} m² de oitão sobre laje contam só a face de fora (a de dentro fica no forro).` : ""}`);
   const base = { ordem: ORD.reboco, tipo: "Bruto", etapa: "Chapisco e Reboco", subEtapa: "Chapisco e Reboco" };
   emitir(out, { ...base, item: "Sacos de cimento 50kg", unidade: "Unidades", qtd: cimentoTotal, memoria: [
     notaCamadas, memParedes,
@@ -4770,6 +4772,8 @@ function normalizarProjeto(projeto) {
     m2ParedesTotal: numOrZero(arq.m2ParedesTotal),
     m2ParedesInternas: numOrZero(arq.m2ParedesInternas),
     m2ParedesExternas: numOrZero(arq.m2ParedesExternas),
+    // oitão em cima de laje: a face de dentro fica no forro, sem reboco nem pintura
+    m2OitoesForro: Math.min(numOrZero(arq.m2OitoesForro), numOrZero(arq.m2ParedesExternas)),
     gabarito: numOrZero(arq.gabarito),
     // gabarito escrito pelo desenho (Projetar): a memória de cálculo diz de onde veio
     gabaritoDoDesenho: !!(p.origemDesenho && p.origemDesenho.gabarito),

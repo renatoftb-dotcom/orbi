@@ -736,7 +736,8 @@ teste("Memorial da reforma (portal): demolição e construção nova, serviço p
   assert.ok(d["Retirada de entulho em caçamba"] > 0);
   const c = Object.fromEntries(m.construcao.map((l) => [l.servico, l.qtd]));
   assert.strictEqual(c["Alvenaria de vedação (14 cm)"], 33.6);       // 12 m × 2,8
-  assert.strictEqual(c["Chapisco e reboco das paredes novas"], 67.2);
+  assert.strictEqual(c["Alvenaria do oitão, até o telhado (14 cm)"], 3.2); // telhado de uma água, 4 m a 10%: 0,4 × 4 + 2 × 0,8
+  assert.strictEqual(c["Chapisco e reboco das paredes novas"], 73.6); // (33,6 + 3,2) × 2
   assert.strictEqual(c["Abertura de vão em parede existente"], 1);    // a janela nova na parede que fica
   assert.strictEqual(c["Fornecimento e instalação de janela de correr de alumínio 1,20 × 1,00 m"], 1);
   assert.strictEqual(c["Fechamento de vão em parede existente"], 1.68); // a porta retirada da parede que fica

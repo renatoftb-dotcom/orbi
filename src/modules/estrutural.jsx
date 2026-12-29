@@ -1500,6 +1500,16 @@ function esDescidaCargas(pavs, lanc, params) {
       }
     };
     if (k + 1 < nPav) sobre(pavs[k + 1].paredes, vigas, esTopoPavimento(pavs, k + 1));
+    // oitões do telhado: alvenaria em cima das vigas deste pavimento, na viga paralela mais
+    // próxima (o oitão pode estar na ponta da laje). Triângulo: carga uniforme que dá o mesmo
+    // momento no vão (4/3 da média), sem passar da altura máxima
+    for (const o of pavs[k].oitoes || []) {
+      const L = esDist(o.a, o.b); if (L < 0.05) continue; const ux = (o.b.x - o.a.x) / L, uy = (o.b.y - o.a.y) / L, h = Math.min(o.hMax, o.h * 4 / 3), g = esCargaParede({ a: o.a, b: o.b, t: o.t, h }, 0).g, cand = [];
+      for (const v of vigas) { const Lv = esDist(v.a, v.b); if (!Lv || Math.abs(ux * (v.b.x - v.a.x) + uy * (v.b.y - v.a.y)) / Lv < 0.996) continue; const d = Math.abs((v.a.x - o.a.x) * -uy + (v.a.y - o.a.y) * ux), sa = (v.a.x - o.a.x) * ux + (v.a.y - o.a.y) * uy, sb = (v.b.x - o.a.x) * ux + (v.b.y - o.a.y) * uy, ov = Math.min(L, Math.max(sa, sb)) - Math.max(0, Math.min(sa, sb)); if (d < 1.2 && ov > 0.01) cand.push({ v, d, ov }); }
+      const dm = Math.min(...cand.map((c) => c.d)), usa = cand.filter((c) => c.d < dm + 0.1), tot = usa.reduce((s, c) => s + c.ov, 0);
+      if (!tot) { res[k].avisos.push(`Oitão de ${L.toFixed(2).replace(".", ",")} m sem viga paralela embaixo: confira o apoio da alvenaria.`); continue; }
+      for (const c of usa) { add(c.v.id, g * h * L * c.ov / tot, 0); comParede.add(c.v.id); }
+    }
     if (k === 0) sobre(pavs[0].paredes, bald, topo);
     // tramos e reações
     for (const grupo of [vigas, bald]) {

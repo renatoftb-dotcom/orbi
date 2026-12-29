@@ -2198,5 +2198,11 @@ teste("estrutura do telhado com unidades: perfis em kg, chumbadores em unidade (
   assert.ok(!r.some((i) => /Eucalipto/.test(i.item)), "não soma a estimativa por área");
 });
 
+teste("oitão sobre laje: conta inteiro na alvenaria e só a face de fora no reboco e na pintura", () => {
+  const p = (m2, forro) => { const cp = normalizarProjeto({ ...projetoReferencia, arquitetura: { ...projetoReferencia.arquitetura, m2ParedesInternas: 60, m2ParedesExternas: m2, m2ParedesTotal: 60 + m2, ...(forro ? { m2OitoesForro: forro } : {}) } }); const o = []; pintura(cp, o); return { cp, area: o[0].memoria.find((x) => /Área total a pintar/.test(x.rotulo || x.nome || JSON.stringify(x))) }; };
+  const a = p(80, 0), b = p(100, 20), c = p(100, 0); assert.strictEqual(b.cp.m2OitoesForro, 20); assert.strictEqual(p(10, 20).cp.m2OitoesForro, 10);
+  const v = (x) => +(x.area.resultado != null ? x.area.resultado : x.area.valor); assert.ok(Math.abs(v(b) - v(a) - 20 * 1.1) < 1e-6, `${v(a)} ${v(b)}`); assert.ok(Math.abs(v(c) - v(a) - 40 * 1.1) < 1e-6);
+});
+
 console.log(`\n${passou} passou, ${falhou} falhou`);
 if (falhou > 0) process.exit(1);
