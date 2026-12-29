@@ -55,6 +55,7 @@ function casa(opts = {}) {
       abertura(sul, 1000, 800, 0, 2100, (pl) => `IFCDOOR('d',$,'Porta',$,$,${pl},$,$,2100.,800.,.DOOR.,.SINGLE_SWING_LEFT.,$)`);
       abertura(norte, 2500, 1200, 1100, 1000, (pl) => `IFCWINDOW('j',$,'Janela',$,$,${pl},$,$,1000.,1200.,.WINDOW.,.SINGLE_PANEL.,$)`);
       if (opts.nicho) abertura(norte, 4500, 600, 1200, 600, null, 200); // de −200 a 0: entra só até o meio da parede
+      if (opts.demolida) abertura(norte, 4200, 1500, 1100, 1000);
       if (opts.swing) abertura(sul, 3000, 900, 0, 2100, (pl) => `IFCDOOR('d2',$,'Porta de Giro Lisa',$,$,${pl},$,$,2100.,900.,.DOOR.,.DOUBLE_SWING_LEFT.,$)`);
       // laje: contorno externo, face de baixo em 2800
       const pts = [[-70, -70], [6070, -70], [6070, 4070], [-70, 4070], [-70, -70]].map(([x, y]) => pt2(x, y)).join(",");
@@ -235,6 +236,12 @@ t("esquadria desmontada (folhas soltas de parede cortina): vira uma porta de cor
 t("material da porta pelo que o arquivo diz", () => {
   assert.strictEqual(M.ifcMaterialDaPorta(".Alumínio preto | .Vidro"), "aluminio"); assert.strictEqual(M.ifcMaterialDaPorta("Esmalte Fendi acetinado"), "madeira");
   assert.strictEqual(M.ifcMaterialDaPorta("Metal - Black | Wood - Birch"), null); assert.strictEqual(M.ifcMaterialDaPorta(""), null);
+});
+t("janela demolida no Revit (vão tapado por parede do mesmo tamanho): volta na obra nova; na reforma, fica demolida", () => {
+  const op = { demolida: true, pavs: [{ z: 0, h: 2800, mais: [[1800, 4000, 300, 4000, 1100, 1000, "PAREDE"]] }, { z: 2900, h: 2700 }] }, conta = (r) => r.pavimentos[0].paredes.flatMap((w) => w.ab || []).filter((o) => /demolida/.test(o.nomeIfc || ""));
+  const r = M.tpLerIfc(casa(op)), j = conta(r); assert.ok(j.length === 1 && j[0].tipo === "janela_correr" && j[0].folhas === 2 && Math.abs(j[0].larg - 1.5) < 0.01 && Math.abs(j[0].peit - 1.1) < 0.01, JSON.stringify(j));
+  assert.ok(r.repostas.length === 1 && r.repostas[0].paredes.length === 1 && r.avisos.some((a) => /demolida/.test(a))); assert.ok(!r.pavimentos[0].paredes.some((w) => Math.abs(w.h - 1) < 0.01), "a parede do vão sai");
+  const f = M.tpLerIfc(casa(op), { reforma: true }); assert.ok(!conta(f).length && !f.repostas);
 });
 t("grade fixa e material do portão pelo nome", () => {
   assert.strictEqual(M.ifcTipoPortao("Gradil fixo metalon", 2), "grade_fixa");

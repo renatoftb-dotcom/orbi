@@ -5761,7 +5761,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     if (!ok) return; let quem = ""; try { quem = JSON.parse(localStorage.getItem("vicke-user") || "{}").nome || ""; } catch (e) { quem = ""; }
     setConfIfc((c) => (c ? { ...c, aceito: { em: new Date().toISOString(), quem } } : c)); setVerConf(false); avisar("Orçamento liberado com as diferenças.");
   };
-  const conferirDeNovo = () => { const pecas = icPecasDe(confIfc); if (!pecas) return; const c = icFazer(pecas, pavsDaConferencia(), confIfc.em, confIfc.ia, confIfc.lajesOk); setConfIfc({ ...c, refeito: new Date().toISOString() }); avisar(c.graves ? `Ainda ${c.graves === 1 ? "resta" : "restam"} ${icResumoGraves(c)}.` : "Nenhuma diferença grave: o orçamento está liberado."); };
+  const conferirDeNovo = () => { const pecas = icPecasDe(confIfc); if (!pecas) return; const c = icFazer(pecas, pavsDaConferencia(), confIfc.em, confIfc.ia, confIfc.lajesOk, confIfc.repostas); setConfIfc({ ...c, refeito: new Date().toISOString() }); avisar(c.graves ? `Ainda ${c.graves === 1 ? "resta" : "restam"} ${icResumoGraves(c)}.` : "Nenhuma diferença grave: o orçamento está liberado."); };
   const gerarObra = () => {
     if (orcParado) { setPainelObra(null); setVerConf(true); return; }
     const conv = convObra();
@@ -12765,7 +12765,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                   <button style={btn} onClick={() => { setIfcAberto(false); setIfcSolto(null); }}>Fechar</button>
                 </div>
                 <div style={{ fontSize: 13, color: "#4b5563", lineHeight: 1.5 }}>Este desenho não está ligado a uma obra. Para guardar os IFC (um por fase, na reforma) e mandá-los ao portal de cotação, ligue a obra pelo botão Obra do painel. Sem obra, dá para só trazer as paredes do arquivo para o desenho.</div>
-                <TpCampoIfc res={ifcSolto} onLido={(r) => setIfcSolto(r || null)} />
+                <TpCampoIfc reforma={ehReforma} res={ifcSolto} onLido={(r) => setIfcSolto(r || null)} />
                 {ifcSolto && <button style={{ ...btn, background: TP_AZUL, borderColor: TP_AZUL, color: "#fff", justifySelf: "start" }} onClick={() => usarIfcNoDesenho(ifcSolto, "")}>Usar no desenho</button>}
               </div>
             )}
@@ -13324,7 +13324,7 @@ function tpProjetoDoIfc(res) {
   return comAmb.length > 1 ? { paredes: t.paredes, areas: t.areas, pavimentos: comAmb, ...conf } : { paredes: t.paredes, areas: t.areas, ...conf };
 }
 // campo "Começar de um arquivo IFC": lê, mostra o que achou; onLido(res | null, nomeArquivo)
-function TpCampoIfc({ res, onLido }) {
+function TpCampoIfc({ res, onLido, reforma }) {
   const [lendo, setLendo] = useState(false), [erro, setErro] = useState(""), [verConf, setVerConf] = useState(false);
   const ler = (file) => {
     if (!file) return; setErro(""); setLendo(true);
@@ -13333,7 +13333,7 @@ function TpCampoIfc({ res, onLido }) {
     fr.onload = () => {
       // deixa a tela mostrar "Lendo…" antes do trabalho pesado
       setTimeout(async () => {
-        let r = null; try { r = tpLerIfc(String(fr.result || "")); } catch (err) { r = { erro: "O arquivo não pôde ser lido como IFC." }; }
+        let r = null; try { r = tpLerIfc(String(fr.result || ""), reforma ? { reforma: true } : {}); } catch (err) { r = { erro: "O arquivo não pôde ser lido como IFC." }; }
         // segunda leitura, por outro caminho: o que entrou no desenho bate com o arquivo?
         if (r && !r.erro) { setLendo("conferindo"); r.fonte = file; r.conferenciaIfc = await icConferirImportacao(r); }
         setLendo(false);
@@ -13476,7 +13476,7 @@ function TesteProjeto({ data, usuario, save }) {
                 </select>
                 {clientes.length === 0 && <div style={{ fontSize: 12, color: "#6b7280", marginTop: 4 }}>Nenhum cliente cadastrado. Cadastre em Clientes primeiro.</div>}
               </div>
-              <TpCampoIfc res={novo.ifc} onLido={(r, nomeArq) => setNovo((n) => ({ ...n, ifc: r || null, nome: r && !String(n.nome || "").trim() && nomeArq ? nomeArq : n.nome,
+              <TpCampoIfc reforma={(novo.vars || {}).tipoObra === "reforma"} res={novo.ifc} onLido={(r, nomeArq) => setNovo((n) => ({ ...n, ifc: r || null, nome: r && !String(n.nome || "").trim() && nomeArq ? nomeArq : n.nome,
                 vars: r && r.quantidades && r.quantidades.tipologia ? { ...(n.vars || TP_ORC_PADRAO), tipologia: r.quantidades.tipologia } : n.vars }))} />
               <TpVinculos comNova data={data} clienteId={novo.clienteId} projetoId={null} obra={novo.obra} servico={novo.servico}
                 onObra={(v) => setNovo((n) => ({ ...n, obra: v, vars: v && v !== "nova" ? tpVarsDaObra((data.obras || []).find((o) => o.id === v)) : n.vars }))} onServico={(v) => setNovo((n) => ({ ...n, servico: v }))} />
@@ -13624,7 +13624,7 @@ function TpProjetosDoCliente({ cliente, data, save, servico, obra }) {
             <input id="tp-cli-nome" autoFocus value={novoNome} onChange={(e) => setNovoNome(e.target.value)} placeholder="Digite o nome"
               onKeyDown={(e) => { if (e.key === "Enter") criar(); }}
               style={{ width: "100%", boxSizing: "border-box", padding: "9px 10px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 14 }} />
-            <div style={{ marginTop: 12 }}><TpCampoIfc res={ifcNovo} onLido={(r, nomeArq) => { setIfcNovo(r || null); if (r && !String(novoNome || "").trim() && nomeArq) setNovoNome(nomeArq); if (r && r.quantidades && r.quantidades.tipologia) setVarsNovo((v) => ({ ...(v || TP_ORC_PADRAO), tipologia: r.quantidades.tipologia })); }} /></div>
+            <div style={{ marginTop: 12 }}><TpCampoIfc reforma={(varsNovo || {}).tipoObra === "reforma"} res={ifcNovo} onLido={(r, nomeArq) => { setIfcNovo(r || null); if (r && !String(novoNome || "").trim() && nomeArq) setNovoNome(nomeArq); if (r && r.quantidades && r.quantidades.tipologia) setVarsNovo((v) => ({ ...(v || TP_ORC_PADRAO), tipologia: r.quantidades.tipologia })); }} /></div>
             <div style={{ marginTop: 12 }}>
               <TpVinculos comNova data={data} clienteId={cliente.id} projetoId={null} obra={obraNovo} servico={servNovo}
                 onObra={(v) => { setObraNovo(v); if (v && v !== "nova") setVarsNovo(tpVarsDaObra((data.obras || []).find((o) => o.id === v))); }} onServico={setServNovo} />

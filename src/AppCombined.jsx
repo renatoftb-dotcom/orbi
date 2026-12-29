@@ -63861,7 +63861,7 @@ function ProjetoDaObra({ obra, obras, cliente, data, save, onObraAtualizada, isM
       const txt = await poLerArquivoTexto(file);
       await new Promise((r) => setTimeout(r, 30));
       let res = null;
-      try { res = tpLerIfc(txt, { aceitarSemPavimento: true }); } catch (e) { res = { erro: `O arquivo não pôde ser lido como IFC (${(e && e.message) || "erro na leitura"}).` }; }
+      try { res = tpLerIfc(txt, { aceitarSemPavimento: true, ...(reforma ? { reforma: true } : {}) }); } catch (e) { res = { erro: `O arquivo não pôde ser lido como IFC (${(e && e.message) || "erro na leitura"}).` }; }
       if (res && res.erro && fase !== "projeto" && /Não achei paredes/.test(res.erro))
         res = { erro: fase === "demolir"
           ? "Não achei nada para medir neste arquivo. O Revit não exporta o que é demolido na própria fase da vista: exporte o Existente com \"Exportar conjuntos de propriedades do Revit\" marcado, que o VICKE tira o Demolir dele (pela Fase demolida)."
@@ -63918,13 +63918,13 @@ function ProjetoDaObra({ obra, obras, cliente, data, save, onObraAtualizada, isM
     setOcupado(fase); setErro(""); setAviso("");
     try {
       const c = lidos.current[fase];
-      let res = c && c.public_id === item.public_id ? c.res : await poLerIfcGuardado(item);
+      let res = c && c.public_id === item.public_id && !!(c.res && c.res.reforma) === reforma ? c.res : await poLerIfcGuardado(item, reforma ? { reforma: true } : null);
       lidos.current[fase] = { public_id: item.public_id, res };
       // reforma: o Construir leva também as paredes a demolir do Existente (e o Existente, as novas do Construir)
       const outraF = fase === "construir" ? "existente" : fase === "existente" ? "construir" : null;
       if (outraF && fases[outraF] && res.transf) {
         try {
-          const r2 = await poLerIfcGuardado(fases[outraF], { transf: res.transf });
+          const r2 = await poLerIfcGuardado(fases[outraF], { reforma: true, transf: res.transf });
           // só junta arquivos do mesmo modelo (o mesmo IfcProject): de outro projeto, cada um fica no seu
           if (res.projetoIfc && r2.projetoIfc === res.projetoIfc) { const f1 = res.fonte, f2 = r2.fonte; res = poJuntarFasesNoDesenho(res, r2, () => true); if (res.juntadas) res = { ...res, fonte: [f1, f2].filter(Boolean), conferenciaIfc: undefined }; }
           if (res.juntadas) res = { ...res, juntadasDe: rotuloDaFase(outraF) };
@@ -116916,6 +116916,12 @@ function tpLerIfc(txt, opcoes = {}) {
     paredesIfc.push(pw); aberturas.push({ w: pw, f: { body: { pts: g.pts } }, el: { t: g.z0 - (pw.st ? pw.st.z : g.z0) < 0.3 ? "IFCDOOR" : "IFCWINDOW", a: [null, null, g.nome, null, null, null] }, elId: g.ids[0], op: null, solta: g });
   }
 
+  // porta ou janela demolida numa fase do Revit: ele tapa o vão com uma parede do mesmo
+  // tamanho e a esquadria some do arquivo. Em obra nova não existe demolição: tira a
+  // parede do vão e põe a esquadria de volta, com a medida dele (o tipo é suposto)
+  const repostas = opcoes.reforma ? [] : ifcReporDemolidas(aberturas, paredesIfc);
+  for (const r of repostas) { const st = r.ab.w.st, porta = r.z0 - (st ? st.z : r.z0) < 0.3; r.porta = porta; r.ab.el = { t: porta ? "IFCDOOR" : "IFCWINDOW", a: [null, null, porta ? "Porta demolida no Revit" : "Janela demolida no Revit", null, null, null] }; r.ab.reposta = r; }
+
   // paredes em malha: o perfil editado no Revit (passagem, recorte)
   for (const w of paredesIfc) {
     if (!w.emMalha) continue; const fs = facesDaPeca(w.emMalha), tr = w.trechos[0], L = Math.hypot(tr.b[0] - tr.a[0], tr.b[1] - tr.a[1]), u = [(tr.b[0] - tr.a[0]) / L, (tr.b[1] - tr.a[1]) / L]; delete w.emMalha; if (!fs || !(L > 0.1)) continue;
@@ -117196,11 +117202,12 @@ function tpLerIfc(txt, opcoes = {}) {
       const opTipo = el ? `${enums(el)} ${enums(tipoEl)} ${tipoEl ? tipoEl.a[2] || "" : ""}` : "";
       const larg = r3(s1 - s0), alt = r3(zz1 - zz0), peit = r3(Math.max(0, zz0 - pw._z0));
       // folhas pelo nome do tipo ("Correr 4 folhas", "Folha única", "2 folhas")
-      const txtEl = `${nomeEl} ${tipoEl ? tipoEl.a[2] || "" : ""}`, mf = txtEl.match(/(\d)\s*folhas?/i), folhas = ab.solta ? ab.solta.folhas : mf ? +mf[1] : /folha\s+[uú]nica|single/i.test(txtEl) ? 1 : null;
+      const txtEl = `${nomeEl} ${tipoEl ? tipoEl.a[2] || "" : ""}`, mf = txtEl.match(/(\d)\s*folhas?/i), folhas = ab.solta ? ab.solta.folhas : ab.reposta ? (larg <= 1.6 && alt <= 0.8 ? 1 : Math.max(2, Math.min(4, Math.round(larg / 0.75)))) : mf ? +mf[1] : /folha\s+[uú]nica|single/i.test(txtEl) ? 1 : null;
       // o nome não diz: conta as folhas na geometria (panos em pé, lado a lado)
       const nFolhas = folhas || !el ? folhas : ifcContarFolhas(m, E.get(ab.elId));
       let tipo;
       if (!el) tipo = "vao";
+      else if (ab.reposta) tipo = ab.reposta.porta ? (larg > 1.2 ? "porta_correr" : "porta_giro") : larg <= 1.6 && alt <= 0.8 ? "maxim_ar" : "janela_correr";
       else if (ab.solta) tipo = !ab.solta.correr ? "fixo" : el.t === "IFCDOOR" ? "porta_correr" : "janela_correr";
       // portão (garagem, basculante, de correr de lote, de abrir): pelo nome, a operação e a largura
       else if (el.t === "IFCDOOR" && (/PORT[ÃAÇ]O|\bPRT\b|GATE|GARAG|GRADE|GRADIL/i.test(txtEl) || w0SoPortao(ab))) tipo = ifcTipoPortao(`${txtEl} ${opTipo}`, larg);
@@ -117210,13 +117217,13 @@ function tpLerIfc(txt, opcoes = {}) {
       const opcFolhas = { porta_correr: [2, 3, 4, 5, 6, 7, 8], janela_correr: [2, 3, 4, 5, 6, 7, 8], maxim_ar: [1, 2, 3, 4, 5, 6], fixo: [1, 2, 3, 4, 5, 6], portao_giro: [1, 2] }[tipo];
       const portao = tipo.startsWith("portao") ? { modelo: ifcModeloPortao(txtEl), ...(tipo === "portao_giro" ? { folhas: folhas === 1 || folhas === 2 ? folhas : larg > 1.3 ? 2 : 1 } : tipo === "portao_correr" && folhas === 2 ? { folhas: 2 } : {}) } : null;
       // para que lado a porta abre: eixo y local da porta em relação à normal da parede
-      const Md = el && !ab.solta ? m.placement(el.a[5]) : null; let lado = 1, mao = 1;
+      const Md = el && !ab.solta && !ab.reposta ? m.placement(el.a[5]) : null; let lado = 1, mao = 1;
       if (Md && (tipo.startsWith("porta_giro") || tipo === "portao_giro")) { const yd = [Md[1], -Md[4]]; lado = yd[0] * -uy + yd[1] * ux >= 0 ? 1 : -1; if (/LEFT/i.test(opTipo)) mao = -1; }
       const mat = rgE && IFC_MATERIAIS[rgE.material] ? rgE.material : tipo === "porta_giro" || tipo === "porta_giro2" ? (ifcMaterialDaPorta(materiaisDe(ab.elId)) || "madeira") : tipo === "porta_correr" && !ab.solta && ifcMaterialDaPorta(materiaisDe(ab.elId)) === "madeira" ? "madeira" : tipo === "vao" ? null : portao ? ifcMaterialPortao(`${txtEl} ${ab.elId != null ? textoDe(ab.elId) : ""}`) : "aluminio";
       if (el) anotar(el.t === "IFCDOOR" ? "porta" : "janela", el.a[2], tipo, larg * alt, { material: mat || "", materiais: ab.solta ? [...new Set(ab.solta.ids.flatMap((i) => (materiaisDe(i) || "").split(" | ")).filter(Boolean))].slice(0, 5).join(" | ") || undefined : materiaisDe(ab.elId), larg, alt, vidro: ab.solta || /vidro|glass/i.test(textoDe(ab.elId)) || undefined, ...(folhas ? { folhas } : {}) });
       // cor do perfil (ou da folha), quando o arquivo diz: é a que aparece no 3D
       const corPerfil = el && !portao && typeof e3CorDoTexto === "function" ? e3CorDoTexto(`${el.a[2] || ""} | ${ab.solta ? ab.solta.ids.map((i) => materiaisDe(i) || "").join(" | ") : materiaisDe(ab.elId) || ""}`, mat === "madeira") : null;
-      pw.ab = [...(pw.ab || []), { id: novoId(), tipo, x: r3((s0 + s1) / 2), larg, alt, peit, lado, mao, ...(mat ? { mat } : {}), ...(corPerfil ? { corPerfil } : {}), ...(opcFolhas && nFolhas && (opcFolhas.includes(nFolhas) || (nFolhas === 1 && tipo === "porta_correr" && mat === "madeira")) ? { folhas: nFolhas } : {}), ...(portao || {}), ...(el && el.a[2] ? { nomeIfc: String(el.a[2]).replace(/:\d+$/, "") } : {}), ...(faseDe(ab.elId) || {}) }];
+      pw.ab = [...(pw.ab || []), { id: novoId(), tipo, x: r3((s0 + s1) / 2), larg, alt, peit, lado, mao, ...(mat ? { mat } : {}), ...(corPerfil ? { corPerfil } : {}), ...(ab.reposta ? { reposta: true } : {}), ...(opcFolhas && nFolhas && (opcFolhas.includes(nFolhas) || (nFolhas === 1 && tipo === "porta_correr" && mat === "madeira")) ? { folhas: nFolhas } : {}), ...(portao || {}), ...(el && el.a[2] ? { nomeIfc: String(el.a[2]).replace(/:\d+$/, "") } : {}), ...(faseDe(ab.elId) || {}) }];
     }
     // pele de vidro: um vidro fixo do comprimento dela
     for (const w of ws.filter((x) => x.pele)) for (const pw of paredes.filter((p) => p._ifc === w.id)) { const L = Math.hypot(pw.b.x - pw.a.x, pw.b.y - pw.a.y); if (L < 0.3) continue; pw.ab = [...(pw.ab || []), { id: novoId(), tipo: "fixo", x: r3(L / 2), larg: r3(L - 0.02), alt: r3(Math.max(0.3, pw.h - 0.02)), peit: 0, lado: 1, mao: 1, mat: "aluminio", pele: true }]; }
@@ -117407,6 +117414,10 @@ function tpLerIfc(txt, opcoes = {}) {
   if (semParede) avisos.push(`${semParede} ${pl(semParede, "abertura sem parede ligada ficou", "aberturas sem parede ligada ficaram")} de fora.`);
   if (peles) avisos.push(`${peles} ${pl(peles, "pele de vidro entrou", "peles de vidro entraram")} como parede fina com vidro fixo.`);
   if (soltas.grupos.length) avisos.push(`${soltas.grupos.length} ${pl(soltas.grupos.length, "esquadria veio desmontada em folhas soltas e foi montada", "esquadrias vieram desmontadas em folhas soltas e foram montadas")} numa linha só dela (não conta como alvenaria): ${soltas.grupos.map((g) => `${g.folhas} ${pl(g.folhas, "folha", "folhas")}, ${String(r3(g.larg).toFixed(2)).replace(".", ",")} × ${String(r3(g.z1 - g.z0).toFixed(2)).replace(".", ",")} m`).join("; ")}.`);
+  // a cor da esquadria reposta: a mais comum nas outras do projeto
+  { const abs = pavimentos.flatMap((p) => p.paredes.flatMap((w) => w.ab || [])), c = {}; for (const o of abs) if (o.corPerfil && o.mat === "aluminio") c[o.corPerfil] = (c[o.corPerfil] || 0) + 1; const cor = (Object.entries(c).sort((a, b) => b[1] - a[1])[0] || [])[0]; for (const o of abs) if (o.reposta) { if (cor && o.mat === "aluminio") o.corPerfil = cor; delete o.reposta; } }
+  const br2 = (v) => String(r3(v).toFixed(2)).replace(".", ",");
+  if (repostas.length) avisos.push(`${repostas.length} ${pl(repostas.length, "porta ou janela estava demolida numa fase do Revit e voltou ao desenho", "portas ou janelas estavam demolidas numa fase do Revit e voltaram ao desenho")} (obra nova não tem demolição): ${repostas.map((r) => `${br2(r.larg)} × ${br2(r.z1 - r.z0)} m${r.idRevit ? `, ID ${r.idRevit}` : ""}`).join("; ")}. Confira o tipo e as folhas: o arquivo só traz o vão.`);
   const deFora = ifcPecasDeFora(m, { usados: soltas.usados, tipoDe, materiaisDe, z00 }), obraFora = deFora.filter((g) => g.obra);
   if (obraFora.length) avisos.push(`Está no arquivo e não entra no desenho nem no orçamento: ${obraFora.slice(0, 8).map((g) => `${g.nome} (${g.n})`).join(", ")}${obraFora.length > 8 ? ` e mais ${obraFora.length - 8}` : ""}.`);
   if (nichos.size) avisos.push(`${nichos.size} ${pl(nichos.size, "nicho (não atravessa a parede) não virou vão", "nichos (não atravessam a parede) não viraram vão")}.`);
@@ -117431,7 +117442,22 @@ function tpLerIfc(txt, opcoes = {}) {
   const tiposLista = [...tipos.values()].map(({ atuais, ...g }) => ({ ...g, m2: Math.round(g.m2 * 100) / 100, atual: Object.entries(atuais).sort((a, b) => b[1] - a[1])[0][0], ...(Object.keys(atuais).length > 1 ? { misto: true } : {}), ...(regras[g.chave] ? { corrigido: true } : {}) }));
   // o projeto do arquivo (IfcProject): fases da mesma obra exportadas do mesmo modelo têm o mesmo
   const prj = m.porTipo("IFCPROJECT")[0], projetoIfc = prj && prj.a[0] ? String(prj.a[0]) : "";
-  return { pavimentos, resumo, avisos, escala: m.esc, quantidades, conferencia, tipos: tiposLista, deFora, cortinasVazias: soltas.vazias, z00, transf: { giro, cx, cy }, ...(faseEx ? { faseExistente: faseEx } : {}), ...(projetoIfc ? { projetoIfc } : {}) };
+  return { pavimentos, resumo, avisos, escala: m.esc, quantidades, conferencia, tipos: tiposLista, deFora, cortinasVazias: soltas.vazias, ...(opcoes.reforma ? { reforma: true } : {}), ...(repostas.length ? { repostas: repostas.map((r) => { const c = P(r.c); return { paredes: r.paredes, porta: r.porta, larg: r3(r.larg), alt: r3(r.z1 - r.z0), x: c.x, y: c.y, z: r3((r.z0 + r.z1) / 2 - z00), ...(r.idRevit ? { idRevit: r.idRevit } : {}) }; }) } : {}), z00, transf: { giro, cx, cy }, ...(faseEx ? { faseExistente: faseEx } : {}), ...(projetoIfc ? { projetoIfc } : {}) };
+}
+// Vãos sem porta nem janela tapados por uma parede solta do mesmo tamanho (até 3 cm):
+// tira essas paredes da lista e devolve { ab, paredes: [ids], larg, z0, z1, c, idRevit }
+function ifcReporDemolidas(aberturas, paredesIfc) {
+  const out = [];
+  for (const ab of aberturas) {
+    if (ab.el || ab.solta || !ab.f.body) continue; const pts = ab.f.body.pts, tr = ab.w.trechos[0]; if (!tr || ab.w.curva) continue; const L = Math.hypot(tr.b[0] - tr.a[0], tr.b[1] - tr.a[1]); if (L < 0.1) continue;
+    const u = [(tr.b[0] - tr.a[0]) / L, (tr.b[1] - tr.a[1]) / L], S = (p) => (p[0] - tr.a[0]) * u[0] + (p[1] - tr.a[1]) * u[1], N = (p) => -(p[0] - tr.a[0]) * u[1] + (p[1] - tr.a[1]) * u[0], ss = pts.map(S), zz = pts.map((p) => p[2]), s0 = Math.min(...ss), s1 = Math.max(...ss), z0 = Math.min(...zz), z1 = Math.max(...zz);
+    if (s1 - s0 < 0.4 || z1 - z0 < 0.3) continue;
+    const tapa = paredesIfc.filter((w) => { if (w === ab.w || w.pele || w.soPortao || w.curva || w.trechos.length !== 1) return false; const t = w.trechos[0], a = S(t.a), b = S(t.b); return Math.abs(Math.min(a, b) - s0) < 0.03 && Math.abs(Math.max(a, b) - s1) < 0.03 && Math.abs(N(t.a)) < tr.t / 2 + 0.05 && Math.abs(N(t.b)) < tr.t / 2 + 0.05 && Math.abs(w.z0 - z0) < 0.03 && Math.abs(w.z1 - z1) < 0.03; });
+    if (!tapa.length) continue;
+    for (const w of tapa) paredesIfc.splice(paredesIfc.indexOf(w), 1);
+    const m = (s0 + s1) / 2, id = String((ab.op && ab.op.a && ab.op.a[7]) || ""); out.push({ ab, paredes: tapa.map((w) => w.id), larg: s1 - s0, z0, z1, c: [tr.a[0] + u[0] * m, tr.a[1] + u[1] * m, 0], idRevit: /^\d+$/.test(id) ? id : "" });
+  }
+  return out;
 }
 // material da porta pelo que o arquivo diz: vidro em quadro de metal é alumínio;
 // folha lisa de madeira ou esmalte, sem vidro nem metal, é madeira; na dúvida, null
@@ -117992,12 +118018,13 @@ function icLerDeNovo(arquivo, transf, z00) {
   });
 }
 // ok: as lajes que a pessoa já disse que são impermeabilizadas (pelo lugar e pelo tamanho)
-function icFazer(pecas, pavimentos, em, ia, lajesOk) {
-  const c = icConferir(pecas, pavimentos, ia && ia.regras), ok = lajesOk || [];
+function icFazer(pecas, pavimentos, em, ia, lajesOk, repostas) {
+  const c = icConferir(pecas, pavimentos, ia && ia.regras), ok = lajesOk || [], rep = repostas || [];
+  for (const r of rep) c.itens.push({ tipo: "reposta", cat: "esquadria", titulo: `${r.porta ? "Porta" : "Janela"} demolida no Revit voltou ao desenho`, texto: `${icNum(r.larg)} × ${icNum(r.alt)} m${r.idRevit ? `, ID ${r.idRevit} no Revit` : ""}. Obra nova não tem demolição, então ela entrou. O arquivo só traz o vão: confira o tipo e as folhas.`, m2: 0, onde: { x: r.x, y: r.y, z: r.z }, grave: false });
   for (const d of icLajesDescobertas(icPecasDoDesenho(pavimentos))) { const imp = ok.some((o) => Math.hypot(o.x - d.onde.x, o.y - d.onde.y) < 1 && Math.abs(o.m2 - d.m2) < 0.2 * d.m2);
     c.itens.push({ tipo: "descoberta", cat: "laje", titulo: "Laje sem telhado em cima", texto: `${icNum(d.m2, 1)} m² a ${icNum(d.z)} m do piso, e o arquivo não tem telhado aí.`, m2: d.m2, onde: { x: Math.round(d.onde.x * 100) / 100, y: Math.round(d.onde.y * 100) / 100, z: Math.round(d.onde.z * 100) / 100 }, grave: !imp, ...(imp ? { imperm: true } : {}) }); }
   c.itens.sort((a, b) => (b.grave - a.grave) || (b.m2 - a.m2)); c.itens.forEach((x, k) => { x.n = k + 1; }); c.graves = c.itens.filter((x) => x.grave).length;
-  return { ...(ok.length ? { lajesOk: ok } : {}), ...(ia ? { ia } : {}), em, itens: c.itens.slice(0, 80), total: c.itens.length, graves: c.graves, resumo: c.resumo };
+  return { ...(ok.length ? { lajesOk: ok } : {}), ...(rep.length ? { repostas: rep } : {}), ...(ia ? { ia } : {}), em, itens: c.itens.slice(0, 80), total: c.itens.length, graves: c.graves, resumo: c.resumo };
 }
 // res: o resultado de tpLerIfc com res.fonte (o arquivo, ou os dois da reforma).
 // Nunca falha: sem conferência, devolve { naoConferido: motivo } e a importação segue.
@@ -118006,9 +118033,11 @@ async function icConferirImportacao(res, iaDeAntes) {
   try {
     const fontes = [].concat((res && res.fonte) || []).filter(Boolean); if (!fontes.length || !res.transf || res.z00 == null || !(res.pavimentos || []).length) return { em, itens: [], graves: 0, naoConferido: "Sem o arquivo para conferir." };
     let pecas = []; for (const f of fontes) pecas = pecas.concat(await icLerDeNovo(f, res.transf, res.z00));
+    // a parede que tapava a janela demolida saiu de propósito: não é falta
+    const tapa = new Set((res.repostas || []).flatMap((r) => r.paredes)); if (tapa.size) pecas = pecas.filter((p) => !tapa.has(p.id));
     if (!pecas.length) return { em, itens: [], graves: 0, naoConferido: "A segunda leitura não achou peças no arquivo." };
-    _icMemoria = { em, pecas, fonte: res.fonte, tipos: res.tipos || [], deFora: res.deFora || [], juntadasDe: res.juntadasDe };
-    const conf = icFazer(pecas, res.pavimentos, em, iaDeAntes);
+    _icMemoria = { em, pecas, fonte: res.fonte, tipos: res.tipos || [], deFora: res.deFora || [], juntadasDe: res.juntadasDe, reforma: res.reforma };
+    const conf = icFazer(pecas, res.pavimentos, em, iaDeAntes, null, res.repostas);
     // a IA revê a classificação em segundo plano: a importação não espera por ela
     if (!iaDeAntes && (await icTemIA())) { icPedirIA(conf, res.pavimentos); conf.ia = { estado: "revendo", desde: Date.now() }; }
     return conf;
@@ -118051,7 +118080,7 @@ async function icCorrigir(conf) {
   const M = _icMemoria; if (!M || M.em !== conf.em || !M.fonte) throw new Error("Para aplicar as correções, importe o arquivo de novo.");
   const novas = icParaAplicar(conf), regras = { ...((conf.ia || {}).regras || {}) }; for (const s of novas) regras[s.chave] = { destino: s.destino, ...(s.material ? { material: s.material } : s.matAtual ? { material: s.matAtual } : {}) };
   await new Promise((z) => setTimeout(z, 60)); // deixa a tela mostrar "Aplicando…"
-  const [f1, f2] = [].concat(M.fonte), ler = async (f, mais) => { const r = tpLerIfc(await icTextoDoArquivo(f), { aceitarSemPavimento: true, ...(mais || {}), regras }); if (!r || r.erro) throw new Error((r && r.erro) || "Não consegui ler o arquivo de novo."); return r; };
+  const [f1, f2] = [].concat(M.fonte), ler = async (f, mais) => { const r = tpLerIfc(await icTextoDoArquivo(f), { aceitarSemPavimento: true, ...(M.reforma ? { reforma: true } : {}), ...(mais || {}), regras }); if (!r || r.erro) throw new Error((r && r.erro) || "Não consegui ler o arquivo de novo."); return r; };
   let r = await ler(f1); if (f2) { const j = poJuntarFasesNoDesenho(r, await ler(f2, { transf: r.transf }), () => true); r = { ...j, ...(M.juntadasDe ? { juntadasDe: M.juntadasDe } : {}) }; }
   r.fonte = M.fonte; r.conferenciaIfc = await icConferirImportacao(r, { ...conf.ia, regras, sugestoes: conf.ia.sugestoes.map((s) => (novas.includes(s) ? { ...s, aplicada: true } : s)) });
   return r;
@@ -118092,7 +118121,7 @@ function IcSelo({ conf, aoVer }) {
   if (!conf) return null; const n = (conf.itens || []).length, r = conf.resumo, ia = conf.ia, pend = icPendentes(conf).length, aplicar = icParaAplicar(conf).length, feitas = ((ia && ia.sugestoes) || []).filter((s) => s.aplicada).length;
   return (
     <div data-ic-selo={conf.naoConferido ? "sem" : conf.graves ? "grave" : n ? "leve" : "ok"} style={{ marginTop: 8, borderTop: "1px solid #dbe7ff", paddingTop: 6, fontSize: 12.5, lineHeight: 1.45, color: conf.graves ? "#b91c1c" : "#1f2937" }}>
-      <span style={{ fontWeight: 600 }}>{conf.naoConferido ? "Não conferido" : conf.graves ? `Conferência: ${icResumoGraves(conf)}` : n && (conf.itens || []).every((i) => i.imperm) ? "Conferido: o desenho bate com o arquivo" : n ? `Conferência: ${icPl(n, "diferença pequena", "diferenças pequenas")}` : "Conferido: o desenho bate com o arquivo"}</span>
+      <span style={{ fontWeight: 600 }}>{conf.naoConferido ? "Não conferido" : conf.graves ? `Conferência: ${icResumoGraves(conf)}` : n && (conf.itens || []).every((i) => i.imperm || i.tipo === "reposta") ? "Conferido: o desenho bate com o arquivo" : n ? `Conferência: ${icPl(n, "diferença pequena", "diferenças pequenas")}` : "Conferido: o desenho bate com o arquivo"}</span>
       <span style={{ display: "block", color: "#6b7280", fontSize: 12 }}>{conf.naoConferido ? conf.naoConferido : r ? `Paredes ${icPct(r.paredeOkM2, r.paredeM2)} · lajes e pisos ${icPct(r.lajeOkM2, r.lajeM2)} · portas e janelas ${r.esquadriasOk} de ${r.esquadrias}` : ""}</span>
       {ia && ia.estado === "revendo" && <IcProcessando desde={ia.desde} texto="Pode criar o projeto: ela continua, e as sugestões aparecem no desenho. Só não recarregue a página." />}
       {ia && ia.estado !== "revendo" && <span data-ic-ia={ia.estado} style={{ display: "block", marginTop: 3, fontSize: 12.5, color: pend || aplicar ? "#0474f4" : "#6b7280", fontWeight: pend || aplicar ? 600 : 400 }}>{ia.estado === "parou" ? "A análise da IA foi interrompida. Para refazer, importe o arquivo de novo." : ia.estado === "erro" ? `A IA não reviu: ${ia.erro}` : pend ? `A IA terminou: ${icPl(pend, "sugestão", "sugestões")}` : aplicar ? `${icPl(aplicar, "correção para aplicar", "correções para aplicar")}` : feitas ? `${icPl(feitas, "correção da IA aplicada", "correções da IA aplicadas")}` : (ia.sugestoes || []).length ? "Sugestões da IA vistas" : "A IA terminou e não achou nada a corrigir"}</span>}
@@ -118214,7 +118243,7 @@ function IcJanela({ conf, pavimentos, isMobile, aoFechar, aoSeguir, aoRefazer, a
         <div style={{ padding: isMobile ? "12px 14px" : "14px 18px", borderBottom: "1px solid #e5e7eb", display: "flex", gap: 12, alignItems: "flex-start", justifyContent: "space-between" }}>
           <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: 17, fontWeight: 700, color: "#111827" }}>Conferência do IFC</div>
-            <div style={{ fontSize: 13, color: conf.graves && !conf.aceito ? "#b91c1c" : "#4b5563", lineHeight: 1.45 }}>{!itens.length ? "O desenho bate com o arquivo." : conf.graves ? `${icResumoGraves(conf)}${conf.total > conf.graves ? `, mais ${icPl(conf.total - conf.graves, "ponto pequeno", "pontos pequenos")}` : ""}.` : itens.every((i) => i.imperm) ? "O desenho bate com o arquivo." : `${icPl(conf.total || itens.length, "diferença pequena", "diferenças pequenas")} entre o arquivo e o desenho.`}</div>
+            <div style={{ fontSize: 13, color: conf.graves && !conf.aceito ? "#b91c1c" : "#4b5563", lineHeight: 1.45 }}>{!itens.length ? "O desenho bate com o arquivo." : conf.graves ? `${icResumoGraves(conf)}${conf.total > conf.graves ? `, mais ${icPl(conf.total - conf.graves, "ponto pequeno", "pontos pequenos")}` : ""}.` : itens.every((i) => i.imperm || i.tipo === "reposta") ? "O desenho bate com o arquivo." : `${icPl(conf.total || itens.length, "diferença pequena", "diferenças pequenas")} entre o arquivo e o desenho.`}</div>
             {r && <div style={{ fontSize: 12, color: "#6b7280", marginTop: 2 }}>Bate com o arquivo: paredes {icPct(r.paredeOkM2, r.paredeM2)} · lajes e pisos {icPct(r.lajeOkM2, r.lajeM2)} · portas e janelas {r.esquadriasOk} de {r.esquadrias}</div>}
           </div>
           <button type="button" style={{ ...bt, flexShrink: 0 }} onClick={aoFechar}>Fechar</button>
@@ -124043,7 +124072,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     if (!ok) return; let quem = ""; try { quem = JSON.parse(localStorage.getItem("vicke-user") || "{}").nome || ""; } catch (e) { quem = ""; }
     setConfIfc((c) => (c ? { ...c, aceito: { em: new Date().toISOString(), quem } } : c)); setVerConf(false); avisar("Orçamento liberado com as diferenças.");
   };
-  const conferirDeNovo = () => { const pecas = icPecasDe(confIfc); if (!pecas) return; const c = icFazer(pecas, pavsDaConferencia(), confIfc.em, confIfc.ia, confIfc.lajesOk); setConfIfc({ ...c, refeito: new Date().toISOString() }); avisar(c.graves ? `Ainda ${c.graves === 1 ? "resta" : "restam"} ${icResumoGraves(c)}.` : "Nenhuma diferença grave: o orçamento está liberado."); };
+  const conferirDeNovo = () => { const pecas = icPecasDe(confIfc); if (!pecas) return; const c = icFazer(pecas, pavsDaConferencia(), confIfc.em, confIfc.ia, confIfc.lajesOk, confIfc.repostas); setConfIfc({ ...c, refeito: new Date().toISOString() }); avisar(c.graves ? `Ainda ${c.graves === 1 ? "resta" : "restam"} ${icResumoGraves(c)}.` : "Nenhuma diferença grave: o orçamento está liberado."); };
   const gerarObra = () => {
     if (orcParado) { setPainelObra(null); setVerConf(true); return; }
     const conv = convObra();
@@ -131047,7 +131076,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                   <button style={btn} onClick={() => { setIfcAberto(false); setIfcSolto(null); }}>Fechar</button>
                 </div>
                 <div style={{ fontSize: 13, color: "#4b5563", lineHeight: 1.5 }}>Este desenho não está ligado a uma obra. Para guardar os IFC (um por fase, na reforma) e mandá-los ao portal de cotação, ligue a obra pelo botão Obra do painel. Sem obra, dá para só trazer as paredes do arquivo para o desenho.</div>
-                <TpCampoIfc res={ifcSolto} onLido={(r) => setIfcSolto(r || null)} />
+                <TpCampoIfc reforma={ehReforma} res={ifcSolto} onLido={(r) => setIfcSolto(r || null)} />
                 {ifcSolto && <button style={{ ...btn, background: TP_AZUL, borderColor: TP_AZUL, color: "#fff", justifySelf: "start" }} onClick={() => usarIfcNoDesenho(ifcSolto, "")}>Usar no desenho</button>}
               </div>
             )}
@@ -131606,7 +131635,7 @@ function tpProjetoDoIfc(res) {
   return comAmb.length > 1 ? { paredes: t.paredes, areas: t.areas, pavimentos: comAmb, ...conf } : { paredes: t.paredes, areas: t.areas, ...conf };
 }
 // campo "Começar de um arquivo IFC": lê, mostra o que achou; onLido(res | null, nomeArquivo)
-function TpCampoIfc({ res, onLido }) {
+function TpCampoIfc({ res, onLido, reforma }) {
   const [lendo, setLendo] = useState(false), [erro, setErro] = useState(""), [verConf, setVerConf] = useState(false);
   const ler = (file) => {
     if (!file) return; setErro(""); setLendo(true);
@@ -131615,7 +131644,7 @@ function TpCampoIfc({ res, onLido }) {
     fr.onload = () => {
       // deixa a tela mostrar "Lendo…" antes do trabalho pesado
       setTimeout(async () => {
-        let r = null; try { r = tpLerIfc(String(fr.result || "")); } catch (err) { r = { erro: "O arquivo não pôde ser lido como IFC." }; }
+        let r = null; try { r = tpLerIfc(String(fr.result || ""), reforma ? { reforma: true } : {}); } catch (err) { r = { erro: "O arquivo não pôde ser lido como IFC." }; }
         // segunda leitura, por outro caminho: o que entrou no desenho bate com o arquivo?
         if (r && !r.erro) { setLendo("conferindo"); r.fonte = file; r.conferenciaIfc = await icConferirImportacao(r); }
         setLendo(false);
@@ -131758,7 +131787,7 @@ function TesteProjeto({ data, usuario, save }) {
                 </select>
                 {clientes.length === 0 && <div style={{ fontSize: 12, color: "#6b7280", marginTop: 4 }}>Nenhum cliente cadastrado. Cadastre em Clientes primeiro.</div>}
               </div>
-              <TpCampoIfc res={novo.ifc} onLido={(r, nomeArq) => setNovo((n) => ({ ...n, ifc: r || null, nome: r && !String(n.nome || "").trim() && nomeArq ? nomeArq : n.nome,
+              <TpCampoIfc reforma={(novo.vars || {}).tipoObra === "reforma"} res={novo.ifc} onLido={(r, nomeArq) => setNovo((n) => ({ ...n, ifc: r || null, nome: r && !String(n.nome || "").trim() && nomeArq ? nomeArq : n.nome,
                 vars: r && r.quantidades && r.quantidades.tipologia ? { ...(n.vars || TP_ORC_PADRAO), tipologia: r.quantidades.tipologia } : n.vars }))} />
               <TpVinculos comNova data={data} clienteId={novo.clienteId} projetoId={null} obra={novo.obra} servico={novo.servico}
                 onObra={(v) => setNovo((n) => ({ ...n, obra: v, vars: v && v !== "nova" ? tpVarsDaObra((data.obras || []).find((o) => o.id === v)) : n.vars }))} onServico={(v) => setNovo((n) => ({ ...n, servico: v }))} />
@@ -131906,7 +131935,7 @@ function TpProjetosDoCliente({ cliente, data, save, servico, obra }) {
             <input id="tp-cli-nome" autoFocus value={novoNome} onChange={(e) => setNovoNome(e.target.value)} placeholder="Digite o nome"
               onKeyDown={(e) => { if (e.key === "Enter") criar(); }}
               style={{ width: "100%", boxSizing: "border-box", padding: "9px 10px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 14 }} />
-            <div style={{ marginTop: 12 }}><TpCampoIfc res={ifcNovo} onLido={(r, nomeArq) => { setIfcNovo(r || null); if (r && !String(novoNome || "").trim() && nomeArq) setNovoNome(nomeArq); if (r && r.quantidades && r.quantidades.tipologia) setVarsNovo((v) => ({ ...(v || TP_ORC_PADRAO), tipologia: r.quantidades.tipologia })); }} /></div>
+            <div style={{ marginTop: 12 }}><TpCampoIfc reforma={(varsNovo || {}).tipoObra === "reforma"} res={ifcNovo} onLido={(r, nomeArq) => { setIfcNovo(r || null); if (r && !String(novoNome || "").trim() && nomeArq) setNovoNome(nomeArq); if (r && r.quantidades && r.quantidades.tipologia) setVarsNovo((v) => ({ ...(v || TP_ORC_PADRAO), tipologia: r.quantidades.tipologia })); }} /></div>
             <div style={{ marginTop: 12 }}>
               <TpVinculos comNova data={data} clienteId={cliente.id} projetoId={null} obra={obraNovo} servico={servNovo}
                 onObra={(v) => { setObraNovo(v); if (v && v !== "nova") setVarsNovo(tpVarsDaObra((data.obras || []).find((o) => o.id === v))); }} onServico={setServNovo} />

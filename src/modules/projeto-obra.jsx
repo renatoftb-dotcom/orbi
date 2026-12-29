@@ -400,7 +400,7 @@ function ProjetoDaObra({ obra, obras, cliente, data, save, onObraAtualizada, isM
       const txt = await poLerArquivoTexto(file);
       await new Promise((r) => setTimeout(r, 30));
       let res = null;
-      try { res = tpLerIfc(txt, { aceitarSemPavimento: true }); } catch (e) { res = { erro: `O arquivo não pôde ser lido como IFC (${(e && e.message) || "erro na leitura"}).` }; }
+      try { res = tpLerIfc(txt, { aceitarSemPavimento: true, ...(reforma ? { reforma: true } : {}) }); } catch (e) { res = { erro: `O arquivo não pôde ser lido como IFC (${(e && e.message) || "erro na leitura"}).` }; }
       if (res && res.erro && fase !== "projeto" && /Não achei paredes/.test(res.erro))
         res = { erro: fase === "demolir"
           ? "Não achei nada para medir neste arquivo. O Revit não exporta o que é demolido na própria fase da vista: exporte o Existente com \"Exportar conjuntos de propriedades do Revit\" marcado, que o VICKE tira o Demolir dele (pela Fase demolida)."
@@ -457,13 +457,13 @@ function ProjetoDaObra({ obra, obras, cliente, data, save, onObraAtualizada, isM
     setOcupado(fase); setErro(""); setAviso("");
     try {
       const c = lidos.current[fase];
-      let res = c && c.public_id === item.public_id ? c.res : await poLerIfcGuardado(item);
+      let res = c && c.public_id === item.public_id && !!(c.res && c.res.reforma) === reforma ? c.res : await poLerIfcGuardado(item, reforma ? { reforma: true } : null);
       lidos.current[fase] = { public_id: item.public_id, res };
       // reforma: o Construir leva também as paredes a demolir do Existente (e o Existente, as novas do Construir)
       const outraF = fase === "construir" ? "existente" : fase === "existente" ? "construir" : null;
       if (outraF && fases[outraF] && res.transf) {
         try {
-          const r2 = await poLerIfcGuardado(fases[outraF], { transf: res.transf });
+          const r2 = await poLerIfcGuardado(fases[outraF], { reforma: true, transf: res.transf });
           // só junta arquivos do mesmo modelo (o mesmo IfcProject): de outro projeto, cada um fica no seu
           if (res.projetoIfc && r2.projetoIfc === res.projetoIfc) { const f1 = res.fonte, f2 = r2.fonte; res = poJuntarFasesNoDesenho(res, r2, () => true); if (res.juntadas) res = { ...res, fonte: [f1, f2].filter(Boolean), conferenciaIfc: undefined }; }
           if (res.juntadas) res = { ...res, juntadasDe: rotuloDaFase(outraF) };
