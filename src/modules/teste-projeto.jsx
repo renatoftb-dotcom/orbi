@@ -744,6 +744,45 @@ function tpLadosRecuados(g) {
       if ((K.a.x - M.a.x) * M.nx + (K.a.y - M.a.y) * M.ny > 0.05) out.push([k, m]); } });
   return out;
 }
+// ---- editar o contorno (telhado, laje, contrapiso, terreno)
+// lados k e k+1 na mesma reta, no mesmo sentido (um lado dividido em dois)
+function tpLadosNaReta(pts, k) {
+  const n = pts.length, a = pts[k], b = pts[(k + 1) % n], c = pts[(k + 2) % n], l1 = Math.hypot(b.x - a.x, b.y - a.y), l2 = Math.hypot(c.x - b.x, c.y - b.y); if (l1 < 1e-6 || l2 < 1e-6) return false;
+  return Math.abs((b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x)) / (l1 * l2) < 0.002 && (b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y) > 0;
+}
+// o que está sob o ponto: { canto: k } ou { lado: k }, até a distância tol
+function tpContornoNoPonto(pts, p, tol) {
+  let k0 = -1, m = tol; pts.forEach((q, k) => { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d <= m) { m = d; k0 = k; } }); if (k0 >= 0) return { canto: k0 };
+  m = tol; pts.forEach((q, k) => { const d = tpDistSeg(p, q, pts[(k + 1) % pts.length]); if (d <= m) { m = d; k0 = k; } }); return k0 >= 0 ? { lado: k0 } : null;
+}
+// divide o lado k no ponto p: na altura de uma ponta de parede perto dali, ou de 5 em 5 cm
+function tpDividirLado(a, k, p, paredes) {
+  const n = a.pts.length, A = a.pts[k], B = a.pts[(k + 1) % n], l = Math.hypot(B.x - A.x, B.y - A.y), ux = (B.x - A.x) / l, uy = (B.y - A.y) / l, T = (q) => (q.x - A.x) * ux + (q.y - A.y) * uy, r = (x) => Math.round(x * 1000) / 1000;
+  if (!(l > 0.2)) return a; let t = T(p), m = 0.2;
+  let alvo = Math.round(t / 0.05) * 0.05; for (const w of paredes || []) for (const q of [w.a, w.b]) { const d = Math.abs(T(q) - t); if (d < m && tpDistSeg(q, A, B) < 1.5) { m = d; alvo = T(q); } }
+  t = Math.max(0.1, Math.min(l - 0.1, alvo)); const novo = { x: r(A.x + ux * t), y: r(A.y + uy * t) }, meter = (v, x) => [...v.slice(0, k + 1), x, ...v.slice(k + 1)];
+  return { ...a, pts: meter(a.pts, novo), ...(a.lados ? { lados: meter(a.pts.map((_, j) => a.lados[j] || {}), { ...(a.lados[k] || {}) }) } : {}) };
+}
+// tira o canto k: os dois lados dele viram um só (fica a inclinação do maior)
+function tpTirarCanto(a, k) {
+  const n = a.pts.length; if (n <= 3) return a; const j = (k - 1 + n) % n, l = (i) => Math.hypot(a.pts[(i + 1) % n].x - a.pts[i].x, a.pts[(i + 1) % n].y - a.pts[i].y);
+  const ls = a.lados ? a.pts.map((_, i) => a.lados[i] || {}) : null; if (ls && l(k) > l(j)) ls[j] = ls[k];
+  return { ...a, pts: a.pts.filter((_, i) => i !== k), ...(ls ? { lados: ls.filter((_, i) => i !== k) } : {}) };
+}
+// arrasta o lado k na perpendicular. Se o vizinho é a outra metade de um lado dividido,
+// ela fica parada e nasce um degrau entre as duas; senão, o vizinho estica como sempre
+function tpMoverLado(a, k, off) {
+  const n = a.pts.length, k2 = (k + 1) % n, j = (k - 1 + n) % n, A = a.pts[k], B = a.pts[k2], l = Math.hypot(B.x - A.x, B.y - A.y) || 1, nx = -(B.y - A.y) / l, ny = (B.x - A.x) / l, r = (x) => Math.round(x * 1000) / 1000, mv = (q) => ({ x: r(q.x + nx * off), y: r(q.y + ny * off) });
+  const antes = n > 3 && tpLadosNaReta(a.pts, j), depois = n > 3 && tpLadosNaReta(a.pts, k); if (Math.abs(off) < 1e-6) return a;
+  const pts = [], lados = a.lados ? [] : null, cfg = (i) => ({ ...((a.lados || [])[i] || {}) });
+  // o degrau fica com a água (ou o oitão) do lado que já corre nesse rumo, na outra ponta
+  for (let i = 0; i < n; i++) {
+    if (i === k) { if (antes) { pts.push(A); if (lados) lados.push(cfg(depois ? (k2 + 1) % n : k2)); } pts.push(mv(A)); if (lados) lados.push(cfg(k)); }
+    else if (i === k2) { pts.push(mv(B)); if (depois) { if (lados) lados.push(cfg(antes ? (j - 1 + n) % n : j)); pts.push(B); } if (lados) lados.push(cfg(k2)); }
+    else { pts.push(a.pts[i]); if (lados) lados.push(cfg(i)); }
+  }
+  return { ...a, pts, ...(lados ? { lados } : {}) };
+}
 // contorno com beiral: cada lado sai o seu beiral para fora; vértices = cruzamento dos lados vizinhos
 function tpContornoBeiral(ls) {
   const n = ls.length, nulo = (L) => Math.hypot(L.b.x - L.a.x, L.b.y - L.a.y) < 1e-6; // ponto repetido no contorno: vale o lado seguinte
@@ -770,7 +809,9 @@ function tpContornoOk(novo, pts) {
 }
 function tpTelhadoGeo(t) {
   const pts = t.pts || [], n = pts.length, cota = t.cota || 0, beiral = Math.max(0, t.beiral || 0);
-  const cen = tpCentro(pts), convexo = n >= 3 && tpConvexo(pts);
+  // lado dividido em dois, os dois com água, ainda na mesma reta: vai pela conta do recortado (é uma água só)
+  const comAgua = (k) => { const c = (t.lados || [])[k] || {}; return c.inclina !== false && !(c.pct != null && !(+c.pct > 0)); };
+  const cen = tpCentro(pts), convexo = n >= 3 && tpConvexo(pts) && !pts.some((_, k) => comAgua(k) && comAgua((k + 1) % n) && tpLadosNaReta(pts, k));
   const horario = pts.reduce((s, p, k) => { const q = pts[(k + 1) % n]; return s + p.x * q.y - q.x * p.y; }, 0) < 0;
   let lados = pts.map((a, k) => {
     const b = pts[(k + 1) % n], l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
@@ -6204,12 +6245,16 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   const finalizar = () => { if (poli.length) finalizarPoli(); setInicio(null); setAncora(null); };
   // Botão direito (ou toque longo no celular): seleciona o que está embaixo,
   // se ainda não estiver selecionado, e abre o menu de ações no cursor.
+  // contorno que se edita canto a canto: telhado, laje, contrapiso e terreno
+  const contornoSel = () => (selA.length === 1 && !selP.length && sel.length === 1 && ["telhado", "laje", "contrapiso", "terreno"].includes(areas[selA[0]].tipo) && areas[selA[0]].pts ? selA[0] : -1);
   const abrirMenuCtx = (clientX, clientY, chave, mundo) => {
+    // em cima do contorno selecionado o menu é dele, mesmo com uma parede embaixo
+    const ci = mundo ? contornoSel() : -1, no = ci >= 0 ? tpContornoNoPonto(areas[ci].pts, mundo, (isMobile ? 18 : 10) * (window.devicePixelRatio || 1) / vista.current.s) : null; if (no) chave = "a" + ci;
     if (chave && !sel.includes(chave)) { setSel([chave]); if (ferramenta !== "selecionar" && ferramenta !== "mover") trocarFerramenta("selecionar"); }
     const W = window.innerWidth, H = window.innerHeight;
-    setMenuCtx({ x: Math.max(8, Math.min(clientX, W - 298)), y: clientY, cy: clientY, t: Date.now(), mundo: mundo || null });
+    setMenuCtx({ x: Math.max(8, Math.min(clientX, W - 298)), y: clientY, cy: clientY, t: Date.now(), mundo: mundo || null, contorno: no ? { ai: ci, ...no } : null });
   };
-  const menuRef = useRef(null);
+  const menuRef = useRef(null), menuSolto = useRef(0); // quando o dedo do toque longo saiu: o clique que vem junto não aciona o item embaixo dele
   useEffect(() => { // menu fica invisível até ser medido, então não pisca
     const el = menuRef.current; if (!menuCtx || !el || menuCtx.medido) return;
     const H = window.innerHeight, h = el.offsetHeight, folga = 8, cy = menuCtx.cy;
@@ -9761,8 +9806,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       const pc = pontoDoCursor(e, { ignorar: { area: al.ai, vertices: [al.k, k2] }, base: null });
       setHover(pc);
       const off = (pc.x - a.x) * nx + (pc.y - a.y) * ny; // o lado anda só na perpendicular a ele mesmo
-      const novo = (q) => ({ x: r3(q.x + nx * off), y: r3(q.y + ny * off) });
-      setAreas(comAmbientes(orig.paredes, orig.areas.map((ar, i) => (i === al.ai ? { ...ar, pts: ar.pts.map((q, k) => (k === al.k || k === k2 ? novo(pts0[k]) : q)) } : ar))));
+      if (ladoTel) setLadoTel(null);
+      setAreas(comAmbientes(orig.paredes, orig.areas.map((ar, i) => (i === al.ai ? tpMoverLado(ar, al.k, off) : ar))));
     } else if (al.tipo === "ponta") {
       const w0 = orig.paredes[al.pi], outra = al.fim === "a" ? w0.b : w0.a;
       if (!g.ligPonta) g.ligPonta = al.solta ? [] : orig.paredes.map((w, i) => (i !== al.pi && ["a", "b"].some((f) => Math.hypot(w[f].x - w0[al.fim].x, w[f].y - w0[al.fim].y) < 2e-3) ? i : -1)).filter((i) => i >= 0);
@@ -9850,6 +9895,13 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     planUp(e);
   };
   const planDown = (e) => {
+    planApertar(e);
+    // toque longo em cima de uma parede, peça ou do contorno selecionado: o mesmo menu do botão direito
+    const g = gesto.current; if (e.pointerType !== "touch" || !g || !g.grip || g.timer || !["mover", "vertice", "lado", "ponta"].includes(g.grip.tipo)) return;
+    const d = devPx(e), cx = e.clientX, cy = e.clientY; g.touch = true;
+    g.timer = setTimeout(() => { if (gesto.current === g && !g.moveu) { g.menu = true; abrirMenuCtx(cx, cy, elementoNoPonto(d), paraMundoLivre(d)); } }, 550);
+  };
+  const planApertar = (e) => {
     const d = devPx(e);
     if (e.button === 0 && ferramenta === "selecionar") {
       // ponta da esquadria selecionada: arrastar muda a largura (como esticar parede)
@@ -9967,7 +10019,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   const planMove = (e) => {
     const g = gesto.current, d = devPx(e);
     if (g) {
-      const lim = (g.grip ? 3 : 6) * (window.devicePixelRatio || 1);
+      if (g.menu) return; // o menu do toque longo está aberto
+      const lim = (g.grip && !g.touch ? 3 : 6) * (window.devicePixelRatio || 1);
       if (!g.moveu && Math.hypot(d.x - g.x0, d.y - g.y0) > lim) { g.moveu = true; clearTimeout(g.timer); }
       if (!g.grip && g.candMover && g.moveu && !g.panear) { g.grip = g.candMover; g.orig = { paredes, areas }; setSel([g.candMover.chave]); setInicio(null); }
       if (g.grip) {
@@ -10001,7 +10054,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   const planUp = (e) => {
     const g = gesto.current; gesto.current = null;
     if (!g) return;
-    clearTimeout(g.timer);
+    clearTimeout(g.timer); if (g.menu) { menuSolto.current = Date.now(); return; }
     if (g.grip && g.grip.tipo === "corte") { if (g.raf) { cancelAnimationFrame(g.raf); g.raf = 0; } if (g.moveu && g.ultimo) { arrastarAlca(g.ultimo, g); registrar({ cortes: g.grip.cs0 }); } setHover(null); return; }
     if (g.grip) {
       // movimento que ainda esperava o próximo quadro: aplica já, para a
@@ -10327,6 +10380,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     const g = drag.current; drag.current = null;
     if (!g) return;
     clearTimeout(g.timer);
+    if (g.menu) menuSolto.current = Date.now();
     if (g.moveu || g.menu) return;
     if (g.direito) { abrirMenuCtx(e.clientX, e.clientY, pegar3dAtivo(e)); return; }
     const k = pegar3d(e);
@@ -10633,7 +10687,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     : (selA.length === 1 && !selP.length && ferramenta === "selecionar" && areas[selA[0]].tipo === "peca") ? "Peça: arraste para mudar de lugar; medidas, girar e encostar na parede no painel. Delete apaga."
     : (selA.length === 1 && !selP.length && ferramenta === "selecionar" && areas[selA[0]].tipo === "escada") ? "Escada: arraste para mudar de lugar; forma, largura e desnível no painel. Delete apaga."
     : (selA.length === 1 && !selP.length && ferramenta === "selecionar" && areas[selA[0]].tipo === "cota") ? (areas[selA[0]].amb ? "Cota do ambiente: arraste o número para outro ponto ou outra parede; acompanha o ambiente. Delete apaga." : "Cota: arraste a linha para afastar; arraste os quadradinhos para mudar os pontos medidos. Delete apaga.")
-    : (selA.length === 1 && !selP.length && ferramenta === "selecionar") ? "Editar contorno: arraste os quadrados (cantos) ou as bolinhas (lados). O cursor gruda nas quinas das paredes (quadrado verde)."
+    : (selA.length === 1 && !selP.length && ferramenta === "selecionar") ? `Editar contorno: arraste os quadrados (cantos) ou as bolinhas (lados). ${isMobile ? "Toque longo" : "Botão direito"} no lado divide; no canto, tira.`
     : (selO.length === 1 && sel.length === 1 && ferramenta === "selecionar") ? "Arraste para mover (até para outra parede); arraste os quadradinhos das pontas para mudar a largura. Clique na cota para digitar a medida; EQ centraliza. Espaço inverte a mão."
     : (selP.length === 1 && !selA.length && ferramenta === "selecionar") ? "Quadradinho branco: estica só esta parede (solta do canto). Sem selecionar, arrastar a ponta leva as paredes ligadas. Delete exclui."
     : ferramenta === "selecionar"
@@ -11169,7 +11223,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                   O lado {k + 1} é um recuo do lado {m + 1}. Do jeito que está, cada um começa na mesma altura e o telhado do recuo fica mais baixo.
                   <button style={{ ...btn, minHeight: 32, padding: "4px 8px", fontSize: 12, marginTop: 6, width: "100%" }} onClick={() => { mudarLado(k, { inclina: false }); setLadoTel({ i: ai, k: m }); }}>Seguir a água do lado {m + 1}</button>
                 </div>))}
-              <div style={{ gridColumn: "1 / -1", fontSize: 11.5, color: "#4b5563", lineHeight: 1.4 }}>Marque os lados que têm água. Todos marcados = água em cada lado; dois opostos = 2 águas com oitões; um só = 1 água. Em contorno recortado (L, T, U) os rincões saem sozinhos. O contorno muda arrastando os cantos e lados na planta.</div>
+              <div style={{ gridColumn: "1 / -1", fontSize: 11.5, color: "#4b5563", lineHeight: 1.4 }}>Marque os lados que têm água. Todos marcados = água em cada lado; dois opostos = 2 águas com oitões; um só = 1 água. Em contorno recortado (L, T, U) os rincões saem sozinhos. </div>
+              <div data-tp-telhado-contorno="1" style={{ gridColumn: "1 / -1", fontSize: 11.5, color: "#4b5563", lineHeight: 1.4 }}><b style={{ color: "#111827" }}>Mudar o contorno, na planta:</b> arraste os quadrados (cantos) ou as bolinhas (lados). Para mover só um pedaço, {isMobile ? "toque e segure" : "clique com o botão direito"} no lado, escolha “Dividir o lado aqui” e arraste a bolinha da metade. No canto, a mesma opção tira o canto.</div>
             </div>
           );
         })()}
@@ -13378,9 +13433,12 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                 ou seja, depois de o menu abrir, já em cima desta camada. Ignorar os
                 primeiros 400 ms evita que o próprio clique que abriu o feche. */}
             <div onPointerDown={() => { if (Date.now() - menuCtx.t > 150) setMenuCtx(null); }} onContextMenu={(e) => { e.preventDefault(); if (Date.now() - menuCtx.t > 400) setMenuCtx(null); }} style={{ position: "fixed", inset: 0, zIndex: 9 }} />
-            <div role="menu" ref={menuRef} onContextMenu={(e) => e.preventDefault()} style={{ position: "fixed", left: menuCtx.x, top: menuCtx.y, zIndex: 10, width: 290, maxHeight: menuCtx.maxH || "calc(100vh - 16px)", overflowY: "auto", visibility: menuCtx.medido ? "visible" : "hidden", background: "#fff", border: "none", borderRadius: 12, boxShadow: "0 2px 6px rgba(60,64,67,0.15), 0 8px 24px rgba(60,64,67,0.2)", padding: "8px 0" }}>
+            <div role="menu" ref={menuRef} onClickCapture={(e) => { if (Date.now() - menuSolto.current < 400) { e.preventDefault(); e.stopPropagation(); } }} onContextMenu={(e) => e.preventDefault()} style={{ position: "fixed", left: menuCtx.x, top: menuCtx.y, zIndex: 10, width: 290, maxHeight: menuCtx.maxH || "calc(100vh - 16px)", overflowY: "auto", visibility: menuCtx.medido ? "visible" : "hidden", background: "#fff", border: "none", borderRadius: 12, boxShadow: "0 2px 6px rgba(60,64,67,0.15), 0 8px 24px rgba(60,64,67,0.2)", padding: "8px 0" }}>
               {desenhando && item("Finalizar traço", "Enter", finalizar)}
               {desenhando && linha("l0")}
+              {menuCtx.contorno && menuCtx.contorno.lado != null && item("Dividir o lado aqui", null, () => { const { ai, lado } = menuCtx.contorno; editarAreas([ai], (x) => tpDividirLado(x, lado, menuCtx.mundo, paredes)); setLadoTel(null); setFerramenta("selecionar"); avisar("Lado dividido. Arraste a bolinha de uma das metades: a outra fica parada."); })}
+              {menuCtx.contorno && menuCtx.contorno.canto != null && item("Tirar este canto", null, () => { const { ai, canto } = menuCtx.contorno; editarAreas([ai], (x) => tpTirarCanto(x, canto)); setLadoTel(null); }, { desativado: areas[menuCtx.contorno.ai].pts.length <= 3 })}
+              {menuCtx.contorno && linha("l0c")}
               {sel.length > 0 && item(`Excluir${sel.length > 1 ? ` (${sel.length})` : ""}`, "Delete", excluirSelecao, { perigo: true })}
               {sel.length > 0 && item("Editar propriedades", null, editarPropriedades, { desativado: selP.length > 0 && selA.length > 0 })}
               {selP.length > 0 && pavsOrd.findIndex((p) => p.id === pavAtivo) < pavsOrd.length - 1 && item("Levar para o pavimento de cima", null, () => levarParaCima(selP))}

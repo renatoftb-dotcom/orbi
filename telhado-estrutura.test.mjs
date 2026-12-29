@@ -10,7 +10,7 @@ const raiz = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(raiz, "src", "modules", "teste-projeto.jsx"), "utf8"), es = readFileSync(join(raiz, "src", "modules", "estrutural.jsx"), "utf8");
 const corte = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); if (i < 0 || j < 0) throw new Error("Marcador não encontrado: " + (i < 0 ? a : b)); return src.slice(i, j); };
 const puro = corte("const TP_AZUL", "let _tpThreePromise") + "\n" + corte("// Geometria de polígonos", "// Editor em tela cheia.");
-const T = new Function("useState", "useRef", "useEffect", es + "\n" + puro + "\nreturn { tpAreaPoli, tpDentroPoli, tpLimparContorno, tpLadosRecuados, tpOitoes, tpLinhasOitao, tpDesenhoParaObra, tpDesenhoParaObraPavs, tpClassificarQtd, tpTabelasDesenho, tpTelhadoGeo, esMadeiramento, tpJuntarGeosTelhado, tpEncostam, esVentoTelhado, esCalcularEstrutura };")(() => [], () => ({}), () => {});
+const T = new Function("useState", "useRef", "useEffect", es + "\n" + puro + "\nreturn { tpAreaPoli, tpDentroPoli, tpLimparContorno, tpLadosRecuados, tpDividirLado, tpTirarCanto, tpMoverLado, tpContornoNoPonto, tpOitoes, tpLinhasOitao, tpDesenhoParaObra, tpDesenhoParaObraPavs, tpClassificarQtd, tpTabelasDesenho, tpTelhadoGeo, esMadeiramento, tpJuntarGeosTelhado, tpEncostam, esVentoTelhado, esCalcularEstrutura };")(() => [], () => ({}), () => {});
 
 const testes = []; let falhas = 0; const teste = (n, f) => testes.push([n, f]);
 const ret = (x0, y0, x1, y1) => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
@@ -203,6 +203,24 @@ teste("oitão sobe na reta da parede: telhado riscado na borda da laje, 50 cm pa
   // sentido contrário dá o mesmo; sem parede perto (varanda de pilares) fica na linha riscada; mureta não puxa o oitão
   assert.ok(perto(T.tpOitoes(casa([...P].reverse()), [tel([...F].reverse(), [1, 5])]).reduce((s, o) => s + o.m2, 0), r.reduce((s, o) => s + o.m2, 0), 0.03));
   const V = tel([[-0.5, -3], [5.5, -3], [5.5, 8.5], [-0.5, 8.5]], [1, 3]), v = T.tpOitoes([...ws, { a: { x: 0, y: -2.5 }, b: { x: 5, y: -2.5 }, t: 0.14, h: 1 }], [V]); assert.ok(perto(v.find((o) => o.k === 0).a.y, -3, 1e-6)); assert.ok(perto(v.find((o) => o.k === 2).a.y, 8, 1e-6));
+});
+teste("editar o contorno: dividir um lado, arrastar só a metade (nasce um degrau) e tirar canto", () => {
+  const A = { tipo: "telhado", pts: Pt([[0, 0], [10, 0], [10, 8], [0, 8]]), telha: "Telha Barro Portuguesa", beiral: 0, cota: 2.8, lados: [0, 1, 0, 1].map((x) => ({ inclina: !!x, pct: 30 })) }, xy = (a) => a.pts.map((p) => [p.x, p.y]);
+  assert.deepStrictEqual([T.tpContornoNoPonto(A.pts, { x: 9.9, y: 0.1 }, 0.2), T.tpContornoNoPonto(A.pts, { x: 4, y: 0.1 }, 0.2), T.tpContornoNoPonto(A.pts, { x: 4, y: 3 }, 0.2)], [{ canto: 1 }, { lado: 0 }, null]);
+  const d = T.tpDividirLado(A, 0, { x: 6.02, y: 0.1 }, []); assert.deepStrictEqual(xy(d), [[0, 0], [6, 0], [10, 0], [10, 8], [0, 8]]); assert.strictEqual(d.lados.length, 5); assert.strictEqual(d.lados[1].inclina, false);
+  assert.strictEqual(T.tpDividirLado(A, 0, { x: 6.02, y: 0 }, [W(6.13, 0.4, 6.13, 5)]).pts[1].x, 6.13); // na reta da parede perto dali
+  const g0 = T.tpTelhadoGeo(A), g1 = T.tpTelhadoGeo(d); assert.ok(perto(g0.areaReal, g1.areaReal) && perto(g0.cumeeira, g1.cumeeira)); // dividir sozinho não muda nada
+  const e = T.tpDividirLado(A, 1, { x: 10, y: 5 }, []), g2 = T.tpTelhadoGeo(e); assert.ok(perto(g2.areaReal, g0.areaReal) && perto(g2.cumeeira, g0.cumeeira) && g2.facetas.length === 2, "lado com água dividido: uma água só, sem contar duas vezes");
+  // arrastar a metade direita 1,5 m para dentro: a outra fica onde estava
+  const m = T.tpMoverLado(d, 1, 1.5); assert.deepStrictEqual(xy(m), [[0, 0], [6, 0], [6, 1.5], [10, 1.5], [10, 8], [0, 8]]); assert.deepStrictEqual(m.lados.map((l) => l.inclina), [false, true, false, true, false, true]);
+  const gm = T.tpTelhadoGeo(m); assert.ok(gm.plano === null && perto(gm.areaProjecao, 74)); assert.deepStrictEqual(T.tpLadosRecuados(gm), [[1, 3]]); // o painel oferece seguir a água
+  assert.deepStrictEqual(xy(T.tpMoverLado(d, 0, -1)), [[0, -1], [6, -1], [6, 0], [10, 0], [10, 8], [0, 8]]);
+  assert.deepStrictEqual(xy(T.tpMoverLado(A, 0, 1)), [[0, 1], [10, 1], [10, 8], [0, 8]]); assert.strictEqual(T.tpMoverLado(d, 1, 0), d); // sem divisão, estica os vizinhos como sempre
+  // três pedaços: o do meio sai sozinho, com dois degraus
+  const t3 = T.tpMoverLado(T.tpDividirLado(d, 0, { x: 3, y: 0 }, []), 1, -1); assert.deepStrictEqual(xy(t3), [[0, 0], [3, 0], [3, -1], [6, -1], [6, 0], [10, 0], [10, 8], [0, 8]]); assert.strictEqual(t3.lados.length, 8); assert.deepStrictEqual([t3.lados[1].inclina, t3.lados[3].inclina], [true, true]);
+  // tirar o canto volta; laje (sem lados) também se edita; triângulo não perde canto
+  assert.deepStrictEqual(xy(T.tpTirarCanto(d, 1)), xy(A)); assert.strictEqual(T.tpTirarCanto(d, 1).lados.length, 4); const lj = { tipo: "laje", pts: A.pts }; assert.strictEqual(T.tpMoverLado(T.tpDividirLado(lj, 0, { x: 5, y: 0 }, []), 0, 1).pts.length, 6); assert.strictEqual(T.tpDividirLado(lj, 0, { x: 5, y: 0 }, []).lados, undefined);
+  const tri = { pts: Pt([[0, 0], [4, 0], [0, 4]]) }; assert.strictEqual(T.tpTirarCanto(tri, 0), tri);
 });
 teste("oitão pesa na estrutura: a carga vai para a viga embaixo dele", () => {
   const cx = Pt([[0, 0], [5, 0], [5, 8], [0, 8]]), ws = cx.map((p, k) => ({ a: p, b: cx[(k + 1) % 4], t: 0.14, h: 2.8 })), tel = { tipo: "telhado", pts: cx, telha: "Telha Barro Portuguesa", beiral: 0, cota: 2.8, lados: [0, 1, 0, 1].map((x) => ({ inclina: !!x, pct: 30 })) };
