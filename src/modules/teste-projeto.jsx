@@ -107,17 +107,17 @@ const TP_AREA_TIPOS = {
   tomada: { nome: "Tomada", esp: 0, cor3d: 0xffffff },
   quadro: { nome: "Quadro de energia", esp: 0, cor3d: 0xffffff },
   ar: { nome: "Ar-condicionado", esp: 0, cor3d: 0xffffff },
-  solido: { nome: "Peça do arquivo", esp: 0, cor3d: 0xe5e1d8 },
+  solido: { nome: "Peça do arquivo", esp: 0, cor3d: 0xf0ede6 },
 };
 // Peça do IFC que não é parede de piso, contrapiso nem laje: fica na altura do
 // arquivo (cota = face de baixo, esp = altura). Só a "parede" (platibanda,
 // parede da torre, viga de fachada) conta no orçamento, como alvenaria.
 const TP_SOLIDOS = {
-  parede: { nome: "Platibanda / parede alta", cor3d: 0xe5e1d8 }, piscina: { nome: "Piscina", cor3d: 0x9cd3ee }, contencao: { nome: "Contenção", cor3d: 0xb9b6ae },
+  parede: { nome: "Platibanda / parede alta", cor3d: 0xf0ede6 }, piscina: { nome: "Piscina", cor3d: 0x9cd3ee }, contencao: { nome: "Contenção", cor3d: 0xb9b6ae },
   revestimento: { nome: "Revestimento", cor3d: 0xa9a297 }, rua: { nome: "Rua", cor3d: 0xb4b8be }, grama: { nome: "Grama", cor3d: 0xc7d3c0 },
   entorno: { nome: "Calçada do entorno", cor3d: 0xe1e3e6 }, pilar: { nome: "Pilar do arquivo", cor3d: 0xc4c9d0 },
 };
-const tpSolido = (a) => TP_SOLIDOS[a && a.uso] || { nome: "Peça do arquivo", cor3d: 0xe5e1d8 };
+const tpSolido = (a) => TP_SOLIDOS[a && a.uso] || { nome: "Peça do arquivo", cor3d: 0xf0ede6 };
 const tpForaDoLote = (a) => a.tipo === "solido" && (a.uso === "rua" || a.uso === "entorno");
 // a superfície em malha (rua, calçada, terreno) vale enquanto o contorno for o do arquivo
 const tpMalhaVale = (a) => !!(a && a.malha && a.malha.f && a.malha.f.length && a.pts && a.malha.ref && a.pts.length === a.malha.ref[2] && Math.hypot(a.pts[0].x - a.malha.ref[0], a.pts[0].y - a.malha.ref[1]) < 0.002);
@@ -2190,7 +2190,12 @@ function tpVizinhos(paredes, i, s0, s1) {
 }
 // Esquadrias que cabem na parede (se a parede encolheu, a que sobrou fica de fora do desenho)
 // (5 mm de folga: o IFC arredonda posição e largura ao milímetro e o vão podia passar 0,5 mm da ponta e sumir)
-const tpAbsVisiveis = (w) => { const L = tpLen(w); return (w.ab || []).filter((o) => o.x - o.larg / 2 >= -0.005 && o.x + o.larg / 2 <= L + 0.005); };
+const tpAbsVisiveis = (w) => {
+  const L = tpLen(w), cabe = (o) => o.x - o.larg / 2 >= -0.005 && o.x + o.larg / 2 <= L + 0.005;
+  // linha só da esquadria: ela ocupa a linha toda, e o canto com a vizinha pode ter encurtado uns centímetros: encolhe junto, não some
+  if (w.soPortao) return (w.ab || []).flatMap((o) => { if (cabe(o)) return [o]; const a = Math.max(0, o.x - o.larg / 2), b = Math.min(L, o.x + o.larg / 2); return b - a >= 0.8 * o.larg ? [{ ...o, x: (a + b) / 2, larg: b - a }] : []; });
+  return (w.ab || []).filter(cabe);
+};
 // "parede" que é só o portão (portão entre pilares, do IFC ou desenhado): não é
 // alvenaria nem muro — fica fora das paredes, do reboco e do muro de divisa
 const tpSoPortao = (w) => !!(w && (w.soPortao || ((w.ab || []).some((o) => tpEsq(o.tipo).cat === "G") && tpAbsVisiveis(w).reduce((s, o) => s + (o.larg || 0), 0) >= 0.95 * tpLen(w))));
@@ -5751,11 +5756,11 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   // o desenho inteiro, com o pavimento aberto e o que a fase esconde
   const pavsDaConferencia = () => { const at = tpJuntarFase({ paredes, areas }, ocultos); return [...pavimentos].sort((a, b) => a.nivel - b.nivel).map((p) => ({ ...p, ...(p.id === pavAtivo ? at : (dadosPav[p.id] || { paredes: [], areas: [] })) })); };
   const seguirSemConferir = async () => {
-    const ok = typeof dialogo !== "undefined" && dialogo.confirmar ? await dialogo.confirmar({ titulo: "Seguir mesmo assim?", mensagem: `O desenho tem ${icPl(confIfc.graves, "diferença grave", "diferenças graves")} em relação ao arquivo. O orçamento da obra vai receber o desenho como está, e as quantidades podem sair erradas.`, confirmar: "Seguir mesmo assim" }) : window.confirm("Seguir mesmo assim? As quantidades podem sair erradas.");
+    const ok = typeof dialogo !== "undefined" && dialogo.confirmar ? await dialogo.confirmar({ titulo: "Seguir mesmo assim?", mensagem: `A conferência achou ${icResumoGraves(confIfc)}. O orçamento da obra vai receber o desenho como está, e as quantidades podem sair erradas.`, confirmar: "Seguir mesmo assim" }) : window.confirm("Seguir mesmo assim? As quantidades podem sair erradas.");
     if (!ok) return; let quem = ""; try { quem = JSON.parse(localStorage.getItem("vicke-user") || "{}").nome || ""; } catch (e) { quem = ""; }
     setConfIfc((c) => (c ? { ...c, aceito: { em: new Date().toISOString(), quem } } : c)); setVerConf(false); avisar("Orçamento liberado com as diferenças.");
   };
-  const conferirDeNovo = () => { const pecas = icPecasDe(confIfc); if (!pecas) return; const c = icFazer(pecas, pavsDaConferencia(), confIfc.em, confIfc.ia); setConfIfc({ ...c, refeito: new Date().toISOString() }); avisar(c.graves ? `Ainda ${c.graves === 1 ? "resta" : "restam"} ${icPl(c.graves, "diferença grave", "diferenças graves")}.` : "Nenhuma diferença grave: o orçamento está liberado."); };
+  const conferirDeNovo = () => { const pecas = icPecasDe(confIfc); if (!pecas) return; const c = icFazer(pecas, pavsDaConferencia(), confIfc.em, confIfc.ia, confIfc.lajesOk); setConfIfc({ ...c, refeito: new Date().toISOString() }); avisar(c.graves ? `Ainda ${c.graves === 1 ? "resta" : "restam"} ${icResumoGraves(c)}.` : "Nenhuma diferença grave: o orçamento está liberado."); };
   const gerarObra = () => {
     if (orcParado) { setPainelObra(null); setVerConf(true); return; }
     const conv = convObra();
@@ -7835,7 +7840,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         for (const [c, n] of usos) if (n === 1) for (const k of c.split("|")) lin.push(V[k][0] - cx, V[k][2] + 0.005, V[k][1] - cz);
         const gm = new THREE.BufferGeometry(); gm.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); gm.computeVertexNormals();
         const mm = new THREE.Mesh(gm, new THREE.MeshLambertMaterial({ color: marcM ? 0x8dbbff : a.tipo === "terreno" ? 0xc7d3c0 : a.tipo === "solido" ? tpSolido(a).cor3d : TP_AREA_TIPOS[a.tipo].cor3d, side: THREE.DoubleSide }));
-        mm.userData.chave = "a" + i; G.add(mm);
+        mm.userData.chave = "a" + i; mm.userData.semSombra = true; G.add(mm);
         const gl = new THREE.BufferGeometry(); gl.setAttribute("position", new THREE.Float32BufferAttribute(lin, 3));
         const ll = new THREE.LineSegments(gl, new THREE.LineBasicMaterial({ color: marcM ? 0x0474f4 : 0x9ca3af })); ll.userData.de = "a" + i; G.add(ll);
         return;
@@ -7853,12 +7858,12 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       }
       const g = new THREE.ExtrudeGeometry(shape, { depth: Math.max(0.01, a.esp || 0.05), bevelEnabled: false });
       const marc = marcadas.has("a" + i);
-      const mat = new THREE.MeshLambertMaterial({ color: marc ? 0x8dbbff : a.tipo === "solido" ? tpSolido(a).cor3d : TP_AREA_TIPOS[a.tipo].cor3d, transparent: a.tipo === "laje" && !marc, opacity: a.tipo === "laje" && !marc ? 0.85 : 1 });
+      const mat = new THREE.MeshLambertMaterial({ color: marc ? 0x8dbbff : a.tipo === "solido" ? tpSolido(a).cor3d : TP_AREA_TIPOS[a.tipo].cor3d });
       const mesh = new THREE.Mesh(g, mat);
       mesh.rotation.x = -Math.PI / 2; mesh.position.y = a.tipo === "terreno" ? -0.03 : (a.cota || 0);
       if (a.tipo === "terreno") { mesh.scale.z = 0.02 / Math.max(0.01, a.esp || 0.05); mesh.material.color.set(marc ? 0x8dbbff : 0xc7d3c0); }
       if (a.tipo === "contrapiso" && a.acab && !marc) mesh.material.color.set({ pedra: 0xf0f0ee, deck: 0x9c6b43, porcelanato: 0xdcd8d2 }[a.acab] || TP_AREA_TIPOS.contrapiso.cor3d);
-      mesh.userData.chave = "a" + i; G.add(mesh);
+      mesh.userData.chave = "a" + i; if (a.tipo === "terreno" || tpForaDoLote(a)) mesh.userData.semSombra = true; G.add(mesh);
       contorno(g, mesh, marc ? 0x0474f4 : 0x6b7280);
     });
     // ambientes: contrapiso (com a espessura do ambiente) e, por cima, o piso (1 cm);
@@ -7887,7 +7892,13 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); geo.computeVertexNormals();
         const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: marc ? 0x8dbbff : tpTelha(a.telha).cor, side: THREE.DoubleSide, ...(tpTelha(a.telha).vidro && !marc ? { transparent: true, opacity: 0.45 } : {}) }));
         mesh.userData.chave = "a" + i; G.add(mesh);
-        const lin = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 1), new THREE.LineBasicMaterial({ color: marc ? 0x0474f4 : 0x5b2a14 })); G.add(lin);
+        const lin = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 1), new THREE.LineBasicMaterial({ color: marc ? 0x0474f4 : 0x6b7280 })); G.add(lin);
+        // as ondas (ou canais) da telha, no sentido da queda de cada água
+        const lt = []; for (const f of g.facetas) {
+          const c0 = tpCentro(f.pts), dz = { x: (g.z({ x: c0.x + 0.05, y: c0.y }) - g.z({ x: c0.x - 0.05, y: c0.y })) / 0.1, y: (g.z({ x: c0.x, y: c0.y + 0.05 }) - g.z({ x: c0.x, y: c0.y - 0.05 })) / 0.1 };
+          for (const [p, q] of e3LinhasNaFace(f.pts, dz, tpTelha(a.telha).vidro ? 0.7 : 0.25)) lt.push(p.x - cx, g.z(p) + 0.006, p.y - cz, q.x - cx, g.z(q) + 0.006, q.y - cz);
+        }
+        if (lt.length) { const gl = new THREE.BufferGeometry(); gl.setAttribute("position", new THREE.Float32BufferAttribute(lt, 3)); G.add(new THREE.LineSegments(gl, new THREE.LineBasicMaterial({ color: marc ? 0x0474f4 : 0x3f4752, transparent: true, opacity: 0.22 }))); }
       }
       const emp = [];
       for (const L of g.lados) {
@@ -7902,7 +7913,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       }
       if (emp.length) {
         const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.Float32BufferAttribute(emp, 3)); geo.computeVertexNormals();
-        const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: marc ? 0x8dbbff : 0xe5e1d8, side: THREE.DoubleSide }));
+        const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: marc ? 0x8dbbff : 0xf0ede6, side: THREE.DoubleSide }));
         mesh.userData.chave = "a" + i; G.add(mesh);
       }
     });
@@ -7911,7 +7922,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     // janelas) extrudada na espessura. Porta e vão recortam a base; janela é furo.
     const pD3 = tpParedesDesenho(paredes); // pontas pela face levadas ao eixo (igual à planta)
     // fases da reforma: demolição em vermelho, o novo da construção em laranja claro
-    const cor3dFase = (w) => (!vistaEf || !w ? 0xe5e1d8 : vistaEf === "demolicao" && w.demolir ? 0xf87171 : vistaEf === "construcao" && tpFaseEl(w) === "nova" ? 0xf6c77f : 0xe5e1d8);
+    const cor3dFase = (w) => (!vistaEf || !w ? 0xf0ede6 : vistaEf === "demolicao" && w.demolir ? 0xf87171 : vistaEf === "construcao" && tpFaseEl(w) === "nova" ? 0xf6c77f : 0xf0ede6);
     const cantos3 = tpCantosMitra(pD3), juncoes3 = tpJuncoes(pD3);
     // curva lisa: uma peça só, a faixa da planta levantada na altura da parede
     const lisas3 = tpCurvasLisas(pD3, cantos3, tpGruposCurva(paredes)), naCurva3 = new Set(lisas3.flatMap((c) => c.membros));
@@ -7966,6 +7977,9 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         for (let k = 0; k < pos.count; k++) { const x = pos.getX(k), z = pos.getZ(k); for (const pn of pontas) if (Math.abs(x - pn.x0) < 1e-5) pos.setX(k, pn.sx(z)); }
         pos.needsUpdate = true; g.computeVertexNormals();
       }
+      // linha só da esquadria (porta ou janela do tamanho dela): não tem parede para desenhar
+      const soEsq = paredes[i].soPortao && !paredes[i].painel && vis.length > 0 && vis.every((o) => /^[PJ]$/.test(tpEsq(o.tipo).cat)) && vis.reduce((s, o) => s + o.larg, 0) >= 0.95 * L;
+      if (!soEsq) {
       const mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: marc ? 0x8dbbff : cor3dFase(paredes[i]), ...(!marc && tpSoSuporteNaFase(paredes[i], vistaEf) ? { transparent: true, opacity: 0.35, depthWrite: false } : {}) }));
       mesh.position.set(w.a.x - cx, 0, w.a.y - cz); mesh.rotation.y = rot;
       mesh.userData.chave = "p" + i; G.add(mesh);
@@ -7978,6 +7992,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         for (let k = 0; k < ep.count; k += 2) { if (nas(ep.getX(k), ep.getZ(k)) && nas(ep.getX(k + 1), ep.getZ(k + 1))) continue; fica.push(ep.getX(k), ep.getY(k), ep.getZ(k), ep.getX(k + 1), ep.getY(k + 1), ep.getZ(k + 1)); }
         const fg = new THREE.BufferGeometry(); fg.setAttribute("position", new THREE.Float32BufferAttribute(fica, 3));
         const e = new THREE.LineSegments(fg, new THREE.LineBasicMaterial({ color: marc ? 0x0474f4 : 0x4b5563 })); e.position.copy(mesh.position); e.rotation.copy(mesh.rotation); G.add(e);
+      }
       }
       // folha / vidro dentro do vão (fechado), clicável
       for (const o of vis) {
@@ -8004,12 +8019,11 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
           continue;
         }
         const mo = marcadas.has("o" + o.id), madeira = (o.mat || t.mat) === "madeira";
-        const gg = new THREE.BoxGeometry(o.larg, z1 - z0, madeira ? 0.04 : 0.02);
-        const mt = new THREE.MeshLambertMaterial({ color: mo ? 0x8dbbff : (madeira ? 0xa47148 : 0x9cc9f0), transparent: !madeira && !mo, opacity: !madeira && !mo ? 0.5 : 1 });
-        const m2 = new THREE.Mesh(gg, mt);
-        m2.position.set(w.a.x + ux * o.x - cx, (z0 + z1) / 2, w.a.y + uy * o.x - cz); m2.rotation.y = rot;
-        m2.userData.chave = "o" + o.id; G.add(m2);
-        contorno(gg, m2, mo ? 0x0474f4 : (madeira ? 0x5b3a1e : 0x4b5563));
+        // marco, folhas, perfis, vidro e puxador nas medidas de verdade (esquadria-3d.jsx)
+        for (const m2 of e3Montar(THREE, { ...o, alt: z1 - z0 }, t.id, o.folhasReais && o.folhas === 4 ? o.folhasReais : tpFolhas(o), madeira ? "madeira" : "aluminio", w.t, mo, T.ceu)) {
+          m2.position.set(w.a.x + ux * o.x - cx, z0, w.a.y + uy * o.x - cz); m2.rotation.y = rot;
+          if (m2.isMesh) m2.userData.chave = "o" + o.id; else m2.userData.de = "o" + o.id; G.add(m2);
+        }
       }
     });
     if (filtro === "semTel" || filtro === "soTel") {
@@ -8083,6 +8097,12 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       if (modoQtd && !exp) pintarQtd(THREE, G, tpClassificarQtd(d.paredes || [], d.areas || [], { reforma: ehReforma }).cls, qtdOcultas);
     }
     if (exp) return;
+    e3Sombras(THREE, T.group, T.renderer, T.luz);
+    girar3d();
+  };
+  // só a câmera: girar, aproximar e arrastar não remontam a cena
+  const girar3d = () => {
+    const T = three.current, c = v3dRef.current; if (!T || !c || !c.width || modo === "planta" || modo === "corte") return;
     T.camera.aspect = c.width / c.height; T.camera.updateProjectionMatrix();
     const alvo = T.alvo || { x: 0, y: 1, z: 0 };
     T.camera.position.set(alvo.x + T.dist * Math.sin(T.phi) * Math.cos(T.theta), alvo.y + T.dist * Math.cos(T.phi), alvo.z + T.dist * Math.sin(T.phi) * Math.sin(T.theta));
@@ -8458,7 +8478,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       return c.toDataURL("image/png");
     } finally { c.style.cssText = css; corteVista.current = vv; desenharCorte(); }
   };
-  atual.current = { ajustar, desenharPlanta, desenhar3d, desenharCorte, limites, topoUtil, esquerdaUtil, irParaPav, plantaParaImagem, corteParaImagem };
+  atual.current = { ajustar, desenharPlanta, desenhar3d, girar3d, desenharCorte, limites, topoUtil, esquerdaUtil, irParaPav, plantaParaImagem, corteParaImagem };
   useEffect(() => {
     const ajustarCanvas = (canvas) => {
       if (!canvas) return false;
@@ -8494,13 +8514,11 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       if (!vivo || !v3dRef.current) return;
       const renderer = new THREE.WebGLRenderer({ canvas: v3dRef.current, antialias: true });
       if (v3dRef.current.width) renderer.setSize(v3dRef.current.width, v3dRef.current.height, false);
-      const scene = new THREE.Scene(); scene.background = new THREE.Color(0xffffff);
+      const scene = new THREE.Scene(), luz = e3Luzes(THREE, scene, renderer, isMobile);
       const camera = new THREE.PerspectiveCamera(40, 4 / 3, 0.1, 400);
-      scene.add(new THREE.HemisphereLight(0xffffff, 0x888877, 0.9));
-      const sol = new THREE.DirectionalLight(0xffffff, 0.6); sol.position.set(6, 12, 4); scene.add(sol);
       const group = new THREE.Group(); scene.add(group);
       const b = limites();
-      three.current = { renderer, scene, camera, group, theta: -0.7, phi: 0.9, dist: Math.max(14, Math.max(b.x1 - b.x0, b.y1 - b.y0) * 1.6) };
+      three.current = { renderer, scene, camera, group, luz, ceu: luz.ceu, theta: -0.7, phi: 0.9, dist: Math.max(14, Math.max(b.x1 - b.x0, b.y1 - b.y0) * 1.6) };
       atual.current.desenhar3d();
     }).catch((e) => vivo && setErro3d(e.message));
     return () => { vivo = false; if (three.current) { three.current.renderer.dispose(); three.current = null; } };
@@ -8722,7 +8740,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   useEffect(() => {
     const p = planRef.current, t = v3dRef.current;
     const wp = (e) => { e.preventDefault(); const d = devPx(e); zoom(e.deltaY < 0 ? 1.15 : 1 / 1.15, d.x, d.y); };
-    const wt = (e) => { const T = three.current; if (!T) return; e.preventDefault(); T.dist = Math.min(150, Math.max(4, T.dist * (e.deltaY < 0 ? 0.9 : 1.1))); desenhar3d(); };
+    const wt = (e) => { const T = three.current; if (!T) return; e.preventDefault(); T.dist = Math.min(150, Math.max(4, T.dist * (e.deltaY < 0 ? 0.9 : 1.1))); atual.current.girar3d(); };
     p && p.addEventListener("wheel", wp, { passive: false }); t && t.addEventListener("wheel", wt, { passive: false });
     return () => { p && p.removeEventListener("wheel", wp); t && t.removeEventListener("wheel", wt); };
   });
@@ -9779,7 +9797,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       const L = (a, b2) => a + (b2 - a) * k;
       T.theta = L(ini.theta, fim.theta); T.phi = L(ini.phi, fim.phi); T.dist = L(ini.dist, fim.dist);
       T.alvo = { x: L(ini.alvo.x, fim.alvo.x), y: L(ini.alvo.y, fim.alvo.y), z: L(ini.alvo.z, fim.alvo.z) };
-      desenhar3d();
+      girar3d();
       if (t < 1) requestAnimationFrame(passo);
     };
     requestAnimationFrame(passo);
@@ -9801,11 +9819,11 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       const k = T.dist * 0.0016, a = T.alvo || { x: 0, y: 1, z: 0 };
       const mx = -(e.clientX - g.x) * k, my = (e.clientY - g.y) * k;
       T.alvo = { x: a.x + dirX.x * mx + dirY.x * my, y: a.y + dirX.y * mx + dirY.y * my, z: a.z + dirX.z * mx + dirY.z * my };
-      g.x = e.clientX; g.y = e.clientY; desenhar3d(); return;
+      g.x = e.clientX; g.y = e.clientY; girar3d(); return;
     }
     T.theta -= (e.clientX - g.x) * 0.01;
     T.phi = Math.min(Math.PI - 0.05, Math.max(0.05, T.phi - (e.clientY - g.y) * 0.01)); // deixa passar do horizonte: dá para olhar de baixo
-    g.x = e.clientX; g.y = e.clientY; desenhar3d();
+    g.x = e.clientX; g.y = e.clientY; girar3d();
   };
   const v3dUp = (e) => {
     const g = drag.current; drag.current = null;
@@ -10326,6 +10344,15 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                   </select>
                 </div>
               ) : <TpCampo id="tp-o-area" rotulo="Área do vão (m²)" valor={comum(selO, (x) => x.o.larg * x.o.alt)} somenteLeitura onConfirmar={() => {}} />}
+              {t && (t.cat === "P" || t.cat === "J") && (
+                <div style={{ minWidth: 0 }}>
+                  <label htmlFor="tp-o-cor" style={{ display: "block", fontSize: 12, color: "#4b5563", marginBottom: 4 }}>Cor no 3D</label>
+                  <select id="tp-o-cor" value={selO.every((x) => e3CorDe(x.o, madeiraSel ? "madeira" : "aluminio") === e3CorDe(selO[0].o, madeiraSel ? "madeira" : "aluminio")) ? e3CorDe(selO[0].o, madeiraSel ? "madeira" : "aluminio") : ""} style={selStyle} onChange={(e) => editarAberturas(ids, (o) => ({ ...o, corPerfil: e.target.value }))}>
+                    {!selO.every((x) => e3CorDe(x.o, madeiraSel ? "madeira" : "aluminio") === e3CorDe(selO[0].o, madeiraSel ? "madeira" : "aluminio")) && <option value="">várias</option>}
+                    {Object.entries(E3_CORES).map(([k, v]) => <option key={k} value={k}>{v.nome}</option>)}
+                  </select>
+                </div>
+              )}
               {t && t.cat === "G" && (() => {
                 const md0 = selO.map((x) => x.o.modelo || "barras"), mc = md0.every((v) => v === md0[0]) ? md0[0] : null, mo = comum(selO, (x) => (x.o.motor ? 1 : 0));
                 return (<>
@@ -12709,13 +12736,13 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       )}
 
       {orcParado && !verConf && (
-        <button type="button" data-tp-conf-aviso="1" onClick={() => setVerConf(true)} style={{ position: "fixed", zIndex: 15, top: isMobile ? 62 : 12, left: "50%", transform: "translateX(-50%)", maxWidth: "calc(100vw - 24px)", background: "#fff", border: "1px solid #dc2626", color: "#b91c1c", borderRadius: 999, padding: "8px 16px", fontSize: 13, cursor: "pointer", fontFamily: "inherit", boxShadow: "0 2px 8px rgba(0,0,0,0.12)", lineHeight: 1.35 }}>
-          {icPl(confIfc.graves, "diferença grave", "diferenças graves")} no IFC · <span style={{ fontWeight: 700, textDecoration: "underline" }}>Conferir</span>
+        <button type="button" data-tp-conf-aviso="1" onClick={() => setVerConf(true)} style={{ position: "fixed", zIndex: 15, top: isMobile ? 62 : 12, left: "50%", transform: "translateX(-50%)", width: "max-content", maxWidth: "calc(100vw - 24px)", background: "#fff", border: "1px solid #dc2626", color: "#b91c1c", borderRadius: 999, padding: "8px 16px", fontSize: 13, cursor: "pointer", fontFamily: "inherit", boxShadow: "0 2px 8px rgba(0,0,0,0.12)", lineHeight: 1.35 }}>
+          {icResumoGraves(confIfc)} no IFC · <span style={{ fontWeight: 700, textDecoration: "underline" }}>Conferir</span>
         </button>
       )}
       {!orcParado && !verConf && confIfc && confIfc.ia && confIfc.ia.estado === "revendo" && <IcPilulaIA desde={confIfc.ia.desde} isMobile={isMobile} aoVer={() => setVerConf(true)} />}
       {!orcParado && !verConf && icPendentes(confIfc).length > 0 && (
-        <button type="button" data-tp-ia-aviso="1" onClick={() => setVerConf(true)} style={{ position: "fixed", zIndex: 15, top: isMobile ? 62 : 12, left: "50%", transform: "translateX(-50%)", maxWidth: "calc(100vw - 24px)", background: "#fff", border: "1px solid #0474f4", color: "#0474f4", borderRadius: 999, padding: "8px 16px", fontSize: 13, cursor: "pointer", fontFamily: "inherit", boxShadow: "0 2px 8px rgba(0,0,0,0.12)", lineHeight: 1.35 }}>
+        <button type="button" data-tp-ia-aviso="1" onClick={() => setVerConf(true)} style={{ position: "fixed", zIndex: 15, top: isMobile ? 62 : 12, left: "50%", transform: "translateX(-50%)", width: "max-content", maxWidth: "calc(100vw - 24px)", background: "#fff", border: "1px solid #0474f4", color: "#0474f4", borderRadius: 999, padding: "8px 16px", fontSize: 13, cursor: "pointer", fontFamily: "inherit", boxShadow: "0 2px 8px rgba(0,0,0,0.12)", lineHeight: 1.35 }}>
           A IA terminou: {icPl(icPendentes(confIfc).length, "sugestão", "sugestões")} sobre o IFC · <span style={{ fontWeight: 700, textDecoration: "underline" }}>Ver</span>
         </button>
       )}

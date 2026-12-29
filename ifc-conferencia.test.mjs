@@ -4,7 +4,7 @@ import { readFileSync } from "fs";
 import assert from "assert";
 const le = (f) => readFileSync(new URL(f, import.meta.url), "utf-8");
 const src = le("./src/modules/teste-projeto.jsx"), corte = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); assert.ok(i >= 0 && j > 0, a); return src.slice(i, j); };
-const C = new Function("useState", "useRef", "useEffect", corte("const TP_AZUL", "let _tpThreePromise") + "\n" + corte("// Geometria de polígonos", "// Editor em tela cheia.") + "\nconst ifcChave = (c, n) => c + \"|\" + n;\n" + le("./src/modules/ifc-conferencia.jsx").split("// ---- TELA")[0] + "\nreturn { icConferir };")();
+const C = new Function("useState", "useRef", "useEffect", corte("const TP_AZUL", "let _tpThreePromise") + "\n" + corte("// Geometria de polígonos", "// Editor em tela cheia.") + "\nconst ifcChave = (c, n) => c + \"|\" + n;\n" + le("./src/modules/ifc-conferencia.jsx").split("// ---- TELA")[0] + "\nreturn { icConferir, icLajesDescobertas, icPecasDoDesenho };")();
 let ok = 0, falhou = 0; const t = (n, f) => { try { f(); ok++; } catch (e) { falhou++; console.log("FALHOU:", n, "\n ", e.message); } };
 // peça da segunda leitura: caixas com as faces olhando para fora
 let id = 0;
@@ -17,6 +17,15 @@ const arquivo = () => [
 const desenho = () => [{ nivel: 0, paredes: [W(0, 0, 10, 0, { ab: [{ id: "p", tipo: "porta_giro", x: 4.5, larg: 1, alt: 2.1, peit: 0 }] }), W(0, 6, 10, 6), W(0, 0, 0, 6), W(10, 0, 10, 6)],
   areas: [{ tipo: "laje", pts: ret(0, 0, 10, 6), esp: 0.15, cota: 3 }, { tipo: "solido", uso: "parede", pts: ret(0, -0.1, 10, 0.1), cota: 4, esp: 1 }] }];
 t("leitura certa: nenhuma diferença", () => { const c = C.icConferir(arquivo(), desenho()); assert.deepStrictEqual(c.itens, []); assert.ok(c.resumo.lajeOkM2 === 60 && c.resumo.esquadriasOk === 1 && c.resumo.paredeOkM2 >= c.resumo.paredeM2 - 0.01, JSON.stringify(c.resumo)); });
+t("laje sem telhado: avisa a área; com outra laje por cima, ou faixa estreita, não avisa", () => {
+  const d = desenho(), L = (p) => C.icLajesDescobertas(C.icPecasDoDesenho(p)), a = L(d); assert.ok(a.length === 1 && Math.abs(a[0].m2 - 60) < 2, JSON.stringify(a));
+  d[0].areas.push({ tipo: "laje", pts: ret(0, 0, 10, 5.2), esp: 0.1, cota: 5 }); assert.ok(L(d).every((x) => x.z > 5), "só sobra a de cima; a faixa de 80 cm não conta");
+});
+t("folhas soltas de esquadria: sem vão no desenho é grave; com vão, some", () => {
+  const f = [0, 1, 2].map((k) => caixas("IFCBUILDINGELEMENTPROXY", "Esquadria - Painel de vidro:" + k, [1 + k, 5.96, 0, 2.05 + k, 6.0, 2.4])), c = C.icConferir([...arquivo(), ...f], desenho()), i = c.itens.filter((x) => x.cat === "esquadria"); assert.ok(i.length === 1 && i[0].grave && /solta/.test(i[0].titulo), JSON.stringify(c.itens));
+  const d = desenho(); d[0].paredes.push(W(1, 5.98, 4.05, 5.98, { t: 0.1, h: 2.4, soPortao: true, ab: [{ id: "q", tipo: "porta_correr", x: 1.525, larg: 3.05, alt: 2.4, peit: 0 }] })); assert.ok(!C.icConferir([...arquivo(), ...f], d).itens.some((x) => /solta/.test(x.titulo)));
+});
+t("parede cortina sem geometria nenhuma é grave", () => { const c = C.icConferir([...arquivo(), { id: 99, t: "CORTINA_VAZIA", n: "Parede cortina", v: new Float32Array(0), i: new Uint32Array(0) }], desenho()); assert.ok(c.graves === 1 && /vazia/.test(c.itens[0].titulo)); });
 t("laje que não entrou é grave, mesmo com telhado logo acima dela", () => {
   const d = desenho(); d[0].areas = d[0].areas.filter((a) => a.tipo !== "laje"); d[0].areas.push({ tipo: "telhado", pts: ret(0, 0, 10, 6), cota: 3.3, cotaManual: true, beiral: 0, lados: [{ inclina: true, pct: 5 }, { inclina: false }, { inclina: false }, { inclina: false }] });
   const f = C.icConferir(arquivo(), d).itens.find((x) => x.tipo === "falta"); assert.ok(f && f.grave && f.m2 === 60 && /Laje: 60,00 m²/.test(f.texto), JSON.stringify(f)); });

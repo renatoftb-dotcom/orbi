@@ -355,10 +355,10 @@ const api = {
 
     // IFC importado: a lista dos tipos de peça (o arquivo não sobe) e até duas
     // imagens da conferência → { sugestoes: [{ chave, destino, material, motivo, certeza }], resumo }
-    revisarIfc: async ({ tipos, diferencas, imagens }, aoProgresso) => {
+    revisarIfc: async ({ tipos, diferencas, deFora, imagens }, aoProgresso) => {
       const fd = new FormData();
       (imagens || []).slice(0, 2).forEach((b, i) => fd.append("imagens", b, `ifc-${i + 1}.jpg`));
-      fd.append("estado", JSON.stringify({ tipos, diferencas }));
+      fd.append("estado", JSON.stringify({ tipos, diferencas, deFora }));
       return api.ia._ler("/api/ia/revisar-ifc", fd, "da importação", aoProgresso);
     },
 

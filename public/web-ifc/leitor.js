@@ -5,6 +5,7 @@
 // eixos do desenho (x, y da planta; z = altura do piso do primeiro pavimento).
 "use strict";
 const IC_CLASSES = ["IFCWALL", "IFCWALLSTANDARDCASE", "IFCWALLELEMENTEDCASE", "IFCCURTAINWALL", "IFCPLATE", "IFCMEMBER", "IFCSLAB", "IFCROOF", "IFCDOOR", "IFCWINDOW", "IFCCOLUMN", "IFCBEAM", "IFCBUILDINGELEMENTPROXY", "IFCGEOGRAPHICELEMENT", "IFCSITE"];
+const IC_ESQ_SOLTA = (n) => /esquadria|caixilho|painel|panel|\bfolha|vidro|glass|glazing|vitr[oô]|veneziana/i.test(n) && !/\bbox\b|espelho|mirror|mesa|arm[aá]rio|cristaleira|m[oó]vel|estante|corrim[aã]o|\btv\b|quadro|coifa|forno|cooktop|puxador|ferragem|soleira|pingadeira|guarni[cç]|ripad|\bmdf\b|forro|lumin|cobog|piscina|porta.?retrato|tapete|adega|geladeira|refriger/i.test(n);
 function icExtrair(api, W, bytes, transf, z00) {
   const m = api.OpenModel(bytes, { COORDINATE_TO_ORIGIN: false }), pecas = [], info = new Map(), ids = [];
   try {
@@ -12,8 +13,8 @@ function icExtrair(api, W, bytes, transf, z00) {
       if (W[c] == null) continue; const l = api.GetLineIDsWithType(m, W[c]);
       for (let k = 0; k < l.size(); k++) {
         const id = l.get(k); let n = ""; try { const e = api.GetLine(m, id); n = String((e && e.Name && e.Name.value) || ""); } catch (x) { n = ""; }
-        // dos objetos soltos (árvore, móvel, tapete) só interessa o terreno
-        if ((c === "IFCBUILDINGELEMENTPROXY" || c === "IFCGEOGRAPHICELEMENT") && (!/topogr|toposol|terreno|\blote\b/i.test(n) || /entorno|vizinh/i.test(n))) continue;
+        // dos objetos soltos (árvore, móvel, tapete) só interessam o terreno e a esquadria desmontada (folha, painel de vidro)
+        if ((c === "IFCBUILDINGELEMENTPROXY" || c === "IFCGEOGRAPHICELEMENT") && !IC_ESQ_SOLTA(n) && (!/topogr|toposol|terreno|\blote\b/i.test(n) || /entorno|vizinh/i.test(n))) continue;
         info.set(id, { t: c, n }); ids.push(id);
       }
     }
@@ -38,6 +39,8 @@ function icExtrair(api, W, bytes, transf, z00) {
       const e = info.get(mesh.expressID); pecas.push({ id: mesh.expressID, t: e ? e.t : "", n: e ? e.n : "", v: V, i: I });
     });
   } finally { try { api.CloseModel(m); } catch (x) { /* já fechado */ } }
+  // parede cortina que o programa exportou sem geometria nenhuma
+  const comMalha = new Set(pecas.map((p) => p.id)); for (const [id, e] of info) if (e.t === "IFCCURTAINWALL" && !comMalha.has(id)) pecas.push({ id, t: "CORTINA_VAZIA", n: e.n, v: new Float32Array(0), i: new Uint32Array(0) });
   return pecas;
 }
 if (typeof importScripts === "function") {

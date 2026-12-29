@@ -443,6 +443,15 @@ function tpLerIfc(txt, opcoes = {}) {
     paredesIfc.push(pw); aberturas.push({ w: pw, f, el: E.get(el.id), elId: el.id, op: null }); portoesSoltos++;
   }
 
+  // esquadria montada em peças soltas (parede cortina com painel de família: o Revit
+  // exporta a parede cortina vazia e as folhas como objeto genérico): junta as folhas
+  // de cada lado e põe numa linha só da esquadria, sem alvenaria
+  const soltas = ifcEsquadriasSoltas(m, { E, tipoDe, aberturas, comPele: new Set([...filhos.entries()].filter(([pai]) => (E.get(pai) || {}).t === "IFCCURTAINWALL").flatMap(([, l]) => l)) });
+  for (const g of soltas.grupos) {
+    const pw = { id: g.ids[0], nome: g.nome, st: storeyDe(g.ids[0], g.z0), z0: g.z0, z1: g.z1, trechos: [{ a: g.a, b: g.b, t: Math.min(0.25, Math.max(0.06, g.t)) }], curva: false, soPortao: true, solta: true };
+    paredesIfc.push(pw); aberturas.push({ w: pw, f: { body: { pts: g.pts } }, el: { t: g.z0 - (pw.st ? pw.st.z : g.z0) < 0.3 ? "IFCDOOR" : "IFCWINDOW", a: [null, null, g.nome, null, null, null] }, elId: g.ids[0], op: null, solta: g });
+  }
+
   // paredes em malha: o perfil editado no Revit (passagem, recorte)
   for (const w of paredesIfc) {
     if (!w.emMalha) continue; const fs = facesDaPeca(w.emMalha), tr = w.trechos[0], L = Math.hypot(tr.b[0] - tr.a[0], tr.b[1] - tr.a[1]), u = [(tr.b[0] - tr.a[0]) / L, (tr.b[1] - tr.a[1]) / L]; delete w.emMalha; if (!fs || !(L > 0.1)) continue;
@@ -570,7 +579,7 @@ function tpLerIfc(txt, opcoes = {}) {
 
   // ----- pavimentos com parede -----
   // pavimento só com paredes baixas (fundação, platibanda do telhado) não vira pavimento
-  const comInteiras = storeys.filter((s) => paredesIfc.filter((w) => w.st === s && !w.pele && !w.revest && w.z1 - w.z0 >= 1.8).length >= 3).sort((a, b) => a.z - b.z);
+  const comInteiras = storeys.filter((s) => paredesIfc.filter((w) => w.st === s && !w.pele && !w.solta && !w.revest && w.z1 - w.z0 >= 1.8).length >= 3).sort((a, b) => a.z - b.z);
   // nível de cobertura (torre da caixa d'água, platibanda): tem parede alta, mas
   // ninguém entra — sem porta e sem ambiente. As peças dele vão, na altura
   // delas, para o pavimento de baixo.
@@ -659,7 +668,9 @@ function tpLerIfc(txt, opcoes = {}) {
     }
     // cantos que não se encontram (eixo curto ou longo de um lado): leva a
     // ponta até o cruzamento com o eixo da outra, se estiver perto
+    const idSolta = new Set(ws.filter((w) => w.solta).map((w) => w.id)); // esquadria montada das folhas: fica com a medida das folhas
     for (const w of paredes) for (const lado of ["a", "b"]) {
+      if (idSolta.has(w._ifc)) continue;
       const E0 = w[lado], ou = lado === "a" ? w.b : w.a, dx = E0.x - ou.x, dy = E0.y - ou.y, Lw = Math.hypot(dx, dy); if (Lw < 0.1) continue;
       let melhor = null, dm = Infinity;
       for (const o of paredes) {
@@ -674,7 +685,7 @@ function tpLerIfc(txt, opcoes = {}) {
       if (melhor) {
         w[lado] = { x: r3(melhor.I.x), y: r3(melhor.I.y) };
         // a outra também chega no ponto, se a ponta dela estava perto (canto em L)
-        const o = melhor.o; for (const lo of ["a", "b"]) if (Math.hypot(o[lo].x - melhor.I.x, o[lo].y - melhor.I.y) <= Math.max(0.12, (w.t + o.t) / 2 + 0.06)) o[lo] = { x: r3(melhor.I.x), y: r3(melhor.I.y) };
+        const o = melhor.o; for (const lo of ["a", "b"]) if (!idSolta.has(o._ifc) && Math.hypot(o[lo].x - melhor.I.x, o[lo].y - melhor.I.y) <= Math.max(0.12, (w.t + o.t) / 2 + 0.06)) o[lo] = { x: r3(melhor.I.x), y: r3(melhor.I.y) };
       }
     }
     // perfil editado: cada recorte vira um vão na parede (ou na peça alta)
@@ -721,9 +732,12 @@ function tpLerIfc(txt, opcoes = {}) {
       const opTipo = el ? `${enums(el)} ${enums(tipoEl)} ${tipoEl ? tipoEl.a[2] || "" : ""}` : "";
       const larg = r3(s1 - s0), alt = r3(zz1 - zz0), peit = r3(Math.max(0, zz0 - pw._z0));
       // folhas pelo nome do tipo ("Correr 4 folhas", "Folha única", "2 folhas")
-      const txtEl = `${nomeEl} ${tipoEl ? tipoEl.a[2] || "" : ""}`, mf = txtEl.match(/(\d)\s*folhas?/i), folhas = mf ? +mf[1] : /folha\s+[uú]nica|single/i.test(txtEl) ? 1 : null;
+      const txtEl = `${nomeEl} ${tipoEl ? tipoEl.a[2] || "" : ""}`, mf = txtEl.match(/(\d)\s*folhas?/i), folhas = ab.solta ? ab.solta.folhas : mf ? +mf[1] : /folha\s+[uú]nica|single/i.test(txtEl) ? 1 : null;
+      // o nome não diz: conta as folhas na geometria (panos em pé, lado a lado)
+      const nFolhas = folhas || !el ? folhas : ifcContarFolhas(m, E.get(ab.elId));
       let tipo;
       if (!el) tipo = "vao";
+      else if (ab.solta) tipo = !ab.solta.correr ? "fixo" : el.t === "IFCDOOR" ? "porta_correr" : "janela_correr";
       // portão (garagem, basculante, de correr de lote, de abrir): pelo nome, a operação e a largura
       else if (el.t === "IFCDOOR" && (/PORT[ÃAÇ]O|\bPRT\b|GATE|GARAG|GRADE|GRADIL/i.test(txtEl) || w0SoPortao(ab))) tipo = ifcTipoPortao(`${txtEl} ${opTipo}`, larg);
       else if (el.t === "IFCDOOR") tipo = IFC_DOOR_CORRER.test(opTipo + " " + txtEl) || /CAMAR|FOLDING|SANFON/i.test(opTipo + " " + txtEl) ? "porta_correr" : folhas === 1 || /PIVOT/i.test(txtEl) ? "porta_giro" : folhas === 2 || IFC_DOOR_DUPLA.test(opTipo) || larg > 1.2 ? "porta_giro2" : "porta_giro";
@@ -732,11 +746,13 @@ function tpLerIfc(txt, opcoes = {}) {
       const opcFolhas = { porta_correr: [2, 3, 4, 6], janela_correr: [2, 3, 4], maxim_ar: [1, 2, 3], fixo: [1, 2, 3], portao_giro: [1, 2] }[tipo];
       const portao = tipo.startsWith("portao") ? { modelo: ifcModeloPortao(txtEl), ...(tipo === "portao_giro" ? { folhas: folhas === 1 || folhas === 2 ? folhas : larg > 1.3 ? 2 : 1 } : tipo === "portao_correr" && folhas === 2 ? { folhas: 2 } : {}) } : null;
       // para que lado a porta abre: eixo y local da porta em relação à normal da parede
-      const Md = el ? m.placement(el.a[5]) : null; let lado = 1, mao = 1;
+      const Md = el && !ab.solta ? m.placement(el.a[5]) : null; let lado = 1, mao = 1;
       if (Md && (tipo.startsWith("porta_giro") || tipo === "portao_giro")) { const yd = [Md[1], -Md[4]]; lado = yd[0] * -uy + yd[1] * ux >= 0 ? 1 : -1; if (/LEFT/i.test(opTipo)) mao = -1; }
-      const mat = rgE && IFC_MATERIAIS[rgE.material] ? rgE.material : tipo === "porta_giro" || tipo === "porta_giro2" ? "madeira" : tipo === "vao" ? null : portao ? ifcMaterialPortao(`${txtEl} ${ab.elId != null ? textoDe(ab.elId) : ""}`) : "aluminio";
-      if (el) anotar(el.t === "IFCDOOR" ? "porta" : "janela", el.a[2], tipo, larg * alt, { material: mat || "", materiais: materiaisDe(ab.elId), larg, alt, vidro: /vidro|glass/i.test(textoDe(ab.elId)) || undefined, ...(folhas ? { folhas } : {}) });
-      pw.ab = [...(pw.ab || []), { id: novoId(), tipo, x: r3((s0 + s1) / 2), larg, alt, peit, lado, mao, ...(mat ? { mat } : {}), ...(opcFolhas && folhas && opcFolhas.includes(folhas) ? { folhas } : {}), ...(portao || {}), ...(el && el.a[2] ? { nomeIfc: String(el.a[2]).replace(/:\d+$/, "") } : {}), ...(faseDe(ab.elId) || {}) }];
+      const mat = rgE && IFC_MATERIAIS[rgE.material] ? rgE.material : tipo === "porta_giro" || tipo === "porta_giro2" ? (ifcMaterialDaPorta(materiaisDe(ab.elId)) || "madeira") : tipo === "porta_correr" && !ab.solta && ifcMaterialDaPorta(materiaisDe(ab.elId)) === "madeira" ? "madeira" : tipo === "vao" ? null : portao ? ifcMaterialPortao(`${txtEl} ${ab.elId != null ? textoDe(ab.elId) : ""}`) : "aluminio";
+      if (el) anotar(el.t === "IFCDOOR" ? "porta" : "janela", el.a[2], tipo, larg * alt, { material: mat || "", materiais: ab.solta ? [...new Set(ab.solta.ids.flatMap((i) => (materiaisDe(i) || "").split(" | ")).filter(Boolean))].slice(0, 5).join(" | ") || undefined : materiaisDe(ab.elId), larg, alt, vidro: ab.solta || /vidro|glass/i.test(textoDe(ab.elId)) || undefined, ...(folhas ? { folhas } : {}) });
+      // cor do perfil (ou da folha), quando o arquivo diz: é a que aparece no 3D
+      const corPerfil = el && !portao && typeof e3CorDoTexto === "function" ? e3CorDoTexto(`${el.a[2] || ""} | ${ab.solta ? ab.solta.ids.map((i) => materiaisDe(i) || "").join(" | ") : materiaisDe(ab.elId) || ""}`, mat === "madeira") : null;
+      pw.ab = [...(pw.ab || []), { id: novoId(), tipo, x: r3((s0 + s1) / 2), larg, alt, peit, lado, mao, ...(mat ? { mat } : {}), ...(corPerfil ? { corPerfil } : {}), ...(opcFolhas && nFolhas && (opcFolhas.includes(nFolhas) || (nFolhas === 1 && tipo === "porta_correr" && mat === "madeira")) ? { folhas: nFolhas } : /_correr$/.test(tipo) && !portao && nFolhas > 4 ? { folhas: 4, folhasReais: nFolhas } : {}), ...(portao || {}), ...(el && el.a[2] ? { nomeIfc: String(el.a[2]).replace(/:\d+$/, "") } : {}), ...(faseDe(ab.elId) || {}) }];
     }
     // pele de vidro: um vidro fixo do comprimento dela
     for (const w of ws.filter((x) => x.pele)) for (const pw of paredes.filter((p) => p._ifc === w.id)) { const L = Math.hypot(pw.b.x - pw.a.x, pw.b.y - pw.a.y); if (L < 0.3) continue; pw.ab = [...(pw.ab || []), { id: novoId(), tipo: "fixo", x: r3(L / 2), larg: r3(L - 0.02), alt: r3(Math.max(0.3, pw.h - 0.02)), peit: 0, lado: 1, mao: 1, mat: "aluminio", pele: true }]; }
@@ -926,6 +942,9 @@ function tpLerIfc(txt, opcoes = {}) {
   if (portoesSoltos) avisos.push(`${portoesSoltos} ${pl(portoesSoltos, "portão sem parede (entre pilares) entrou", "portões sem parede (entre pilares) entraram")} numa linha só do portão (não conta como alvenaria nem muro).`);
   if (semParede) avisos.push(`${semParede} ${pl(semParede, "abertura sem parede ligada ficou", "aberturas sem parede ligada ficaram")} de fora.`);
   if (peles) avisos.push(`${peles} ${pl(peles, "pele de vidro entrou", "peles de vidro entraram")} como parede fina com vidro fixo.`);
+  if (soltas.grupos.length) avisos.push(`${soltas.grupos.length} ${pl(soltas.grupos.length, "esquadria veio desmontada em folhas soltas e foi montada", "esquadrias vieram desmontadas em folhas soltas e foram montadas")} numa linha só dela (não conta como alvenaria): ${soltas.grupos.map((g) => `${g.folhas} ${pl(g.folhas, "folha", "folhas")}, ${String(r3(g.larg).toFixed(2)).replace(".", ",")} × ${String(r3(g.z1 - g.z0).toFixed(2)).replace(".", ",")} m`).join("; ")}.`);
+  const deFora = ifcPecasDeFora(m, { usados: soltas.usados, tipoDe, materiaisDe, z00 }), obraFora = deFora.filter((g) => g.obra);
+  if (obraFora.length) avisos.push(`Está no arquivo e não entra no desenho nem no orçamento: ${obraFora.slice(0, 8).map((g) => `${g.nome} (${g.n})`).join(", ")}${obraFora.length > 8 ? ` e mais ${obraFora.length - 8}` : ""}.`);
   if (nichos.size) avisos.push(`${nichos.size} ${pl(nichos.size, "nicho (não atravessa a parede) não virou vão", "nichos (não atravessam a parede) não viraram vão")}.`);
   // conferência: o que o arquivo tem e o que entrou no desenho
   const sol = pavimentos.flatMap((p) => p.areas.filter((a) => a.tipo === "solido")), nUso = (u) => sol.filter((a) => a.uso === u).length, r2c = (v) => Math.round(v * 100) / 100;
@@ -948,7 +967,74 @@ function tpLerIfc(txt, opcoes = {}) {
   const tiposLista = [...tipos.values()].map(({ atuais, ...g }) => ({ ...g, m2: Math.round(g.m2 * 100) / 100, atual: Object.entries(atuais).sort((a, b) => b[1] - a[1])[0][0], ...(Object.keys(atuais).length > 1 ? { misto: true } : {}), ...(regras[g.chave] ? { corrigido: true } : {}) }));
   // o projeto do arquivo (IfcProject): fases da mesma obra exportadas do mesmo modelo têm o mesmo
   const prj = m.porTipo("IFCPROJECT")[0], projetoIfc = prj && prj.a[0] ? String(prj.a[0]) : "";
-  return { pavimentos, resumo, avisos, escala: m.esc, quantidades, conferencia, tipos: tiposLista, z00, transf: { giro, cx, cy }, ...(faseEx ? { faseExistente: faseEx } : {}), ...(projetoIfc ? { projetoIfc } : {}) };
+  return { pavimentos, resumo, avisos, escala: m.esc, quantidades, conferencia, tipos: tiposLista, deFora, cortinasVazias: soltas.vazias, z00, transf: { giro, cx, cy }, ...(faseEx ? { faseExistente: faseEx } : {}), ...(projetoIfc ? { projetoIfc } : {}) };
+}
+// material da porta pelo que o arquivo diz: vidro em quadro de metal é alumínio;
+// folha lisa de madeira ou esmalte, sem vidro nem metal, é madeira; na dúvida, null
+function ifcMaterialDaPorta(materiais) {
+  const s = ifcSemAcento(materiais || ""), vidro = /vidro|glass/.test(s), metal = /alumin|metal|\bpvc\b|\baco\b|steel|ferro/.test(s), mad = /madeira|\bwood|\bmdf\b|esmalte|laca|laquead|carvalho|freijo/.test(s);
+  return vidro && metal && !mad ? "aluminio" : mad && !vidro && !metal ? "madeira" : null;
+}
+// quantas folhas a porta ou janela tem: os panos em pé (vidro ou chapa) lado a lado
+function ifcContarFolhas(m, el) {
+  const f = el ? ifcForma(m, { a: el.a }) : null, S = [], abrir = (b) => { if (!b) return; if (b.varios) b.varios.forEach(abrir); else if (b.pts && b.pts.length >= 4) S.push(b.pts); }; abrir(f && f.body);
+  if (!S.length) return null; const T = S.flat(), n = T.length, mx = T.reduce((t, p) => t + p[0], 0) / n, my = T.reduce((t, p) => t + p[1], 0) / n; let sxx = 0, syy = 0, sxy = 0; for (const p of T) { sxx += (p[0] - mx) ** 2; syy += (p[1] - my) ** 2; sxy += (p[0] - mx) * (p[1] - my); }
+  const g = 0.5 * Math.atan2(2 * sxy, sxx - syy), u = [Math.cos(g), Math.sin(g)], cx = (P) => { let a = Infinity, b = -Infinity, c = Infinity, d = -Infinity, e = Infinity, f = -Infinity; for (const p of P) { const s = (p[0] - mx) * u[0] + (p[1] - my) * u[1], v = -(p[0] - mx) * u[1] + (p[1] - my) * u[0]; a = Math.min(a, s); b = Math.max(b, s); c = Math.min(c, v); d = Math.max(d, v); e = Math.min(e, p[2]); f = Math.max(f, p[2]); } return { s0: a, s1: b, t: d - c, h: f - e }; };
+  const tot = cx(T), panos = S.map(cx).filter((c) => c.t < 0.05 && c.s1 - c.s0 > 0.25 && c.s1 - c.s0 < 0.97 * (tot.s1 - tot.s0) && c.h > 0.55 * tot.h).map((c) => (c.s0 + c.s1) / 2).sort((a, b) => a - b), cen = []; for (const s of panos) if (!cen.length || s - cen[cen.length - 1] > 0.2) cen.push(s);
+  return cen.length >= 2 && cen.length <= 8 ? cen.length : null;
+}
+// Folhas de esquadria soltas no arquivo → grupos (um por lado): { nome, ids, folhas,
+// correr, a, b, t, z0, z1, larg, pts }. Folha = peça fina, em pé, com nome de
+// esquadria ou vidro (ou painel de parede cortina), que não está numa porta ou janela que já veio.
+const IFC_ESQ_SOLTA = /esquadria|caixilho|vidro|glass|glazing|panel|painel|folha|vitro|veneziana/, IFC_ESQ_NAO = /\bbox\b|espelho|mirror|mesa|armario|cristaleira|movel|estante|guarda.?corpo|corrimao|\btv\b|quadro|coifa|forno|cooktop|puxador|ferragem|soleira|pingadeira|guarnicao|ripad|\bmdf\b|forro|lumin|cobogo|piscina|porta.?retrato|tapete|adega|geladeira|refriger/;
+function ifcEsquadriasSoltas(m, { E, tipoDe, aberturas, comPele }) {
+  const folhas = [], usados = new Set();
+  for (const e of m.porTipo("IFCBUILDINGELEMENTPROXY", "IFCPLATE")) {
+    if (comPele.has(e.id)) continue; const tp = tipoDe.get(e.id), nome = ifcDecodificar(String(e.a[2] || "")).replace(/(:\d+)+$/, ""), nm = ifcSemAcento(`${nome} ${tp ? ifcDecodificar(String(tp.a[2] || "")) : ""}`);
+    if (!IFC_ESQ_SOLTA.test(nm) || IFC_ESQ_NAO.test(nm)) continue;
+    const f = ifcForma(m, e); if (!f.body || f.body.pts.length < 4) continue; const pts = f.body.pts, n = pts.length, mx = pts.reduce((t, p) => t + p[0], 0) / n, my = pts.reduce((t, p) => t + p[1], 0) / n;
+    let sxx = 0, syy = 0, sxy = 0; for (const p of pts) { sxx += (p[0] - mx) ** 2; syy += (p[1] - my) ** 2; sxy += (p[0] - mx) * (p[1] - my); }
+    const ang = 0.5 * Math.atan2(2 * sxy, sxx - syy), u = [Math.cos(ang), Math.sin(ang)], ss = pts.map((p) => (p[0] - mx) * u[0] + (p[1] - my) * u[1]), vs = pts.map((p) => -(p[0] - mx) * u[1] + (p[1] - my) * u[0]), zs = pts.map((p) => p[2]);
+    const z0 = Math.min(...zs), z1 = Math.max(...zs), s0 = Math.min(...ss), s1 = Math.max(...ss), v0 = Math.min(...vs), v1 = Math.max(...vs);
+    if (v1 - v0 > 0.14 || s1 - s0 < 0.3 || z1 - z0 < 0.4) continue; const sm = (s0 + s1) / 2, vm = (v0 + v1) / 2, c = [mx + u[0] * sm - u[1] * vm, my + u[1] * sm + u[0] * vm];
+    // já está numa porta ou janela do arquivo (o vidro e a folha das que têm família aninhada)
+    if (aberturas.some((ab) => { if (!ab.el) return false; const P = ab.f.body.pts, tr = ab.w.trechos[0], L = Math.hypot(tr.b[0] - tr.a[0], tr.b[1] - tr.a[1]) || 1, w = [(tr.b[0] - tr.a[0]) / L, (tr.b[1] - tr.a[1]) / L], S = (p) => (p[0] - c[0]) * w[0] + (p[1] - c[1]) * w[1], N = (p) => -(p[0] - c[0]) * w[1] + (p[1] - c[1]) * w[0]; return Math.min(...P.map(S)) < 0.15 && Math.max(...P.map(S)) > -0.15 && Math.min(...P.map(N)) < 0.35 && Math.max(...P.map(N)) > -0.35 && Math.min(...P.map((p) => p[2])) < z1 && Math.max(...P.map((p) => p[2])) > z0; })) { usados.add(e.id); continue; }
+    folhas.push({ id: e.id, nome, c, u, larg: s1 - s0, t: v1 - v0, z0, z1, pts });
+  }
+  // no eixo da folha g: onde a folha f começa, termina e quanto está afastada
+  const rel = (g, f) => { const s = (f.c[0] - g.c[0]) * g.u[0] + (f.c[1] - g.c[1]) * g.u[1]; return { s0: s - f.larg / 2, s1: s + f.larg / 2, d: -(f.c[0] - g.c[0]) * g.u[1] + (f.c[1] - g.c[1]) * g.u[0], par: Math.abs(g.u[0] * f.u[1] - g.u[1] * f.u[0]) < 0.05, alt: Math.min(g.z1, f.z1) - Math.max(g.z0, f.z0) }; };
+  // o vidro dentro do quadro da folha é a mesma folha
+  folhas.sort((a, b) => b.larg * (b.z1 - b.z0) - a.larg * (a.z1 - a.z0)); const inteiras = [];
+  for (const f of folhas) { const dono = inteiras.find((g) => { const r = rel(g, f); return r.par && Math.abs(r.d) < 0.06 && r.s0 > -g.larg / 2 - 0.03 && r.s1 < g.larg / 2 + 0.03 && r.alt > 0.9 * (f.z1 - f.z0); }); if (dono) { dono.junto.push(f.id); dono.pts = dono.pts.concat(f.pts); } else inteiras.push({ ...f, junto: [f.id] }); }
+  const grupo = inteiras.map((_, i) => i), raiz = (i) => (grupo[i] === i ? i : (grupo[i] = raiz(grupo[i])));
+  for (let i = 0; i < inteiras.length; i++) for (let j = i + 1; j < inteiras.length; j++) { const g = inteiras[i], f = inteiras[j], r = rel(g, f); if (r.par && Math.abs(r.d) < 0.2 && r.s0 < g.larg / 2 + 0.12 && r.s1 > -g.larg / 2 - 0.12 && r.alt > 0.7 * Math.min(g.z1 - g.z0, f.z1 - f.z0)) grupo[raiz(j)] = raiz(i); }
+  const juntos = new Map(); inteiras.forEach((f, i) => { const r = raiz(i); juntos.set(r, [...(juntos.get(r) || []), f]); });
+  const grupos = [];
+  for (const l of juntos.values()) {
+    const g = l[0], R = l.map((f) => ({ f, ...rel(g, f) })).sort((a, b) => a.s0 - b.s0), s0 = Math.min(...R.map((r) => r.s0)), s1 = Math.max(...R.map((r) => r.s1)), z0 = Math.min(...l.map((f) => f.z0)), z1 = Math.max(...l.map((f) => f.z1)); if (s1 - s0 < 0.5 || (s1 - s0) * (z1 - z0) < 0.5) continue;
+    const d0 = Math.min(...R.map((r) => r.d - r.f.t / 2)), d1 = Math.max(...R.map((r) => r.d + r.f.t / 2)), dm = (d0 + d1) / 2, p = (s) => [g.c[0] + g.u[0] * s - g.u[1] * dm, g.c[1] + g.u[1] * s + g.u[0] * dm];
+    // de correr: folhas vizinhas em trilhos diferentes, uma passando na frente da outra
+    const correr = R.some((r, k) => k > 0 && R[k - 1].s1 - r.s0 > 0.01 && Math.abs(R[k - 1].d - r.d) > 0.015) || /correr|desliz|slid/.test(ifcSemAcento(g.nome));
+    const partes = g.nome.split(":"), ids = l.flatMap((f) => f.junto); for (const i of ids) usados.add(i);
+    grupos.push({ nome: partes[0] || "Esquadria", ids, folhas: l.length, correr, a: p(s0), b: p(s1), t: d1 - d0, z0, z1, larg: s1 - s0, pts: l.flatMap((f) => f.pts) });
+  }
+  // parede cortina sem geometria nenhuma (nem dela, nem de painel ligado a ela)
+  const temFilho = new Set(); for (const r of m.porTipo("IFCRELAGGREGATES")) if (r.a[4] && r.a[4].r != null) temFilho.add(r.a[4].r);
+  const vazias = m.porTipo("IFCCURTAINWALL").filter((c) => !ifcForma(m, c).body && !temFilho.has(c.id)).length;
+  return { grupos, usados, vazias };
+}
+// O que existe no arquivo e o desenho não usa, por tipo: { nome, classe, n, larg, alt, prof, z0, materiais?, obra? }.
+// "obra": tem cara de construção (e não de móvel, planta ou aparelho). A lista vai para a IA na conferência.
+const IFC_FORA_OBRA = /cobogo|\brufo|calha|guarda.?corpo|corrimao|railing|brise|pergol|marquise|claraboia|skylight|esquadria|caixilho|chamine|platibanda|toldo|escada|rampa|elevador|\bmuro/, IFC_FORA_NAO = /rpc|vegeta|arvore|palmeira|propriedade|topogr|toposol|terreno|\blote\b|espelhos? |modulos? |tomada|interruptor|soleira|pingadeira|guarnicao|ferragem|puxador|borda do muro|entorno/;
+function ifcPecasDeFora(m, { usados, tipoDe, materiaisDe, z00 }) {
+  const por = new Map();
+  for (const e of m.porTipo("IFCBUILDINGELEMENTPROXY", "IFCPLATE", "IFCRAILING", "IFCSTAIR", "IFCRAMP", "IFCFLOWSEGMENT", "IFCSHADINGDEVICE", "IFCFURNISHINGELEMENT")) {
+    if (usados.has(e.id)) continue; const nome = ifcDecodificar(String(e.a[2] || "")).replace(/(:\d+)+$/, "").trim(), nm = ifcSemAcento(nome); if (!nome || IFC_FORA_NAO.test(nm) || (e.t === "IFCFURNISHINGELEMENT" && !IFC_FORA_OBRA.test(nm))) continue;
+    if (e.t === "IFCFLOWSEGMENT" && !/calha|gutter/.test(nm)) continue; if (e.t === "IFCSTAIR") continue; // tem aviso próprio
+    const g = por.get(nome) || { nome: nome.split(":").filter((x, k, l) => l.indexOf(x) === k).join(" · "), classe: e.t, n: 0, ids: [], obra: IFC_FORA_OBRA.test(nm) || e.t === "IFCRAILING" || e.t === "IFCSHADINGDEVICE" || e.t === "IFCRAMP" }; g.n++; if (g.ids.length < 1) g.ids.push(e); por.set(nome, g);
+  }
+  const L = [...por.values()].sort((a, b) => b.obra - a.obra || b.n - a.n).slice(0, 120), r2 = (v) => Math.round(v * 100) / 100;
+  return L.map(({ ids, ...g }) => { let med = {}; try { const f = ifcForma(m, ids[0]), P = f.body && f.body.pts; if (P && P.length) { const c = [0, 1, 2].map((k) => { let a = Infinity, b = -Infinity; for (const p of P) { a = Math.min(a, p[k]); b = Math.max(b, p[k]); } return [a, b]; }), dx = c[0][1] - c[0][0], dy = c[1][1] - c[1][0]; med = { larg: r2(Math.max(dx, dy)), prof: r2(Math.min(dx, dy)), alt: r2(c[2][1] - c[2][0]), z0: r2(c[2][0] - z00) }; } } catch (e) { med = {}; } const mt = materiaisDe(ids[0].id); return { ...g, ...med, ...(mt ? { materiais: mt } : {}) }; });
 }
 // O lote: a divisa ("Propriedade" do Revit, em linhas) e a superfície do sólido
 // topográfico (ou do IfcSite), sem o entorno e sem o buraco da piscina.

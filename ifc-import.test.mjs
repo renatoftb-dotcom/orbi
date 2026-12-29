@@ -2,7 +2,7 @@
 import { readFileSync } from "fs";
 import assert from "assert";
 const src = readFileSync(new URL("./src/modules/ifc-import.jsx", import.meta.url), "utf-8");
-const M = new Function(src + "\nreturn { tpLerIfc, ifcLerEntidades, ifcSeparadores, ifcTipoTelha, ifcInclinacao, ifcTipoPortao, ifcModeloPortao, ifcMaterialPortao, ifcSuperficieDeCima, ifcComFuros, ifcFaceMenos, ifcFecharLinhas, ifcAreaPoli, ifcDentro, ifcRecortesDaParede, ifcRecorte, ifcCurva, ifcModelo };")();
+const M = new Function(src + "\nreturn { tpLerIfc, ifcLerEntidades, ifcSeparadores, ifcTipoTelha, ifcInclinacao, ifcTipoPortao, ifcModeloPortao, ifcMaterialPortao, ifcSuperficieDeCima, ifcComFuros, ifcFaceMenos, ifcFecharLinhas, ifcAreaPoli, ifcDentro, ifcRecortesDaParede, ifcRecorte, ifcCurva, ifcModelo, ifcMaterialDaPorta };")();
 let ok = 0, falhou = 0;
 const t = (nome, fn) => { try { fn(); ok++; } catch (e) { falhou++; console.log("FALHOU:", nome, "\n ", e.message); } };
 
@@ -222,6 +222,19 @@ t("portão: tipo e modelo pelo nome; cobertura de vidro", () => {
   assert.strictEqual(M.ifcModeloPortao("Portão basculante chapa lambril"), "fechado");
   assert.strictEqual(M.ifcTipoTelha("Telhado básico:vidro | vidro laminado", 5).telha, "Cobertura de Vidro");
   assert.strictEqual(M.ifcTipoTelha("telha metálica sanduíche", 8).telha, "Telha Metálica Termoacústica");
+});
+t("esquadria desmontada (folhas soltas de parede cortina): vira uma porta de correr só, com as folhas contadas", () => {
+  // três folhas de 1,05 × 2,50 m, cada uma num trilho, com o vidro dentro; e uma mesa de vidro, que não é esquadria
+  let n = 900000; const L = [], ent = (x) => { L.push(`#${++n}= ${x};`); return "#" + n; };
+  const caixa = (nome, x, y, z, lx, ly, h) => { const o = ent(`IFCCARTESIANPOINT((${x.toFixed(1)},${y.toFixed(1)},${z.toFixed(1)}))`), pl = ent(`IFCLOCALPLACEMENT($,${ent(`IFCAXIS2PLACEMENT3D(${o},$,$)`)})`), p2 = ent(`IFCAXIS2PLACEMENT2D(${ent("IFCCARTESIANPOINT((0.,0.))")},$)`), pf = ent(`IFCRECTANGLEPROFILEDEF(.AREA.,$,${p2},${lx.toFixed(1)},${ly.toFixed(1)})`), so = ent(`IFCEXTRUDEDAREASOLID(${pf},${ent(`IFCAXIS2PLACEMENT3D(${ent("IFCCARTESIANPOINT((0.,0.,0.))")},$,$)`)},${ent("IFCDIRECTION((0.,0.,1.))")},${h.toFixed(1)})`), rp = ent(`IFCSHAPEREPRESENTATION($,'Body','SweptSolid',(${so}))`); return ent(`IFCBUILDINGELEMENTPROXY('x',$,'${nome}',$,$,${pl},${ent(`IFCPRODUCTDEFINITIONSHAPE($,$,(${rp}))`)},$,$)`); };
+  [0, 1, 2].forEach((k) => { caixa("OC_ESQUADRIA - Painel de Vidro:Preto:" + k, 20000 + k * 1000, 3000 + k * 50, 0, 1050, 40, 2500); caixa("OC_ESQUADRIA - Painel Vertical:Vidro:" + k, 20000 + k * 1000, 3000 + k * 50, 50, 950, 10, 2400); });
+  caixa("Mesa de vidro:1", 20000, 9000, 0, 1500, 50, 750); ent("IFCCURTAINWALL('c',$,'Parede cortina',$,$,$,$,$)");
+  const r = M.tpLerIfc(casa().replace(/ENDSEC;\s*END-ISO/, L.join("\n") + "\nENDSEC;\nEND-ISO")), ps = r.pavimentos.flatMap((p) => p.paredes).filter((w) => w.soPortao);
+  assert.strictEqual(ps.length, 1); const o = ps[0].ab[0]; assert.ok(o.tipo === "porta_correr" && o.folhas === 3 && Math.abs(o.larg - 3.05) < 0.01 && Math.abs(o.alt - 2.5) < 0.01 && o.mat === "aluminio", JSON.stringify(o)); assert.strictEqual(r.cortinasVazias, 1); assert.ok(r.avisos.some((a) => /desmontada/.test(a)));
+});
+t("material da porta pelo que o arquivo diz", () => {
+  assert.strictEqual(M.ifcMaterialDaPorta(".Alumínio preto | .Vidro"), "aluminio"); assert.strictEqual(M.ifcMaterialDaPorta("Esmalte Fendi acetinado"), "madeira");
+  assert.strictEqual(M.ifcMaterialDaPorta("Metal - Black | Wood - Birch"), null); assert.strictEqual(M.ifcMaterialDaPorta(""), null);
 });
 t("grade fixa e material do portão pelo nome", () => {
   assert.strictEqual(M.ifcTipoPortao("Gradil fixo metalon", 2), "grade_fixa");

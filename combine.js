@@ -139,6 +139,9 @@ const ORDER = [
   // estrutural.jsx: motor da estrutura (lançamento e verificações da NBR 6118)
   // usado pelo Projetar. JS puro; vem antes de teste-projeto.jsx.
   "estrutural.jsx",
+  // esquadria-3d.jsx: portas e janelas com folhas e perfis, luz e sombra do 3D do
+  // Projetar; a cor do perfil é lida por ifc-import.jsx. Vem antes dos dois.
+  "esquadria-3d.jsx",
   // ifc-import.jsx: leitor de arquivo IFC (Revit, ArchiCAD…) para começar um
   // projeto do Projetar. JS puro; vem antes de teste-projeto.jsx.
   "ifc-import.jsx",

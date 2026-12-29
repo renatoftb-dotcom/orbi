@@ -105,6 +105,7 @@ const icNome = (n, pad) => String(n || "").replace(/(:\d+)+$/, "").replace(/^(Pa
 // regras: as correções aplicadas — o que a pessoa mandou deixar fora do desenho não é falta
 function icConferir(pecas, pavimentos, regras) {
   const deFora = (p) => { const g = regras && regras[ifcChave(IC_PAREDE.test(p.t) ? "parede" : "piso", p.n)]; return !!g && (g.destino === "fora" || g.destino === "fundacao"); };
+  const vazias = (pecas || []).filter((p) => p.t === "CORTINA_VAZIA").length; pecas = (pecas || []).filter((p) => p.t !== "CORTINA_VAZIA");
   const D = icPecasDoDesenho(pavimentos), itens = [], cx = (P) => { let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity; const V = P.v; for (let k = 0; k < V.length; k += 3) { x0 = Math.min(x0, V[k]); x1 = Math.max(x1, V[k]); y0 = Math.min(y0, V[k + 1]); y1 = Math.max(y1, V[k + 1]); z0 = Math.min(z0, V[k + 2]); z1 = Math.max(z1, V[k + 2]); } return { x0, y0, z0, x1, y1, z1 }; };
   const O = (pecas || []).filter((p) => !(regras && (IC_PAREDE.test(p.t) || IC_LAJE.test(p.t)) && deFora(p))).map((p) => ({ ...p, c: cx(p) }));
   const par = O.filter((p) => IC_PAREDE.test(p.t)), laj = O.filter((p) => IC_LAJE.test(p.t)), esq = O.filter((p) => IC_ESQ.test(p.t)), cheias = O.filter((p) => IC_PAREDE.test(p.t) || p.t === "IFCCOLUMN" || p.t === "IFCBEAM");
@@ -179,6 +180,17 @@ function icConferir(pecas, pavimentos, regras) {
     const v = vaos[casado.get(i)]; let s0 = Infinity, s1 = -Infinity; for (let k = 0; k < e.v.length; k += 3) { const s = (e.v[k] - v.x) * v.ux + (e.v[k + 1] - v.y) * v.uy; s0 = Math.min(s0, s); s1 = Math.max(s1, s); }
     if (v.o.alt < 0.65 * H || v.o.larg < 0.45 * (s1 - s0)) poe({ tipo: "medida", cat: "esquadria", titulo: "Esquadria com medida menor", texto: `${nome}: no arquivo ${icNum(s1 - s0)} × ${icNum(H)} m; no desenho ${icNum(v.o.larg)} × ${icNum(v.o.alt)} m.`, m2: 0, onde, grave: true }); else esqOk++;
   });
+  // 4b) esquadria desmontada (folhas soltas, de parede cortina): cada folha tem de cair num vão do desenho
+  const folhas = O.filter((p) => (p.t === "IFCBUILDINGELEMENTPROXY" || p.t === "IFCPLATE") && !/topogr|toposol|terreno|\blote\b/i.test(p.n)).map((p) => {
+    const V = p.v, n = V.length / 3; let mx = 0, my = 0; for (let k = 0; k < V.length; k += 3) { mx += V[k] / n; my += V[k + 1] / n; } let a = 0, b = 0, c = 0; for (let k = 0; k < V.length; k += 3) { a += (V[k] - mx) ** 2; b += (V[k + 1] - my) ** 2; c += (V[k] - mx) * (V[k + 1] - my); }
+    const g = 0.5 * Math.atan2(2 * c, a - b), ux = Math.cos(g), uy = Math.sin(g); let s0 = Infinity, s1 = -Infinity, v0 = Infinity, v1 = -Infinity; for (let k = 0; k < V.length; k += 3) { const s = (V[k] - mx) * ux + (V[k + 1] - my) * uy, v = -(V[k] - mx) * uy + (V[k + 1] - my) * ux; s0 = Math.min(s0, s); s1 = Math.max(s1, s); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
+    return { p, x: mx, y: my, z: (p.c.z0 + p.c.z1) / 2, L: s1 - s0, H: p.c.z1 - p.c.z0, t: v1 - v0 };
+  }).filter((f) => f.t <= 0.14 && f.L >= 0.3 && f.H >= 0.4);
+  const semVao = folhas.filter((f) => !vaos.some((v) => v.o.tipo !== "vao" && f.z > v.z0 - 0.1 && f.z < v.z1 + 0.1 && Math.abs((f.x - v.x) * v.ux + (f.y - v.y) * v.uy) < v.o.larg / 2 + 0.1 && Math.abs(-(f.x - v.x) * v.uy + (f.y - v.y) * v.ux) < 0.4));
+  { const resta = semVao.slice(); // folhas vizinhas são a mesma esquadria: um aviso só
+    while (resta.length) { const g = [resta.shift()]; for (let k = 0; k < g.length; k++) for (let j = resta.length - 1; j >= 0; j--) if (Math.hypot(resta[j].x - g[k].x, resta[j].y - g[k].y) < (resta[j].L + g[k].L) / 2 + 0.3) g.push(...resta.splice(j, 1));
+      const m2 = g.reduce((t, f) => t + f.L * f.H, 0), med = g[Math.floor(g.length / 2)]; poe({ tipo: "falta", cat: "esquadria", titulo: "Esquadria solta não entrou", texto: `${icNome(g[0].p.n, "Painel").split(":")[0]}: ${icPl(g.length, "peça", "peças")}, perto de ${icNum(m2)} m² somando quadro e vidro. O arquivo traz as folhas soltas, fora de porta ou janela.`, m2, onde: { x: med.x, y: med.y, z: med.z }, grave: m2 >= 1 }); } }
+  if (vazias && !folhas.length) poe({ tipo: "falta", cat: "esquadria", titulo: `${icPl(vazias, "parede cortina veio vazia", "paredes cortina vieram vazias")}`, texto: "O arquivo diz que existe, mas sem medida nem desenho: é esquadria ou pano de vidro que não foi exportado. Confira no projeto e exporte o IFC de novo.", m2: 0, onde: null, grave: true });
   // 5) vão aberto onde o arquivo tem só um rebaixo na parede
   for (const v of vaos) {
     if (v.o.tipo !== "vao" || v.o.larg * v.o.alt < 0.05) continue; const h = (v.w.t || 0.1) / 2, z = (v.z0 + v.z1) / 2, cheio = (n) => { const x = v.x - v.uy * n, y = v.y + v.ux * n; return par.some((q) => z > q.c.z0 && z < q.c.z1 && pertoC(q.c, x, y, 0.02) && icDentroDaMalha(q, x + 0.0013, y + 0.0007, z + 0.0011)); };
@@ -187,7 +199,27 @@ function icConferir(pecas, pavimentos, regras) {
   }
   itens.sort((a, b) => (b.grave - a.grave) || (b.m2 - a.m2)); itens.forEach((x, i) => { x.n = i + 1; x.m2 = Math.round(x.m2 * 100) / 100; for (const k of ["onde", "onde2"]) if (x[k]) x[k] = { x: Math.round(x[k].x * 100) / 100, y: Math.round(x[k].y * 100) / 100, z: Math.round(x[k].z * 100) / 100 }; });
   const r2 = (v) => Math.round(v * 100) / 100;
-  return { itens, graves: itens.filter((x) => x.grave).length, resumo: { paredeM2: r2(tot.parede[0]), paredeOkM2: r2(tot.parede[1]), lajeM2: r2(tot.laje[0]), lajeOkM2: r2(tot.laje[1]), esquadrias: esq.length, esquadriasOk: esqOk } };
+  return { itens, graves: itens.filter((x) => x.grave).length, resumo: { paredeM2: r2(tot.parede[0]), paredeOkM2: r2(tot.parede[1]), lajeM2: r2(tot.laje[0]), lajeOkM2: r2(tot.laje[1]), esquadrias: esq.length, esquadriasOk: esqOk, ...(folhas.length ? { folhasSoltas: folhas.length, folhasSoltasOk: folhas.length - semVao.length } : {}) } };
+}
+
+// Lajes a céu aberto: a parte de cada laje sem telhado, laje ou piso acima dela.
+// Faixa estreita (calha, beiral, marquise) não conta.
+function icLajesDescobertas(D) {
+  const lajes = D.filter((p) => p.tipo === "piso" && p.uso === "laje"), tampas = D.filter((p) => p.tipo === "telhado" || (p.tipo === "piso" && (p.uso === "laje" || p.uso === "contrapiso"))), out = [], P = 0.25;
+  for (const l of lajes) {
+    const nx = Math.ceil((l.c.x1 - l.c.x0) / P), ny = Math.ceil((l.c.y1 - l.c.y0) / P); if (nx * ny > 160000 || nx < 3 || ny < 3) continue;
+    const cima = tampas.filter((t) => t !== l && t.z1 > l.z1 + 0.02 && t.c.x1 > l.c.x0 && t.c.x0 < l.c.x1 && t.c.y1 > l.c.y0 && t.c.y0 < l.c.y1), M = [], X = (i) => l.c.x0 + (i + 0.5) * P, Y = (j) => l.c.y0 + (j + 0.5) * P;
+    for (let i = 0; i < nx; i++) { M.push(new Uint8Array(ny)); for (let j = 0; j < ny; j++) { const x = X(i), y = Y(j); if (icDentro(x, y, l.pts) && !cima.some((t) => x >= t.c.x0 && x <= t.c.x1 && y >= t.c.y0 && y <= t.c.y1 && icDentro(x, y, t.pts))) M[i][j] = 1; } }
+    // tira a beirada: faixa com menos de 1,20 m de largura não conta
+    const e = (A, v) => A.map((r, i) => r.map((q, j) => (v ? (q && [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([a, b]) => A[i + a] && A[i + a][j + b]) ? 1 : 0) : (q || [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => A[i + a] && A[i + a][j + b]) ? 1 : 0)))), N = e(e(e(e(M, true), true), false), false);
+    const visto = N.map((r) => new Uint8Array(r.length));
+    for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
+      if (!N[i][j] || visto[i][j]) continue; const f = [[i, j]]; visto[i][j] = 1; for (let k = 0; k < f.length; k++) for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const u = f[k][0] + a, v = f[k][1] + b; if (N[u] && N[u][v] && !visto[u][v]) { visto[u][v] = 1; f.push([u, v]); } }
+      const m2 = f.length * P * P; if (m2 < 4) continue; const mx = f.reduce((t, q) => t + X(q[0]), 0) / f.length, my = f.reduce((t, q) => t + Y(q[1]), 0) / f.length, c = f.reduce((b, q) => { const d = (X(q[0]) - mx) ** 2 + (Y(q[1]) - my) ** 2; return !b || d < b.d ? { d, x: X(q[0]), y: Y(q[1]) } : b; }, null);
+      out.push({ m2: Math.round(m2 * 10) / 10, z: l.z1, ch: l.ch, onde: { x: c.x, y: c.y, z: l.z1 + 0.05 } });
+    }
+  }
+  return out;
 }
 
 // ---- TELA
@@ -201,7 +233,7 @@ function icLerDeNovo(arquivo, transf, z00) {
     if (typeof Worker === "undefined") { erro(new Error("Este navegador não faz a conferência.")); return; }
     const mb = arquivo.size / 1048576, celular = typeof navigator !== "undefined" && (/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent || "") || (navigator.deviceMemory && navigator.deviceMemory <= 2));
     if (celular && mb > 60) { erro(new Error(`O arquivo é grande demais para conferir neste aparelho (${icNum(mb, 0)} MB). Importe pelo computador para conferir.`)); return; }
-    let w = null; try { w = new Worker("/web-ifc/leitor.js"); } catch (e) { erro(new Error("Não consegui abrir a conferência.")); return; }
+    let w = null; try { w = new Worker("/web-ifc/leitor.js?v=2"); } catch (e) { erro(new Error("Não consegui abrir a conferência.")); return; }
     const fim = (f, v) => { clearTimeout(t); try { w.terminate(); } catch (e) { /* já fechado */ } f(v); };
     const t = setTimeout(() => fim(erro, new Error("A conferência demorou demais.")), 180000);
     w.onmessage = (e) => (e.data && e.data.ok ? fim(ok, e.data.pecas) : fim(erro, new Error("A segunda leitura não conseguiu abrir o arquivo.")));
@@ -209,9 +241,13 @@ function icLerDeNovo(arquivo, transf, z00) {
     w.postMessage({ arquivo, transf, z00 });
   });
 }
-function icFazer(pecas, pavimentos, em, ia) {
-  const c = icConferir(pecas, pavimentos, ia && ia.regras);
-  return { ...(ia ? { ia } : {}), em, itens: c.itens.slice(0, 80), total: c.itens.length, graves: c.graves, resumo: c.resumo };
+// ok: as lajes que a pessoa já disse que são impermeabilizadas (pelo lugar e pelo tamanho)
+function icFazer(pecas, pavimentos, em, ia, lajesOk) {
+  const c = icConferir(pecas, pavimentos, ia && ia.regras), ok = lajesOk || [];
+  for (const d of icLajesDescobertas(icPecasDoDesenho(pavimentos))) { const imp = ok.some((o) => Math.hypot(o.x - d.onde.x, o.y - d.onde.y) < 1 && Math.abs(o.m2 - d.m2) < 0.2 * d.m2);
+    c.itens.push({ tipo: "descoberta", cat: "laje", titulo: "Laje sem telhado em cima", texto: `${icNum(d.m2, 1)} m² a ${icNum(d.z)} m do piso, e o arquivo não tem telhado aí.`, m2: d.m2, onde: { x: Math.round(d.onde.x * 100) / 100, y: Math.round(d.onde.y * 100) / 100, z: Math.round(d.onde.z * 100) / 100 }, grave: !imp, ...(imp ? { imperm: true } : {}) }); }
+  c.itens.sort((a, b) => (b.grave - a.grave) || (b.m2 - a.m2)); c.itens.forEach((x, k) => { x.n = k + 1; }); c.graves = c.itens.filter((x) => x.grave).length;
+  return { ...(ok.length ? { lajesOk: ok } : {}), ...(ia ? { ia } : {}), em, itens: c.itens.slice(0, 80), total: c.itens.length, graves: c.graves, resumo: c.resumo };
 }
 // res: o resultado de tpLerIfc com res.fonte (o arquivo, ou os dois da reforma).
 // Nunca falha: sem conferência, devolve { naoConferido: motivo } e a importação segue.
@@ -221,13 +257,17 @@ async function icConferirImportacao(res, iaDeAntes) {
     const fontes = [].concat((res && res.fonte) || []).filter(Boolean); if (!fontes.length || !res.transf || res.z00 == null || !(res.pavimentos || []).length) return { em, itens: [], graves: 0, naoConferido: "Sem o arquivo para conferir." };
     let pecas = []; for (const f of fontes) pecas = pecas.concat(await icLerDeNovo(f, res.transf, res.z00));
     if (!pecas.length) return { em, itens: [], graves: 0, naoConferido: "A segunda leitura não achou peças no arquivo." };
-    _icMemoria = { em, pecas, fonte: res.fonte, tipos: res.tipos || [], juntadasDe: res.juntadasDe };
+    _icMemoria = { em, pecas, fonte: res.fonte, tipos: res.tipos || [], deFora: res.deFora || [], juntadasDe: res.juntadasDe };
     const conf = icFazer(pecas, res.pavimentos, em, iaDeAntes);
     // a IA revê a classificação em segundo plano: a importação não espera por ela
     if (!iaDeAntes && (await icTemIA())) { icPedirIA(conf, res.pavimentos); conf.ia = { estado: "revendo", desde: Date.now() }; }
     return conf;
   } catch (e) { return { em, itens: [], graves: 0, naoConferido: (e && e.message) || "Não deu para conferir." }; }
 }
+// "2 diferenças graves e 1 laje sem telhado"
+const icResumoGraves = (conf) => { const l = (conf.itens || []).filter((i) => i.tipo === "descoberta" && i.grave).length, d = conf.graves - l; return [d > 0 ? icPl(d, "diferença grave", "diferenças graves") : "", l > 0 ? icPl(l, "laje sem telhado", "lajes sem telhado") : ""].filter(Boolean).join(" e "); };
+// a pessoa disse que a laje é impermeabilizada (ou voltou atrás)
+const icMarcarLaje = (conf, n, imp) => { const itens = conf.itens.map((i) => (i.n === n ? { ...i, grave: !imp, imperm: imp || undefined } : i)); return { ...conf, itens, graves: itens.filter((i) => i.grave).length, lajesOk: itens.filter((i) => i.imperm).map((i) => ({ x: i.onde.x, y: i.onde.y, m2: i.m2 })) }; };
 // ---- a IA nas dúvidas: o que é cada tipo de peça
 // Vai só a lista dos tipos (nome, medida, altura, o que virou) e duas imagens; o
 // arquivo não sai do computador. A IA sugere, a pessoa decide, e o leitor aplica
@@ -239,10 +279,10 @@ function icPedirIA(conf, pavimentos) {
   const tipos = M.tipos.filter((t) => !t.corrigido), p = (async () => {
     try {
       let imagens = []; try { imagens = await icFotos(M.pecas, pavimentos); } catch (e) { imagens = []; }
-      const r = await api.ia.revisarIfc({ imagens, diferencas: (conf.itens || []).slice(0, 15).map((i) => `${i.titulo}: ${i.texto}`),
+      const r = await api.ia.revisarIfc({ imagens, deFora: M.deFora, diferencas: (conf.itens || []).slice(0, 15).map((i) => `${i.titulo}: ${i.texto}`),
         tipos: tipos.map((t) => ({ ...t, opcoes: [...new Set([...Object.keys(IFC_DESTINOS[t.classe] || {}), t.atual])] })) });
       const por = new Map(tipos.map((t) => [t.chave, t]));
-      return { estado: "pronta", resumo: r.resumo || "", sugestoes: (r.sugestoes || []).filter((s) => por.has(s.chave)).map((s, k) => { const t = por.get(s.chave); return { ...s, id: "s" + (k + 1), classe: t.classe, nome: t.nome, n: t.n, m2: t.m2, atual: t.atual, matAtual: t.material || "" }; }) };
+      return { estado: "pronta", resumo: r.resumo || "", ...((r.esquecidas || []).length ? { esquecidas: r.esquecidas } : {}), sugestoes: (r.sugestoes || []).filter((s) => por.has(s.chave)).map((s, k) => { const t = por.get(s.chave); return { ...s, id: "s" + (k + 1), classe: t.classe, nome: t.nome, n: t.n, m2: t.m2, atual: t.atual, matAtual: t.material || "" }; }) };
     } catch (e) { return { estado: "erro", erro: (e && e.message) || "A IA não conseguiu rever a importação." }; }
   })();
   _icIA.set(conf.em, p);
@@ -292,7 +332,7 @@ function IcProcessando({ desde, texto }) {
 function IcPilulaIA({ desde, isMobile, aoVer }) {
   const s = useIcSegundos(desde);
   return (
-    <button type="button" data-tp-ia-processando="1" onClick={aoVer} style={{ position: "fixed", zIndex: 15, top: isMobile ? 62 : 12, left: "50%", transform: "translateX(-50%)", maxWidth: "calc(100vw - 24px)", background: "#fff", border: "1px solid #0474f4", color: "#0474f4", borderRadius: 999, padding: "8px 16px", fontSize: 13, cursor: "pointer", fontFamily: "inherit", boxShadow: "0 2px 8px rgba(0,0,0,0.12)", lineHeight: 1.35, display: "flex", alignItems: "center", gap: 8, whiteSpace: "nowrap" }}>
+    <button type="button" data-tp-ia-processando="1" onClick={aoVer} style={{ position: "fixed", zIndex: 15, top: isMobile ? 62 : 12, left: "50%", transform: "translateX(-50%)", width: "max-content", maxWidth: "calc(100vw - 24px)", background: "#fff", border: "1px solid #0474f4", color: "#0474f4", borderRadius: 999, padding: "8px 16px", fontSize: 13, cursor: "pointer", fontFamily: "inherit", boxShadow: "0 2px 8px rgba(0,0,0,0.12)", lineHeight: 1.35, display: "flex", alignItems: "center", gap: 8, whiteSpace: "nowrap" }}>
       <IcGira /><span>IA analisando o IFC… {icTempo(s)}</span>
     </button>
   );
@@ -302,7 +342,7 @@ function IcSelo({ conf, aoVer }) {
   if (!conf) return null; const n = (conf.itens || []).length, r = conf.resumo, ia = conf.ia, pend = icPendentes(conf).length, aplicar = icParaAplicar(conf).length, feitas = ((ia && ia.sugestoes) || []).filter((s) => s.aplicada).length;
   return (
     <div data-ic-selo={conf.naoConferido ? "sem" : conf.graves ? "grave" : n ? "leve" : "ok"} style={{ marginTop: 8, borderTop: "1px solid #dbe7ff", paddingTop: 6, fontSize: 12.5, lineHeight: 1.45, color: conf.graves ? "#b91c1c" : "#1f2937" }}>
-      <span style={{ fontWeight: 600 }}>{conf.naoConferido ? "Não conferido" : conf.graves ? `Conferência: ${icPl(conf.graves, "diferença grave", "diferenças graves")}` : n ? `Conferência: ${icPl(n, "diferença pequena", "diferenças pequenas")}` : "Conferido: o desenho bate com o arquivo"}</span>
+      <span style={{ fontWeight: 600 }}>{conf.naoConferido ? "Não conferido" : conf.graves ? `Conferência: ${icResumoGraves(conf)}` : n && (conf.itens || []).every((i) => i.imperm) ? "Conferido: o desenho bate com o arquivo" : n ? `Conferência: ${icPl(n, "diferença pequena", "diferenças pequenas")}` : "Conferido: o desenho bate com o arquivo"}</span>
       <span style={{ display: "block", color: "#6b7280", fontSize: 12 }}>{conf.naoConferido ? conf.naoConferido : r ? `Paredes ${icPct(r.paredeOkM2, r.paredeM2)} · lajes e pisos ${icPct(r.lajeOkM2, r.lajeM2)} · portas e janelas ${r.esquadriasOk} de ${r.esquadrias}` : ""}</span>
       {ia && ia.estado === "revendo" && <IcProcessando desde={ia.desde} texto="Pode criar o projeto: ela continua, e as sugestões aparecem no desenho. Só não recarregue a página." />}
       {ia && ia.estado !== "revendo" && <span data-ic-ia={ia.estado} style={{ display: "block", marginTop: 3, fontSize: 12.5, color: pend || aplicar ? "#0474f4" : "#6b7280", fontWeight: pend || aplicar ? 600 : 400 }}>{ia.estado === "parou" ? "A análise da IA foi interrompida. Para refazer, importe o arquivo de novo." : ia.estado === "erro" ? `A IA não reviu: ${ia.erro}` : pend ? `A IA terminou: ${icPl(pend, "sugestão", "sugestões")}` : aplicar ? `${icPl(aplicar, "correção para aplicar", "correções para aplicar")}` : feitas ? `${icPl(feitas, "correção da IA aplicada", "correções da IA aplicadas")}` : (ia.sugestoes || []).length ? "Sugestões da IA vistas" : "A IA terminou e não achou nada a corrigir"}</span>}
@@ -312,7 +352,7 @@ function IcSelo({ conf, aoVer }) {
 }
 const icPct = (a, b) => (b > 0 ? `${icNum(Math.min(100, Math.floor(1000 * a / b + 0.5) / 10), a / b > 0.9995 ? 0 : 1)}%` : "—");
 const IC_COR = { IFCDOOR: 0xa47148, IFCWINDOW: 0x9cc9f0, IFCSLAB: 0xbfc5cc, IFCROOF: 0xb5562f, IFCCOLUMN: 0xc4c9d0, IFCBEAM: 0xc4c9d0 };
-const icCorDaPeca = (p) => (/telhado|roof/i.test(p.n) ? 0xb5562f : /\brua\b|asfalt/i.test(p.n) ? 0xb4b8be : /piscina/i.test(p.n) ? 0x9cd3ee : /grama|topogr|toposol|lote/i.test(p.n) ? 0xc7d3c0 : /cal[cç]ada|piso|porcelan|paviment/i.test(p.n) && p.t === "IFCSLAB" ? 0xcfc6b4 : IC_COR[p.t] || 0xe5e1d8);
+const icCorDaPeca = (p) => (IC_ESQ.test(p.t) || p.t === "IFCBUILDINGELEMENTPROXY" && !/topogr|toposol|lote/i.test(p.n) ? (/^OC_ESQUADRIA.*Vidro$|transl|glass|:vidro/i.test(p.n) ? 0xa9cbdb : /pret[oa]|black|pvc e vidro/i.test(p.n) ? 0x2a2d31 : /branc[oa]|white/i.test(p.n) ? 0xf3f3f1 : /madeira|wood|folha [uú]nica|pivot/i.test(p.n) ? 0x9a6b42 : p.t === "IFCWINDOW" ? 0x9cc9f0 : 0x5b626b) : /telhado|roof/i.test(p.n) ? 0xb5562f : /\brua\b|asfalt/i.test(p.n) ? 0xb4b8be : /piscina/i.test(p.n) ? 0x9cd3ee : /grama|topogr|toposol|lote/i.test(p.n) ? 0xc7d3c0 : /cal[cç]ada|piso|porcelan|paviment/i.test(p.n) && p.t === "IFCSLAB" ? 0xcfc6b4 : IC_COR[p.t] || 0xe5e1d8);
 // as duas cenas (arquivo e desenho), centradas na obra
 function icCenas(THREE, pecas, pavimentos) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const p of pavimentos || []) for (const w of p.paredes || []) for (const q of [w.a, w.b]) { x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y); }
@@ -329,7 +369,9 @@ function icCenas(THREE, pecas, pavimentos) {
   }
   for (const p of pavimentos || []) { const nv = +p.nivel || 0;
     for (const a of p.areas || []) if (a.tipo === "terreno" && a.malha) poe(sB, a.malha.f.flatMap((f) => leque(f.map((k) => [a.malha.v[k][0], a.malha.v[k][1], nv + a.malha.v[k][2]]))), 0xc7d3c0, 1, false);
-    for (const w of p.paredes || []) { const L = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y) || 1, ux = (w.b.x - w.a.x) / L, uy = (w.b.y - w.a.y) / L; for (const o of w.ab || []) { if (o.tipo === "vao") continue; const q = (s) => [w.a.x + ux * s, w.a.y + uy * s], a = q(o.x - o.larg / 2), b = q(o.x + o.larg / 2), z0 = nv + (o.peit || 0), z1 = z0 + o.alt, mad = o.mat === "madeira"; poe(sB, [[...a, z0], [...b, z0], [...b, z1], [...a, z0], [...b, z1], [...a, z1]].flatMap(V), mad ? 0xa47148 : 0x9cc9f0, mad ? 1 : 0.6, true); } }
+    for (const w of p.paredes || []) { const L = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y) || 1, ux = (w.b.x - w.a.x) / L, uy = (w.b.y - w.a.y) / L; for (const o of w.ab || []) { if (o.tipo === "vao") continue; const q = (s) => [w.a.x + ux * s, w.a.y + uy * s], a = q(o.x - o.larg / 2), b = q(o.x + o.larg / 2), z0 = nv + (o.peit || 0), z1 = z0 + o.alt, mad = o.mat === "madeira";
+      if (typeof e3Montar === "function" && tpEsq(o.tipo).cat !== "G") { for (const m of e3Montar(THREE, o, tpEsq(o.tipo).id, o.folhasReais && o.folhas === 4 ? o.folhasReais : tpFolhas(o), mad ? "madeira" : "aluminio", w.t || 0.15, false, null)) { m.position.set((a[0] + b[0]) / 2 - cx, z0, (a[1] + b[1]) / 2 - cz); m.rotation.y = -Math.atan2(uy, ux); sB.add(m); } continue; }
+      poe(sB, [[...a, z0], [...b, z0], [...b, z1], [...a, z0], [...b, z1], [...a, z1]].flatMap(V), mad ? 0xa47148 : 0x9cc9f0, mad ? 1 : 0.6, true); } }
   }
   return { sA, sB, cx, cz, tam: Math.max(x1 - x0, y1 - y0) };
 }
@@ -422,7 +464,7 @@ function IcJanela({ conf, pavimentos, isMobile, aoFechar, aoSeguir, aoRefazer, a
         <div style={{ padding: isMobile ? "12px 14px" : "14px 18px", borderBottom: "1px solid #e5e7eb", display: "flex", gap: 12, alignItems: "flex-start", justifyContent: "space-between" }}>
           <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: 17, fontWeight: 700, color: "#111827" }}>Conferência do IFC</div>
-            <div style={{ fontSize: 13, color: conf.graves && !conf.aceito ? "#b91c1c" : "#4b5563", lineHeight: 1.45 }}>{!itens.length ? "O desenho bate com o arquivo." : conf.graves ? `${icPl(conf.graves, "diferença grave", "diferenças graves")}${conf.total > conf.graves ? ` e ${icPl(conf.total - conf.graves, "pequena", "pequenas")}` : ""} entre o arquivo e o desenho.` : `${icPl(conf.total || itens.length, "diferença pequena", "diferenças pequenas")} entre o arquivo e o desenho.`}</div>
+            <div style={{ fontSize: 13, color: conf.graves && !conf.aceito ? "#b91c1c" : "#4b5563", lineHeight: 1.45 }}>{!itens.length ? "O desenho bate com o arquivo." : conf.graves ? `${icResumoGraves(conf)}${conf.total > conf.graves ? `, mais ${icPl(conf.total - conf.graves, "ponto pequeno", "pontos pequenos")}` : ""}.` : itens.every((i) => i.imperm) ? "O desenho bate com o arquivo." : `${icPl(conf.total || itens.length, "diferença pequena", "diferenças pequenas")} entre o arquivo e o desenho.`}</div>
             {r && <div style={{ fontSize: 12, color: "#6b7280", marginTop: 2 }}>Bate com o arquivo: paredes {icPct(r.paredeOkM2, r.paredeM2)} · lajes e pisos {icPct(r.lajeOkM2, r.lajeM2)} · portas e janelas {r.esquadriasOk} de {r.esquadrias}</div>}
           </div>
           <button type="button" style={{ ...bt, flexShrink: 0 }} onClick={aoFechar}>Fechar</button>
@@ -451,12 +493,22 @@ function IcJanela({ conf, pavimentos, isMobile, aoFechar, aoSeguir, aoRefazer, a
                   <button type="button" data-ic-deixar="1" aria-pressed={on("deixar")} onClick={() => decidir(s.id, "deixar")} style={{ ...pq, border: `1px solid ${on("deixar") ? "#111827" : "#d1d5db"}`, background: on("deixar") ? "#111827" : "#fff", color: on("deixar") ? "#fff" : "#374151" }}>Deixar como está</button>
                 </div>}
               </div>); })}
-            {sugs.length > 0 && itens.length > 0 && <div style={{ padding: "10px 14px", fontSize: 13, fontWeight: 700, color: "#111827", background: "#f6f9ff", borderBottom: "1px solid #f0f2f5" }}>Diferenças ({conf.total || itens.length})</div>}
-            {itens.map((i) => (
-              <button key={i.n} type="button" onClick={() => { setVendo(null); setFoco(foco === i.n ? null : i.n); }} style={{ display: "flex", gap: 10, width: "100%", textAlign: "left", background: foco === i.n ? "#eef5ff" : "#fff", border: "none", borderBottom: "1px solid #f0f2f5", padding: "10px 14px", cursor: "pointer", fontFamily: "inherit" }}>
+            {((ia && ia.esquecidas) || []).length > 0 && <div data-ic-esquecidas="1" style={{ padding: "10px 14px", borderBottom: "1px solid #f0f2f5" }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: "#111827" }}>A IA acha que ficou de fora</div>
+              {ia.esquecidas.map((e, k) => <div key={k} style={{ fontSize: 12.5, color: "#4b5563", lineHeight: 1.45, marginTop: 4 }}><span style={{ fontWeight: 600, color: "#111827" }}>{e.nome}{e.n > 1 ? ` (${e.n})` : ""}</span>: {e.motivo}</div>)}
+              <div style={{ fontSize: 12, color: "#6b7280", lineHeight: 1.45, marginTop: 4 }}>Está no arquivo, mas não entra no desenho nem no orçamento.</div>
+            </div>}
+            {(sugs.length > 0 || ((ia && ia.esquecidas) || []).length > 0) && itens.length > 0 && <div style={{ padding: "10px 14px", fontSize: 13, fontWeight: 700, color: "#111827", background: "#f6f9ff", borderBottom: "1px solid #f0f2f5" }}>Diferenças ({conf.total || itens.length})</div>}
+            {itens.map((i) => (<div key={i.n}>
+              <button type="button" onClick={() => { setVendo(null); setFoco(foco === i.n ? null : i.n); }} style={{ display: "flex", gap: 10, width: "100%", textAlign: "left", background: foco === i.n ? "#eef5ff" : "#fff", border: "none", borderBottom: "1px solid #f0f2f5", padding: "10px 14px", cursor: "pointer", fontFamily: "inherit" }}>
                 <span style={{ flexShrink: 0, width: 24, height: 24, borderRadius: 999, background: i.grave ? "#dc2626" : "#4b5563", color: "#fff", fontSize: 11, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center" }}>{i.n}</span>
                 <span style={{ minWidth: 0 }}><span style={{ display: "block", fontSize: 13.5, fontWeight: 600, color: "#111827" }}>{i.titulo}</span><span style={{ display: "block", fontSize: 12.5, color: "#4b5563", lineHeight: 1.45, overflowWrap: "anywhere" }}>{i.texto}</span></span>
-              </button>))}
+              </button>
+              {i.tipo === "descoberta" && <div style={{ padding: "0 14px 12px 48px", borderBottom: "1px solid #f0f2f5", marginTop: -1, background: foco === i.n ? "#eef5ff" : "#fff" }}>
+                <div style={{ fontSize: 12.5, color: "#4b5563", lineHeight: 1.45 }}>{i.imperm ? "Laje impermeabilizada. A impermeabilização dela ainda não entra sozinha no orçamento: lance na obra." : "Se o telhado existe no projeto, ele não veio na exportação: confira no Revit e exporte o IFC de novo."}</div>
+                {aoMudar && <button type="button" data-ic-imperm={i.imperm ? "1" : "0"} onClick={() => aoMudar((c) => icMarcarLaje(c, i.n, !i.imperm))} style={{ ...bt, marginTop: 6, minHeight: 34, padding: "6px 12px", fontSize: 12.5 }}>{i.imperm ? "Não é: falta o telhado" : "É laje impermeabilizada"}</button>}
+              </div>}
+            </div>))}
             {conf.total > itens.length && <div style={{ padding: "10px 14px", fontSize: 12, color: "#6b7280" }}>E mais {icPl(conf.total - itens.length, "diferença", "diferenças")}.</div>}
             {!itens.length && <div style={{ padding: 16, fontSize: 13, color: "#4b5563", lineHeight: 1.5 }}>Nenhuma diferença. As duas vistas giram juntas: arraste para girar, {isMobile ? "use dois dedos para mover e aproximar" : "use a roda para aproximar e o botão direito para mover"}.</div>}
           </div>
