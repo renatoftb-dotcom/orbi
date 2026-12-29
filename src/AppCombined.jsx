@@ -73171,26 +73171,27 @@ function crBRL(v) { return "R$ " + crCent(v).toLocaleString("pt-BR", { minimumFr
 //   por unidade, o custo rateado pela área (sem área, em partes iguais).
 const CR_GRUPOS_DO_CUSTO = [["terreno", "Terreno"], ["materiais", "Material & insumos"],
   ["maoDeObra", "Mão de obra & prestadores"], ["servicos", "Serviços & taxas"], ["outros", "Outros custos"]];
-function resultadoDoEmpreendimento(obra, ctx) {
-  const o = obra || {};
-  const c = ctx || {};
-  const plano = c.plano || [];
-  const grupoDe = (id) => (plano.find((p) => p && p.id === id) || {}).grupo || "";
-  const doCusto = (g) => (g === "receitas" || g === "excluidas" ? "" : (CR_GRUPOS_DO_CUSTO.some(([id]) => id === g) ? g : "outros"));
-  const incorrido = {}, estimado = {};
-  for (const ct of o.contasPagar || []) {
+// Os lançamentos e as estimativas que entram no custo, cada um com o grupo. O
+// quadro e a janela "o que compõe" leem daqui: o total é sempre o mesmo.
+function custosDoResultado(obra, ctx) {
+  const c = ctx || {}, plano = c.plano || [];
+  const conta = (id) => plano.find((p) => p && p.id === id) || {};
+  const doCusto = (id) => { const g = conta(id).grupo || ""; return g === "receitas" || g === "excluidas" ? "" : (CR_GRUPOS_DO_CUSTO.some(([x]) => x === g) ? g : "outros"); };
+  const lancados = [], estimados = [];
+  for (const ct of (obra || {}).contasPagar || []) {
     if (!ct || ct.vendaId || ct.contaId === "documentacao_comprador") continue;
-    const g = doCusto(grupoDe(ct.contaId));
-    if (!g) continue;
-    const v = ct.pago ? (Number(ct.valorPago) || Number(ct.valor) || 0) : (Number(ct.valor) || 0);
-    incorrido[g] = crCent((incorrido[g] || 0) + v);
+    const g = doCusto(ct.contaId);
+    if (g) lancados.push({ grupo: g, contaId: ct.contaId || "", valor: ct.pago ? (Number(ct.valorPago) || Number(ct.valor) || 0) : (Number(ct.valor) || 0), c: ct });
   }
   const est = c.estimativaPorConta || {};
-  for (const k of Object.keys(est)) {
-    const g = doCusto(grupoDe(k));
-    if (!g) continue;
-    estimado[g] = crCent((estimado[g] || 0) + (Number(est[k]) || 0));
-  }
+  for (const k of Object.keys(est)) { const g = doCusto(k); if (g) estimados.push({ grupo: g, contaId: k, valor: Number(est[k]) || 0 }); }
+  return { lancados, estimados, nomeDaConta: (id) => conta(id).nome || (id ? String(id) : "Sem conta contábil") };
+}
+function resultadoDoEmpreendimento(obra, ctx) {
+  const o = obra || {};
+  const incorrido = {}, estimado = {}, base = custosDoResultado(o, ctx);
+  for (const x of base.lancados) incorrido[x.grupo] = crCent((incorrido[x.grupo] || 0) + x.valor);
+  for (const x of base.estimados) estimado[x.grupo] = crCent((estimado[x.grupo] || 0) + x.valor);
   const grupos = CR_GRUPOS_DO_CUSTO.map(([id, nome]) => {
     const i = incorrido[id] || 0, e = estimado[id] || 0;
     return { id, nome, incorrido: i, estimado: e, previsto: crCent(Math.max(i, e)) };
@@ -73231,6 +73232,73 @@ function resultadoDoEmpreendimento(obra, ctx) {
     executado: custo.previsto > 0 ? custo.incorrido / custo.previsto : null,
     rateio: comArea ? "área" : "partes iguais",
   };
+}
+
+// ── O que compõe um número do resultado ────────────────────────
+// Dois cliques num valor da tela abrem o que o forma. `alvo`:
+//   { receita: "vendida" | "descontos" | "estoque" | "juros" | "total" }
+//   { grupo, coluna: "previsto" | "estimado" | "incorrido" }
+//   { custo: "previsto" | "estimado" | "incorrido" } · { resultado: true }
+//   { unidade, coluna: "receita" | "custo" | "resultado" }
+// Devolve { titulo, sub, total, nota, linhas: [{ nome, detalhe, data, valor, abre }],
+// contas } — `contas` só no previsto de um grupo: cada conta contábil com o
+// estimado, o lançado e os lançamentos dela. `abre` é o alvo de dentro.
+function composicaoDoResultado(obra, ctx, alvo) {
+  const a = alvo || {}, r = resultadoDoEmpreendimento(obra, ctx), b = custosDoResultado(obra, ctx);
+  const soma = (l) => crCent(l.reduce((t, x) => t + (Number(x.valor) || 0), 0));
+  const dinJ = (v) => crBRL(v).replace(" ", "\u00a0");
+  const br = (d) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || "")); return m ? `${m[3]}/${m[2]}/${m[1]}` : ""; };
+  const COL = { previsto: "previsto", estimado: "estimado", incorrido: "já lançado" };
+  const fim = (x) => ({ sub: "", nota: "", ...x, total: x.total != null ? x.total : soma(x.linhas) });
+  const doLancamento = (x, comConta) => {
+    const c = x.c, quando = c.pago ? c.pagoEm || c.vencimento : c.vencimento;
+    return { id: c.id, data: String(quando || "").slice(0, 10), nome: c.descricao || c.servico || "(sem descrição)", valor: crCent(x.valor),
+      detalhe: [comConta ? b.nomeDaConta(x.contaId) : "", c.favorecido && c.favorecido !== c.descricao ? c.favorecido : "",
+        c.pago ? `pago em ${br(quando) || "—"}` : `a pagar${br(c.vencimento) ? `, vence ${br(c.vencimento)}` : ""}`].filter(Boolean).join(" · "), conta: c };
+  };
+  const porData = (l) => l.sort((x, y) => String(x.data || "9").localeCompare(String(y.data || "9")) || Math.abs(y.valor) - Math.abs(x.valor));
+  const itens = ((obra || {}).estimativaPL || []).filter(Boolean);
+  // a estimativa da conta: item a item quando os itens fecham com ela
+  const doEstimado = (e, comConta) => {
+    const meus = itens.filter((i) => (i.contaId || "mo_diversos") === e.contaId && Number(i.valor)), nome = b.nomeDaConta(e.contaId);
+    if (!meus.length || Math.abs(soma(meus) - crCent(e.valor)) > 0.005) return [{ nome, detalhe: "", valor: crCent(e.valor) }];
+    return meus.map((i) => { const d = String(i.descricao || i.observacao || "").trim(); return { nome: d && d !== nome ? d : nome, detalhe: comConta && d && d !== nome ? nome : "", valor: crCent(Number(i.valor)) }; });
+  };
+  if (a.grupo) {
+    const g = r.grupos.find((x) => x.id === a.grupo); if (!g) return null;
+    const lan = b.lancados.filter((x) => x.grupo === g.id), est = b.estimados.filter((x) => x.grupo === g.id && x.valor), col = a.coluna || "previsto";
+    if (col === "incorrido") return fim({ titulo: g.nome, sub: COL[col], linhas: porData(lan.map((x) => doLancamento(x, true))), nota: "Toda conta lançada na obra neste grupo, paga ou a pagar. A compra no cartão conta inteira." });
+    if (col === "estimado") return fim({ titulo: g.nome, sub: COL[col], linhas: est.flatMap((e) => doEstimado(e, true)).sort((x, y) => y.valor - x.valor), nota: "Vem do Físico-Financeiro → Preencher." });
+    const ids = [...new Set([...est.map((x) => x.contaId), ...lan.map((x) => x.contaId)])];
+    const contas = ids.map((id) => { const l = porData(lan.filter((x) => x.contaId === id).map((x) => doLancamento(x, false))), e = est.filter((x) => x.contaId === id); return { id, nome: b.nomeDaConta(id), estimado: soma(e), incorrido: soma(l), lancamentos: l }; })
+      .sort((x, y) => Math.max(y.estimado, y.incorrido) - Math.max(x.estimado, x.incorrido));
+    const passou = g.incorrido > g.estimado;
+    return { titulo: g.nome, sub: COL[col], total: g.previsto, estimado: g.estimado, incorrido: g.incorrido, falta: crCent(g.estimado - g.incorrido), vale: passou ? "incorrido" : "estimado", linhas: [], contas,
+      nota: passou ? "O previsto é o maior entre o estimado e o já lançado. Aqui o lançado passou da estimativa, então vale o lançado." : "O previsto é o maior entre o estimado e o já lançado. Aqui vale o estimado: o que falta lançar ainda deve ser gasto." };
+  }
+  if (a.custo) return fim({ titulo: "Custo total", sub: COL[a.custo], linhas: r.grupos.map((g) => ({ nome: g.nome, detalhe: a.custo === "previsto" ? `estimado ${dinJ(g.estimado)} · lançado ${dinJ(g.incorrido)}` : "", valor: g[a.custo], abre: { grupo: g.id, coluna: a.custo } })).filter((x) => x.valor) });
+  const vend = r.unidades.filter((l) => l.venda), quem = (l) => [l.venda.comprador || "", br(l.venda.data)].filter(Boolean).join(" · ");
+  const u = a.unidade ? r.unidades.find((l) => l.unidade.id === a.unidade) : null;
+  if (a.unidade) {
+    if (!u) return null; const nome = u.unidade.nome;
+    const receita = [{ nome: u.venda ? "Preço da venda" : u.unidade.projecao && u.unidade.projecao.valor ? "Venda projetada" : "Preço estimado", detalhe: u.venda ? quem(u) : "", valor: u.preco },
+      ...(u.desconto ? [{ nome: "Desconto na venda", detalhe: "", valor: -u.desconto }] : []), ...(u.juros ? [{ nome: "Juros/correção das parcelas", detalhe: "", valor: u.juros }] : [])];
+    if (a.coluna === "receita") return fim({ titulo: nome, sub: "receita", linhas: receita });
+    if (a.coluna === "custo") {
+      const linhas = r.grupos.map((g) => ({ nome: g.nome, detalhe: `${(u.peso * 100).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}% de ${dinJ(g.previsto)}`, valor: crCent(g.previsto * u.peso), abre: { grupo: g.id, coluna: "previsto" } }));
+      const dif = crCent(u.custo - soma(linhas)); if (dif && linhas.length) linhas[linhas.length - 1].valor = crCent(linhas[linhas.length - 1].valor + dif); // centavos do rateio
+      return fim({ titulo: nome, sub: "custo", linhas, nota: `O custo do empreendimento é rateado por ${r.rateio}${r.rateio === "área" ? " das unidades" : " entre as unidades"}.` });
+    }
+    return fim({ titulo: nome, sub: "resultado", linhas: [{ nome: "Receita", detalhe: "", valor: soma(receita), abre: { unidade: a.unidade, coluna: "receita" } }, { nome: "Custo", detalhe: `rateado por ${r.rateio}`, valor: -u.custo, abre: { unidade: a.unidade, coluna: "custo" } }] });
+  }
+  if (a.resultado) return fim({ titulo: "Resultado", sub: "previsto", linhas: [{ nome: "Receita total", detalhe: "", valor: r.receita.total, abre: { receita: "total" } }, { nome: "Custo total previsto", detalhe: "", valor: -r.custo.previsto, abre: { custo: "previsto" } }] });
+  if (a.receita === "vendida") return fim({ titulo: "Vendas contratadas", sub: "pelo contrato", linhas: vend.map((l) => ({ nome: l.unidade.nome, detalhe: quem(l), valor: l.preco })), nota: "O preço do contrato, antes do desconto. A provisão de documentação não entra: é do comprador." });
+  if (a.receita === "descontos") return fim({ titulo: "Descontos de venda", linhas: vend.filter((l) => l.desconto).map((l) => ({ nome: l.unidade.nome, detalhe: quem(l), valor: -l.desconto })) });
+  if (a.receita === "juros") return fim({ titulo: "Receita financeira", sub: "juros/correção das parcelas", linhas: vend.filter((l) => l.juros).map((l) => ({ nome: l.unidade.nome, detalhe: quem(l), valor: l.juros })), nota: "O que o comprador paga acima do preço, por parcelar." });
+  if (a.receita === "estoque") return fim({ titulo: "Unidades a vender", sub: "preço estimado", linhas: r.unidades.filter((l) => !l.venda).map((l) => { const p = l.unidade.projecao; return { nome: l.unidade.nome, detalhe: p && p.valor ? `venda projetada${br(p.data) ? ` para ${br(p.data)}` : ""}` : "preço estimado da unidade", valor: l.preco }; }) });
+  if (a.receita === "total") return fim({ titulo: "Receita total", sub: "VGV", linhas: [{ nome: "Vendas contratadas", valor: r.receita.vendida, abre: { receita: "vendida" } }, { nome: "Descontos de venda", valor: -r.receita.descontos, abre: { receita: "descontos" } },
+    { nome: "Unidades a vender (preço estimado)", valor: r.receita.estoque, abre: { receita: "estoque" } }, { nome: "Receita financeira (juros/correção)", valor: r.receita.juros, abre: { receita: "juros" } }].filter((x) => x.valor) });
+  return null;
 }
 
 // ── Procura: os cadastros do site (as simulações) ──────────────
@@ -74397,14 +74465,119 @@ function VendasDoEmpreendimento({ obra, podeEditar, isMobile, quem, aoGravarObra
   );
 }
 
+// A janela com o que compõe um valor do resultado. Fecha só pelo Fechar (ou Esc).
+// Linha com seta abre o que está dentro dela; Voltar sobe um nível.
+function ComposicaoDoResultado({ compor, inicio, isMobile, aoFechar }) {
+  const S = typeof EF_ESTILO !== "undefined" ? EF_ESTILO : {};
+  const [pilha, setPilha] = useState([inicio]);
+  const [abertas, setAbertas] = useState({});
+  useEffect(() => {
+    const esc = (e) => { if (e.key === "Escape") aoFechar(); };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, []);
+  const din = (v) => (v < 0 ? "− " : "") + crBRL(Math.abs(v)).replace(" ", "\u00a0"); // o valor não quebra de linha
+  const d = compor(pilha[pilha.length - 1]);
+  if (!d) return null;
+  const abrir = (x) => { setAbertas({}); setPilha([...pilha, x]); };
+  const num = { fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", textAlign: "right" };
+  const seta = (aberta) => <span aria-hidden="true" style={{ color: "#6b7280", fontSize: 12, width: 12, flex: "none", textAlign: "center", transform: aberta ? "rotate(90deg)" : "none" }}>›</span>;
+  const quadro = (t, v, cor) => (
+    <div style={{ minWidth: 0, border: "1px solid rgba(38,36,33,0.12)", borderRadius: 10, padding: isMobile ? "8px 7px" : "8px 10px" }}>
+      <div style={{ fontSize: 11, color: "#4b5563" }}>{t}</div>
+      <div style={{ fontSize: isMobile ? 12 : 14, whiteSpace: "nowrap", fontWeight: 700, color: cor || "#111827", fontVariantNumeric: "tabular-nums" }}>{din(v)}</div>
+    </div>
+  );
+  const lancamento = (x, i, recuo) => (
+    <div key={(x.id || "l") + i} data-vk-comp-linha="1" style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: recuo ? "7px 18px 7px 40px" : "10px 18px", borderTop: "1px solid #f3f4f6", background: recuo ? "#fafafa" : "#fff" }}>
+      {x.data !== undefined && <div style={{ flex: "0 0 62px", fontSize: 11.5, color: "#6b7280", paddingTop: 1, fontVariantNumeric: "tabular-nums" }}>{x.data ? `${x.data.slice(8, 10)}/${x.data.slice(5, 7)}/${x.data.slice(2, 4)}` : "—"}</div>}
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ fontSize: recuo ? 12.5 : 13, color: "#111827", overflowWrap: "anywhere" }}>{x.nome}</div>
+        {x.detalhe ? <div style={{ fontSize: 11.5, color: "#6b7280", marginTop: 2, overflowWrap: "anywhere" }}>{x.detalhe}</div> : null}
+        {x.conta && typeof LinksDeAnexo === "function" && <div style={{ fontSize: 11, marginTop: 2 }}><LinksDeAnexo transacao={x.conta} compacto /></div>}
+      </div>
+      <div style={{ ...num, fontSize: recuo ? 12.5 : 13, fontWeight: 600, color: x.valor < 0 ? "#b91c1c" : "#111827" }}>{din(x.valor)}</div>
+    </div>
+  );
+  const gradeC = isMobile ? "12px minmax(0,1fr) 92px 92px" : "12px minmax(0,1fr) 130px 130px";
+  const quantos = d.contas ? `${d.contas.length} ${d.contas.length === 1 ? "conta" : "contas"}` : `${d.linhas.length} ${d.linhas.length === 1 ? "item" : "itens"}`;
+  return (
+    <div data-vk-comp-resultado="1" style={{ position: "fixed", inset: 0, background: "rgba(17,24,39,0.45)", zIndex: 1000, display: "flex", alignItems: "flex-start", justifyContent: "center", padding: "max(16px, 4vh) 12px", overflowY: "auto" }}>
+      <div role="dialog" aria-label={d.titulo} style={{ background: "#fff", borderRadius: 16, width: "min(760px, 100%)", boxShadow: "0 20px 50px rgba(0,0,0,0.25)", display: "flex", flexDirection: "column", maxHeight: "calc(100vh - 32px)" }}>
+        <div style={{ padding: "16px 18px 12px", borderBottom: "1px solid rgba(38,36,33,0.10)", display: "flex", gap: 12, alignItems: "flex-start" }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            {pilha.length > 1 && <button data-vk-comp-voltar="1" onClick={() => { setAbertas({}); setPilha(pilha.slice(0, -1)); }} style={{ background: "none", border: "none", padding: "0 0 6px", color: "#4b5563", cursor: "pointer", fontFamily: "inherit", fontSize: 12 }}>← Voltar</button>}
+            <div style={{ fontSize: 15, fontWeight: 700, color: "#111827" }}>{d.titulo}</div>
+            <div style={{ fontSize: 12.5, color: "#6b7280", marginTop: 2 }}>{[d.sub, quantos].filter(Boolean).join(" · ")} · <b style={{ color: d.total < 0 ? "#b91c1c" : "#111827" }}>{din(d.total)}</b></div>
+          </div>
+          <button style={S.btnSec} onClick={aoFechar}>Fechar</button>
+        </div>
+        <div style={{ overflowY: "auto" }}>
+          {d.contas && (
+            <div style={{ padding: "12px 18px", display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 8 }}>
+              {quadro("Estimado", d.estimado)}
+              {quadro("Já lançado", d.incorrido)}
+              {d.falta >= 0 ? quadro("Falta lançar", d.falta) : quadro("Passou", -d.falta, "#b91c1c")}
+            </div>
+          )}
+          {d.nota ? <div style={{ padding: d.contas ? "0 18px 12px" : "10px 18px", fontSize: 12, color: "#4b5563", lineHeight: 1.45 }}>{d.nota}</div> : null}
+          {d.contas && (
+            <div style={{ display: "grid", gridTemplateColumns: gradeC, gap: 8, padding: "7px 18px", fontSize: 10.5, fontWeight: 700, color: "#4b5563", letterSpacing: .4, background: "#fafafa", borderTop: "1px solid #f3f4f6" }}>
+              <span /><span>CONTA</span><span style={num}>ESTIMADO</span><span style={num}>LANÇADO</span>
+            </div>
+          )}
+          {(d.contas || []).map((c) => { const tem = c.lancamentos.length > 0, ab = !!abertas[c.id]; return (
+            <div key={c.id || "sem"}>
+              <button data-vk-comp-conta={c.id} disabled={!tem} aria-expanded={tem ? ab : undefined} onClick={() => setAbertas({ ...abertas, [c.id]: !ab })}
+                style={{ display: "grid", gridTemplateColumns: gradeC, gap: 8, width: "100%", alignItems: "center", padding: "10px 18px", border: "none", borderTop: "1px solid #f3f4f6", background: "#fff", fontFamily: "inherit", fontSize: 13, color: "#111827", textAlign: "left", cursor: tem ? "pointer" : "default" }}>
+                {tem ? seta(ab) : <span />}
+                <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{c.nome}
+                  <span style={{ display: "block", fontSize: 11.5, color: "#6b7280", marginTop: 1 }}>{tem ? `${c.lancamentos.length} ${c.lancamentos.length === 1 ? "lançamento" : "lançamentos"}` : "nada lançado ainda"}</span></span>
+                <span style={{ ...num, color: "#4b5563" }}>{c.estimado ? din(c.estimado) : "—"}</span>
+                <span style={{ ...num, fontWeight: 600, color: c.estimado && c.incorrido > c.estimado ? "#b91c1c" : "#111827" }}>{c.incorrido ? din(c.incorrido) : "—"}</span>
+              </button>
+              {ab && c.lancamentos.map((x, i) => lancamento(x, i, true))}
+            </div>); })}
+          {!d.contas && !d.linhas.length && <div style={{ padding: 18, fontSize: 13, color: "#6b7280" }}>Nada lançado aqui ainda.</div>}
+          {d.linhas.map((x, i) => (x.abre ? (
+            <button key={x.nome} data-vk-comp-abre="1" onClick={() => abrir(x.abre)} style={{ display: "flex", gap: 10, width: "100%", alignItems: "center", padding: "11px 18px", border: "none", borderTop: "1px solid #f3f4f6", background: "#fff", fontFamily: "inherit", textAlign: "left", cursor: "pointer" }}>
+              <span style={{ flex: 1, minWidth: 0 }}><span style={{ fontSize: 13, color: "#111827" }}>{x.nome}</span>{x.detalhe ? <span style={{ display: "block", fontSize: 11.5, color: "#6b7280", marginTop: 2 }}>{x.detalhe}</span> : null}</span>
+              <span style={{ ...num, fontSize: 13, fontWeight: 600, color: x.valor < 0 ? "#b91c1c" : "#111827" }}>{din(x.valor)}</span>{seta(false)}
+            </button>) : lancamento(x, i, false)))}
+        </div>
+        <div style={{ padding: "10px 18px 14px", borderTop: "1px solid rgba(38,36,33,0.10)", display: "flex", alignItems: "center", gap: 12 }}>
+          <div style={{ flex: 1, minWidth: 0, fontSize: 13 }}>{d.contas ? "Previsto" : "Total"} <b data-vk-comp-total="1" style={{ marginLeft: 6 }}>{din(d.total)}</b></div>
+          <button style={S.btnSec} onClick={aoFechar}>Fechar</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ── Resultado do empreendimento (tela) ─────────────────────────
 function ResultadoDoEmpreendimento({ obra, plano, estimativaPorConta, isMobile, aoVoltar }) {
   const r = resultadoDoEmpreendimento(obra, { plano, estimativaPorConta });
+  // dois cliques (ou dois toques, contados aqui: no celular o do navegador vira zoom) abrem o que compõe o valor
+  const [abrindo, setAbrindo] = useState(null);
+  const ultimo = useRef({ k: "", t: 0 });
+  const abre = (alvo, v) => {
+    if (Math.abs(Number(v) || 0) < 0.005) return {};
+    const k = JSON.stringify(alvo);
+    return { "data-vk-abre": k, title: "Clique duas vezes para ver o que compõe", onClick: () => {
+      const agora = Date.now();
+      if (ultimo.current.k === k && agora - ultimo.current.t < 450) {
+        ultimo.current = { k: "", t: 0 };
+        try { window.getSelection().removeAllRanges(); } catch (_) { /* nada */ }
+        setAbrindo(alvo);
+      } else ultimo.current = { k, t: agora };
+    } };
+  };
+  const mao = (v) => (Math.abs(Number(v) || 0) < 0.005 ? {} : { cursor: "pointer", userSelect: "none", WebkitUserSelect: "none", touchAction: "manipulation" });
   const din = (v) => crBRL(v);
   const pct = (x) => (x == null ? "—" : (Math.round(x * 1000) / 10).toLocaleString("pt-BR") + "%");
   const card = { border: "1px solid rgba(38,36,33,0.14)", borderRadius: 14, padding: "12px 14px", background: "#fff" };
-  const tile = (t, v, sub, cor) => (
-    <div style={card}>
+  const tile = (t, v, sub, cor, alvo, n) => (
+    <div {...(alvo ? abre(alvo, n) : {})} style={{ ...card, ...(alvo ? mao(n) : {}) }}>
       <div style={{ fontSize: 11.5, color: "#4b5563", marginBottom: 4 }}>{t}</div>
       <div style={{ fontSize: 18, fontWeight: 700, color: cor || "#111827", fontVariantNumeric: "tabular-nums" }}>{v}</div>
       {sub ? <div style={{ fontSize: 11.5, color: "#6b7280", marginTop: 3 }}>{sub}</div> : null}
@@ -74414,7 +74587,7 @@ function ResultadoDoEmpreendimento({ obra, plano, estimativaPorConta, isMobile, 
   const linha = (rot, v, opc) => {
     const o2 = opc || {};
     return (
-      <div key={rot} style={{ display: "flex", gap: 10, padding: o2.forte ? "9px 12px" : "6px 12px", borderTop: "1px solid rgba(38,36,33,0.07)",
+      <div key={rot} {...(o2.alvo ? abre(o2.alvo, v) : {})} style={{ ...(o2.alvo ? mao(v) : {}), display: "flex", gap: 10, padding: o2.forte ? "9px 12px" : "6px 12px", borderTop: "1px solid rgba(38,36,33,0.07)",
         background: o2.forte ? "#fafafa" : "#fff", fontSize: o2.forte ? 13 : 12.5, fontWeight: o2.forte ? 700 : 400 }}>
         <span style={{ flex: 1, minWidth: 0, color: o2.sub ? "#6b7280" : "#111827", paddingLeft: o2.sub ? 14 : 0 }}>{rot}</span>
         <span style={{ ...num, color: o2.cor || (v < 0 ? "#b91c1c" : "#111827") }}>{o2.texto != null ? o2.texto : din(v)}</span>
@@ -74430,22 +74603,24 @@ function ResultadoDoEmpreendimento({ obra, plano, estimativaPorConta, isMobile, 
         <div style={{ fontSize: 12.5, color: "#4b5563", marginTop: 2 }}>{(obra || {}).nome} — o empreendimento dá lucro? Vendas pelo contrato, custo total previsto</div>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(4, 1fr)", gap: 12 }}>
-        {tile("Receita total (VGV)", din(r.receita.total), `${din(r.receita.vendida)} vendido · ${din(r.receita.estoque)} a vender`)}
-        {tile("Custo total previsto", din(r.custo.previsto), `${din(r.custo.incorrido)} já incorrido`)}
-        {tile("Resultado previsto", din(r.resultado.valor), `margem ${pct(r.resultado.margem)}`, corRes)}
-        {tile("Custo executado", pct(r.executado), "do custo previsto")}
+        {tile("Receita total (VGV)", din(r.receita.total), `${din(r.receita.vendida)} vendido · ${din(r.receita.estoque)} a vender`, null, { receita: "total" }, r.receita.total)}
+        {tile("Custo total previsto", din(r.custo.previsto), `${din(r.custo.incorrido)} já incorrido`, null, { custo: "previsto" }, r.custo.previsto)}
+        {tile("Resultado previsto", din(r.resultado.valor), `margem ${pct(r.resultado.margem)}`, corRes, { resultado: true }, r.resultado.valor)}
+        {tile("Custo executado", pct(r.executado), "do custo previsto", null, { custo: "incorrido" }, r.custo.incorrido)}
       </div>
+      <div style={{ fontSize: 11.5, color: "#6b7280", marginTop: -4 }}>{isMobile ? "Toque" : "Clique"} duas vezes num valor para ver o que o compõe.</div>
+      {abrindo && <ComposicaoDoResultado compor={(a) => composicaoDoResultado(obra, { plano, estimativaPorConta }, a)} inicio={abrindo} isMobile={isMobile} aoFechar={() => setAbrindo(null)} />}
 
       <div data-vk-dre="1" style={{ border: "1px solid rgba(38,36,33,0.12)", borderRadius: 12, overflow: "hidden" }}>
         <div style={{ padding: "8px 12px", fontSize: 10.5, fontWeight: 700, color: "#4b5563", letterSpacing: .4, background: "#fafafa" }}>DEMONSTRATIVO DO RESULTADO — PREVISTO</div>
-        {linha("Vendas contratadas", r.receita.vendida)}
-        {r.receita.descontos ? linha("(−) Descontos de venda", -r.receita.descontos, { sub: true, texto: "− " + din(r.receita.descontos), cor: "#b91c1c" }) : null}
-        {linha("Unidades a vender (preço estimado)", r.receita.estoque, { sub: true })}
-        {r.receita.juros ? linha("Receita financeira (juros/correção das parcelas)", r.receita.juros, { sub: true }) : null}
-        {linha("= Receita total", r.receita.total, { forte: true })}
-        {r.grupos.map((g) => linha(g.nome, -g.previsto, { sub: true, texto: "− " + din(g.previsto), cor: "#b91c1c" }))}
-        {linha("= Custo total", -r.custo.previsto, { forte: true, texto: "− " + din(r.custo.previsto), cor: "#b91c1c" })}
-        {linha("= Resultado", r.resultado.valor, { forte: true, cor: corRes })}
+        {linha("Vendas contratadas", r.receita.vendida, { alvo: { receita: "vendida" } })}
+        {r.receita.descontos ? linha("(−) Descontos de venda", -r.receita.descontos, { sub: true, alvo: { receita: "descontos" }, texto: "− " + din(r.receita.descontos), cor: "#b91c1c" }) : null}
+        {linha("Unidades a vender (preço estimado)", r.receita.estoque, { sub: true, alvo: { receita: "estoque" } })}
+        {r.receita.juros ? linha("Receita financeira (juros/correção das parcelas)", r.receita.juros, { sub: true, alvo: { receita: "juros" } }) : null}
+        {linha("= Receita total", r.receita.total, { forte: true, alvo: { receita: "total" } })}
+        {r.grupos.map((g) => linha(g.nome, -g.previsto, { sub: true, alvo: { grupo: g.id, coluna: "previsto" }, texto: "− " + din(g.previsto), cor: "#b91c1c" }))}
+        {linha("= Custo total", -r.custo.previsto, { forte: true, alvo: { custo: "previsto" }, texto: "− " + din(r.custo.previsto), cor: "#b91c1c" })}
+        {linha("= Resultado", r.resultado.valor, { forte: true, alvo: { resultado: true }, cor: corRes })}
         {linha("Margem", 0, { texto: pct(r.resultado.margem), cor: "#4b5563" })}
       </div>
 
@@ -74458,9 +74633,9 @@ function ResultadoDoEmpreendimento({ obra, plano, estimativaPorConta, isMobile, 
           <div key={g.id} style={{ display: "grid", gridTemplateColumns: isMobile ? "minmax(0,1fr) 90px 90px" : "minmax(0,1fr) 150px 150px 150px 90px", gap: 8,
             padding: "6px 12px", borderTop: "1px solid rgba(38,36,33,0.07)", fontSize: 12.5 }}>
             <span style={{ minWidth: 0 }}>{g.nome}</span>
-            {!isMobile && <span style={{ ...num, color: "#6b7280" }}>{g.estimado ? din(g.estimado) : "—"}</span>}
-            <span style={num}>{din(g.incorrido)}</span>
-            <span style={{ ...num, fontWeight: 600 }}>{din(g.previsto)}</span>
+            {!isMobile && <span {...abre({ grupo: g.id, coluna: "estimado" }, g.estimado)} style={{ ...num, ...mao(g.estimado), color: "#6b7280" }}>{g.estimado ? din(g.estimado) : "—"}</span>}
+            <span {...abre({ grupo: g.id, coluna: "incorrido" }, g.incorrido)} style={{ ...num, ...mao(g.incorrido) }}>{din(g.incorrido)}</span>
+            <span {...abre({ grupo: g.id, coluna: "previsto" }, g.previsto)} style={{ ...num, ...mao(g.previsto), fontWeight: 600 }}>{din(g.previsto)}</span>
             {!isMobile && <span style={{ ...num, color: "#6b7280" }}>{g.previsto ? pct(g.incorrido / g.previsto) : "—"}</span>}
           </div>
         ))}
@@ -74479,10 +74654,10 @@ function ResultadoDoEmpreendimento({ obra, plano, estimativaPorConta, isMobile, 
               <span style={{ minWidth: 0 }}>{l.unidade.nome}
                 <span style={{ fontSize: 10.5, marginLeft: 6, padding: "1px 7px", borderRadius: 999, background: l.venda ? "#eef5ff" : "#f3f4f6", color: l.venda ? "#0474f4" : "#4b5563" }}>
                   {l.venda ? "vendida" : "a vender"}</span>
-                {isMobile && <div style={{ fontSize: 11, color: "#6b7280" }}>receita {din(l.preco + l.juros)}</div>}</span>
-              {!isMobile && <span style={num}>{din(l.preco + l.juros)}</span>}
-              <span style={num}>{din(l.custo)}</span>
-              <span style={{ ...num, fontWeight: 600, color: l.resultado < 0 ? "#b91c1c" : "#047857" }}>{din(l.resultado)}</span>
+                {isMobile && <div style={{ fontSize: 11, color: "#6b7280" }}>receita {din(l.preco - l.desconto + l.juros)}</div>}</span>
+              {!isMobile && <span {...abre({ unidade: l.unidade.id, coluna: "receita" }, l.preco)} style={{ ...num, ...mao(l.preco) }}>{din(l.preco - l.desconto + l.juros)}</span>}
+              <span {...abre({ unidade: l.unidade.id, coluna: "custo" }, l.custo)} style={{ ...num, ...mao(l.custo) }}>{din(l.custo)}</span>
+              <span {...abre({ unidade: l.unidade.id, coluna: "resultado" }, l.resultado)} style={{ ...num, ...mao(l.resultado), fontWeight: 600, color: l.resultado < 0 ? "#b91c1c" : "#047857" }}>{din(l.resultado)}</span>
               {!isMobile && <span style={{ ...num, color: "#6b7280" }}>{pct(l.margem)}</span>}
             </div>
           ))}

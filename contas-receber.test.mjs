@@ -19,7 +19,7 @@ if (a < 0 || b < 0) throw new Error("marcadores da parte pura não encontrados")
 const M = new Function(puroEf + "\n" + cr.slice(a, b) + `
   return { crSomarMeses, crGerarParcelas, novasContasAReceber, itensAReceber, resumoAReceber, candidatosDoRecebimento,
     receberContaAReceber, desfazerRecebimento, ligarParcelaDeProjeto, extratoEscritorio, lancamentosDoEscritorio,
-    planoDaVenda, planoDaProjecao, obraComProjecao, obraComNotaDaVenda, obraComNovoVencimentoDaVenda, obraComVenda, obraSemVenda, contasRecebidasCriadasPelaVenda, resultadoDoEmpreendimento, resumoDasVendas, entradasDeVendaSoltas, contasDaVenda, gruposDeParcelas, conferenciaDaVenda, provisaoDaVenda, obraComProvisao, obraComDespesaDaProvisao, acertoDaProvisao, obraSemMovDaProvisao, procuraDoCsv, procuraResumo };`)();
+    planoDaVenda, planoDaProjecao, obraComProjecao, obraComNotaDaVenda, obraComNovoVencimentoDaVenda, obraComVenda, obraSemVenda, contasRecebidasCriadasPelaVenda, resultadoDoEmpreendimento, composicaoDoResultado, resumoDasVendas, entradasDeVendaSoltas, contasDaVenda, gruposDeParcelas, conferenciaDaVenda, provisaoDaVenda, obraComProvisao, obraComDespesaDaProvisao, acertoDaProvisao, obraSemMovDaProvisao, procuraDoCsv, procuraResumo };`)();
 
 const testes = [];
 const teste = (nome, fn) => testes.push([nome, fn]);
@@ -260,6 +260,29 @@ teste("resultado do empreendimento: venda pelo contrato, estoque pelo estimado, 
   const u1 = r.unidades.find((l) => l.unidade.id === "u1");
   assert.strictEqual(u1.custo, 102500); assert.strictEqual(u1.resultado, 109442.2);
   assert.strictEqual(r.vendidas.quantas, 1); assert.strictEqual(r.rateio, "área");
+});
+
+teste("o que compõe cada número do resultado: a janela fecha com o valor clicado", () => {
+  const plano = [{ id: "venda_imovel", nome: "Venda", grupo: "receitas" }, { id: "impostos", nome: "Impostos", grupo: "servicos" }, { id: "inss", nome: "INSS", grupo: "servicos" }, { id: "projetos", nome: "Projetos", grupo: "servicos" },
+    { id: "material", nome: "Material", grupo: "materiais" }, { id: "terreno", nome: "Terreno", grupo: "terreno" }, { id: "reemb", nome: "Reembolso", grupo: "excluidas" }];
+  const estimativaPL = [{ id: "i1", contaId: "impostos", valor: 10000 }, { id: "i2", contaId: "projetos", valor: 9000, descricao: "Arquitetura" }, { id: "i3", contaId: "projetos", valor: 6200, descricao: "Estrutural" }, { id: "i4", contaId: "material", valor: 100 }, { id: "i5", contaId: "terreno", valor: 210000 }];
+  const obra = { estimativaPL, unidadesVenda: [{ id: "u1", nome: "Casa 01", precoEstimado: 210000 }, { id: "u2", nome: "Casa 02", precoEstimado: 210000 }, { id: "u3", nome: "Casa 03", precoEstimado: 210000 }],
+    vendas: [{ id: "v1", unidadeId: "u1", valor: 210000, juros: 1942.2, comprador: "Ana", data: "2026-10-01" }, { id: "v2", unidadeId: "u2", valor: 210000, desconto: 8400, comprador: "Bruno", data: "2026-11-01" }],
+    contasPagar: [{ id: "a", contaId: "impostos", descricao: "Guia", favorecido: "Prefeitura", valor: 3000, pago: true, valorPago: 3010.5, pagoEm: "2026-10-05" }, { id: "b", contaId: "inss", descricao: "INSS da obra", valor: 500, pago: false, vencimento: "2027-01-20" },
+      { id: "c", contaId: "material", descricao: "Cimento", valor: 700, pago: true }, { id: "d", contaId: "venda_imovel", vendaId: "v1", valor: 9, pago: true }, { id: "e", contaId: "reemb", valor: 77, pago: true }] };
+  const est = {}; for (const i of estimativaPL) est[i.contaId] = (est[i.contaId] || 0) + i.valor; const ctx = { plano, estimativaPorConta: est }, r = M.resultadoDoEmpreendimento(obra, ctx), C = (a) => M.composicaoDoResultado(obra, ctx, a), cent = (x) => Math.round(x * 100) / 100, som = (l) => cent(l.reduce((t, x) => t + x.valor, 0));
+  // o caso do pedido: Serviços & taxas previstos
+  const s = C({ grupo: "servicos", coluna: "previsto" }); assert.deepStrictEqual([s.total, s.estimado, s.incorrido, s.falta, s.vale], [25200, 25200, 3510.5, 21689.5, "estimado"]);
+  assert.deepStrictEqual(s.contas.map((c) => [c.nome, c.estimado, c.incorrido, c.lancamentos.length]), [["Projetos", 15200, 0, 0], ["Impostos", 10000, 3010.5, 1], ["INSS", 0, 500, 1]]);
+  assert.ok(/Prefeitura · pago em 05\/10\/2026/.test(s.contas[1].lancamentos[0].detalhe)); assert.ok(/a pagar, vence 20\/01\/2027/.test(s.contas[2].lancamentos[0].detalhe));
+  assert.deepStrictEqual(C({ grupo: "servicos", coluna: "estimado" }).linhas.map((l) => [l.nome, l.valor]), [["Impostos", 10000], ["Arquitetura", 9000], ["Estrutural", 6200]]);
+  assert.strictEqual(C({ grupo: "materiais", coluna: "previsto" }).vale, "incorrido"); // passou da estimativa
+  // todo número da tela é igual ao total da janela, e as linhas somam o total
+  const ig = (a, v) => { const c = C(a); assert.ok(c, JSON.stringify(a)); assert.strictEqual(c.total, cent(v), JSON.stringify(a)); if (!c.contas) assert.strictEqual(som(c.linhas), cent(v), JSON.stringify(a)); else assert.deepStrictEqual([som(c.contas.map((x) => ({ valor: x.estimado }))), som(c.contas.map((x) => ({ valor: x.incorrido })))], [c.estimado, c.incorrido]); for (const l of c.linhas) if (l.abre) assert.ok(C(l.abre)); };
+  for (const g of r.grupos) for (const k of ["previsto", "estimado", "incorrido"]) ig({ grupo: g.id, coluna: k }, g[k]); for (const k of ["previsto", "estimado", "incorrido"]) ig({ custo: k }, r.custo[k]);
+  ig({ receita: "vendida" }, 420000); ig({ receita: "descontos" }, -8400); ig({ receita: "estoque" }, 210000); ig({ receita: "juros" }, 1942.2); ig({ receita: "total" }, r.receita.total); ig({ resultado: true }, r.resultado.valor);
+  for (const u of r.unidades) { ig({ unidade: u.unidade.id, coluna: "receita" }, u.preco - u.desconto + u.juros); ig({ unidade: u.unidade.id, coluna: "custo" }, u.custo); ig({ unidade: u.unidade.id, coluna: "resultado" }, u.resultado); }
+  assert.strictEqual(C({ grupo: "nada" }), null); assert.strictEqual(C({}), null);
 });
 
 teste("desconto na venda: sai do que o comprador paga e deduz a receita do resultado", () => {
