@@ -1314,6 +1314,22 @@ function escadasConcreto(cp, out) {
   ] });
 }
 
+// Molduras de concreto em volta das janelas (Projetar): peça pequena, com concreto
+// virado na obra. Areia e pedra em décimos de m³ (vêm com a carga das outras etapas).
+function moldurasConcreto(cp, out) {
+  const lista = (cp.molduras || []).filter((q) => q.concreto > 0); if (!lista.length) return;
+  const soma = (k) => lista.reduce((t, q) => t + q[k], 0), vol = soma("concreto"), forma = soma("formaM2"), aco = soma("acoKg"), dec = (x) => Math.ceil(x * 10 - 1e-9) / 10;
+  const base = { ordem: ORD.paredesTerreo, tipo: "Bruto", etapa: "Supra estrutura e paredes", subEtapa: "Molduras de concreto" }, n = lista.length;
+  const dVol = MEM.dado("Volume de concreto", vol, "m³", `Projetar: ${n} moldura${n > 1 ? "s" : ""} de janela`);
+  const nota = MEM.nota("Moldura de concreto armado em volta da janela, saltada da parede: " + lista.map((q) => `${numMem(q.larg)} × ${numMem(q.alt)} m, ${numMem(q.esp * 100)} cm de espessura, ${numMem(q.prof * 100)} cm para fora`).join("; ") + ".");
+  const areia = vol * 0.6 * PERDA, pedra = vol * PERDA, cimento = vol * 6 * PERDA * PERDA, chapas = forma / 2.42 * PERDA, barras = aco * PERDA / PESOS_FERRO.CA50_6MM;
+  emitir(out, { ...base, item: "Areia Grossa", unidade: "m3", qtd: dec(areia), memoria: [nota, dVol, MEM.conta("Areia, com 10% de perda", "volume × 0,60 × 1,10", [["volume", vol]], areia, "m³"), MEM.teto(areia, dec(areia), "m³", "Arredonda para cima no décimo")] });
+  emitir(out, { ...base, item: "Pedra", unidade: "m3", qtd: dec(pedra), memoria: [nota, dVol, MEM.conta("Pedra, com 10% de perda", "volume × 1,10", [["volume", vol]], pedra, "m³"), MEM.teto(pedra, dec(pedra), "m³", "Arredonda para cima no décimo")] });
+  emitir(out, { ...base, item: "Sacos de cimento 50kg", unidade: "Unidades", qtd: teto(cimento), memoria: [nota, dVol, MEM.conta("Cimento: 6 sacos por m³ de pedra, com 10% de perda", "volume × 1,10 × 6 × 1,10", [["volume", vol]], cimento, "sacos"), MEM.teto(cimento, teto(cimento), "sacos", "Arredonda para cima (saco inteiro)")] });
+  emitir(out, { ...base, item: "Madeira Caixaria - Madeirite Plastif. Preto 2,10x1,10mts 18mm", unidade: "Unidade", qtd: teto(chapas), memoria: [MEM.nota("Fôrma da moldura: faces de dentro, de fora e a da frente, em chapas de 2,10 × 1,10 m (2,42 m² cada)."), MEM.dado("Área de fôrma", forma, "m²", "Projetar"), MEM.conta("Chapas, com 10% de perda", "área ÷ 2,42 × 1,10", [["área", forma]], chapas, "chapas"), MEM.teto(chapas, teto(chapas), "chapas", "Arredonda para cima (chapa inteira)")] });
+  emitir(out, { ...base, item: LABEL_BARRA.CA50_6MM, unidade: "Barras 12mts", qtd: teto(barras), memoria: [MEM.nota("Armadura pela taxa de 80 kg de aço por m³ de concreto, em barras de CA50 6,3 mm (" + numMem(PESOS_FERRO.CA50_6MM) + " kg por barra de 12 m). Com projeto estrutural, ajuste no item."), MEM.dado("Aço estimado", aco, "kg", "Projetar: volume × 80 kg/m³"), MEM.conta("Barras, com 10% de perda", "kg × 1,10 ÷ 2,94", [["kg", aco]], barras, "barras"), MEM.teto(barras, teto(barras), "barras")] });
+}
+
 // ═══════════════════════════════════════════════════════════════
 // H_PAREDES_PAV_1.bas — parecido com F_PAREDES_TERREO, mas com diferenças
 // reais do original preservadas (não generalizado): "tábuas 30" usa
@@ -4773,6 +4789,9 @@ function normalizarProjeto(projeto) {
       acoKg: numOrZero(e && e.acoKg),
     })),
 
+    // cp.molduras — molduras de concreto das janelas, do Projetar; usado por moldurasConcreto()
+    molduras: (Array.isArray(p.molduras) ? p.molduras : []).map((q) => Object.fromEntries(["larg", "alt", "esp", "prof", "concreto", "formaM2", "acoKg"].map((k) => [k, numOrZero(q && q[k])]))),
+
     // cp.fundacao — usado por fundacao()
     fundacao: {
       qtdEstacas: numOrZero(fundacaoIn.qtdEstacas),
@@ -5752,6 +5771,7 @@ function gerarOrcamentoObra(projeto, data) {
     vigaRespaldoLajePav1(cp, out);
   }
   escadasConcreto(cp, out);
+  moldurasConcreto(cp, out);
   supraCobertura(cp, out);
   cobertura(cp, out);
   chapiscoReboco(cp, out);

@@ -242,13 +242,14 @@ function icLerDeNovo(arquivo, transf, z00) {
   });
 }
 // ok: as lajes que a pessoa já disse que são impermeabilizadas (pelo lugar e pelo tamanho)
-function icFazer(pecas, pavimentos, em, ia, lajesOk, repostas) {
+function icFazer(pecas, pavimentos, em, ia, lajesOk, repostas, molduras) {
   const c = icConferir(pecas, pavimentos, ia && ia.regras), ok = lajesOk || [], rep = repostas || [];
   for (const r of rep) c.itens.push({ tipo: "reposta", cat: "esquadria", titulo: `${r.porta ? "Porta" : "Janela"} demolida no Revit voltou ao desenho`, texto: `${icNum(r.larg)} × ${icNum(r.alt)} m${r.idRevit ? `, ID ${r.idRevit} no Revit` : ""}. Obra nova não tem demolição, então ela entrou. O arquivo só traz o vão: confira o tipo e as folhas.`, m2: 0, onde: { x: r.x, y: r.y, z: r.z }, grave: false });
+  for (const q of molduras || []) c.itens.push({ tipo: "moldura", cat: "esquadria", titulo: "Moldura da janela entrou como concreto", texto: `Em volta da janela de ${icNum(q.larg)} × ${icNum(q.alt)} m. No arquivo ela se chama "${q.nome}"${q.espArquivo ? ` e tem ${icNum(q.espArquivo * 100, 1)} cm de espessura, pouco para concreto: considerei ${icNum(q.esp * 100, 0)} cm` : ""}. Dá para mudar nas propriedades da janela.`, m2: 0, onde: { x: q.x, y: q.y, z: q.z }, grave: false });
   for (const d of icLajesDescobertas(icPecasDoDesenho(pavimentos))) { const imp = ok.some((o) => Math.hypot(o.x - d.onde.x, o.y - d.onde.y) < 1 && Math.abs(o.m2 - d.m2) < 0.2 * d.m2);
     c.itens.push({ tipo: "descoberta", cat: "laje", titulo: "Laje sem telhado em cima", texto: `${icNum(d.m2, 1)} m² a ${icNum(d.z)} m do piso, e o arquivo não tem telhado aí.`, m2: d.m2, onde: { x: Math.round(d.onde.x * 100) / 100, y: Math.round(d.onde.y * 100) / 100, z: Math.round(d.onde.z * 100) / 100 }, grave: !imp, ...(imp ? { imperm: true } : {}) }); }
   c.itens.sort((a, b) => (b.grave - a.grave) || (b.m2 - a.m2)); c.itens.forEach((x, k) => { x.n = k + 1; }); c.graves = c.itens.filter((x) => x.grave).length;
-  return { ...(ok.length ? { lajesOk: ok } : {}), ...(rep.length ? { repostas: rep } : {}), ...(ia ? { ia } : {}), em, itens: c.itens.slice(0, 80), total: c.itens.length, graves: c.graves, resumo: c.resumo };
+  return { ...(ok.length ? { lajesOk: ok } : {}), ...(rep.length ? { repostas: rep } : {}), ...((molduras || []).length ? { molduras } : {}), ...(ia ? { ia } : {}), em, itens: c.itens.slice(0, 80), total: c.itens.length, graves: c.graves, resumo: c.resumo };
 }
 // res: o resultado de tpLerIfc com res.fonte (o arquivo, ou os dois da reforma).
 // Nunca falha: sem conferência, devolve { naoConferido: motivo } e a importação segue.
@@ -261,7 +262,7 @@ async function icConferirImportacao(res, iaDeAntes) {
     const tapa = new Set((res.repostas || []).flatMap((r) => r.paredes)); if (tapa.size) pecas = pecas.filter((p) => !tapa.has(p.id));
     if (!pecas.length) return { em, itens: [], graves: 0, naoConferido: "A segunda leitura não achou peças no arquivo." };
     _icMemoria = { em, pecas, fonte: res.fonte, tipos: res.tipos || [], deFora: res.deFora || [], juntadasDe: res.juntadasDe, reforma: res.reforma };
-    const conf = icFazer(pecas, res.pavimentos, em, iaDeAntes, null, res.repostas);
+    const conf = icFazer(pecas, res.pavimentos, em, iaDeAntes, null, res.repostas, res.molduras);
     // a IA revê a classificação em segundo plano: a importação não espera por ela
     if (!iaDeAntes && (await icTemIA())) { icPedirIA(conf, res.pavimentos); conf.ia = { estado: "revendo", desde: Date.now() }; }
     return conf;
@@ -345,7 +346,7 @@ function IcSelo({ conf, aoVer }) {
   if (!conf) return null; const n = (conf.itens || []).length, r = conf.resumo, ia = conf.ia, pend = icPendentes(conf).length, aplicar = icParaAplicar(conf).length, feitas = ((ia && ia.sugestoes) || []).filter((s) => s.aplicada).length;
   return (
     <div data-ic-selo={conf.naoConferido ? "sem" : conf.graves ? "grave" : n ? "leve" : "ok"} style={{ marginTop: 8, borderTop: "1px solid #dbe7ff", paddingTop: 6, fontSize: 12.5, lineHeight: 1.45, color: conf.graves ? "#b91c1c" : "#1f2937" }}>
-      <span style={{ fontWeight: 600 }}>{conf.naoConferido ? "Não conferido" : conf.graves ? `Conferência: ${icResumoGraves(conf)}` : n && (conf.itens || []).every((i) => i.imperm || i.tipo === "reposta") ? "Conferido: o desenho bate com o arquivo" : n ? `Conferência: ${icPl(n, "diferença pequena", "diferenças pequenas")}` : "Conferido: o desenho bate com o arquivo"}</span>
+      <span style={{ fontWeight: 600 }}>{conf.naoConferido ? "Não conferido" : conf.graves ? `Conferência: ${icResumoGraves(conf)}` : n && (conf.itens || []).every((i) => i.imperm || i.tipo === "reposta" || i.tipo === "moldura") ? "Conferido: o desenho bate com o arquivo" : n ? `Conferência: ${icPl(n, "diferença pequena", "diferenças pequenas")}` : "Conferido: o desenho bate com o arquivo"}</span>
       <span style={{ display: "block", color: "#6b7280", fontSize: 12 }}>{conf.naoConferido ? conf.naoConferido : r ? `Paredes ${icPct(r.paredeOkM2, r.paredeM2)} · lajes e pisos ${icPct(r.lajeOkM2, r.lajeM2)} · portas e janelas ${r.esquadriasOk} de ${r.esquadrias}` : ""}</span>
       {ia && ia.estado === "revendo" && <IcProcessando desde={ia.desde} texto="Pode criar o projeto: ela continua, e as sugestões aparecem no desenho. Só não recarregue a página." />}
       {ia && ia.estado !== "revendo" && <span data-ic-ia={ia.estado} style={{ display: "block", marginTop: 3, fontSize: 12.5, color: pend || aplicar ? "#0474f4" : "#6b7280", fontWeight: pend || aplicar ? 600 : 400 }}>{ia.estado === "parou" ? "A análise da IA foi interrompida. Para refazer, importe o arquivo de novo." : ia.estado === "erro" ? `A IA não reviu: ${ia.erro}` : pend ? `A IA terminou: ${icPl(pend, "sugestão", "sugestões")}` : aplicar ? `${icPl(aplicar, "correção para aplicar", "correções para aplicar")}` : feitas ? `${icPl(feitas, "correção da IA aplicada", "correções da IA aplicadas")}` : (ia.sugestoes || []).length ? "Sugestões da IA vistas" : "A IA terminou e não achou nada a corrigir"}</span>}
@@ -467,7 +468,7 @@ function IcJanela({ conf, pavimentos, isMobile, aoFechar, aoSeguir, aoRefazer, a
         <div style={{ padding: isMobile ? "12px 14px" : "14px 18px", borderBottom: "1px solid #e5e7eb", display: "flex", gap: 12, alignItems: "flex-start", justifyContent: "space-between" }}>
           <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: 17, fontWeight: 700, color: "#111827" }}>Conferência do IFC</div>
-            <div style={{ fontSize: 13, color: conf.graves && !conf.aceito ? "#b91c1c" : "#4b5563", lineHeight: 1.45 }}>{!itens.length ? "O desenho bate com o arquivo." : conf.graves ? `${icResumoGraves(conf)}${conf.total > conf.graves ? `, mais ${icPl(conf.total - conf.graves, "ponto pequeno", "pontos pequenos")}` : ""}.` : itens.every((i) => i.imperm || i.tipo === "reposta") ? "O desenho bate com o arquivo." : `${icPl(conf.total || itens.length, "diferença pequena", "diferenças pequenas")} entre o arquivo e o desenho.`}</div>
+            <div style={{ fontSize: 13, color: conf.graves && !conf.aceito ? "#b91c1c" : "#4b5563", lineHeight: 1.45 }}>{!itens.length ? "O desenho bate com o arquivo." : conf.graves ? `${icResumoGraves(conf)}${conf.total > conf.graves ? `, mais ${icPl(conf.total - conf.graves, "ponto pequeno", "pontos pequenos")}` : ""}.` : itens.every((i) => i.imperm || i.tipo === "reposta" || i.tipo === "moldura") ? "O desenho bate com o arquivo." : `${icPl(conf.total || itens.length, "diferença pequena", "diferenças pequenas")} entre o arquivo e o desenho.`}</div>
             {r && <div style={{ fontSize: 12, color: "#6b7280", marginTop: 2 }}>Bate com o arquivo: paredes {icPct(r.paredeOkM2, r.paredeM2)} · lajes e pisos {icPct(r.lajeOkM2, r.lajeM2)} · portas e janelas {r.esquadriasOk} de {r.esquadrias}</div>}
           </div>
           <button type="button" style={{ ...bt, flexShrink: 0 }} onClick={aoFechar}>Fechar</button>

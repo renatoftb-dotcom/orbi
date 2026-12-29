@@ -85,6 +85,20 @@ function e3Esquadria(o, fam, folhas, mat, espParede) {
   cx(out.vidro, -L / 2 + m, L / 2 - m, m, H - m, -0.004, 0.004);
   return out;
 }
+// Moldura de concreto em volta da janela, saltada da face da parede: o.moldura =
+// { esp: espessura, prof: quanto sai da parede, lado: 1 ou -1 (que face) }.
+// Espessura mínima de 10 cm para o orçamento quando o arquivo traz menos de 5 cm:
+// é peça em balanço (NBR 6118, 13.2.4.1) e chapa fina não cobre a armadura.
+const E3_MOLDURA_ESP = 0.10, E3_MOLDURA_ACO = 80; // m; kg de aço por m³ (a mesma taxa da escada)
+function e3Moldura(o, espParede) {
+  const M = o && o.moldura; if (!M || !(M.esp > 0) || !(M.prof > 0)) return []; const L = +o.larg || 0, H = +o.alt || 0, e = +M.esp, lado = (+M.lado || 1) >= 0 ? 1 : -1, z = lado * ((+espParede || 0.15) / 2 + M.prof / 2);
+  return [[0, -e / 2, z, L + 2 * e, e, M.prof], [0, H + e / 2, z, L + 2 * e, e, M.prof], [-L / 2 - e / 2, H / 2, z, e, H, M.prof], [L / 2 + e / 2, H / 2, z, e, H, M.prof]];
+}
+// volume, fôrma (faces de dentro, de fora e a da frente; a de cima fica aberta para concretar) e aço
+function e3QuantMoldura(o) {
+  const M = o.moldura, L = +o.larg || 0, H = +o.alt || 0, e = +M.esp, p = +M.prof, r = (v, k) => Math.round(v * k) / k, A = (L + 2 * e) * (H + 2 * e) - L * H, v = A * p;
+  return { concreto: r(v, 1000), formaM2: r(A + 2 * (L + H) * p + (L + 2 * e + 2 * (H + 2 * e)) * p, 100), acoKg: r(v * E3_MOLDURA_ACO, 10) };
+}
 // caixas → pontos dos triângulos e das arestas
 function e3Malha(caixas) {
   const pos = [], nor = [], lin = [], F = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
@@ -143,6 +157,7 @@ function e3Montar(THREE, o, fam, folhas, mat, esp, marcada, ceu) {
   malha(P.perfil, new THREE.MeshLambertMaterial({ color: corP }), marcada ? 0x0474f4 : escuro ? 0x0b0c0e : e3CorDe(o, mat) === "branco" ? 0x9aa1aa : 0x4a3422);
   malha(P.metal, new THREE.MeshPhongMaterial({ color: marcada ? 0x8dbbff : escuro ? 0x44484d : 0x9aa0a6, shininess: 60, specular: 0x666666 }), null);
   malha(P.pedra, new THREE.MeshLambertMaterial({ color: marcada ? 0x8dbbff : 0xd9d9d6 }), marcada ? 0x0474f4 : 0x9aa1aa);
+  malha(e3Moldura(o, esp), new THREE.MeshLambertMaterial({ color: marcada ? 0x8dbbff : 0xb9bab8 }), marcada ? 0x0474f4 : 0x6b7280);
   malha(P.vidro, new THREE.MeshPhongMaterial({ color: marcada ? 0x8dbbff : 0xa9cbdb, transparent: true, opacity: marcada ? 0.6 : 0.38, shininess: 90, specular: 0x99a4ad, depthWrite: false, side: THREE.DoubleSide, ...(ceu && !marcada ? { envMap: ceu, reflectivity: 0.45, combine: THREE.MixOperation } : {}) }), null);
   return out;
 }

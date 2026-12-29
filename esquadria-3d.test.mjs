@@ -2,7 +2,7 @@
 //   node esquadria-3d.test.mjs
 import { readFileSync } from "fs";
 import assert from "assert";
-const E = new Function(readFileSync(new URL("./src/modules/esquadria-3d.jsx", import.meta.url), "utf-8") + "\nreturn { e3Folhas, e3Esquadria, e3Malha, e3LinhasNaFace, e3CorDoTexto, e3CorDe };")();
+const E = new Function(readFileSync(new URL("./src/modules/esquadria-3d.jsx", import.meta.url), "utf-8") + "\nreturn { e3Moldura, e3QuantMoldura, e3Folhas, e3Esquadria, e3Malha, e3LinhasNaFace, e3CorDoTexto, e3CorDe };")();
 let ok = 0, falhou = 0; const t = (n, f) => { try { f(); ok++; } catch (e) { falhou++; console.log("FALHOU:", n, "\n ", e.message); } };
 const lim = (l, k) => [Math.min(...l.map((c) => c[k] - c[3 + k] / 2)), Math.max(...l.map((c) => c[k] + c[3 + k] / 2))];
 t("correr: um vidro por folha, dentro do vão e em trilhos diferentes", () => {
@@ -16,5 +16,6 @@ t("linhas da telha seguem a queda e ficam dentro da água", () => { const l = E.
 t("cor pelo texto do arquivo", () => { assert.strictEqual(E.e3CorDoTexto("Janela em alumínio preto"), "preto"); assert.strictEqual(E.e3CorDoTexto("Esmalte Fendi", true), "branco"); assert.strictEqual(E.e3CorDoTexto("MDF laminado branco", true), null); assert.strictEqual(E.e3CorDe({}, "madeira"), "madeira"); assert.strictEqual(E.e3CorDe({ corPerfil: "bronze" }, "aluminio"), "bronze"); });
 t("folhas de correr cobrem o vão inteiro; 6 e 8 abrem pelo meio", () => { for (let n = 2; n <= 8; n++) { const F = E.e3Folhas(n, 6, 0.06), l = F.folhas, meio = n === 6 || n === 8; assert.ok(Math.abs(l[0].x) < 1e-9 && Math.abs(l[n - 1].x + l[n - 1].w - 6) < 1e-9); assert.strictEqual(F.trilhos, meio ? n / 2 : n);
   for (let k = 1; k < n; k++) assert.ok(Math.abs(l[k - 1].x + l[k - 1].w - l[k].x - (meio && k === n / 2 ? 0 : 0.06)) < 1e-9, n + " " + k); } });
+t("moldura: quatro peças fora da parede, e o volume é o das quatro", () => { const o = { larg: 3, alt: 1, moldura: { esp: 0.1, prof: 0.22, lado: 1 } }, l = E.e3Moldura(o, 0.2), v = l.reduce((t, c) => t + c[3] * c[4] * c[5], 0), q = E.e3QuantMoldura(o); assert.strictEqual(l.length, 4); assert.ok(l.every((c) => c[2] - c[5] / 2 > 0.0999)); assert.ok(Math.abs(v - q.concreto) < 0.001 && Math.abs(q.concreto - 0.185) < 0.001 && Math.abs(q.formaM2 - 3.83) < 0.01, JSON.stringify(q)); assert.strictEqual(E.e3Moldura({ larg: 1, alt: 1 }, 0.2).length, 0); });
 console.log(`${ok} passou, ${falhou} falhou`);
 if (falhou) process.exitCode = 1;

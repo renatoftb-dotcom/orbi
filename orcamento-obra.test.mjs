@@ -1999,6 +1999,13 @@ teste("sem parede não há andaime; mês começado conta inteiro", () => {
   assert.strictEqual(modulo.mesesDaEtapaNoCronograma(cp, "Y"), 0);
 });
 
+teste("moldura de concreto da janela vira areia, pedra, cimento, fôrma e aço; sem moldura, nada", () => {
+  const g = (molduras) => modulo.gerarOrcamentoObra({ tipologia: "Térrea", arquitetura: { areaConstruida: 100 }, ...(molduras ? { molduras } : {}) }, { materiais: [] }).itens.filter((i) => i.subEtapa === "Molduras de concreto");
+  const l = g([{ larg: 3, alt: 1, esp: 0.1, prof: 0.22, concreto: 0.185, formaM2: 4.53, acoKg: 14.8 }]), q = (re) => l.find((i) => re.test(i.item)).qtd;
+  assert.strictEqual(l.length, 5); assert.ok(q(/Areia/) === 0.2 && q(/^Pedra/) === 0.3 && q(/cimento/) === 2 && q(/Madeirite/) === 3 && q(/6\.3mm/) === 6, JSON.stringify(l.map((i) => [i.item, i.qtd])));
+  assert.strictEqual(g(null).length, 0);
+});
+
 teste("escada desenhada no Projetar vira concreto, fôrma, aço e escoras; caracol não", () => {
   const esc = { forma: "reta", degraus: 16, concreto: 1.234, formaM2: 9.5, fundoM2: 4.2, acoKg: 99 };
   const r = modulo.gerarOrcamentoObra({ tipologia: "Sobrado", arquitetura: { areaConstruida: 150 }, escadas: [esc] }, { materiais: [] });

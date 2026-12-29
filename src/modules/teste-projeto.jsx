@@ -928,6 +928,8 @@ function tpDesenhoParaObra(paredes, areas0, coberturaRef, paredesRef, refeitos) 
   const areaAb = tpAreaAberturas(paredes);
   const com = tpComodosDoDesenho(cercam, areas);
   const escadasQ = areas.filter((a) => a.tipo === "escada").map((e) => { const q = tpQuantEscada(e); return { forma: q.forma, degraus: q.degraus, concreto: q.concreto, formaM2: q.formaM2, fundoM2: q.fundo || 0, acoKg: q.aco, revestimento: q.revestimento, corrimao: q.corrimao }; });
+  // molduras de concreto em volta das janelas (propriedade da janela; vem do IFC ou é ligada à mão)
+  const moldurasQ = paredes.flatMap((w) => tpAbsVisiveis(w).filter((o) => o.moldura && o.moldura.esp > 0 && o.moldura.prof > 0).map((o) => ({ larg: r2(o.larg), alt: r2(o.alt), esp: r2(o.moldura.esp), prof: r2(o.moldura.prof), ...e3QuantMoldura(o) })));
   const gabarito = tpGabaritoDaObra(paredes, pegadaCasa);
   const projeto = {
     tipologia: "Térrea",
@@ -942,6 +944,7 @@ function tpDesenhoParaObra(paredes, areas0, coberturaRef, paredesRef, refeitos) 
       ...(areaLj ? { areaLoje: r2(areaLj), perimetroLoje: r2(perLj), tipoLoje: "Treliça" } : {}) },
     ...(cobertura.length ? { cobertura } : {}),
     ...(escadasQ.length ? { escadas: escadasQ } : {}),
+    ...(moldurasQ.length ? { molduras: moldurasQ } : {}),
   };
   const linhas = [
     ["Tipologia", "Térrea"],
@@ -957,6 +960,7 @@ function tpDesenhoParaObra(paredes, areas0, coberturaRef, paredesRef, refeitos) 
     ...(areaLj ? [["Laje (treliçada)", `${tpFmt(areaLj)} m² · perímetro ${tpFmt(perLj)} m`]] : []),
     ...cobertura.map((c, k) => [`Telhado ${cobertura.length > 1 ? k + 1 : ""}`.trim(), `${tpTelha(c.tipo).rotulo}, ${tpFmt(c.comprimento)} × ${tpFmt(c.largura)} m, ${c.aguas} água${c.aguas === 1 ? "" : "s"}, ${tpFmt(c.inclinacao * 100, 0)}%`]),
     ...escadasQ.map((q, k) => [`Escada${escadasQ.length > 1 ? " " + (k + 1) : ""}`, q.forma === "caracol" ? `caracol, ${q.degraus} degraus — estrutura pronta (não entra concreto); revestimento ${tpFmt(q.revestimento)} m²` : `${q.degraus} degraus · concreto ${tpFmt(q.concreto, 3)} m³ · fôrma ${tpFmt(q.formaM2)} m² · aço ~${q.acoKg} kg · revestimento ${tpFmt(q.revestimento)} m²${q.corrimao ? ` · corrimão ${tpFmt(q.corrimao)} m` : ""}`]),
+    ...(moldurasQ.length ? [["Molduras de concreto", `${moldurasQ.length} janela${moldurasQ.length > 1 ? "s" : ""} · concreto ${tpFmt(moldurasQ.reduce((t, q) => t + q.concreto, 0), 3)} m³ · fôrma ${tpFmt(moldurasQ.reduce((t, q) => t + q.formaM2, 0))} m² · aço ~${tpFmt(moldurasQ.reduce((t, q) => t + q.acoKg, 0), 0)} kg`]] : []),
     ...(com.temAmbientes ? [
       ["Cômodos", [...com.grupos.entries()].map(([id, g]) => `${g.n}× ${(typeof NOME_AMBIENTE === "function" ? NOME_AMBIENTE(id) : id)} (${tpFmt(com.comodosCfg[id].L)} × ${tpFmt(com.comodosCfg[id].W)} m)`).join(" · ") || "nenhum reconhecido"],
       ...(com.soltos.length ? [["Sem tipo de cômodo", `${com.soltos.join(", ")} (não entram; renomeie para um tipo conhecido)`]] : []),
@@ -1008,6 +1012,7 @@ function tpDesenhoParaObraPavs(lista) {
     })() : { ...c1.terreo },
     ...(todos.projeto.cobertura ? { cobertura: todos.projeto.cobertura } : {}),
     ...(todos.projeto.escadas ? { escadas: todos.projeto.escadas } : {}),
+    ...(todos.projeto.molduras ? { molduras: todos.projeto.molduras } : {}),
   };
   const linhas = [
     ["Tipologia", `Sobrado (${lista.length} pavimentos)`],
@@ -1058,6 +1063,7 @@ function tpMesclarProjetoObra(ant, conv, projetoId, vars) {
     })() } : {}),
     // escadas: o desenho manda (apagou todas, limpa só o que ele tinha escrito)
     ...(conv.projeto.escadas ? { escadas: conv.projeto.escadas } : ((ant.origemDesenho || {}).escadas ? { escadas: [] } : {})),
+    ...(conv.projeto.molduras ? { molduras: conv.projeto.molduras } : ((ant.origemDesenho || {}).molduras ? { molduras: [] } : {})),
     ...(conv.projeto.externa ? { externa: { ...(ant.externa || {}), ...conv.projeto.externa } } : {}),
     // esquadrias: o desenho passa a mandar na lista quando tem portas/janelas;
     // se depois apagar todas, limpa só o que ele mesmo tinha escrito
@@ -1087,7 +1093,7 @@ function tpMesclarProjetoObra(ant, conv, projetoId, vars) {
         terreo: { ...(ant.terreo || {}), ...conv.projeto.terreo, vigaRespaldo: {}, concretoVigaRespaldo: 0 }, ...(conv.projeto.pav1 ? { pav1: { ...(ant.pav1 || {}), ...conv.projeto.pav1, vigaRespaldo: {}, concretoVigaRespaldo: 0 } } : {}) };
     })() : {})),
     ...(conv.projeto.madeiramentoDesenho ? { madeiramentoDesenho: conv.projeto.madeiramentoDesenho } : ((ant.origemDesenho || {}).madeiramento ? { madeiramentoDesenho: null } : {})),
-    origemDesenho: { projetoId, estrutura: !!conv.projeto.engenharia, madeiramento: !!conv.projeto.madeiramentoDesenho, pisos: !!conv.projeto.ambientesDesenho, gabarito: !!(conv.projeto.arquitetura && conv.projeto.arquitetura.gabarito), esquadrias: !!conv.projeto.esquadrias, ambientes: !!conv.projeto.ambientes, portas: !!conv.projeto.portasDesenho, escadas: !!conv.projeto.escadas, muro: !!(cp.externa && cp.externa.muroDivisa), ...(cp.existente ? { reforma: true } : {}) } };
+    origemDesenho: { projetoId, estrutura: !!conv.projeto.engenharia, madeiramento: !!conv.projeto.madeiramentoDesenho, pisos: !!conv.projeto.ambientesDesenho, gabarito: !!(conv.projeto.arquitetura && conv.projeto.arquitetura.gabarito), esquadrias: !!conv.projeto.esquadrias, ambientes: !!conv.projeto.ambientes, portas: !!conv.projeto.portasDesenho, escadas: !!conv.projeto.escadas, molduras: !!conv.projeto.molduras, muro: !!(cp.externa && cp.externa.muroDivisa), ...(cp.existente ? { reforma: true } : {}) } };
   if (!cp.pav1) delete r.pav1; // térrea: o pavimento de cima de antes sai
   return r;
 }
@@ -1156,7 +1162,7 @@ function tpAssinaturaDesenho(pr) {
     pr.ambientes ? Object.keys(pr.ambientes).sort().map((id) => { const c = (pr.comodosCfg || {})[id] || {}; return [id, c.L, c.W, c.peDireito]; }) : null, pr.escadas || null, pr.ambientesDesenho || null,
     (pr.engenharia || {}).colunasTerreo || null, (pr.engenharia || {}).colunasPav1 || null, (((pr.engenharia || {}).fundacao || {}).ferro || {}) || null, (((pr.engenharia || {}).fundacao || {}).concreto || {}) || null, ((pr.engenharia || {}).fundacao || {}).qtdEstacas || 0, ((pr.engenharia || {}).fundacao || {}).profEstacas || 0,
     t.vigaRespaldo || null, t.concretoVigaRespaldo || 0, p1.vigaRespaldo || null, p1.concretoVigaRespaldo || 0,
-    ["alvenaria", "esquadria", "contrapiso", "piso", "banheiro"].map((id) => ((pr.existente || {})[id] || null)), !!pr.pav1, pr.memorialReforma || null, pr.madeiramentoDesenho || null]);
+    ["alvenaria", "esquadria", "contrapiso", "piso", "banheiro"].map((id) => ((pr.existente || {})[id] || null)), !!pr.pav1, pr.memorialReforma || null, pr.madeiramentoDesenho || null, ...(pr.molduras && pr.molduras.length ? [pr.molduras] : [])]);
 }
 
 // Arco por 3 pontos (início, fim e um ponto da curva), devolvido como
@@ -5761,7 +5767,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     if (!ok) return; let quem = ""; try { quem = JSON.parse(localStorage.getItem("vicke-user") || "{}").nome || ""; } catch (e) { quem = ""; }
     setConfIfc((c) => (c ? { ...c, aceito: { em: new Date().toISOString(), quem } } : c)); setVerConf(false); avisar("Orçamento liberado com as diferenças.");
   };
-  const conferirDeNovo = () => { const pecas = icPecasDe(confIfc); if (!pecas) return; const c = icFazer(pecas, pavsDaConferencia(), confIfc.em, confIfc.ia, confIfc.lajesOk, confIfc.repostas); setConfIfc({ ...c, refeito: new Date().toISOString() }); avisar(c.graves ? `Ainda ${c.graves === 1 ? "resta" : "restam"} ${icResumoGraves(c)}.` : "Nenhuma diferença grave: o orçamento está liberado."); };
+  const conferirDeNovo = () => { const pecas = icPecasDe(confIfc); if (!pecas) return; const c = icFazer(pecas, pavsDaConferencia(), confIfc.em, confIfc.ia, confIfc.lajesOk, confIfc.repostas, confIfc.molduras); setConfIfc({ ...c, refeito: new Date().toISOString() }); avisar(c.graves ? `Ainda ${c.graves === 1 ? "resta" : "restam"} ${icResumoGraves(c)}.` : "Nenhuma diferença grave: o orçamento está liberado."); };
   const gerarObra = () => {
     if (orcParado) { setPainelObra(null); setVerConf(true); return; }
     const conv = convObra();
@@ -6928,6 +6934,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       const ret = (sa, sb, na, nb, fill, lw) => { caminho([P(sa, na), P(sb, na), P(sb, nb), P(sa, nb)]); if (fill) { ctx.fillStyle = fill; ctx.fill(); } if (lw) { ctx.strokeStyle = traco; ctx.lineWidth = lw * dpr; ctx.stroke(); } };
       const fora = -ld, ef = Math.min(0.025, h * 0.4);
       ctx.strokeStyle = traco;
+      // moldura de concreto: as duas laterais e a projeção da de cima, saltadas da parede
+      if (o.moldura && o.moldura.prof > 0) { const M = o.moldura, sg = (+M.lado || 1) >= 0 ? 1 : -1, n1 = sg * h, n2 = sg * (h + M.prof); ret(e0 - M.esp, e1 + M.esp, n1, n2, normal ? "#fff" : claro, 0.8); ret(e0 - M.esp, e0, n1, n2, normal ? "#c9c9c7" : claro, 0.8); ret(e1, e1 + M.esp, n1, n2, normal ? "#c9c9c7" : claro, 0.8); ctx.strokeStyle = traco; }
       if (tpGiro(o.tipo)) {
         // padrão de detalhamento: piso passa pelo vão, batente com rebaixo
         // (perfil em degrau, branco com contorno preto) nas duas ombreiras,
@@ -10354,6 +10362,23 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                   </select>
                 </div>
               )}
+              {t && t.cat === "J" && (
+                <div style={{ gridColumn: "1 / -1", minWidth: 0 }}>
+                  <label htmlFor="tp-o-mold" style={{ display: "block", fontSize: 12, color: "#4b5563", marginBottom: 4 }}>Moldura</label>
+                  <select id="tp-o-mold" value={selO.every((x) => !!x.o.moldura === !!selO[0].o.moldura) ? (selO[0].o.moldura ? "concreto" : "sem") : ""} style={selStyle} onChange={(e) => editarAberturas(ids, (o) => ({ ...o, moldura: e.target.value === "concreto" ? o.moldura || { esp: E3_MOLDURA_ESP, prof: 0.2, lado: 1 } : undefined }))}>
+                    {!selO.every((x) => !!x.o.moldura === !!selO[0].o.moldura) && <option value="">várias</option>}
+                    <option value="sem">Sem moldura</option><option value="concreto">Concreto</option>
+                  </select>
+                </div>
+              )}
+              {t && t.cat === "J" && selO.every((x) => x.o.moldura) && (<>
+                <TpCampo id="tp-o-mold-esp" rotulo="Moldura: esp. (cm)" casas={1} valor={comum(selO, (x) => x.o.moldura.esp * 100)} onConfirmar={(v) => editarAberturas(ids, (o) => ({ ...o, moldura: { ...o.moldura, esp: v / 100, espArquivo: undefined } }))} />
+                <TpCampo id="tp-o-mold-prof" rotulo="Moldura: sai (cm)" casas={1} valor={comum(selO, (x) => x.o.moldura.prof * 100)} onConfirmar={(v) => editarAberturas(ids, (o) => ({ ...o, moldura: { ...o.moldura, prof: v / 100 } }))} />
+                <div style={{ gridColumn: "1 / -1", display: "grid", gap: 6 }}>
+                  <button type="button" data-tp-mold-lado="1" style={{ ...btn, minHeight: 32, padding: "4px 8px", fontSize: 12.5 }} onClick={() => editarAberturas(ids, (o) => ({ ...o, moldura: { ...o.moldura, lado: (+o.moldura.lado || 1) >= 0 ? -1 : 1 } }))}>Moldura do outro lado da parede</button>
+                  <div style={{ fontSize: 11.5, color: "#4b5563", lineHeight: 1.4 }}>Entra no orçamento como concreto moldado na obra (concreto, fôrma e aço).{selO.length === 1 && selO[0].o.moldura.espArquivo ? ` No arquivo ela tem ${tpFmt(selO[0].o.moldura.espArquivo * 100, 1)} cm, pouco para concreto: confira a espessura.` : ""}</div>
+                </div>
+              </>)}
               {t && t.cat === "G" && (() => {
                 const md0 = selO.map((x) => x.o.modelo || "barras"), mc = md0.every((v) => v === md0[0]) ? md0[0] : null, mo = comum(selO, (x) => (x.o.motor ? 1 : 0));
                 return (<>

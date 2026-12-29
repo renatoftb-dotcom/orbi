@@ -243,6 +243,19 @@ t("janela demolida no Revit (vão tapado por parede do mesmo tamanho): volta na 
   assert.ok(r.repostas.length === 1 && r.repostas[0].paredes.length === 1 && r.avisos.some((a) => /demolida/.test(a))); assert.ok(!r.pavimentos[0].paredes.some((w) => Math.abs(w.h - 1) < 0.01), "a parede do vão sai");
   const f = M.tpLerIfc(casa(op), { reforma: true }); assert.ok(!conta(f).length && !f.repostas);
 });
+t("moldura em volta da janela (caixaria vazada, modelada como móvel): vira moldura de concreto da janela, com espessura mínima", () => {
+  // janela da parede norte: vão de x 2300 a 3500, z 1100 a 2100; anel de 15 mm, 220 mm para fora (y 4070 a 4290)
+  const faz = (x0, esp, nome) => { let n = 910000; const L = [], ent = (x) => { L.push(`#${++n}= ${x};`); return "#" + n; }, pt = (a, b) => ent(`IFCCARTESIANPOINT((${a.toFixed(1)},${b.toFixed(1)}))`), ret = (a, b, c, d) => { const P = [pt(a, b), pt(c, b), pt(c, d), pt(a, d)]; return ent(`IFCPOLYLINE((${P.join(",")},${P[0]}))`); };
+    const pf = ent(`IFCARBITRARYPROFILEDEFWITHVOIDS(.AREA.,$,${ret(-esp, -esp, 1200 + esp, 1000 + esp)},(${ret(0, 0, 1200, 1000)}))`), a = Math.PI / 6, w = (x, y) => [5000 + x * Math.cos(a) - y * Math.sin(a), 7000 + x * Math.sin(a) + y * Math.cos(a)], o = w(x0, 4290);
+    // eixos do perfil: x ao longo da parede, y para cima; extrusão para dentro (−n)
+    const ax = ent(`IFCAXIS2PLACEMENT3D(${ent(`IFCCARTESIANPOINT((${o[0].toFixed(3)},${o[1].toFixed(3)},1100.))`)},${ent(`IFCDIRECTION((${Math.sin(a).toFixed(6)},${(-Math.cos(a)).toFixed(6)},0.))`)},${ent(`IFCDIRECTION((${Math.cos(a).toFixed(6)},${Math.sin(a).toFixed(6)},0.))`)})`);
+    const so = ent(`IFCEXTRUDEDAREASOLID(${pf},${ent(`IFCAXIS2PLACEMENT3D(${ent("IFCCARTESIANPOINT((0.,0.,0.))")},$,$)`)},${ent("IFCDIRECTION((0.,0.,1.))")},220.)`), rp = ent(`IFCSHAPEREPRESENTATION($,'Body','SweptSolid',(${so}))`);
+    ent(`IFCFURNISHINGELEMENT('m',$,'${nome}',$,$,${ent(`IFCLOCALPLACEMENT($,${ax})`)},${ent(`IFCPRODUCTDEFINITIONSHAPE($,$,(${rp}))`)},$)`); return casa().replace(/ENDSEC;\s*END-ISO/, L.join("\n") + "\nENDSEC;\nEND-ISO"); };
+  const jan = (r) => r.pavimentos[0].paredes.flatMap((w) => w.ab || []).find((o) => o.tipo !== "porta_giro"), r = M.tpLerIfc(faz(2300, 15, "Caixaria:MDF 15 mm:9")), q = jan(r).moldura;
+  assert.ok(q && q.esp === 0.1 && Math.abs(q.espArquivo - 0.015) < 0.001 && Math.abs(q.prof - 0.22) < 0.01, JSON.stringify(q)); assert.ok(r.molduras.length === 1 && r.avisos.some((a) => /moldura/i.test(a)));
+  const g = jan(M.tpLerIfc(faz(2300, 80, "Moldura de concreto:9"))).moldura; assert.ok(g && Math.abs(g.esp - 0.08) < 0.001 && !g.espArquivo, JSON.stringify(g));
+  assert.ok(!jan(M.tpLerIfc(faz(3800, 15, "Caixaria:nicho:9"))).moldura, "caixaria longe da janela continua móvel");
+});
 t("grade fixa e material do portão pelo nome", () => {
   assert.strictEqual(M.ifcTipoPortao("Gradil fixo metalon", 2), "grade_fixa");
   assert.strictEqual(M.ifcTipoPortao("Portão de giro com grade", 1), "portao_giro");
