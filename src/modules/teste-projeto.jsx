@@ -1490,7 +1490,7 @@ const tpMatRotulo = (m) => ({ madeira: "madeira", aco: "aço", aluminio: "alumí
 const tpEsq = (id) => TP_ESQ.find((t) => t.id === id) || TP_ESQ[0];
 // Folhas: escolhidas nas propriedades (paramétrico, como família do Revit).
 // Porta de giro: 1 ou 2 folhas troca o tipo (porta_giro / porta_giro2).
-const TP_FOLHAS_OPC = { porta_giro: [1, 2], porta_giro2: [1, 2], porta_correr: [2, 3, 4, 6], janela_correr: [2, 3, 4], maxim_ar: [1, 2, 3], fixo: [1, 2, 3], portao_giro: [1, 2], portao_correr: [1, 2] };
+const TP_FOLHAS_OPC = { porta_giro: [1, 2], porta_giro2: [1, 2], porta_correr: [2, 3, 4, 5, 6, 7, 8], janela_correr: [2, 3, 4, 5, 6, 7, 8], maxim_ar: [1, 2, 3, 4, 5, 6], fixo: [1, 2, 3, 4, 5, 6], portao_giro: [1, 2], portao_correr: [1, 2] };
 // Cota de ambiente (padrão de prancha): medida interna de face a face, numa
 // linha paralela à parede de referência, a "desl" metros dela (desl >= 0: a
 // partir da parede de cima/esquerda; < 0: a partir da de baixo/direita).
@@ -2142,7 +2142,8 @@ function tpApoioTelhado(a, paredes, areas, padrao) {
 const tpNomeCorte = (c) => { const n = String(c.nome || "A").trim() || "A"; return n.length === 1 ? n + n : n; };
 const tpProximaLetraCorte = (cs) => { for (const l of "ABCDEFGHIJKLMNOPQRSTUVWXYZ") if (!cs.some((c) => c.nome === l)) return l; return String(cs.length + 1); };
 const tpNovoIdAmb = () => "amb" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-const tpFolhas = (o) => (o.folhas != null && !tpGiro(o.tipo) ? o.folhas : tpEsq(o.tipo).folhas);
+// folhasReais: importação antiga, de quando o orçamento só ia até 4 folhas
+const tpFolhas = (o) => (o.folhasReais && o.folhas === 4 ? o.folhasReais : o.folhas != null && !tpGiro(o.tipo) ? o.folhas : tpEsq(o.tipo).folhas);
 const tpGiro = (tipo) => tipo === "porta_giro" || tipo === "porta_giro2";
 function tpDistSeg(p, a, b) {
   const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
@@ -6961,8 +6962,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         const escuro = normal ? "#2f2f2f" : cor, pecaCor = normal ? "#000" : cor;
         // N folhas, cada uma num trilho, em sequência (uma atrás da outra,
         // escalonadas de um lado ao outro), sobrepostas um pouco nas pontas
-        const nF = nF0, luz = o.larg - 0.06, wp = (luz + (nF - 1) * sb) / nF, pecas = [], A = (nF > 2 ? 0.36 : 0.12) * h * (md > 0 ? 1 : -1);
-        for (let k = 0; k < nF; k++) { const sa = e0 + 0.03 + k * (wp - sb); pecas.push([[sa, sa + wp], A * (1 - 2 * k / (nF - 1))]); }
+        const nF = nF0, luz = o.larg - 0.06, Fc = e3Folhas(nF, luz, sb), pecas = [], A = (nF > 2 ? 0.36 : 0.12) * h * (md > 0 ? 1 : -1);
+        for (const f of Fc.folhas) { const sa = e0 + 0.03 + f.x; pecas.push([[sa, sa + f.w], A * (1 - 2 * f.tr / (Fc.trilhos - 1))]); }
         for (const [[sa, sbb], nn] of pecas) {
           caminho([P(sa, nn - fol / 2), P(sbb, nn - fol / 2), P(sbb, nn + fol / 2), P(sa, nn + fol / 2)]); ctx.fillStyle = escuro; ctx.fill();
           for (const pp of [sa, sbb]) { caminho([P(pp - q / 2, nn - q / 2), P(pp + q / 2, nn - q / 2), P(pp + q / 2, nn + q / 2), P(pp - q / 2, nn + q / 2)]); ctx.fillStyle = pecaCor; ctx.fill(); }
@@ -6973,8 +6974,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         const nF = Math.max(1, tpFolhas(o));
         if (o.tipo === "janela_correr") {
           // N folhas de correr, cada uma num trilho, em sequência (escalonadas)
-          const n2 = Math.max(2, nF), sb = 0.05, wp = (o.larg + (n2 - 1) * sb) / n2, A = (n2 > 2 ? 0.3 : 0.15) * h;
-          for (let k = 0; k < n2; k++) { const sa = e0 + k * (wp - sb); const nn = A * (1 - 2 * k / (n2 - 1)); seg(P(sa, nn), P(Math.min(e1, sa + wp), nn), 1.4); }
+          const n2 = Math.max(2, nF), Fc = e3Folhas(n2, o.larg, 0.05), A = (n2 > 2 ? 0.3 : 0.15) * h;
+          for (const f of Fc.folhas) { const sa = e0 + f.x, nn = A * (1 - 2 * f.tr / (Fc.trilhos - 1)); seg(P(sa, nn), P(Math.min(e1, sa + f.w), nn), 1.4); }
         } else {
           seg(P(e0, 0), P(e1, 0), 1.4);
           // montantes entre as folhas (maxim-ar / fixo com mais de uma)
@@ -8020,7 +8021,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         }
         const mo = marcadas.has("o" + o.id), madeira = (o.mat || t.mat) === "madeira";
         // marco, folhas, perfis, vidro e puxador nas medidas de verdade (esquadria-3d.jsx)
-        for (const m2 of e3Montar(THREE, { ...o, alt: z1 - z0 }, t.id, o.folhasReais && o.folhas === 4 ? o.folhasReais : tpFolhas(o), madeira ? "madeira" : "aluminio", w.t, mo, T.ceu)) {
+        for (const m2 of e3Montar(THREE, { ...o, alt: z1 - z0 }, t.id, tpFolhas(o), madeira ? "madeira" : "aluminio", w.t, mo, T.ceu)) {
           m2.position.set(w.a.x + ux * o.x - cx, z0, w.a.y + uy * o.x - cz); m2.rotation.y = rot;
           if (m2.isMesh) m2.userData.chave = "o" + o.id; else m2.userData.de = "o" + o.id; G.add(m2);
         }
@@ -10326,9 +10327,9 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                   <div style={{ gridColumn: "1 / -1" }}>
                     <label htmlFor="tp-o-folhas" style={{ display: "block", fontSize: 12, color: "#4b5563", marginBottom: 4 }}>Folhas</label>
                     <select id="tp-o-folhas" value={fc == null ? "" : String(fc)} style={selStyle}
-                      onChange={(e) => { const n = +e.target.value; editarAberturas(ids, (o) => (tpGiro(o.tipo) ? { ...o, tipo: n === 2 ? "porta_giro2" : "porta_giro", folhas: undefined } : { ...o, folhas: n })); }}>
+                      onChange={(e) => { const n = +e.target.value; editarAberturas(ids, (o) => (tpGiro(o.tipo) ? { ...o, tipo: n === 2 ? "porta_giro2" : "porta_giro", folhas: undefined } : { ...o, folhas: n, folhasReais: undefined })); }}>
                       {fc == null && <option value="">várias</option>}
-                      {TP_FOLHAS_OPC[t.id].map((n) => <option key={n} value={n}>{n} folha{n > 1 ? "s" : ""}</option>)}
+                      {(t.id === "porta_correr" && madeiraSel ? [1, ...TP_FOLHAS_OPC[t.id]] : TP_FOLHAS_OPC[t.id]).map((n) => <option key={n} value={n}>{n} folha{n > 1 ? "s" : ""}</option>)}
                     </select>
                   </div>
                 );

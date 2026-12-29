@@ -370,7 +370,7 @@ function icCenas(THREE, pecas, pavimentos) {
   for (const p of pavimentos || []) { const nv = +p.nivel || 0;
     for (const a of p.areas || []) if (a.tipo === "terreno" && a.malha) poe(sB, a.malha.f.flatMap((f) => leque(f.map((k) => [a.malha.v[k][0], a.malha.v[k][1], nv + a.malha.v[k][2]]))), 0xc7d3c0, 1, false);
     for (const w of p.paredes || []) { const L = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y) || 1, ux = (w.b.x - w.a.x) / L, uy = (w.b.y - w.a.y) / L; for (const o of w.ab || []) { if (o.tipo === "vao") continue; const q = (s) => [w.a.x + ux * s, w.a.y + uy * s], a = q(o.x - o.larg / 2), b = q(o.x + o.larg / 2), z0 = nv + (o.peit || 0), z1 = z0 + o.alt, mad = o.mat === "madeira";
-      if (typeof e3Montar === "function" && tpEsq(o.tipo).cat !== "G") { for (const m of e3Montar(THREE, o, tpEsq(o.tipo).id, o.folhasReais && o.folhas === 4 ? o.folhasReais : tpFolhas(o), mad ? "madeira" : "aluminio", w.t || 0.15, false, null)) { m.position.set((a[0] + b[0]) / 2 - cx, z0, (a[1] + b[1]) / 2 - cz); m.rotation.y = -Math.atan2(uy, ux); sB.add(m); } continue; }
+      if (typeof e3Montar === "function" && tpEsq(o.tipo).cat !== "G") { for (const m of e3Montar(THREE, o, tpEsq(o.tipo).id, tpFolhas(o), mad ? "madeira" : "aluminio", w.t || 0.15, false, null)) { m.position.set((a[0] + b[0]) / 2 - cx, z0, (a[1] + b[1]) / 2 - cz); m.rotation.y = -Math.atan2(uy, ux); sB.add(m); } continue; }
       poe(sB, [[...a, z0], [...b, z0], [...b, z1], [...a, z0], [...b, z1], [...a, z1]].flatMap(V), mad ? 0xa47148 : 0x9cc9f0, mad ? 1 : 0.6, true); } }
   }
   return { sA, sB, cx, cz, tam: Math.max(x1 - x0, y1 - y0) };

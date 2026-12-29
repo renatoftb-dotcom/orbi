@@ -32037,11 +32037,11 @@ const ESQUADRIAS_DESCONTO_ALTURA = 0.14; // "desconta 14 cm para altura útil, f
 const ESQUADRIAS_BARRA_MTS = 6;          // palhetas vendem em barra de 6 m
 
 const ESQUADRIAS_FAMILIAS = [
-  { id: "JANELA_CORRER",   nome: "Janela de correr",               folhas: [2, 3, 4] },
-  { id: "PORTA_CORRER",    nome: "Porta de correr",                folhas: [2, 3, 4] },
+  { id: "JANELA_CORRER",   nome: "Janela de correr",               folhas: [2, 3, 4, 5, 6, 7, 8] },
+  { id: "PORTA_CORRER",    nome: "Porta de correr",                folhas: [2, 3, 4, 5, 6, 7, 8] },
   { id: "PORTA_GIRO",      nome: "Porta de giro",                  folhas: [1, 2] },
-  { id: "MAXIM_AR",        nome: "Janela maxim-ar",                folhas: [1, 2] },
-  { id: "QUADRO_FIXO",     nome: "Quadro fixo (vidro fixo)",       folhas: [1] },
+  { id: "MAXIM_AR",        nome: "Janela maxim-ar",                folhas: [1, 2, 3, 4, 5, 6] },
+  { id: "QUADRO_FIXO",     nome: "Quadro fixo (vidro fixo)",       folhas: [1, 2, 3, 4, 5, 6] },
   { id: "JANELA_PERSIANA", nome: "Janela com persiana integrada",  folhas: [2] },
 ];
 const ESQUADRIAS_LINHAS = [
@@ -32455,6 +32455,35 @@ SUPREMA: {
 },
 };
 
+// ── Mais folhas que as montagens do catálogo ──
+// Com os mesmos perfis, pela contagem de montantes (cada folha tem dois):
+//   correr de 6 e 8 folhas: abertura central (3 + 3 e 4 + 4), 3 e 4 trilhos, montante
+//     lateral também no encontro do meio, como na montagem de 4 folhas da Suprema;
+//   correr de 5 e 7 folhas: uma folha por trilho, com dois conjuntos de trilho e marco
+//     lado a lado (a Suprema só tem 2 e 3 trilhos: 7 = 2 + 2 + 3, 8 = 2 + 2);
+//   maxim-ar e fixo: um montante entre cada duas folhas (ou panos de vidro).
+// Correr acima de 4 folhas sai marcado como montagem composta, para conferir com a serralheria.
+const ESQUADRIAS_TRILHOS = { GOLD: { 5: [2, 3], 6: [3], 7: [3, 4], 8: [4] }, SUPREMA: { 5: [2, 3], 6: [3], 7: [2, 2, 3], 8: [2, 2] } };
+function comporEsquadria(linha, familia, n) {
+  const cat = ESQUADRIAS_CATALOGO[linha], alt = (k) => `${k} ALTURA${k > 1 ? "S" : ""}`, porFolha = "2 ALTURAS POR FOLHA + 2 LARGURAS";
+  if (familia === "MAXIM_AR") return cat["MAXIM_AR|2"].map((p) => (/entre folhas/i.test(p.perfil) ? { ...p, regra: alt(n - 1) } : p));
+  if (familia === "QUADRO_FIXO") {
+    const entre = cat["MAXIM_AR|2"].find((p) => /entre folhas/i.test(p.perfil));
+    return [...cat["QUADRO_FIXO|1"].map((p) => (/adaptador|baguete/i.test(p.perfil) ? { ...p, regra: porFolha } : p)), { ...entre, perfil: "Montante entre vidros", regra: alt(n - 1) }];
+  }
+  const trilhos = ESQUADRIAS_TRILHOS[linha][n], meio = n === 6 || n === 8, doTrilho = /^(trilho|marco lateral|complemento de marco)/i, encontros = n - (meio ? 2 : 1), lista = [];
+  for (const t of [...new Set(trilhos)]) { const c = trilhos.filter((x) => x === t).length; for (const p of cat[`${familia}|${t}`]) if (doTrilho.test(p.perfil)) { const m = /^(\d+) (LARGURA|ALTURA)/.exec(p.regra), k = Number(m[1]) * c; lista.push({ ...p, regra: m[2] === "LARGURA" ? `${k} LARGURA${k > 1 ? "S" : ""}` : alt(k) }); } }
+  for (const p of cat[`${familia}|3`]) {
+    if (doTrilho.test(p.perfil)) continue;
+    if (/^montante lateral/i.test(p.perfil)) lista.push({ ...p, ...(meio ? { perfil: p.perfil.replace(/lateral/i, "lateral e central") } : {}), regra: alt(meio ? 4 : 2) });
+    else if (/m[ãa]o (de )?amig/i.test(p.perfil)) lista.push({ ...p, regra: alt(/intern|escovinha/i.test(p.perfil) ? encontros : 2 * encontros) });
+    else lista.push(p);
+  }
+  lista.composta = true;
+  return lista;
+}
+for (const linha of ["GOLD", "SUPREMA"]) for (const f of ESQUADRIAS_FAMILIAS) for (const n of f.folhas) if (!ESQUADRIAS_CATALOGO[linha][`${f.id}|${n}`] && /CORRER|MAXIM|FIXO/.test(f.id)) ESQUADRIAS_CATALOGO[linha][`${f.id}|${n}`] = comporEsquadria(linha, f.id, n);
+
 // ── Regras de metragem ───────────────────────────────────────
 // A aba escreve a regra em texto ("2 ALTURAS POR FOLHA", "1 LARGURA E 2
 // ALTURAS"...). Aqui cada padrão vira uma função (largura, altura, folhas)
@@ -32544,6 +32573,8 @@ function calcularEsquadria(e, avisos) {
   if (linhaDef && linhaDef.aproximada && avisos && !avisos.some((a) => a.tipo === "esquadria_linha_aproximada" && a.linha === e.linha)) {
     avisos.push({ tipo: "esquadria_linha_aproximada", linha: e.linha, mensagem: `Linha ${linhaDef.nome}: ${linhaDef.aviso}` });
   }
+
+  if (perfis.composta && avisos && !avisos.some((a) => a.tipo === "esquadria_composta" && a.mensagem.startsWith(rotulo))) avisos.push({ tipo: "esquadria_composta", mensagem: `${rotulo}: montagem composta com os perfis da linha (o catálogo vai até 4 folhas) — conferir com a serralheria.` });
 
   for (const p of perfis) {
     if (p.regra === "PALHETA_CEGA" || p.regra === "PALHETA_VENTILADA") {
@@ -116298,6 +116329,14 @@ function e3CorDoTexto(txt, madeira) {
   if (/pret[oa]|black/.test(s)) return "preto"; if (/bronze|corten/.test(s)) return "bronze"; if (/branc[oa]|white/.test(s)) return "branco";
   if (/natural|anodiz|fosco|inox/.test(s)) return "natural"; return null;
 }
+// Folhas de correr ao longo do vão: onde cada uma começa, a largura e o trilho dela.
+// 6 e 8 folhas abrem pelo meio (3 + 3 e 4 + 4): as duas do centro se encontram no mesmo
+// trilho; as outras, uma folha por trilho. b = quanto uma passa na frente da outra.
+function e3Folhas(n, larg, b) {
+  const meio = n === 6 || n === 8, h = n / 2, w = (larg + (n - (meio ? 2 : 1)) * b) / n, l = [];
+  for (let k = 0; k < n; k++) l.push(meio && k >= h ? { x: larg - (n - k) * w + (n - 1 - k) * b, w, tr: n - 1 - k } : { x: k * (w - b), w, tr: k });
+  return { folhas: l, trilhos: meio ? h : n };
+}
 // { perfil, vidro, metal, pedra }: listas de caixas [x, y, z, lx, ly, lz] (centro e tamanho)
 function e3Esquadria(o, fam, folhas, mat, espParede) {
   const L = Math.max(0.1, +o.larg || 0.1), H = Math.max(0.1, +o.alt || 0.1), T = Math.max(0.04, +espParede || 0.14), out = { perfil: [], vidro: [], metal: [], pedra: [] };
@@ -116335,10 +116374,10 @@ function e3Esquadria(o, fam, folhas, mat, espParede) {
       cx(out.metal, -L / 2 - 0.03, L / 2 + 0.03, H + 0.04, H + 0.075, lado > 0 ? T / 2 : -T / 2 - 0.05, lado > 0 ? T / 2 + 0.05 : -T / 2); return out;
     }
     // cada folha num trilho, uma passando na frente da outra
-    const nt = Math.max(2, n), passo = Math.min(0.045, (Math.max(0.1, T) - 0.02) / nt), prof = Math.min(Math.max(0.1, T), passo * nt + 0.02), m = 0.04, inf = porta ? 0.025 : 0.035, b = porta ? 0.06 : 0.045, tr = 0.05, w0 = L - 2 * m, w = (w0 + (n - 1) * b) / n, ef = Math.max(0.018, passo - 0.012);
+    const w0 = L - 0.08, bc = porta ? 0.06 : 0.045, F = e3Folhas(n, w0, bc), nt = Math.max(2, F.trilhos), passo = Math.min(0.045, (Math.max(0.1, T) - 0.02) / nt), prof = Math.min(Math.max(0.1, T), passo * nt + 0.02), m = 0.04, inf = porta ? 0.025 : 0.035, b = bc, tr = 0.05, ef = Math.max(0.018, passo - 0.012);
     marco(m, prof, inf);
     for (let k = 0; k < n; k++) {
-      const x0 = -L / 2 + m + k * (w - b), z = lado * ((k - (n - 1) / 2) * passo);
+      const w = F.folhas[k].w, x0 = -L / 2 + m + F.folhas[k].x, z = lado * ((F.folhas[k].tr - (F.trilhos - 1) / 2) * passo);
       quadro(x0, x0 + w, inf, H - m, z, ef, b, tr, porta ? 0.08 : tr);
       if (k === 0 || k === n - 1) { const xp = k === 0 ? x0 + b / 2 : x0 + w - b / 2, y0 = porta ? 0.9 : Math.max(0.1, (H - 0.16) / 2), y1 = y0 + (porta ? 0.3 : 0.14); for (const s of [-1, 1]) cx(out.metal, xp - 0.01, xp + 0.01, y0, y1, s > 0 ? z + ef / 2 : z - ef / 2 - 0.018, s > 0 ? z + ef / 2 + 0.018 : z - ef / 2); }
     }
@@ -117168,7 +117207,7 @@ function tpLerIfc(txt, opcoes = {}) {
       else if (el.t === "IFCDOOR") tipo = IFC_DOOR_CORRER.test(opTipo + " " + txtEl) || /CAMAR|FOLDING|SANFON/i.test(opTipo + " " + txtEl) ? "porta_correr" : folhas === 1 || /PIVOT/i.test(txtEl) ? "porta_giro" : folhas === 2 || IFC_DOOR_DUPLA.test(opTipo) || larg > 1.2 ? "porta_giro2" : "porta_giro";
       else tipo = /MAXIM|M[ÁA]XIMO|BASCUL|AWNING|TOPHUNG/i.test(opTipo + " " + txtEl) ? "maxim_ar" : /FIX/i.test(opTipo + " " + txtEl) ? "fixo" : "janela_correr";
       const rgE = el ? regra(el.t === "IFCDOOR" ? "porta" : "janela", el.a[2]) : null; if (rgE) tipo = rgE.destino;
-      const opcFolhas = { porta_correr: [2, 3, 4, 6], janela_correr: [2, 3, 4], maxim_ar: [1, 2, 3], fixo: [1, 2, 3], portao_giro: [1, 2] }[tipo];
+      const opcFolhas = { porta_correr: [2, 3, 4, 5, 6, 7, 8], janela_correr: [2, 3, 4, 5, 6, 7, 8], maxim_ar: [1, 2, 3, 4, 5, 6], fixo: [1, 2, 3, 4, 5, 6], portao_giro: [1, 2] }[tipo];
       const portao = tipo.startsWith("portao") ? { modelo: ifcModeloPortao(txtEl), ...(tipo === "portao_giro" ? { folhas: folhas === 1 || folhas === 2 ? folhas : larg > 1.3 ? 2 : 1 } : tipo === "portao_correr" && folhas === 2 ? { folhas: 2 } : {}) } : null;
       // para que lado a porta abre: eixo y local da porta em relação à normal da parede
       const Md = el && !ab.solta ? m.placement(el.a[5]) : null; let lado = 1, mao = 1;
@@ -117177,7 +117216,7 @@ function tpLerIfc(txt, opcoes = {}) {
       if (el) anotar(el.t === "IFCDOOR" ? "porta" : "janela", el.a[2], tipo, larg * alt, { material: mat || "", materiais: ab.solta ? [...new Set(ab.solta.ids.flatMap((i) => (materiaisDe(i) || "").split(" | ")).filter(Boolean))].slice(0, 5).join(" | ") || undefined : materiaisDe(ab.elId), larg, alt, vidro: ab.solta || /vidro|glass/i.test(textoDe(ab.elId)) || undefined, ...(folhas ? { folhas } : {}) });
       // cor do perfil (ou da folha), quando o arquivo diz: é a que aparece no 3D
       const corPerfil = el && !portao && typeof e3CorDoTexto === "function" ? e3CorDoTexto(`${el.a[2] || ""} | ${ab.solta ? ab.solta.ids.map((i) => materiaisDe(i) || "").join(" | ") : materiaisDe(ab.elId) || ""}`, mat === "madeira") : null;
-      pw.ab = [...(pw.ab || []), { id: novoId(), tipo, x: r3((s0 + s1) / 2), larg, alt, peit, lado, mao, ...(mat ? { mat } : {}), ...(corPerfil ? { corPerfil } : {}), ...(opcFolhas && nFolhas && (opcFolhas.includes(nFolhas) || (nFolhas === 1 && tipo === "porta_correr" && mat === "madeira")) ? { folhas: nFolhas } : /_correr$/.test(tipo) && !portao && nFolhas > 4 ? { folhas: 4, folhasReais: nFolhas } : {}), ...(portao || {}), ...(el && el.a[2] ? { nomeIfc: String(el.a[2]).replace(/:\d+$/, "") } : {}), ...(faseDe(ab.elId) || {}) }];
+      pw.ab = [...(pw.ab || []), { id: novoId(), tipo, x: r3((s0 + s1) / 2), larg, alt, peit, lado, mao, ...(mat ? { mat } : {}), ...(corPerfil ? { corPerfil } : {}), ...(opcFolhas && nFolhas && (opcFolhas.includes(nFolhas) || (nFolhas === 1 && tipo === "porta_correr" && mat === "madeira")) ? { folhas: nFolhas } : {}), ...(portao || {}), ...(el && el.a[2] ? { nomeIfc: String(el.a[2]).replace(/:\d+$/, "") } : {}), ...(faseDe(ab.elId) || {}) }];
     }
     // pele de vidro: um vidro fixo do comprimento dela
     for (const w of ws.filter((x) => x.pele)) for (const pw of paredes.filter((p) => p._ifc === w.id)) { const L = Math.hypot(pw.b.x - pw.a.x, pw.b.y - pw.a.y); if (L < 0.3) continue; pw.ab = [...(pw.ab || []), { id: novoId(), tipo: "fixo", x: r3(L / 2), larg: r3(L - 0.02), alt: r3(Math.max(0.3, pw.h - 0.02)), peit: 0, lado: 1, mao: 1, mat: "aluminio", pele: true }]; }
@@ -118081,7 +118120,7 @@ function icCenas(THREE, pecas, pavimentos) {
   for (const p of pavimentos || []) { const nv = +p.nivel || 0;
     for (const a of p.areas || []) if (a.tipo === "terreno" && a.malha) poe(sB, a.malha.f.flatMap((f) => leque(f.map((k) => [a.malha.v[k][0], a.malha.v[k][1], nv + a.malha.v[k][2]]))), 0xc7d3c0, 1, false);
     for (const w of p.paredes || []) { const L = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y) || 1, ux = (w.b.x - w.a.x) / L, uy = (w.b.y - w.a.y) / L; for (const o of w.ab || []) { if (o.tipo === "vao") continue; const q = (s) => [w.a.x + ux * s, w.a.y + uy * s], a = q(o.x - o.larg / 2), b = q(o.x + o.larg / 2), z0 = nv + (o.peit || 0), z1 = z0 + o.alt, mad = o.mat === "madeira";
-      if (typeof e3Montar === "function" && tpEsq(o.tipo).cat !== "G") { for (const m of e3Montar(THREE, o, tpEsq(o.tipo).id, o.folhasReais && o.folhas === 4 ? o.folhasReais : tpFolhas(o), mad ? "madeira" : "aluminio", w.t || 0.15, false, null)) { m.position.set((a[0] + b[0]) / 2 - cx, z0, (a[1] + b[1]) / 2 - cz); m.rotation.y = -Math.atan2(uy, ux); sB.add(m); } continue; }
+      if (typeof e3Montar === "function" && tpEsq(o.tipo).cat !== "G") { for (const m of e3Montar(THREE, o, tpEsq(o.tipo).id, tpFolhas(o), mad ? "madeira" : "aluminio", w.t || 0.15, false, null)) { m.position.set((a[0] + b[0]) / 2 - cx, z0, (a[1] + b[1]) / 2 - cz); m.rotation.y = -Math.atan2(uy, ux); sB.add(m); } continue; }
       poe(sB, [[...a, z0], [...b, z0], [...b, z1], [...a, z0], [...b, z1], [...a, z1]].flatMap(V), mad ? 0xa47148 : 0x9cc9f0, mad ? 1 : 0.6, true); } }
   }
   return { sA, sB, cx, cz, tam: Math.max(x1 - x0, y1 - y0) };
@@ -119733,7 +119772,7 @@ const tpMatRotulo = (m) => ({ madeira: "madeira", aco: "aço", aluminio: "alumí
 const tpEsq = (id) => TP_ESQ.find((t) => t.id === id) || TP_ESQ[0];
 // Folhas: escolhidas nas propriedades (paramétrico, como família do Revit).
 // Porta de giro: 1 ou 2 folhas troca o tipo (porta_giro / porta_giro2).
-const TP_FOLHAS_OPC = { porta_giro: [1, 2], porta_giro2: [1, 2], porta_correr: [2, 3, 4, 6], janela_correr: [2, 3, 4], maxim_ar: [1, 2, 3], fixo: [1, 2, 3], portao_giro: [1, 2], portao_correr: [1, 2] };
+const TP_FOLHAS_OPC = { porta_giro: [1, 2], porta_giro2: [1, 2], porta_correr: [2, 3, 4, 5, 6, 7, 8], janela_correr: [2, 3, 4, 5, 6, 7, 8], maxim_ar: [1, 2, 3, 4, 5, 6], fixo: [1, 2, 3, 4, 5, 6], portao_giro: [1, 2], portao_correr: [1, 2] };
 // Cota de ambiente (padrão de prancha): medida interna de face a face, numa
 // linha paralela à parede de referência, a "desl" metros dela (desl >= 0: a
 // partir da parede de cima/esquerda; < 0: a partir da de baixo/direita).
@@ -120385,7 +120424,8 @@ function tpApoioTelhado(a, paredes, areas, padrao) {
 const tpNomeCorte = (c) => { const n = String(c.nome || "A").trim() || "A"; return n.length === 1 ? n + n : n; };
 const tpProximaLetraCorte = (cs) => { for (const l of "ABCDEFGHIJKLMNOPQRSTUVWXYZ") if (!cs.some((c) => c.nome === l)) return l; return String(cs.length + 1); };
 const tpNovoIdAmb = () => "amb" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-const tpFolhas = (o) => (o.folhas != null && !tpGiro(o.tipo) ? o.folhas : tpEsq(o.tipo).folhas);
+// folhasReais: importação antiga, de quando o orçamento só ia até 4 folhas
+const tpFolhas = (o) => (o.folhasReais && o.folhas === 4 ? o.folhasReais : o.folhas != null && !tpGiro(o.tipo) ? o.folhas : tpEsq(o.tipo).folhas);
 const tpGiro = (tipo) => tipo === "porta_giro" || tipo === "porta_giro2";
 function tpDistSeg(p, a, b) {
   const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
@@ -125204,8 +125244,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         const escuro = normal ? "#2f2f2f" : cor, pecaCor = normal ? "#000" : cor;
         // N folhas, cada uma num trilho, em sequência (uma atrás da outra,
         // escalonadas de um lado ao outro), sobrepostas um pouco nas pontas
-        const nF = nF0, luz = o.larg - 0.06, wp = (luz + (nF - 1) * sb) / nF, pecas = [], A = (nF > 2 ? 0.36 : 0.12) * h * (md > 0 ? 1 : -1);
-        for (let k = 0; k < nF; k++) { const sa = e0 + 0.03 + k * (wp - sb); pecas.push([[sa, sa + wp], A * (1 - 2 * k / (nF - 1))]); }
+        const nF = nF0, luz = o.larg - 0.06, Fc = e3Folhas(nF, luz, sb), pecas = [], A = (nF > 2 ? 0.36 : 0.12) * h * (md > 0 ? 1 : -1);
+        for (const f of Fc.folhas) { const sa = e0 + 0.03 + f.x; pecas.push([[sa, sa + f.w], A * (1 - 2 * f.tr / (Fc.trilhos - 1))]); }
         for (const [[sa, sbb], nn] of pecas) {
           caminho([P(sa, nn - fol / 2), P(sbb, nn - fol / 2), P(sbb, nn + fol / 2), P(sa, nn + fol / 2)]); ctx.fillStyle = escuro; ctx.fill();
           for (const pp of [sa, sbb]) { caminho([P(pp - q / 2, nn - q / 2), P(pp + q / 2, nn - q / 2), P(pp + q / 2, nn + q / 2), P(pp - q / 2, nn + q / 2)]); ctx.fillStyle = pecaCor; ctx.fill(); }
@@ -125216,8 +125256,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         const nF = Math.max(1, tpFolhas(o));
         if (o.tipo === "janela_correr") {
           // N folhas de correr, cada uma num trilho, em sequência (escalonadas)
-          const n2 = Math.max(2, nF), sb = 0.05, wp = (o.larg + (n2 - 1) * sb) / n2, A = (n2 > 2 ? 0.3 : 0.15) * h;
-          for (let k = 0; k < n2; k++) { const sa = e0 + k * (wp - sb); const nn = A * (1 - 2 * k / (n2 - 1)); seg(P(sa, nn), P(Math.min(e1, sa + wp), nn), 1.4); }
+          const n2 = Math.max(2, nF), Fc = e3Folhas(n2, o.larg, 0.05), A = (n2 > 2 ? 0.3 : 0.15) * h;
+          for (const f of Fc.folhas) { const sa = e0 + f.x, nn = A * (1 - 2 * f.tr / (Fc.trilhos - 1)); seg(P(sa, nn), P(Math.min(e1, sa + f.w), nn), 1.4); }
         } else {
           seg(P(e0, 0), P(e1, 0), 1.4);
           // montantes entre as folhas (maxim-ar / fixo com mais de uma)
@@ -126263,7 +126303,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         }
         const mo = marcadas.has("o" + o.id), madeira = (o.mat || t.mat) === "madeira";
         // marco, folhas, perfis, vidro e puxador nas medidas de verdade (esquadria-3d.jsx)
-        for (const m2 of e3Montar(THREE, { ...o, alt: z1 - z0 }, t.id, o.folhasReais && o.folhas === 4 ? o.folhasReais : tpFolhas(o), madeira ? "madeira" : "aluminio", w.t, mo, T.ceu)) {
+        for (const m2 of e3Montar(THREE, { ...o, alt: z1 - z0 }, t.id, tpFolhas(o), madeira ? "madeira" : "aluminio", w.t, mo, T.ceu)) {
           m2.position.set(w.a.x + ux * o.x - cx, z0, w.a.y + uy * o.x - cz); m2.rotation.y = rot;
           if (m2.isMesh) m2.userData.chave = "o" + o.id; else m2.userData.de = "o" + o.id; G.add(m2);
         }
@@ -128569,9 +128609,9 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                   <div style={{ gridColumn: "1 / -1" }}>
                     <label htmlFor="tp-o-folhas" style={{ display: "block", fontSize: 12, color: "#4b5563", marginBottom: 4 }}>Folhas</label>
                     <select id="tp-o-folhas" value={fc == null ? "" : String(fc)} style={selStyle}
-                      onChange={(e) => { const n = +e.target.value; editarAberturas(ids, (o) => (tpGiro(o.tipo) ? { ...o, tipo: n === 2 ? "porta_giro2" : "porta_giro", folhas: undefined } : { ...o, folhas: n })); }}>
+                      onChange={(e) => { const n = +e.target.value; editarAberturas(ids, (o) => (tpGiro(o.tipo) ? { ...o, tipo: n === 2 ? "porta_giro2" : "porta_giro", folhas: undefined } : { ...o, folhas: n, folhasReais: undefined })); }}>
                       {fc == null && <option value="">várias</option>}
-                      {TP_FOLHAS_OPC[t.id].map((n) => <option key={n} value={n}>{n} folha{n > 1 ? "s" : ""}</option>)}
+                      {(t.id === "porta_correr" && madeiraSel ? [1, ...TP_FOLHAS_OPC[t.id]] : TP_FOLHAS_OPC[t.id]).map((n) => <option key={n} value={n}>{n} folha{n > 1 ? "s" : ""}</option>)}
                     </select>
                   </div>
                 );

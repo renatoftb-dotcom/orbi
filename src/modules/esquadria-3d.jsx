@@ -19,6 +19,14 @@ function e3CorDoTexto(txt, madeira) {
   if (/pret[oa]|black/.test(s)) return "preto"; if (/bronze|corten/.test(s)) return "bronze"; if (/branc[oa]|white/.test(s)) return "branco";
   if (/natural|anodiz|fosco|inox/.test(s)) return "natural"; return null;
 }
+// Folhas de correr ao longo do vão: onde cada uma começa, a largura e o trilho dela.
+// 6 e 8 folhas abrem pelo meio (3 + 3 e 4 + 4): as duas do centro se encontram no mesmo
+// trilho; as outras, uma folha por trilho. b = quanto uma passa na frente da outra.
+function e3Folhas(n, larg, b) {
+  const meio = n === 6 || n === 8, h = n / 2, w = (larg + (n - (meio ? 2 : 1)) * b) / n, l = [];
+  for (let k = 0; k < n; k++) l.push(meio && k >= h ? { x: larg - (n - k) * w + (n - 1 - k) * b, w, tr: n - 1 - k } : { x: k * (w - b), w, tr: k });
+  return { folhas: l, trilhos: meio ? h : n };
+}
 // { perfil, vidro, metal, pedra }: listas de caixas [x, y, z, lx, ly, lz] (centro e tamanho)
 function e3Esquadria(o, fam, folhas, mat, espParede) {
   const L = Math.max(0.1, +o.larg || 0.1), H = Math.max(0.1, +o.alt || 0.1), T = Math.max(0.04, +espParede || 0.14), out = { perfil: [], vidro: [], metal: [], pedra: [] };
@@ -56,10 +64,10 @@ function e3Esquadria(o, fam, folhas, mat, espParede) {
       cx(out.metal, -L / 2 - 0.03, L / 2 + 0.03, H + 0.04, H + 0.075, lado > 0 ? T / 2 : -T / 2 - 0.05, lado > 0 ? T / 2 + 0.05 : -T / 2); return out;
     }
     // cada folha num trilho, uma passando na frente da outra
-    const nt = Math.max(2, n), passo = Math.min(0.045, (Math.max(0.1, T) - 0.02) / nt), prof = Math.min(Math.max(0.1, T), passo * nt + 0.02), m = 0.04, inf = porta ? 0.025 : 0.035, b = porta ? 0.06 : 0.045, tr = 0.05, w0 = L - 2 * m, w = (w0 + (n - 1) * b) / n, ef = Math.max(0.018, passo - 0.012);
+    const w0 = L - 0.08, bc = porta ? 0.06 : 0.045, F = e3Folhas(n, w0, bc), nt = Math.max(2, F.trilhos), passo = Math.min(0.045, (Math.max(0.1, T) - 0.02) / nt), prof = Math.min(Math.max(0.1, T), passo * nt + 0.02), m = 0.04, inf = porta ? 0.025 : 0.035, b = bc, tr = 0.05, ef = Math.max(0.018, passo - 0.012);
     marco(m, prof, inf);
     for (let k = 0; k < n; k++) {
-      const x0 = -L / 2 + m + k * (w - b), z = lado * ((k - (n - 1) / 2) * passo);
+      const w = F.folhas[k].w, x0 = -L / 2 + m + F.folhas[k].x, z = lado * ((F.folhas[k].tr - (F.trilhos - 1) / 2) * passo);
       quadro(x0, x0 + w, inf, H - m, z, ef, b, tr, porta ? 0.08 : tr);
       if (k === 0 || k === n - 1) { const xp = k === 0 ? x0 + b / 2 : x0 + w - b / 2, y0 = porta ? 0.9 : Math.max(0.1, (H - 0.16) / 2), y1 = y0 + (porta ? 0.3 : 0.14); for (const s of [-1, 1]) cx(out.metal, xp - 0.01, xp + 0.01, y0, y1, s > 0 ? z + ef / 2 : z - ef / 2 - 0.018, s > 0 ? z + ef / 2 + 0.018 : z - ef / 2); }
     }
