@@ -12524,9 +12524,10 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
           {icPl(confIfc.graves, "diferença grave", "diferenças graves")} no IFC · <span style={{ fontWeight: 700, textDecoration: "underline" }}>Conferir</span>
         </button>
       )}
+      {!orcParado && !verConf && confIfc && confIfc.ia && confIfc.ia.estado === "revendo" && <IcPilulaIA desde={confIfc.ia.desde} isMobile={isMobile} aoVer={() => setVerConf(true)} />}
       {!orcParado && !verConf && icPendentes(confIfc).length > 0 && (
         <button type="button" data-tp-ia-aviso="1" onClick={() => setVerConf(true)} style={{ position: "fixed", zIndex: 15, top: isMobile ? 62 : 12, left: "50%", transform: "translateX(-50%)", maxWidth: "calc(100vw - 24px)", background: "#fff", border: "1px solid #0474f4", color: "#0474f4", borderRadius: 999, padding: "8px 16px", fontSize: 13, cursor: "pointer", fontFamily: "inherit", boxShadow: "0 2px 8px rgba(0,0,0,0.12)", lineHeight: 1.35 }}>
-          IA: {icPl(icPendentes(confIfc).length, "sugestão", "sugestões")} sobre o IFC · <span style={{ fontWeight: 700, textDecoration: "underline" }}>Ver</span>
+          A IA terminou: {icPl(icPendentes(confIfc).length, "sugestão", "sugestões")} sobre o IFC · <span style={{ fontWeight: 700, textDecoration: "underline" }}>Ver</span>
         </button>
       )}
       {conferindo && <div style={{ position: "fixed", inset: 0, zIndex: 41, background: "rgba(255,255,255,0.7)", display: "flex", alignItems: "center", justifyContent: "center" }}><div style={{ background: "#fff", border: "1px solid #e5e7eb", borderRadius: 10, padding: "14px 20px", fontSize: 14, color: "#111827", boxShadow: "0 6px 20px rgba(0,0,0,0.12)" }}>Conferindo com o arquivo…</div></div>}

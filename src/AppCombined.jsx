@@ -116746,6 +116746,8 @@ function tpLerIfc(txt, opcoes = {}) {
     const e = E.get(id), tp = tipoDe.get(id), pai = paiAg.get(id);
     return ifcDecodificar([e && e.a[2], tp && tp.a[2], matDe.get(id), tp && matDe.get(tp.id), pai != null && matDe.get(pai)].filter(Boolean).join(" | ")).replace(/(:\d+)+(?=\s|$|\|)/g, "");
   };
+  // os materiais que o arquivo dá à peça (dela ou do tipo), sem repetir: é a melhor pista do que ela é
+  const materiaisDe = (id) => { const tp = tipoDe.get(id), l = ifcDecodificar([matDe.get(id), tp && matDe.get(tp.id)].filter(Boolean).join(" | ")).split("|").map((x) => x.trim()).filter(Boolean); return [...new Set(l)].slice(0, 5).join(" | ") || undefined; };
   const lajes = [], telhadosIfc = [];
   // peças em malha: as faces de cima, já no mundo
   const superficieDe = (prod) => { const faces = facesDaPeca(prod); return faces ? ifcSuperficieDeCima(faces) : null; };
@@ -117012,7 +117014,7 @@ function tpLerIfc(txt, opcoes = {}) {
       const Md = el ? m.placement(el.a[5]) : null; let lado = 1, mao = 1;
       if (Md && (tipo.startsWith("porta_giro") || tipo === "portao_giro")) { const yd = [Md[1], -Md[4]]; lado = yd[0] * -uy + yd[1] * ux >= 0 ? 1 : -1; if (/LEFT/i.test(opTipo)) mao = -1; }
       const mat = rgE && IFC_MATERIAIS[rgE.material] ? rgE.material : tipo === "porta_giro" || tipo === "porta_giro2" ? "madeira" : tipo === "vao" ? null : portao ? ifcMaterialPortao(`${txtEl} ${ab.elId != null ? textoDe(ab.elId) : ""}`) : "aluminio";
-      if (el) anotar(el.t === "IFCDOOR" ? "porta" : "janela", el.a[2], tipo, larg * alt, { material: mat || "", larg, alt, vidro: /vidro|glass/i.test(textoDe(ab.elId)) || undefined, ...(folhas ? { folhas } : {}) });
+      if (el) anotar(el.t === "IFCDOOR" ? "porta" : "janela", el.a[2], tipo, larg * alt, { material: mat || "", materiais: materiaisDe(ab.elId), larg, alt, vidro: /vidro|glass/i.test(textoDe(ab.elId)) || undefined, ...(folhas ? { folhas } : {}) });
       pw.ab = [...(pw.ab || []), { id: novoId(), tipo, x: r3((s0 + s1) / 2), larg, alt, peit, lado, mao, ...(mat ? { mat } : {}), ...(opcFolhas && folhas && opcFolhas.includes(folhas) ? { folhas } : {}), ...(portao || {}), ...(el && el.a[2] ? { nomeIfc: String(el.a[2]).replace(/:\d+$/, "") } : {}), ...(faseDe(ab.elId) || {}) }];
     }
     // pele de vidro: um vidro fixo do comprimento dela
@@ -117220,8 +117222,8 @@ function tpLerIfc(txt, opcoes = {}) {
   const nEst = m.porTipo("IFCCOLUMN", "IFCBEAM", "IFCFOOTING", "IFCMEMBER").length; if (nEst) avisos.push(`Pilares e vigas do arquivo (${nEst}) não entram: a estrutura é lançada pelo Projetar.`);
   if (m.porTipo("IFCSTAIR", "IFCSTAIRFLIGHT").length) avisos.push("Escada não entra: insira a escada no Projetar.");
   const descartados = storeys.length - comInteiras.length; if (descartados > 0) avisos.push(`${descartados} pavimento${descartados > 1 ? "s" : ""} do arquivo sem paredes inteiras ${descartados > 1 ? "não viraram" : "não virou"} pavimento.`);
-  for (const w of paredesIfc) if (!w.pele && !w.soPortao) anotar("parede", w.nome, w.uso === "contencao" || w.uso === "piscina" ? w.uso : w.uso === "fora" ? "fundacao" : w.revest || w.painel ? "revestimento" : "alvenaria", w.trechos.reduce((t, tr) => t + Math.hypot(tr.b[0] - tr.a[0], tr.b[1] - tr.a[1]), 0) * (w.z1 - w.z0), { esp: r3(Math.max(...w.trechos.map((x) => x.t))), z0: r3(w.z0 - z00), z1: r3(w.z1 - z00) });
-  for (const l of lajes) anotar("piso", l.nome.split("|")[0], l.destino || "fora", ifcAreaPoli(l.pts), { esp: r3(l.z1 - l.z0), z0: r3(l.z0 - z00), z1: r3(l.z1 - z00) });
+  for (const w of paredesIfc) if (!w.pele && !w.soPortao) anotar("parede", w.nome, w.uso === "contencao" || w.uso === "piscina" ? w.uso : w.uso === "fora" ? "fundacao" : w.revest || w.painel ? "revestimento" : "alvenaria", w.trechos.reduce((t, tr) => t + Math.hypot(tr.b[0] - tr.a[0], tr.b[1] - tr.a[1]), 0) * (w.z1 - w.z0), { materiais: materiaisDe(w.id), esp: r3(Math.max(...w.trechos.map((x) => x.t))), z0: r3(w.z0 - z00), z1: r3(w.z1 - z00) });
+  for (const l of lajes) anotar("piso", l.nome.split("|")[0], l.destino || "fora", ifcAreaPoli(l.pts), { materiais: materiaisDe(l.id), esp: r3(l.z1 - l.z0), z0: r3(l.z0 - z00), z1: r3(l.z1 - z00) });
   const tiposLista = [...tipos.values()].map(({ atuais, ...g }) => ({ ...g, m2: Math.round(g.m2 * 100) / 100, atual: Object.entries(atuais).sort((a, b) => b[1] - a[1])[0][0], ...(Object.keys(atuais).length > 1 ? { misto: true } : {}), ...(regras[g.chave] ? { corrigido: true } : {}) }));
   // o projeto do arquivo (IfcProject): fases da mesma obra exportadas do mesmo modelo têm o mesmo
   const prj = m.porTipo("IFCPROJECT")[0], projetoIfc = prj && prj.a[0] ? String(prj.a[0]) : "";
@@ -117701,7 +117703,7 @@ async function icConferirImportacao(res, iaDeAntes) {
     _icMemoria = { em, pecas, fonte: res.fonte, tipos: res.tipos || [], juntadasDe: res.juntadasDe };
     const conf = icFazer(pecas, res.pavimentos, em, iaDeAntes);
     // a IA revê a classificação em segundo plano: a importação não espera por ela
-    if (!iaDeAntes && (await icTemIA())) { icPedirIA(conf, res.pavimentos); conf.ia = { estado: "revendo" }; }
+    if (!iaDeAntes && (await icTemIA())) { icPedirIA(conf, res.pavimentos); conf.ia = { estado: "revendo", desde: Date.now() }; }
     return conf;
   } catch (e) { return { em, itens: [], graves: 0, naoConferido: (e && e.message) || "Não deu para conferir." }; }
 }
@@ -117744,6 +117746,36 @@ async function icCorrigir(conf) {
   return r;
 }
 const icBloqueia = (conf) => !!(conf && conf.graves > 0 && !conf.aceito);
+// A IA ainda trabalhando: indicador girando, tempo e andamento. A barra é uma
+// estimativa (costuma levar 1 minuto) e nunca chega ao fim antes da resposta.
+function useIcSegundos(desde) {
+  const [agora, setAgora] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setAgora(Date.now()), 1000); return () => clearInterval(t); }, []);
+  return Math.max(0, Math.round((agora - (desde || agora)) / 1000));
+}
+const icTempo = (s) => (s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s`);
+function IcGira({ t = 14 }) {
+  return <span aria-hidden="true" style={{ display: "inline-block", flexShrink: 0, width: t, height: t, boxSizing: "border-box", borderRadius: 999, border: "2px solid #cfe2ff", borderTopColor: "#0474f4", animation: "icGira 0.9s linear infinite" }}><style>{"@keyframes icGira{to{transform:rotate(360deg)}}"}</style></span>;
+}
+function IcProcessando({ desde, texto }) {
+  const s = useIcSegundos(desde), p = Math.min(95, Math.round(100 * (1 - Math.exp(-s / 32))));
+  return (
+    <div data-ic-processando="1" role="status" style={{ marginTop: 8, background: "#fff", border: "1px solid #0474f4", borderRadius: 8, padding: "8px 10px" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 600, color: "#0474f4", lineHeight: 1.35 }}><IcGira /><span style={{ flex: 1 }}>A IA ainda está analisando o arquivo</span><span style={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{icTempo(s)}</span></div>
+      <div style={{ height: 4, background: "#e5efff", borderRadius: 999, margin: "7px 0 5px", overflow: "hidden" }}><div style={{ height: "100%", width: `${Math.max(4, p)}%`, background: "#0474f4", borderRadius: 999, transition: "width 1s linear" }} /></div>
+      <div style={{ fontSize: 12, color: "#4b5563", lineHeight: 1.45 }}>{s > 150 ? "Está demorando mais que o normal, mas continua em andamento." : "Costuma levar cerca de 1 minuto."} {texto}</div>
+    </div>
+  );
+}
+// o mesmo aviso, no topo do desenho aberto
+function IcPilulaIA({ desde, isMobile, aoVer }) {
+  const s = useIcSegundos(desde);
+  return (
+    <button type="button" data-tp-ia-processando="1" onClick={aoVer} style={{ position: "fixed", zIndex: 15, top: isMobile ? 62 : 12, left: "50%", transform: "translateX(-50%)", maxWidth: "calc(100vw - 24px)", background: "#fff", border: "1px solid #0474f4", color: "#0474f4", borderRadius: 999, padding: "8px 16px", fontSize: 13, cursor: "pointer", fontFamily: "inherit", boxShadow: "0 2px 8px rgba(0,0,0,0.12)", lineHeight: 1.35, display: "flex", alignItems: "center", gap: 8, whiteSpace: "nowrap" }}>
+      <IcGira /><span>IA analisando o IFC… {icTempo(s)}</span>
+    </button>
+  );
+}
 // uma linha com o resultado, para a caixa de importação
 function IcSelo({ conf, aoVer }) {
   if (!conf) return null; const n = (conf.itens || []).length, r = conf.resumo, ia = conf.ia, pend = icPendentes(conf).length, aplicar = icParaAplicar(conf).length, feitas = ((ia && ia.sugestoes) || []).filter((s) => s.aplicada).length;
@@ -117751,7 +117783,8 @@ function IcSelo({ conf, aoVer }) {
     <div data-ic-selo={conf.naoConferido ? "sem" : conf.graves ? "grave" : n ? "leve" : "ok"} style={{ marginTop: 8, borderTop: "1px solid #dbe7ff", paddingTop: 6, fontSize: 12.5, lineHeight: 1.45, color: conf.graves ? "#b91c1c" : "#1f2937" }}>
       <span style={{ fontWeight: 600 }}>{conf.naoConferido ? "Não conferido" : conf.graves ? `Conferência: ${icPl(conf.graves, "diferença grave", "diferenças graves")}` : n ? `Conferência: ${icPl(n, "diferença pequena", "diferenças pequenas")}` : "Conferido: o desenho bate com o arquivo"}</span>
       <span style={{ display: "block", color: "#6b7280", fontSize: 12 }}>{conf.naoConferido ? conf.naoConferido : r ? `Paredes ${icPct(r.paredeOkM2, r.paredeM2)} · lajes e pisos ${icPct(r.lajeOkM2, r.lajeM2)} · portas e janelas ${r.esquadriasOk} de ${r.esquadrias}` : ""}</span>
-      {ia && ia.estado !== "parou" && <span data-ic-ia={ia.estado} style={{ display: "block", marginTop: 3, fontSize: 12.5, color: pend || aplicar ? "#0474f4" : "#6b7280", fontWeight: pend || aplicar ? 600 : 400 }}>{ia.estado === "revendo" ? "A IA está revendo o que é cada peça…" : ia.estado === "erro" ? `A IA não reviu: ${ia.erro}` : pend ? `A IA tem ${icPl(pend, "sugestão", "sugestões")}` : aplicar ? `${icPl(aplicar, "correção para aplicar", "correções para aplicar")}` : feitas ? `${icPl(feitas, "correção da IA aplicada", "correções da IA aplicadas")}` : (ia.sugestoes || []).length ? "Sugestões da IA vistas" : "A IA reviu e não achou nada a corrigir"}</span>}
+      {ia && ia.estado === "revendo" && <IcProcessando desde={ia.desde} texto="Pode criar o projeto: ela continua, e as sugestões aparecem no desenho. Só não recarregue a página." />}
+      {ia && ia.estado !== "revendo" && <span data-ic-ia={ia.estado} style={{ display: "block", marginTop: 3, fontSize: 12.5, color: pend || aplicar ? "#0474f4" : "#6b7280", fontWeight: pend || aplicar ? 600 : 400 }}>{ia.estado === "parou" ? "A análise da IA foi interrompida. Para refazer, importe o arquivo de novo." : ia.estado === "erro" ? `A IA não reviu: ${ia.erro}` : pend ? `A IA terminou: ${icPl(pend, "sugestão", "sugestões")}` : aplicar ? `${icPl(aplicar, "correção para aplicar", "correções para aplicar")}` : feitas ? `${icPl(feitas, "correção da IA aplicada", "correções da IA aplicadas")}` : (ia.sugestoes || []).length ? "Sugestões da IA vistas" : "A IA terminou e não achou nada a corrigir"}</span>}
       {aoVer && (n > 0 || pend > 0 || aplicar > 0 || icPecasDe(conf)) && <button type="button" data-ic-ver="1" onClick={aoVer} style={{ marginTop: 4, background: "none", border: "none", padding: 0, color: "#0474f4", fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>{pend || aplicar ? (n > 0 ? "Ver diferenças e sugestões" : "Ver as sugestões") : n > 0 ? "Ver as diferenças" : "Ver lado a lado em 3D"}</button>}
     </div>
   );
@@ -117881,8 +117914,8 @@ function IcJanela({ conf, pavimentos, isMobile, aoFechar, aoSeguir, aoRefazer, a
           <div data-ic-lista="1" style={{ ...(isMobile ? { flex: 1, minHeight: 0 } : { width: 370, borderLeft: "1px solid #e5e7eb" }), overflowY: "auto" }}>
             {ia && ia.estado !== "parou" && <div style={{ padding: "10px 14px", borderBottom: "1px solid #f0f2f5", background: "#f6f9ff" }}>
               <div style={{ fontSize: 13, fontWeight: 700, color: "#111827" }}>{sugs.length ? `Sugestões da IA (${sugs.length})` : "Revisão da IA"}</div>
-              <div style={{ fontSize: 12, color: "#4b5563", lineHeight: 1.45 }}>{ia.estado === "revendo" ? "Revendo o que é cada tipo de peça. Pode continuar: o resultado aparece aqui." : ia.estado === "erro" ? ia.erro : sugs.length ? "Ela só diz o que a peça é; as medidas vêm do arquivo. Nada muda sem você." : ia.resumo || "Nada a corrigir."}</div>
-              {ia.estado === "erro" && pecas && aoMudar && <button type="button" style={{ ...bt, marginTop: 6, minHeight: 32, padding: "5px 10px", fontSize: 12.5 }} onClick={() => { icPedirIA(conf, pavs); aoMudar((c) => ({ ...c, ia: { estado: "revendo" } })); }}>Tentar de novo</button>}
+              <div style={{ fontSize: 12, color: "#4b5563", lineHeight: 1.45 }}>{ia.estado === "revendo" ? <IcProcessando desde={ia.desde} texto="As sugestões aparecem aqui." /> : ia.estado === "erro" ? ia.erro : sugs.length ? "Ela só diz o que a peça é; as medidas vêm do arquivo. Nada muda sem você." : ia.resumo || "Nada a corrigir."}</div>
+              {ia.estado === "erro" && pecas && aoMudar && <button type="button" style={{ ...bt, marginTop: 6, minHeight: 32, padding: "5px 10px", fontSize: 12.5 }} onClick={() => { icPedirIA(conf, pavs); aoMudar((c) => ({ ...c, ia: { estado: "revendo", desde: Date.now() } })); }}>Tentar de novo</button>}
             </div>}
             {sugs.map((s) => { const pq = { flex: 1, minHeight: 34, padding: "6px 8px", fontSize: 12.5, borderRadius: 8, cursor: s.aplicada ? "default" : "pointer", fontFamily: "inherit" }, on = (d) => s.decisao === d; return (
               <div key={s.id} data-ic-sug={s.aplicada ? "aplicada" : s.decisao || "aberta"} style={{ padding: "10px 14px", borderBottom: "1px solid #f0f2f5", background: vendo === s.id ? "#eef5ff" : "#fff" }}>
@@ -130450,9 +130483,10 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
           {icPl(confIfc.graves, "diferença grave", "diferenças graves")} no IFC · <span style={{ fontWeight: 700, textDecoration: "underline" }}>Conferir</span>
         </button>
       )}
+      {!orcParado && !verConf && confIfc && confIfc.ia && confIfc.ia.estado === "revendo" && <IcPilulaIA desde={confIfc.ia.desde} isMobile={isMobile} aoVer={() => setVerConf(true)} />}
       {!orcParado && !verConf && icPendentes(confIfc).length > 0 && (
         <button type="button" data-tp-ia-aviso="1" onClick={() => setVerConf(true)} style={{ position: "fixed", zIndex: 15, top: isMobile ? 62 : 12, left: "50%", transform: "translateX(-50%)", maxWidth: "calc(100vw - 24px)", background: "#fff", border: "1px solid #0474f4", color: "#0474f4", borderRadius: 999, padding: "8px 16px", fontSize: 13, cursor: "pointer", fontFamily: "inherit", boxShadow: "0 2px 8px rgba(0,0,0,0.12)", lineHeight: 1.35 }}>
-          IA: {icPl(icPendentes(confIfc).length, "sugestão", "sugestões")} sobre o IFC · <span style={{ fontWeight: 700, textDecoration: "underline" }}>Ver</span>
+          A IA terminou: {icPl(icPendentes(confIfc).length, "sugestão", "sugestões")} sobre o IFC · <span style={{ fontWeight: 700, textDecoration: "underline" }}>Ver</span>
         </button>
       )}
       {conferindo && <div style={{ position: "fixed", inset: 0, zIndex: 41, background: "rgba(255,255,255,0.7)", display: "flex", alignItems: "center", justifyContent: "center" }}><div style={{ background: "#fff", border: "1px solid #e5e7eb", borderRadius: 10, padding: "14px 20px", fontSize: 14, color: "#111827", boxShadow: "0 6px 20px rgba(0,0,0,0.12)" }}>Conferindo com o arquivo…</div></div>}

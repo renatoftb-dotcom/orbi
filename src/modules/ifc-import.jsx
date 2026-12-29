@@ -467,6 +467,8 @@ function tpLerIfc(txt, opcoes = {}) {
     const e = E.get(id), tp = tipoDe.get(id), pai = paiAg.get(id);
     return ifcDecodificar([e && e.a[2], tp && tp.a[2], matDe.get(id), tp && matDe.get(tp.id), pai != null && matDe.get(pai)].filter(Boolean).join(" | ")).replace(/(:\d+)+(?=\s|$|\|)/g, "");
   };
+  // os materiais que o arquivo dá à peça (dela ou do tipo), sem repetir: é a melhor pista do que ela é
+  const materiaisDe = (id) => { const tp = tipoDe.get(id), l = ifcDecodificar([matDe.get(id), tp && matDe.get(tp.id)].filter(Boolean).join(" | ")).split("|").map((x) => x.trim()).filter(Boolean); return [...new Set(l)].slice(0, 5).join(" | ") || undefined; };
   const lajes = [], telhadosIfc = [];
   // peças em malha: as faces de cima, já no mundo
   const superficieDe = (prod) => { const faces = facesDaPeca(prod); return faces ? ifcSuperficieDeCima(faces) : null; };
@@ -733,7 +735,7 @@ function tpLerIfc(txt, opcoes = {}) {
       const Md = el ? m.placement(el.a[5]) : null; let lado = 1, mao = 1;
       if (Md && (tipo.startsWith("porta_giro") || tipo === "portao_giro")) { const yd = [Md[1], -Md[4]]; lado = yd[0] * -uy + yd[1] * ux >= 0 ? 1 : -1; if (/LEFT/i.test(opTipo)) mao = -1; }
       const mat = rgE && IFC_MATERIAIS[rgE.material] ? rgE.material : tipo === "porta_giro" || tipo === "porta_giro2" ? "madeira" : tipo === "vao" ? null : portao ? ifcMaterialPortao(`${txtEl} ${ab.elId != null ? textoDe(ab.elId) : ""}`) : "aluminio";
-      if (el) anotar(el.t === "IFCDOOR" ? "porta" : "janela", el.a[2], tipo, larg * alt, { material: mat || "", larg, alt, vidro: /vidro|glass/i.test(textoDe(ab.elId)) || undefined, ...(folhas ? { folhas } : {}) });
+      if (el) anotar(el.t === "IFCDOOR" ? "porta" : "janela", el.a[2], tipo, larg * alt, { material: mat || "", materiais: materiaisDe(ab.elId), larg, alt, vidro: /vidro|glass/i.test(textoDe(ab.elId)) || undefined, ...(folhas ? { folhas } : {}) });
       pw.ab = [...(pw.ab || []), { id: novoId(), tipo, x: r3((s0 + s1) / 2), larg, alt, peit, lado, mao, ...(mat ? { mat } : {}), ...(opcFolhas && folhas && opcFolhas.includes(folhas) ? { folhas } : {}), ...(portao || {}), ...(el && el.a[2] ? { nomeIfc: String(el.a[2]).replace(/:\d+$/, "") } : {}), ...(faseDe(ab.elId) || {}) }];
     }
     // pele de vidro: um vidro fixo do comprimento dela
@@ -941,8 +943,8 @@ function tpLerIfc(txt, opcoes = {}) {
   const nEst = m.porTipo("IFCCOLUMN", "IFCBEAM", "IFCFOOTING", "IFCMEMBER").length; if (nEst) avisos.push(`Pilares e vigas do arquivo (${nEst}) não entram: a estrutura é lançada pelo Projetar.`);
   if (m.porTipo("IFCSTAIR", "IFCSTAIRFLIGHT").length) avisos.push("Escada não entra: insira a escada no Projetar.");
   const descartados = storeys.length - comInteiras.length; if (descartados > 0) avisos.push(`${descartados} pavimento${descartados > 1 ? "s" : ""} do arquivo sem paredes inteiras ${descartados > 1 ? "não viraram" : "não virou"} pavimento.`);
-  for (const w of paredesIfc) if (!w.pele && !w.soPortao) anotar("parede", w.nome, w.uso === "contencao" || w.uso === "piscina" ? w.uso : w.uso === "fora" ? "fundacao" : w.revest || w.painel ? "revestimento" : "alvenaria", w.trechos.reduce((t, tr) => t + Math.hypot(tr.b[0] - tr.a[0], tr.b[1] - tr.a[1]), 0) * (w.z1 - w.z0), { esp: r3(Math.max(...w.trechos.map((x) => x.t))), z0: r3(w.z0 - z00), z1: r3(w.z1 - z00) });
-  for (const l of lajes) anotar("piso", l.nome.split("|")[0], l.destino || "fora", ifcAreaPoli(l.pts), { esp: r3(l.z1 - l.z0), z0: r3(l.z0 - z00), z1: r3(l.z1 - z00) });
+  for (const w of paredesIfc) if (!w.pele && !w.soPortao) anotar("parede", w.nome, w.uso === "contencao" || w.uso === "piscina" ? w.uso : w.uso === "fora" ? "fundacao" : w.revest || w.painel ? "revestimento" : "alvenaria", w.trechos.reduce((t, tr) => t + Math.hypot(tr.b[0] - tr.a[0], tr.b[1] - tr.a[1]), 0) * (w.z1 - w.z0), { materiais: materiaisDe(w.id), esp: r3(Math.max(...w.trechos.map((x) => x.t))), z0: r3(w.z0 - z00), z1: r3(w.z1 - z00) });
+  for (const l of lajes) anotar("piso", l.nome.split("|")[0], l.destino || "fora", ifcAreaPoli(l.pts), { materiais: materiaisDe(l.id), esp: r3(l.z1 - l.z0), z0: r3(l.z0 - z00), z1: r3(l.z1 - z00) });
   const tiposLista = [...tipos.values()].map(({ atuais, ...g }) => ({ ...g, m2: Math.round(g.m2 * 100) / 100, atual: Object.entries(atuais).sort((a, b) => b[1] - a[1])[0][0], ...(Object.keys(atuais).length > 1 ? { misto: true } : {}), ...(regras[g.chave] ? { corrigido: true } : {}) }));
   // o projeto do arquivo (IfcProject): fases da mesma obra exportadas do mesmo modelo têm o mesmo
   const prj = m.porTipo("IFCPROJECT")[0], projetoIfc = prj && prj.a[0] ? String(prj.a[0]) : "";

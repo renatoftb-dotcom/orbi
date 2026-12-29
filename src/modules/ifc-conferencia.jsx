@@ -224,7 +224,7 @@ async function icConferirImportacao(res, iaDeAntes) {
     _icMemoria = { em, pecas, fonte: res.fonte, tipos: res.tipos || [], juntadasDe: res.juntadasDe };
     const conf = icFazer(pecas, res.pavimentos, em, iaDeAntes);
     // a IA revê a classificação em segundo plano: a importação não espera por ela
-    if (!iaDeAntes && (await icTemIA())) { icPedirIA(conf, res.pavimentos); conf.ia = { estado: "revendo" }; }
+    if (!iaDeAntes && (await icTemIA())) { icPedirIA(conf, res.pavimentos); conf.ia = { estado: "revendo", desde: Date.now() }; }
     return conf;
   } catch (e) { return { em, itens: [], graves: 0, naoConferido: (e && e.message) || "Não deu para conferir." }; }
 }
@@ -267,6 +267,36 @@ async function icCorrigir(conf) {
   return r;
 }
 const icBloqueia = (conf) => !!(conf && conf.graves > 0 && !conf.aceito);
+// A IA ainda trabalhando: indicador girando, tempo e andamento. A barra é uma
+// estimativa (costuma levar 1 minuto) e nunca chega ao fim antes da resposta.
+function useIcSegundos(desde) {
+  const [agora, setAgora] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setAgora(Date.now()), 1000); return () => clearInterval(t); }, []);
+  return Math.max(0, Math.round((agora - (desde || agora)) / 1000));
+}
+const icTempo = (s) => (s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s`);
+function IcGira({ t = 14 }) {
+  return <span aria-hidden="true" style={{ display: "inline-block", flexShrink: 0, width: t, height: t, boxSizing: "border-box", borderRadius: 999, border: "2px solid #cfe2ff", borderTopColor: "#0474f4", animation: "icGira 0.9s linear infinite" }}><style>{"@keyframes icGira{to{transform:rotate(360deg)}}"}</style></span>;
+}
+function IcProcessando({ desde, texto }) {
+  const s = useIcSegundos(desde), p = Math.min(95, Math.round(100 * (1 - Math.exp(-s / 32))));
+  return (
+    <div data-ic-processando="1" role="status" style={{ marginTop: 8, background: "#fff", border: "1px solid #0474f4", borderRadius: 8, padding: "8px 10px" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 600, color: "#0474f4", lineHeight: 1.35 }}><IcGira /><span style={{ flex: 1 }}>A IA ainda está analisando o arquivo</span><span style={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{icTempo(s)}</span></div>
+      <div style={{ height: 4, background: "#e5efff", borderRadius: 999, margin: "7px 0 5px", overflow: "hidden" }}><div style={{ height: "100%", width: `${Math.max(4, p)}%`, background: "#0474f4", borderRadius: 999, transition: "width 1s linear" }} /></div>
+      <div style={{ fontSize: 12, color: "#4b5563", lineHeight: 1.45 }}>{s > 150 ? "Está demorando mais que o normal, mas continua em andamento." : "Costuma levar cerca de 1 minuto."} {texto}</div>
+    </div>
+  );
+}
+// o mesmo aviso, no topo do desenho aberto
+function IcPilulaIA({ desde, isMobile, aoVer }) {
+  const s = useIcSegundos(desde);
+  return (
+    <button type="button" data-tp-ia-processando="1" onClick={aoVer} style={{ position: "fixed", zIndex: 15, top: isMobile ? 62 : 12, left: "50%", transform: "translateX(-50%)", maxWidth: "calc(100vw - 24px)", background: "#fff", border: "1px solid #0474f4", color: "#0474f4", borderRadius: 999, padding: "8px 16px", fontSize: 13, cursor: "pointer", fontFamily: "inherit", boxShadow: "0 2px 8px rgba(0,0,0,0.12)", lineHeight: 1.35, display: "flex", alignItems: "center", gap: 8, whiteSpace: "nowrap" }}>
+      <IcGira /><span>IA analisando o IFC… {icTempo(s)}</span>
+    </button>
+  );
+}
 // uma linha com o resultado, para a caixa de importação
 function IcSelo({ conf, aoVer }) {
   if (!conf) return null; const n = (conf.itens || []).length, r = conf.resumo, ia = conf.ia, pend = icPendentes(conf).length, aplicar = icParaAplicar(conf).length, feitas = ((ia && ia.sugestoes) || []).filter((s) => s.aplicada).length;
@@ -274,7 +304,8 @@ function IcSelo({ conf, aoVer }) {
     <div data-ic-selo={conf.naoConferido ? "sem" : conf.graves ? "grave" : n ? "leve" : "ok"} style={{ marginTop: 8, borderTop: "1px solid #dbe7ff", paddingTop: 6, fontSize: 12.5, lineHeight: 1.45, color: conf.graves ? "#b91c1c" : "#1f2937" }}>
       <span style={{ fontWeight: 600 }}>{conf.naoConferido ? "Não conferido" : conf.graves ? `Conferência: ${icPl(conf.graves, "diferença grave", "diferenças graves")}` : n ? `Conferência: ${icPl(n, "diferença pequena", "diferenças pequenas")}` : "Conferido: o desenho bate com o arquivo"}</span>
       <span style={{ display: "block", color: "#6b7280", fontSize: 12 }}>{conf.naoConferido ? conf.naoConferido : r ? `Paredes ${icPct(r.paredeOkM2, r.paredeM2)} · lajes e pisos ${icPct(r.lajeOkM2, r.lajeM2)} · portas e janelas ${r.esquadriasOk} de ${r.esquadrias}` : ""}</span>
-      {ia && ia.estado !== "parou" && <span data-ic-ia={ia.estado} style={{ display: "block", marginTop: 3, fontSize: 12.5, color: pend || aplicar ? "#0474f4" : "#6b7280", fontWeight: pend || aplicar ? 600 : 400 }}>{ia.estado === "revendo" ? "A IA está revendo o que é cada peça…" : ia.estado === "erro" ? `A IA não reviu: ${ia.erro}` : pend ? `A IA tem ${icPl(pend, "sugestão", "sugestões")}` : aplicar ? `${icPl(aplicar, "correção para aplicar", "correções para aplicar")}` : feitas ? `${icPl(feitas, "correção da IA aplicada", "correções da IA aplicadas")}` : (ia.sugestoes || []).length ? "Sugestões da IA vistas" : "A IA reviu e não achou nada a corrigir"}</span>}
+      {ia && ia.estado === "revendo" && <IcProcessando desde={ia.desde} texto="Pode criar o projeto: ela continua, e as sugestões aparecem no desenho. Só não recarregue a página." />}
+      {ia && ia.estado !== "revendo" && <span data-ic-ia={ia.estado} style={{ display: "block", marginTop: 3, fontSize: 12.5, color: pend || aplicar ? "#0474f4" : "#6b7280", fontWeight: pend || aplicar ? 600 : 400 }}>{ia.estado === "parou" ? "A análise da IA foi interrompida. Para refazer, importe o arquivo de novo." : ia.estado === "erro" ? `A IA não reviu: ${ia.erro}` : pend ? `A IA terminou: ${icPl(pend, "sugestão", "sugestões")}` : aplicar ? `${icPl(aplicar, "correção para aplicar", "correções para aplicar")}` : feitas ? `${icPl(feitas, "correção da IA aplicada", "correções da IA aplicadas")}` : (ia.sugestoes || []).length ? "Sugestões da IA vistas" : "A IA terminou e não achou nada a corrigir"}</span>}
       {aoVer && (n > 0 || pend > 0 || aplicar > 0 || icPecasDe(conf)) && <button type="button" data-ic-ver="1" onClick={aoVer} style={{ marginTop: 4, background: "none", border: "none", padding: 0, color: "#0474f4", fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>{pend || aplicar ? (n > 0 ? "Ver diferenças e sugestões" : "Ver as sugestões") : n > 0 ? "Ver as diferenças" : "Ver lado a lado em 3D"}</button>}
     </div>
   );
@@ -404,8 +435,8 @@ function IcJanela({ conf, pavimentos, isMobile, aoFechar, aoSeguir, aoRefazer, a
           <div data-ic-lista="1" style={{ ...(isMobile ? { flex: 1, minHeight: 0 } : { width: 370, borderLeft: "1px solid #e5e7eb" }), overflowY: "auto" }}>
             {ia && ia.estado !== "parou" && <div style={{ padding: "10px 14px", borderBottom: "1px solid #f0f2f5", background: "#f6f9ff" }}>
               <div style={{ fontSize: 13, fontWeight: 700, color: "#111827" }}>{sugs.length ? `Sugestões da IA (${sugs.length})` : "Revisão da IA"}</div>
-              <div style={{ fontSize: 12, color: "#4b5563", lineHeight: 1.45 }}>{ia.estado === "revendo" ? "Revendo o que é cada tipo de peça. Pode continuar: o resultado aparece aqui." : ia.estado === "erro" ? ia.erro : sugs.length ? "Ela só diz o que a peça é; as medidas vêm do arquivo. Nada muda sem você." : ia.resumo || "Nada a corrigir."}</div>
-              {ia.estado === "erro" && pecas && aoMudar && <button type="button" style={{ ...bt, marginTop: 6, minHeight: 32, padding: "5px 10px", fontSize: 12.5 }} onClick={() => { icPedirIA(conf, pavs); aoMudar((c) => ({ ...c, ia: { estado: "revendo" } })); }}>Tentar de novo</button>}
+              <div style={{ fontSize: 12, color: "#4b5563", lineHeight: 1.45 }}>{ia.estado === "revendo" ? <IcProcessando desde={ia.desde} texto="As sugestões aparecem aqui." /> : ia.estado === "erro" ? ia.erro : sugs.length ? "Ela só diz o que a peça é; as medidas vêm do arquivo. Nada muda sem você." : ia.resumo || "Nada a corrigir."}</div>
+              {ia.estado === "erro" && pecas && aoMudar && <button type="button" style={{ ...bt, marginTop: 6, minHeight: 32, padding: "5px 10px", fontSize: 12.5 }} onClick={() => { icPedirIA(conf, pavs); aoMudar((c) => ({ ...c, ia: { estado: "revendo", desde: Date.now() } })); }}>Tentar de novo</button>}
             </div>}
             {sugs.map((s) => { const pq = { flex: 1, minHeight: 34, padding: "6px 8px", fontSize: 12.5, borderRadius: 8, cursor: s.aplicada ? "default" : "pointer", fontFamily: "inherit" }, on = (d) => s.decisao === d; return (
               <div key={s.id} data-ic-sug={s.aplicada ? "aplicada" : s.decisao || "aberta"} style={{ padding: "10px 14px", borderBottom: "1px solid #f0f2f5", background: vendo === s.id ? "#eef5ff" : "#fff" }}>

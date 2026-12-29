@@ -178,6 +178,7 @@ t("correções confirmadas (IA): valem por tipo de peça, a medida continua a do
   const g = (r, c, n) => r.tipos.find((t) => t.classe === c && t.nome === n);
   assert.deepStrictEqual([g(sem, "parede", "PEDRA FINA").atual, g(sem, "nivel", "COBERTURA").atual, g(sem, "porta", "Porta de Giro Lisa").material], ["alvenaria", "cobertura", "madeira"]);
   assert.ok(Math.abs(g(sem, "parede", "PEDRA FINA").m2 - 16.8) < 0.01 && g(sem, "piso", "Laje").atual === "laje");
+  assert.ok(sem.tipos.every((t) => t.materiais === undefined), "arquivo sem material não inventa");
   const regras = { "parede|pedra fina": { destino: "revestimento" }, "parede|barreira": { destino: "contencao" }, "nivel|cobertura": { destino: "pavimento" }, "porta|porta de giro lisa": { destino: "porta_correr", material: "aluminio" }, "ambiente|sala é estar": { destino: "area" }, "ambiente|sala e estar": { destino: "area" }, "piso|laje": { destino: "inventado" } };
   const com = M.tpLerIfc(casa(op), { regras }), p = com.pavimentos[0]; assert.strictEqual(sem.pavimentos.length, 1); assert.strictEqual(com.pavimentos.length, 2);
   assert.deepStrictEqual(p.areas.filter((a) => a.tipo === "solido" && a.uso !== "parede").map((a) => a.uso).sort(), ["contencao", "revestimento"]); assert.strictEqual(p.paredes.length, 4);
