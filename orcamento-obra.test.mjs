@@ -227,7 +227,7 @@ console.log(`  (prestadores emitiu ${outPrestadores.length} linhas com os inputs
 
 console.log("\n--- esquadrias() — catálogo GOLD ---");
 const { calcularEsquadria, metrosPorRegra, barrasPalhetas, ESQUADRIAS_CATALOGO, gerarOrcamentoObra, precoDoInsumo,
-        vidroEsquadria, acessoriosEsquadria, ESQUADRIAS_FAMILIAS, ESQUADRIAS_ACESSORIOS } = modulo;
+        vidroEsquadria, acessoriosEsquadria, ESQUADRIAS_FAMILIAS, ESQUADRIAS_ACESSORIOS, ESQUADRIAS_ACESSORIOS_PRECOS } = modulo;
 const kgDe = (linhas) => linhas.filter((l) => l.unidade === "Kg").reduce((a, l) => a + l.qtd, 0);
 
 teste("regras de metragem da aba viram metros", () => {
@@ -244,7 +244,7 @@ teste("regras de metragem da aba viram metros", () => {
 
 teste("catálogo GOLD tem os 7 tipos da aba + giro, maxim-ar e fixo do catálogo Alcoa", () => {
   const montadas = new Set(["MAXIM_AR|3", "MAXIM_AR|4", "MAXIM_AR|5", "MAXIM_AR|6", "QUADRO_FIXO|2", "QUADRO_FIXO|3", "QUADRO_FIXO|4", "QUADRO_FIXO|5", "QUADRO_FIXO|6"]);
-  const chaves = Object.keys(ESQUADRIAS_CATALOGO.GOLD).filter((c) => !ESQUADRIAS_CATALOGO.GOLD[c].composta && !ESQUADRIAS_CATALOGO.GOLD[c].aproximada && !montadas.has(c)).sort();
+  const chaves = Object.keys(ESQUADRIAS_CATALOGO.GOLD).filter((c) => !ESQUADRIAS_CATALOGO.GOLD[c].composta && !ESQUADRIAS_CATALOGO.GOLD[c].aproximada && !montadas.has(c) && !(/_PERSIANA/.test(c) && c !== "JANELA_PERSIANA|2")).sort();
   assert.deepStrictEqual(chaves, [
     "JANELA_CORRER|2", "JANELA_CORRER|3", "JANELA_CORRER|4", "JANELA_PERSIANA|2",
     "MAXIM_AR|1", "MAXIM_AR|2", "PORTA_CORRER|2", "PORTA_CORRER|3", "PORTA_CORRER|4",
@@ -272,9 +272,18 @@ teste("mais de 4 folhas de correr: cada folha tem dois montantes, tudo tem peso 
 
 teste("venezianas, persianas e janelas novas: tudo tem regra e peso, avisa que é estimativa, e a veneziana custa mais alumínio e menos vidro que a de vidro", () => {
   const calc = (familia, folhas, linha = "GOLD", L = 1.2, H = 1.2) => { const av = [], l = calcularEsquadria({ familia, linha, folhas, qtd: 1, largura: L, altura: H }, av); return { av, l, kg: l.filter((x) => x.unidade === "Kg").reduce((s, x) => s + x.qtd, 0), vidro: (l.find((x) => x.item === "Vidro 8mm") || { qtd: 0 }).qtd }; };
-  for (const f of ESQUADRIAS_FAMILIAS.filter((x) => /VENEZ|ABRIR|BASC|PIVO|GUILH|PORTA_PERS/.test(x.id))) for (const n of f.folhas) for (const linha of f.id === "PORTA_PERSIANA" ? ["GOLD"] : ["GOLD", "SUPREMA"]) { const c = calc(f.id, n, linha, 1.6, 2.1); assert.ok(c.kg > 3, `${f.id} ${n} ${linha}: ${c.kg}`); assert.ok(!c.av.some((a) => a.tipo === "esquadria_regra" || a.tipo === "esquadria_sem_catalogo"), JSON.stringify(c.av)); assert.ok(c.av.some((a) => a.tipo === "esquadria_montagem"), f.id); }
+  for (const f of ESQUADRIAS_FAMILIAS.filter((x) => /VENEZ|ABRIR|BASC|PIVO|GUILH|PORTA_PERS/.test(x.id))) for (const n of f.folhas) for (const linha of f.id === "PORTA_PERSIANA" ? ["GOLD"] : ["GOLD", "SUPREMA"]) { const c = calc(f.id, n, linha, 1.6, 2.1); if (f.id === "PORTA_PERSIANA") { assert.ok(c.kg > 3 && !c.av.some((a) => a.tipo === "esquadria_regra" || a.tipo === "esquadria_sem_catalogo" || a.tipo === "esquadria_montagem")); continue; } assert.ok(c.kg > 3, `${f.id} ${n} ${linha}: ${c.kg}`); assert.ok(!c.av.some((a) => a.tipo === "esquadria_regra" || a.tipo === "esquadria_sem_catalogo"), JSON.stringify(c.av)); assert.ok(c.av.some((a) => a.tipo === "esquadria_montagem"), f.id); }
   for (const linha of ["GOLD", "SUPREMA"]) { const v = calc("JANELA_VENEZIANA", 3, linha), g = calc("JANELA_CORRER", 2, linha); assert.ok(v.kg > g.kg && Math.abs(v.vidro - g.vidro / 2) < 0.02, JSON.stringify([v.kg, g.kg, v.vidro, g.vidro])); assert.ok(calc("JANELA_VENEZIANA", 6, linha, 2).kg > calc("JANELA_VENEZIANA", 3, linha, 2).kg); }
   assert.strictEqual(calc("VENEZIANA_FIXA", 1).vidro, 0); assert.ok(calc("PORTA_PERSIANA", 2, "GOLD", 2, 2.1).kg > calc("PORTA_CORRER", 2, "GOLD", 2, 2.1).kg);
+});
+
+teste("persiana integrada: janela e porta-balcão têm a mesma montagem; barras, acessórios e rolo crescem com as folhas, e a palheta tem preço", () => {
+  const de = (f, n, L = 3, H = 2.1) => calcularEsquadria({ familia: f, linha: "GOLD", folhas: n, qtd: 1, largura: L, altura: H }, []), cod = (l) => new Set(l.map((x) => x.codigo)), q = (l, k) => l.filter((x) => x.codigo === k).reduce((s, x) => s + x.qtd, 0), kg = (l) => l.filter((x) => x.unidade === "Kg").reduce((s, x) => s + x.qtd, 0);
+  const j2 = de("JANELA_PERSIANA", 2), p2 = de("PORTA_PERSIANA", 2); for (const k of ["MN015", "GN038", "GN032", "GN039", "VZC122", "VZP04", "MN055", "GN033", "GN035", "MH006", "CM060"]) assert.ok(Math.abs(q(j2, k) - q(p2, k)) < 0.01 && q(j2, k) > 0, k);
+  assert.ok(cod(j2).has("GN008") && cod(p2).has("GN012"));   // folha de janela e folha de porta
+  for (const f of ["JANELA_PERSIANA", "PORTA_PERSIANA"]) { for (const n of [3, 4, 5, 7]) { const a = de(f, n === 7 ? 5 : n - 1), b = de(f, n); assert.ok(kg(b) > kg(a), `${f} ${n}: ${kg(b)} <= ${kg(a)}`); assert.ok(q(b, "CAL966") > q(a, "CAL966")); } assert.strictEqual(q(de(f, 2), "NYL743"), 1); assert.strictEqual(q(de(f, 4), "NYL743"), 2); assert.strictEqual(q(de(f, 6), "NYL743"), 3); assert.ok(Math.abs(q(de(f, 4), "MH006") - 2 * q(de(f, 2), "MH006")) < 0.02); }
+  const un = (f, n) => de(f, n, 2, 1).filter((x) => x.unidade === "Unidades").reduce((s, x) => s + x.qtd, 0); for (const f of ESQUADRIAS_FAMILIAS) f.folhas.forEach((n, i) => { if (i) assert.ok(un(f.id, n) > un(f.id, f.folhas[i - 1]), `${f.id} ${n}`); });
+  for (const k of ["VZC122", "VZP04"]) assert.ok(ESQUADRIAS_ACESSORIOS_PRECOS[k].preco > 0);
 });
 
 teste("regra '2 ALTURAS POR FOLHA + 2 LARGURAS' (maxim-ar/baguete)", () => {

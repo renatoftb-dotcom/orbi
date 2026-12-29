@@ -2833,6 +2833,8 @@ const ESQUADRIAS_ACESSORIOS_PRECOS = {
   CON548:  { preco: 2.84,  ref: "esquadro de nylon para contramarco (R$ 1,68 a 2,84) — Esfera", aprox: true },
   NYL482:  { preco: 2.21,  ref: "nylon de canto Gold (NYL399, kit 8 peças R$ 17,69) — Esfera", aprox: true },
   NYL743:  { preco: 103.50, ref: "kit completo recolhedor e ponteiras com rolamento para persiana integrada (KREC03) — ProAcessórios" },
+  VZC122:  { preco: 55.00, ref: "palheta de alumínio com poliuretano, passo 45 mm, barra de 5,80 m — ATOSD, dez/2026", aprox: true },
+  VZP04:   { preco: 55.00, ref: "palheta de alumínio com poliuretano, passo 45 mm, barra de 5,80 m — ATOSD, dez/2026", aprox: true },
   GUA006:  { preco: 3.20,  ref: "borracha GUA-039 de vidro, rolo 50 m R$ 159,99 — Leroy Merlin" },
   GUA410:  { preco: 3.20,  ref: "borracha GUA-039 de vidro, rolo 50 m R$ 159,99 — Leroy Merlin", aprox: true },
   GUA526:  { preco: 0.77,  ref: "escova de vedação 5 × 7 mm, rolo 50 m R$ 38,47 — Sacadabox" },
@@ -2857,7 +2859,7 @@ const ESQUADRIAS_FAMILIAS = [
   { id: "PORTA_GIRO",      nome: "Porta de giro",                  folhas: [1, 2] },
   { id: "MAXIM_AR",        nome: "Janela maxim-ar",                folhas: [1, 2, 3, 4, 5, 6] },
   { id: "QUADRO_FIXO",     nome: "Quadro fixo (vidro fixo)",       folhas: [1, 2, 3, 4, 5, 6] },
-  { id: "JANELA_PERSIANA", nome: "Janela com persiana integrada",  folhas: [2, 3, 4] },
+  { id: "JANELA_PERSIANA", nome: "Janela com persiana integrada",  folhas: [2, 3, 4, 5, 6, 7, 8] },
   { id: "JANELA_VENEZIANA", nome: "Janela veneziana de correr",    folhas: [3, 6] },
   { id: "JANELA_ABRIR",    nome: "Janela de abrir",                folhas: [1, 2, 3, 4] },
   { id: "JANELA_ABRIR_VENEZIANA", nome: "Janela de abrir com veneziana", folhas: [2, 4] },
@@ -2865,7 +2867,7 @@ const ESQUADRIAS_FAMILIAS = [
   { id: "JANELA_PIVOTANTE", nome: "Janela pivotante",              folhas: [1, 2, 3, 4] },
   { id: "JANELA_GUILHOTINA", nome: "Janela guilhotina",            folhas: [2] },
   { id: "VENEZIANA_FIXA",  nome: "Janela de veneziana fixa",       folhas: [1, 2, 3, 4] },
-  { id: "PORTA_PERSIANA",  nome: "Porta de correr com persiana integrada", folhas: [2, 3, 4] },
+  { id: "PORTA_PERSIANA",  nome: "Porta de correr com persiana integrada", folhas: [2, 3, 4, 5, 6, 7, 8] },
   { id: "PORTA_VENEZIANA", nome: "Porta de correr veneziana",      folhas: [3, 6] },
   { id: "PORTA_GIRO_VENEZIANA", nome: "Porta de giro veneziana",   folhas: [1, 2] },
 ];
@@ -2947,8 +2949,8 @@ const ESQUADRIAS_ACESSORIOS = {
     { codigo: "PAR694",  descricao: "Parafuso de fixação",               porMetro: 0.3, metros: "perimetro" },
   ],
   QUADRO_FIXO: [
-    { codigo: "CON547",  descricao: "Conexão de canto do marco",         porEsquadria: 4 },
-    { codigo: "CAL966",  descricao: "Calço de vidro",                    porEsquadria: 4 },
+    { codigo: "CON547",  descricao: "Conexão de canto do marco",         porEsquadria: 2, porFolha: 2 },
+    { codigo: "CAL966",  descricao: "Calço de vidro",                    porFolha: 4 },
     { codigo: "GUA410",  descricao: "Guarnição de vidro (borracha)",     metros: "perimetroVidro" },
     { codigo: "CHU838",  descricao: "Chumbador do contramarco",          porMetro: 0.5, metros: "perimetro" },
     { codigo: "PAR428",  descricao: "Parafuso de fixação",               porMetro: 0.3, metros: "perimetro" },
@@ -2957,7 +2959,7 @@ const ESQUADRIAS_ACESSORIOS = {
     { codigo: "KITGN06", descricao: "Kit roldana + guia da folha",      porFolha: 1 },
     { codigo: "FEC1106", descricao: "Fecho concha",                      porFolha: 1 },
     { codigo: "CAL966",  descricao: "Calço de vidro",                    porFolha: 4 },
-    { codigo: "NYL743",  descricao: "Kit eixo/rolo da persiana",         porEsquadria: 1 },
+    { codigo: "NYL743",  descricao: "Kit eixo/rolo da persiana",         aCadaFolhas: 2 },   // uma persiana a cada duas folhas
     { codigo: "CON536",  descricao: "Conexão de canto do marco",         porEsquadria: 4 },
     { codigo: "GUA006",  descricao: "Guarnição de vidro (borracha)",     metros: "perimetroVidro" },
     { codigo: "GUA526",  descricao: "Escova de vedação da folha",        metros: "perimetroFolha" },
@@ -3316,8 +3318,10 @@ for (const linha of ["GOLD", "SUPREMA"]) for (const f of ESQUADRIAS_FAMILIAS) fo
 
 // ── Venezianas, persianas e janelas sem montagem no catálogo ──
 // Montadas com os perfis da mesma linha:
-//   persiana integrada: a janela (ou porta) de correr de n folhas + o rolo, a caixa e as guias
-//     da montagem JANELA_PERSIANA|2 (só na Gold);
+//   persiana integrada (só na Gold): janela e porta-balcão são a mesma montagem da aba
+//     (JANELA_PERSIANA|2). Com mais folhas aumentam as barras da folha (montante, travessa,
+//     mão amiga, baguete), os jogos de trilho e marco (um a cada dois trilhos), as guias e o
+//     kit do rolo (uma persiana a cada duas folhas). Na porta, as barras da folha são as de porta;
 //   veneziana de correr: três trilhos; 3 folhas = 2 de veneziana e 1 de vidro, cada uma com
 //     metade do vão; 6 folhas = 4 de veneziana e 2 de vidro, cada uma com um quarto;
 //   abrir, basculante e pivotante: folhas do maxim-ar; guilhotina: folhas da de correr.
@@ -3325,7 +3329,6 @@ for (const linha of ["GOLD", "SUPREMA"]) for (const f of ESQUADRIAS_FAMILIAS) fo
 // alumínio a cada 4 cm). É estimativa: por isso todas saem com aviso para conferir.
 {
   const PALHETA = { codigo: "PALHETA", perfil: "Palheta da folha de veneziana", kgPorMetro: 0.17, regra: "PALHETAS DA FOLHA" };
-  const daPersiana = new Set(["MN015", "DS238", "GN038", "GN032", "GUA483", "GN039", "VZC122", "VZP04", "MN055", "MH006"]);
   const semVidro = (l) => l.filter((p) => !/baguete/i.test(p.perfil)), marca = (l) => { l.aproximada = true; return l; };
   const AC = ESQUADRIAS_ACESSORIOS, sv = (l) => l.filter((a) => !/vidro/i.test(a.descricao));
   Object.assign(AC, { JANELA_VENEZIANA: AC.JANELA_CORRER, JANELA_GUILHOTINA: AC.JANELA_CORRER, JANELA_BASCULANTE: AC.MAXIM_AR, JANELA_PIVOTANTE: AC.MAXIM_AR, VENEZIANA_FIXA: sv(AC.QUADRO_FIXO),
@@ -3354,9 +3357,16 @@ for (const linha of ["GOLD", "SUPREMA"]) for (const f of ESQUADRIAS_FAMILIAS) fo
       cat[`${b}_VENEZIANA|${n}`] = marca([...l, PALHETA]);
     }
   }
-  const G = ESQUADRIAS_CATALOGO.GOLD, extras = G["JANELA_PERSIANA|2"].filter((p) => daPersiana.has(p.codigo));
-  for (const n of [3, 4]) G[`JANELA_PERSIANA|${n}`] = marca([...G[`JANELA_CORRER|${n}`], ...extras]);
-  for (const n of [2, 3, 4]) G[`PORTA_PERSIANA|${n}`] = marca([...G[`PORTA_CORRER|${n}`], ...extras]);
+  const G = ESQUADRIAS_CATALOGO.GOLD, daFolha = /^(montante|travessa|m[ãa]o (de )?amig|baguete|batedeira)/i;
+  const vezes = (regra, k) => (k === 1 ? regra : regra.replace(/^(\d+) (LARGURA|ALTURA)S?/, (_, q, m) => `${q * k} ${m}S`));
+  for (const b of ["JANELA", "PORTA"]) for (const n of [2, 3, 4, 5, 6, 7, 8]) {
+    if (b === "JANELA" && n === 2) continue;   // é a própria montagem da aba
+    const jogos = Math.ceil((n === 6 || n === 8 ? n / 2 : n) / 2), persianas = Math.ceil(n / 2);
+    G[`${b}_PERSIANA|${n}`] = [
+      ...G["JANELA_PERSIANA|2"].filter((p) => !daFolha.test(p.perfil) || p.codigo === "GN037").map((p) => ({ ...p, regra: /^(trilho|marco)/i.test(p.perfil) ? vezes(p.regra, jogos) : p.codigo === "MH006" ? (persianas === 1 ? p.regra : `${2 * persianas} ALTURAS MENOS 14 CM`) : p.regra })),
+      ...G[`${b}_CORRER|${n}`].filter((p) => daFolha.test(p.perfil)),
+    ];
+  }
 }
 
 // ── Regras de metragem ───────────────────────────────────────
@@ -3367,7 +3377,7 @@ function metrosPorRegra(regra, L, H, folhas) {
   const r = String(regra || "").trim().toUpperCase();
   const Hu = Math.max(0, H - ESQUADRIAS_DESCONTO_ALTURA);
   if (r === "PALHETA_CEGA" || r === "PALHETA_VENTILADA") return null; // tratadas à parte
-  if (r === "2 ALTURAS MENOS 14 CM") return 2 * Hu;
+  { const g = /^(\d+) ALTURAS MENOS 14 CM$/.exec(r); if (g) return Number(g[1]) * Hu; }
   if (r === "PALHETAS DA FOLHA") return Math.floor(Hu / 0.04) * L; // uma palheta a cada 4 cm, na largura do vão
   if (r === "2 ALTURAS + 2 LARGURAS") return 2 * H + 2 * L;
   if (r === "1 LARGURA E 2 ALTURAS") return L + 2 * H;
@@ -3416,7 +3426,7 @@ function acessoriosEsquadria(familia, L, H, folhas) {
       else saida.push({ codigo: a.codigo, descricao: a.descricao, unidade: "Mts", qtd: Math.round(m * 100) / 100 });
       continue;
     }
-    const qtd = (a.porEsquadria || 0) + (a.porFolha || 0) * n;
+    const qtd = (a.porEsquadria || 0) + (a.porFolha || 0) * n + (a.aCadaFolhas ? Math.ceil(n / a.aCadaFolhas) : 0);
     if (qtd > 0) saida.push({ codigo: a.codigo, descricao: a.descricao, unidade: "Unidades", qtd });
   }
   return saida;

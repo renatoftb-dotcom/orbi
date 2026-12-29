@@ -32051,6 +32051,8 @@ const ESQUADRIAS_ACESSORIOS_PRECOS = {
   CON548:  { preco: 2.84,  ref: "esquadro de nylon para contramarco (R$ 1,68 a 2,84) — Esfera", aprox: true },
   NYL482:  { preco: 2.21,  ref: "nylon de canto Gold (NYL399, kit 8 peças R$ 17,69) — Esfera", aprox: true },
   NYL743:  { preco: 103.50, ref: "kit completo recolhedor e ponteiras com rolamento para persiana integrada (KREC03) — ProAcessórios" },
+  VZC122:  { preco: 55.00, ref: "palheta de alumínio com poliuretano, passo 45 mm, barra de 5,80 m — ATOSD, dez/2026", aprox: true },
+  VZP04:   { preco: 55.00, ref: "palheta de alumínio com poliuretano, passo 45 mm, barra de 5,80 m — ATOSD, dez/2026", aprox: true },
   GUA006:  { preco: 3.20,  ref: "borracha GUA-039 de vidro, rolo 50 m R$ 159,99 — Leroy Merlin" },
   GUA410:  { preco: 3.20,  ref: "borracha GUA-039 de vidro, rolo 50 m R$ 159,99 — Leroy Merlin", aprox: true },
   GUA526:  { preco: 0.77,  ref: "escova de vedação 5 × 7 mm, rolo 50 m R$ 38,47 — Sacadabox" },
@@ -32075,7 +32077,7 @@ const ESQUADRIAS_FAMILIAS = [
   { id: "PORTA_GIRO",      nome: "Porta de giro",                  folhas: [1, 2] },
   { id: "MAXIM_AR",        nome: "Janela maxim-ar",                folhas: [1, 2, 3, 4, 5, 6] },
   { id: "QUADRO_FIXO",     nome: "Quadro fixo (vidro fixo)",       folhas: [1, 2, 3, 4, 5, 6] },
-  { id: "JANELA_PERSIANA", nome: "Janela com persiana integrada",  folhas: [2, 3, 4] },
+  { id: "JANELA_PERSIANA", nome: "Janela com persiana integrada",  folhas: [2, 3, 4, 5, 6, 7, 8] },
   { id: "JANELA_VENEZIANA", nome: "Janela veneziana de correr",    folhas: [3, 6] },
   { id: "JANELA_ABRIR",    nome: "Janela de abrir",                folhas: [1, 2, 3, 4] },
   { id: "JANELA_ABRIR_VENEZIANA", nome: "Janela de abrir com veneziana", folhas: [2, 4] },
@@ -32083,7 +32085,7 @@ const ESQUADRIAS_FAMILIAS = [
   { id: "JANELA_PIVOTANTE", nome: "Janela pivotante",              folhas: [1, 2, 3, 4] },
   { id: "JANELA_GUILHOTINA", nome: "Janela guilhotina",            folhas: [2] },
   { id: "VENEZIANA_FIXA",  nome: "Janela de veneziana fixa",       folhas: [1, 2, 3, 4] },
-  { id: "PORTA_PERSIANA",  nome: "Porta de correr com persiana integrada", folhas: [2, 3, 4] },
+  { id: "PORTA_PERSIANA",  nome: "Porta de correr com persiana integrada", folhas: [2, 3, 4, 5, 6, 7, 8] },
   { id: "PORTA_VENEZIANA", nome: "Porta de correr veneziana",      folhas: [3, 6] },
   { id: "PORTA_GIRO_VENEZIANA", nome: "Porta de giro veneziana",   folhas: [1, 2] },
 ];
@@ -32165,8 +32167,8 @@ const ESQUADRIAS_ACESSORIOS = {
     { codigo: "PAR694",  descricao: "Parafuso de fixação",               porMetro: 0.3, metros: "perimetro" },
   ],
   QUADRO_FIXO: [
-    { codigo: "CON547",  descricao: "Conexão de canto do marco",         porEsquadria: 4 },
-    { codigo: "CAL966",  descricao: "Calço de vidro",                    porEsquadria: 4 },
+    { codigo: "CON547",  descricao: "Conexão de canto do marco",         porEsquadria: 2, porFolha: 2 },
+    { codigo: "CAL966",  descricao: "Calço de vidro",                    porFolha: 4 },
     { codigo: "GUA410",  descricao: "Guarnição de vidro (borracha)",     metros: "perimetroVidro" },
     { codigo: "CHU838",  descricao: "Chumbador do contramarco",          porMetro: 0.5, metros: "perimetro" },
     { codigo: "PAR428",  descricao: "Parafuso de fixação",               porMetro: 0.3, metros: "perimetro" },
@@ -32175,7 +32177,7 @@ const ESQUADRIAS_ACESSORIOS = {
     { codigo: "KITGN06", descricao: "Kit roldana + guia da folha",      porFolha: 1 },
     { codigo: "FEC1106", descricao: "Fecho concha",                      porFolha: 1 },
     { codigo: "CAL966",  descricao: "Calço de vidro",                    porFolha: 4 },
-    { codigo: "NYL743",  descricao: "Kit eixo/rolo da persiana",         porEsquadria: 1 },
+    { codigo: "NYL743",  descricao: "Kit eixo/rolo da persiana",         aCadaFolhas: 2 },   // uma persiana a cada duas folhas
     { codigo: "CON536",  descricao: "Conexão de canto do marco",         porEsquadria: 4 },
     { codigo: "GUA006",  descricao: "Guarnição de vidro (borracha)",     metros: "perimetroVidro" },
     { codigo: "GUA526",  descricao: "Escova de vedação da folha",        metros: "perimetroFolha" },
@@ -32534,8 +32536,10 @@ for (const linha of ["GOLD", "SUPREMA"]) for (const f of ESQUADRIAS_FAMILIAS) fo
 
 // ── Venezianas, persianas e janelas sem montagem no catálogo ──
 // Montadas com os perfis da mesma linha:
-//   persiana integrada: a janela (ou porta) de correr de n folhas + o rolo, a caixa e as guias
-//     da montagem JANELA_PERSIANA|2 (só na Gold);
+//   persiana integrada (só na Gold): janela e porta-balcão são a mesma montagem da aba
+//     (JANELA_PERSIANA|2). Com mais folhas aumentam as barras da folha (montante, travessa,
+//     mão amiga, baguete), os jogos de trilho e marco (um a cada dois trilhos), as guias e o
+//     kit do rolo (uma persiana a cada duas folhas). Na porta, as barras da folha são as de porta;
 //   veneziana de correr: três trilhos; 3 folhas = 2 de veneziana e 1 de vidro, cada uma com
 //     metade do vão; 6 folhas = 4 de veneziana e 2 de vidro, cada uma com um quarto;
 //   abrir, basculante e pivotante: folhas do maxim-ar; guilhotina: folhas da de correr.
@@ -32543,7 +32547,6 @@ for (const linha of ["GOLD", "SUPREMA"]) for (const f of ESQUADRIAS_FAMILIAS) fo
 // alumínio a cada 4 cm). É estimativa: por isso todas saem com aviso para conferir.
 {
   const PALHETA = { codigo: "PALHETA", perfil: "Palheta da folha de veneziana", kgPorMetro: 0.17, regra: "PALHETAS DA FOLHA" };
-  const daPersiana = new Set(["MN015", "DS238", "GN038", "GN032", "GUA483", "GN039", "VZC122", "VZP04", "MN055", "MH006"]);
   const semVidro = (l) => l.filter((p) => !/baguete/i.test(p.perfil)), marca = (l) => { l.aproximada = true; return l; };
   const AC = ESQUADRIAS_ACESSORIOS, sv = (l) => l.filter((a) => !/vidro/i.test(a.descricao));
   Object.assign(AC, { JANELA_VENEZIANA: AC.JANELA_CORRER, JANELA_GUILHOTINA: AC.JANELA_CORRER, JANELA_BASCULANTE: AC.MAXIM_AR, JANELA_PIVOTANTE: AC.MAXIM_AR, VENEZIANA_FIXA: sv(AC.QUADRO_FIXO),
@@ -32572,9 +32575,16 @@ for (const linha of ["GOLD", "SUPREMA"]) for (const f of ESQUADRIAS_FAMILIAS) fo
       cat[`${b}_VENEZIANA|${n}`] = marca([...l, PALHETA]);
     }
   }
-  const G = ESQUADRIAS_CATALOGO.GOLD, extras = G["JANELA_PERSIANA|2"].filter((p) => daPersiana.has(p.codigo));
-  for (const n of [3, 4]) G[`JANELA_PERSIANA|${n}`] = marca([...G[`JANELA_CORRER|${n}`], ...extras]);
-  for (const n of [2, 3, 4]) G[`PORTA_PERSIANA|${n}`] = marca([...G[`PORTA_CORRER|${n}`], ...extras]);
+  const G = ESQUADRIAS_CATALOGO.GOLD, daFolha = /^(montante|travessa|m[ãa]o (de )?amig|baguete|batedeira)/i;
+  const vezes = (regra, k) => (k === 1 ? regra : regra.replace(/^(\d+) (LARGURA|ALTURA)S?/, (_, q, m) => `${q * k} ${m}S`));
+  for (const b of ["JANELA", "PORTA"]) for (const n of [2, 3, 4, 5, 6, 7, 8]) {
+    if (b === "JANELA" && n === 2) continue;   // é a própria montagem da aba
+    const jogos = Math.ceil((n === 6 || n === 8 ? n / 2 : n) / 2), persianas = Math.ceil(n / 2);
+    G[`${b}_PERSIANA|${n}`] = [
+      ...G["JANELA_PERSIANA|2"].filter((p) => !daFolha.test(p.perfil) || p.codigo === "GN037").map((p) => ({ ...p, regra: /^(trilho|marco)/i.test(p.perfil) ? vezes(p.regra, jogos) : p.codigo === "MH006" ? (persianas === 1 ? p.regra : `${2 * persianas} ALTURAS MENOS 14 CM`) : p.regra })),
+      ...G[`${b}_CORRER|${n}`].filter((p) => daFolha.test(p.perfil)),
+    ];
+  }
 }
 
 // ── Regras de metragem ───────────────────────────────────────
@@ -32585,7 +32595,7 @@ function metrosPorRegra(regra, L, H, folhas) {
   const r = String(regra || "").trim().toUpperCase();
   const Hu = Math.max(0, H - ESQUADRIAS_DESCONTO_ALTURA);
   if (r === "PALHETA_CEGA" || r === "PALHETA_VENTILADA") return null; // tratadas à parte
-  if (r === "2 ALTURAS MENOS 14 CM") return 2 * Hu;
+  { const g = /^(\d+) ALTURAS MENOS 14 CM$/.exec(r); if (g) return Number(g[1]) * Hu; }
   if (r === "PALHETAS DA FOLHA") return Math.floor(Hu / 0.04) * L; // uma palheta a cada 4 cm, na largura do vão
   if (r === "2 ALTURAS + 2 LARGURAS") return 2 * H + 2 * L;
   if (r === "1 LARGURA E 2 ALTURAS") return L + 2 * H;
@@ -32634,7 +32644,7 @@ function acessoriosEsquadria(familia, L, H, folhas) {
       else saida.push({ codigo: a.codigo, descricao: a.descricao, unidade: "Mts", qtd: Math.round(m * 100) / 100 });
       continue;
     }
-    const qtd = (a.porEsquadria || 0) + (a.porFolha || 0) * n;
+    const qtd = (a.porEsquadria || 0) + (a.porFolha || 0) * n + (a.aCadaFolhas ? Math.ceil(n / a.aCadaFolhas) : 0);
     if (qtd > 0) saida.push({ codigo: a.codigo, descricao: a.descricao, unidade: "Unidades", qtd });
   }
   return saida;
@@ -119393,12 +119403,36 @@ function tpTelhadoGeo(t) {
   return { lados, contorno, facetas, degraus, z, convexo, plano, beiralMenor, areaProjecao, areaReal, cumeeira, cota };
 }
 
+// telhado que veio do IFC: a parede dele já vem com a altura do arquivo (não ganha oitão)
+const tpTelhadoDoIfc = (a) => !!(a.nomeIfc || a.telhaPor || (a.lados || []).some((l) => l && l.beiral != null));
+// Onde o oitão sobe: na reta da parede de baixo, não na linha do telhado (que pode
+// ter sido riscado na borda da laje, passando da parede). Cada lado do contorno recua
+// até a parede paralela mais de fora embaixo dele (até 1,30 m) e os cantos são o
+// encontro dessas linhas. Lado sem parede embaixo fica na linha riscada.
+// Devolve, por lado, { a, b, l, D: quanto recuou, w: a parede }.
+function tpLinhasOitao(g, paredes) {
+  const ps = (paredes || []).filter((w) => tpLen(w) > 0.05 && !tpSoPortao(w)), n = g.lados.length;
+  const rec = g.lados.map((L) => {
+    if (L.l < 0.05) return { D: 0, w: null };
+    const ux = (L.b.x - L.a.x) / L.l, uy = (L.b.y - L.a.y) / L.l, T = (p) => (p.x - L.a.x) * ux + (p.y - L.a.y) * uy, D = (p) => (p.x - L.a.x) * L.nx + (p.y - L.a.y) * L.ny, c = [];
+    for (const w of ps) {
+      if (Math.abs(((w.b.x - w.a.x) * uy - (w.b.y - w.a.y) * ux) / tpLen(w)) > 0.03 || (w.h || 0) < g.cota - 0.7) continue; // paralela e que chega perto do apoio (mureta não)
+      const d = (D(w.a) + D(w.b)) / 2, ov = Math.min(L.l, Math.max(T(w.a), T(w.b))) - Math.max(0, Math.min(T(w.a), T(w.b))); if (d > -0.35 && d < 1.3 && ov > 0.05) c.push({ w, d, ov });
+    }
+    c.sort((x, y) => x.d - y.d); // a mais de fora que acompanha uma boa parte do lado
+    for (const x of c) { const js = c.filter((y) => Math.abs(y.d - x.d) < 0.06); if (js.reduce((s, y) => s + y.ov, 0) >= Math.min(0.3 * L.l, 1.5)) return { D: x.d, w: js.reduce((m, y) => (y.ov > m.ov ? y : m)).w }; }
+    return { D: 0, w: null };
+  });
+  const lin = (rs) => { const q = tpContornoBeiral(g.lados.map((L, k) => ({ ...L, bei: -rs[k].D }))); return tpContornoOk(q, g.lados.map((L) => L.a)) ? q : null; };
+  let rs = rec, q = lin(rec); if (!q) { rs = rec.map((r) => ({ ...r, D: 0 })); q = g.lados.map((L) => L.a); }
+  return g.lados.map((L, k) => { const a = q[k], b = q[(k + 1) % n]; return { a, b, l: Math.hypot(b.x - a.x, b.y - a.y), D: rs[k].D, w: rs[k].w }; });
+}
 // Oitões: a alvenaria que sobe do topo da parede (ou da laje) até o telhado nos
 // lados sem água, e a que fica em pé entre duas alturas do mesmo telhado. É o que o
 // 3D mostra. Telhado que veio do IFC não entra: a parede dele já vem com a altura
 // do arquivo. Devolve um por trecho: { i: telhado, k: lado, a, b, L, m2, h (média),
 // hMax, t: espessura da parede embaixo, forro: tem laje embaixo (a face de dentro
-// fica no forro, sem reboco nem pintura) }.
+// fica no forro, sem reboco nem pintura), faixas: [{ p, q, base }] para desenhar }.
 function tpOitoes(paredes, areas, padrao) {
   const ps = (paredes || []).filter((w) => tpLen(w) > 0.05 && !tpSoPortao(w)), out = [];
   const tels = (areas || []).map((a, i) => ({ a, i })).filter(({ a }) => a.tipo === "telhado" && a.pts && a.pts.length >= 3);
@@ -119407,30 +119441,32 @@ function tpOitoes(paredes, areas, padrao) {
   const maior = ps.reduce((m, w) => (!m || tpLen(w) > tpLen(m) ? w : m), null), tPadrao = (maior && maior.t) || 0.14, r2 = (x) => Math.round(x * 100) / 100;
   const temLaje = (p) => (areas || []).some((l) => l.tipo === "laje" && l.pts && l.pts.length >= 3 && tpDentroPoli(p, l.pts));
   for (const { a, i, g } of geos) {
-    if (a.nomeIfc || a.telhaPor || (a.lados || []).some((l) => l && l.beiral != null) || tpTelha(a.telha).vidro) continue;
-    g.lados.forEach((L, k) => {
-      if ((L.inclina && L.s > 0) || L.l < 0.05) return;
+    if (tpTelhadoDoIfc(a) || tpTelha(a.telha).vidro) continue;
+    const linhas = tpLinhasOitao(g, ps);
+    g.lados.forEach((L0, k) => {
+      if ((L0.inclina && L0.s > 0) || linhas[k].l < 0.05) return;
+      const L = { ...L0, a: linhas[k].a, b: linhas[k].b, l: linhas[k].l }, D0 = linhas[k].D; // na reta da parede
       const ux = (L.b.x - L.a.x) / L.l, uy = (L.b.y - L.a.y) / L.l, em = (t) => ({ x: L.a.x + ux * t, y: L.a.y + uy * t }), T = (p) => (p.x - L.a.x) * ux + (p.y - L.a.y) * uy, D = (p) => (p.x - L.a.x) * L.nx + (p.y - L.a.y) * L.ny;
       // onde a altura muda de rumo: troca de água, ponta de parede, telhado vizinho
       const cortes = [0, L.l], corta = (pts) => pts.forEach((p, m) => { const q = pts[(m + 1) % pts.length], dp = D(p), dq = D(q); if (Math.abs(dp) < 1e-6) cortes.push(T(p)); if (dp * dq < 0) cortes.push(T(p) + (T(q) - T(p)) * dp / (dp - dq)); });
       for (const f of g.facetas) corta(f.pts);
       const junto = ps.map((w) => { const lw = tpLen(w), par = Math.abs(((w.b.x - w.a.x) * uy - (w.b.y - w.a.y) * ux) / lw), d = Math.abs(D({ x: (w.a.x + w.b.x) / 2, y: (w.a.y + w.b.y) / 2 })), t0 = Math.min(T(w.a), T(w.b)), t1 = Math.max(T(w.a), T(w.b)); return { w, d, t0, t1, ok: par < 0.05 && d < 1.2 && Math.min(L.l, t1) - Math.max(0, t0) > 0.1 }; }).filter((x) => x.ok).sort((x, y) => x.d - y.d);
-      const naLinha = junto.filter((x) => x.d <= (x.w.t || 0) / 2 + 0.2); for (const x of naLinha) cortes.push(x.t0, x.t1);
+      const daLinha = linhas[k].w, naLinha = junto.filter((x) => x.d <= (x.w.t || 0) / 2 + 0.2); for (const x of naLinha) cortes.push(x.t0, x.t1);
       const viz = geos.filter((x) => x.i !== i && x.g && Math.abs(x.g.cota - g.cota) < 0.3); for (const x of viz) x.a.pts.forEach((p) => cortes.push(T(p)));
       const ts = [...new Set(cortes.filter((t) => t >= -1e-9 && t <= L.l + 1e-9).map((t) => Math.round(t * 1e5) / 1e5))].sort((x, y) => x - y);
-      let m2 = 0, hMax = 0, t0 = null, t1 = null;
+      let m2 = 0, hMax = 0, t0 = null, t1 = null; const faixas = [];
       for (let m = 0; m + 1 < ts.length; m++) {
-        const A = ts[m], B = ts[m + 1], w = B - A; if (w < 1e-3) continue; const meio = (A + B) / 2, pm = em(meio), fora = { x: pm.x - L.nx * 0.1, y: pm.y - L.ny * 0.1 };
+        const A = ts[m], B = ts[m + 1], w = B - A; if (w < 1e-3) continue; const meio = (A + B) / 2, pm = em(meio), pr = { x: pm.x - L.nx * D0, y: pm.y - L.ny * D0 }, fora = { x: pr.x - L.nx * 0.1, y: pr.y - L.ny * 0.1 };
         const par = naLinha.find((x) => x.t0 <= meio && x.t1 >= meio), base = Math.max(g.cota, par ? par.w.h || 0 : 0);
         // telhado vizinho no mesmo apoio encostado aqui: se chega com água, os dois se encontram (não há parede); se é outro oitão, só a diferença
-        const vz = viz.find((x) => tpDentroPoli(fora, x.a.pts)), vl = vz && vz.g.lados.find((q) => tpDistSeg(pm, q.a, q.b) < 0.15); if (vz && !(vl && !(vl.inclina && vl.s > 0))) continue;
+        const vz = viz.find((x) => tpDentroPoli(fora, x.a.pts)), vl = vz && vz.g.lados.find((q) => tpDistSeg(pr, q.a, q.b) < 0.15); if (vz && !(vl && !(vl.inclina && vl.s > 0))) continue;
         const alt = (t) => { const p = em(t), q = { x: p.x + L.nx * 1e-4, y: p.y + L.ny * 1e-4 }; return g.z(q) - Math.max(base, vz ? vz.g.z({ x: p.x - L.nx * 1e-3, y: p.y - L.ny * 1e-3 }) : -Infinity); };
         const e = Math.min(1e-3, w / 10), h0 = alt(A + e), h1 = alt(B - e); if (h0 <= 0.005 && h1 <= 0.005) continue;
         m2 += h0 >= 0 && h1 >= 0 ? w * (h0 + h1) / 2 : w * Math.max(h0, h1) ** 2 / (2 * (Math.max(h0, h1) - Math.min(h0, h1)));
-        hMax = Math.max(hMax, h0, h1); if (t0 == null) t0 = A; t1 = B;
+        faixas.push({ p: em(A), q: em(B), base }); hMax = Math.max(hMax, h0, h1); if (t0 == null) t0 = A; t1 = B;
       }
       if (m2 < 0.05) return; const p0 = em(t0), p1 = em(t1), pm = em((t0 + t1) / 2);
-      out.push({ i, k, a: p0, b: p1, L: t1 - t0, m2, h: m2 / (t1 - t0), hMax, t: junto.length ? junto[0].w.t || tPadrao : tPadrao, forro: temLaje({ x: pm.x + L.nx * 0.3, y: pm.y + L.ny * 0.3 }) });
+      out.push({ i, k, a: p0, b: p1, L: t1 - t0, m2, h: m2 / (t1 - t0), hMax, t: daLinha ? daLinha.t || tPadrao : junto.length ? junto[0].w.t || tPadrao : tPadrao, faixas, forro: temLaje({ x: pm.x + L.nx * 0.3, y: pm.y + L.ny * 0.3 }) });
     });
     for (const d of g.degraus || []) { // parede em pé entre a parte alta e a baixa do telhado
       let l = 0, a0 = d[0], b0 = d[0]; for (const p of d) for (const q of d) { const c = Math.hypot(q.x - p.x, q.y - p.y); if (c > l) { l = c; a0 = p; b0 = q; } } if (l < 0.02) continue;
@@ -120380,10 +120416,10 @@ const TP_FOLHAS_OPC = { porta_giro: [1, 2], porta_giro2: [1, 2], porta_correr: [
 // Modelos de cada porta e janela (o.modelo), escolhidos em Propriedades. O primeiro é o
 // padrão. folhas = as que o modelo aceita; familia = como entra no orçamento da obra.
 const TP_ESQ_MODELOS = {
-  janela_correr: [{ id: "vidro", nome: "Só vidro" }, { id: "venez", nome: "Veneziana comum", folhas: [3, 6], familia: "JANELA_VENEZIANA" }, { id: "integrada", nome: "Persiana integrada", folhas: [2, 3, 4], familia: "JANELA_PERSIANA" }],
+  janela_correr: [{ id: "vidro", nome: "Só vidro" }, { id: "venez", nome: "Veneziana comum", folhas: [3, 6], familia: "JANELA_VENEZIANA" }, { id: "integrada", nome: "Persiana integrada", folhas: [2, 3, 4, 5, 6, 7, 8], familia: "JANELA_PERSIANA" }],
   janela_abrir: [{ id: "vidro", nome: "Só vidro" }, { id: "venez", nome: "Vidro por dentro e veneziana por fora", folhas: [2, 4], familia: "JANELA_ABRIR_VENEZIANA" }],
   fixo: [{ id: "vidro", nome: "Vidro" }, { id: "venez", nome: "Veneziana fixa (ventilação permanente)", folhas: [1, 2, 3, 4], familia: "VENEZIANA_FIXA" }],
-  porta_correr: [{ id: "vidro", nome: "Só vidro" }, { id: "venez", nome: "Veneziana comum", folhas: [3, 6], familia: "PORTA_VENEZIANA" }, { id: "integrada", nome: "Persiana integrada", folhas: [2, 3, 4], familia: "PORTA_PERSIANA" }],
+  porta_correr: [{ id: "vidro", nome: "Só vidro" }, { id: "venez", nome: "Veneziana comum", folhas: [3, 6], familia: "PORTA_VENEZIANA" }, { id: "integrada", nome: "Persiana integrada", folhas: [2, 3, 4, 5, 6, 7, 8], familia: "PORTA_PERSIANA" }],
   porta_correr_madeira: [{ id: "aparente", nome: "Por fora da parede, com trilho" }, { id: "embutida", nome: "Embutida na parede", folhas: [1, 2] }],
   porta_giro: [{ id: "vidro", nome: "Com vidro" }, { id: "fechada", nome: "Fechada (lambril)" }, { id: "venez", nome: "Veneziana (ventilada)", familia: "PORTA_GIRO_VENEZIANA" }],
   porta_giro_madeira: [{ id: "lisa", nome: "Lisa" }, { id: "frisada", nome: "Frisada" }, { id: "almofadada", nome: "Almofadada" }, { id: "venez", nome: "Veneziana (ventilada)" }, { id: "visor", nome: "Com visor de vidro" }],
@@ -120400,7 +120436,7 @@ function tpComModelo(o, id) {
   const n = { ...o, modelo: id }, m = tpModeloEsq(n), op = m && m.folhas, f = tpFolhas(o); if (tpGiro(o.tipo)) return n;
   const veio = tpModeloEsq(o), tinha = veio && veio.folhas;
   if (!op) return tinha ? { ...n, folhas: undefined, folhasReais: undefined } : n;
-  return { ...n, folhasReais: undefined, folhas: op.includes(f) && veio && veio.id !== "vidro" ? f : m.id === "venez" && op.includes(6) ? ((o.larg || 0) >= 1.6 - 1e-9 ? 6 : 3) : m.id === "venez" && op.includes(4) && !op.includes(1) ? ((o.larg || 0) >= 1.8 ? 4 : 2) : op.includes(f) ? f : op[0] };
+  return { ...n, folhasReais: undefined, folhas: m.id === "integrada" && veio && veio.id === "venez" ? ((o.larg || 0) >= 2.4 - 1e-9 ? 4 : 2) : op.includes(f) && veio && veio.id !== "vidro" ? f : m.id === "venez" && op.includes(6) ? ((o.larg || 0) >= 1.6 - 1e-9 ? 6 : 3) : m.id === "venez" && op.includes(4) && !op.includes(1) ? ((o.larg || 0) >= 1.8 ? 4 : 2) : op.includes(f) ? f : op[0] };
 }
 const tpNomeEsq = (o) => { const t = tpEsq(o.tipo), l = tpModelosEsq(o), m = tpModeloEsq(o); if (!m || m === l[0]) return t.rotulo; return m.id === "venez" && t.cat === "J" && t.id !== "fixo" ? `${t.rotulo} com veneziana` : t.id === "fixo" ? "Veneziana fixa" : `${t.rotulo}, ${m.nome[0].toLowerCase()}${m.nome.slice(1)}`; };
 const tpFamiliaEsq = (o) => (tpModeloEsq(o) || {}).familia || tpEsq(o.tipo).familia;
@@ -126888,10 +126924,20 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         }
         if (lt.length) { const gl = new THREE.BufferGeometry(); gl.setAttribute("position", new THREE.Float32BufferAttribute(lt, 3)); G.add(new THREE.LineSegments(gl, new THREE.LineBasicMaterial({ color: marc ? 0x0474f4 : 0x3f4752, transparent: true, opacity: 0.22 }))); }
       }
-      const emp = [];
+      const emp = [], oits = tpOitoes(paredes, areas, altM).filter((o) => o.i === i && o.k >= 0), doIfc = !oits.length;
+      // oitão com a espessura da parede, no prumo dela: duas faces, o topo cortado na inclinação e as pontas até a face da parede vizinha
+      for (const o of oits) {
+        const l = Math.hypot(o.b.x - o.a.x, o.b.y - o.a.y) || 1, u = { x: (o.b.x - o.a.x) / l, y: (o.b.y - o.a.y) / l }, nn = { x: -u.y, y: u.x }, e = o.t / 2, quad = (A, B, C, D) => emp.push(...A, ...B, ...C, ...A, ...C, ...D);
+        o.faixas.forEach((f, m) => {
+          const P = m === 0 ? { x: f.p.x - u.x * e, y: f.p.y - u.y * e } : f.p, Q = m === o.faixas.length - 1 ? { x: f.q.x + u.x * e, y: f.q.y + u.y * e } : f.q;
+          const c = (p, s) => { const r = { x: p.x + nn.x * e * s, y: p.y + nn.y * e * s }; return [r, Math.max(f.base, g.z(r) - 0.005)]; }, [p1, z1] = c(P, 1), [q1, w1] = c(Q, 1), [p2, z2] = c(P, -1), [q2, w2] = c(Q, -1);
+          quad(V(p1, f.base), V(q1, f.base), V(q1, w1), V(p1, z1)); quad(V(q2, f.base), V(p2, f.base), V(p2, z2), V(q2, w2)); quad(V(p1, z1), V(q1, w1), V(q2, w2), V(p2, z2));
+          if (m === 0) quad(V(p2, f.base), V(p1, f.base), V(p1, z1), V(p2, z2)); if (m === o.faixas.length - 1) quad(V(q1, f.base), V(q2, f.base), V(q2, w2), V(q1, w1));
+        });
+      }
       for (const d of g.degraus || []) for (let k = 1; k + 1 < d.length; k++) emp.push(...V(d[0], d[0].z), ...V(d[k], d[k].z), ...V(d[k + 1], d[k + 1].z)); // oitão que sobe por cima da outra água
-      for (const L of g.lados) {
-        if (L.inclina && L.s > 0) continue;
+      if (doIfc) for (const L of g.lados) { // telhado do IFC e cobertura de vidro: só o fechamento, na linha do lado
+        if ((L.inclina && L.s > 0) || !(tpTelhadoDoIfc(a) || tpTelha(a.telha).vidro)) continue;
         const N = 24, cotaBase = g.cota;
         for (let k = 0; k < N; k++) {
           const p0 = { x: L.a.x + (L.b.x - L.a.x) * k / N, y: L.a.y + (L.b.y - L.a.y) * k / N }, p1 = { x: L.a.x + (L.b.x - L.a.x) * (k + 1) / N, y: L.a.y + (L.b.y - L.a.y) * (k + 1) / N };
@@ -127470,7 +127516,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     if (tl && tl.tipo === "telhado" && T.centro) { // em qual água (ou oitão) foi o clique
       const h = hits[0].point, p = { x: h.x + T.centro.cx, y: h.z + T.centro.cz }, z = h.y - T.grupoAtivo.position.y, g = geoTelhado(tl), f = g.facetas.find((x) => x.k >= 0 && tpDentroPoli(p, x.pts) && Math.abs((x.z || g.z)(p) - z) < 0.08);
       if (f) pegouLado.current = f.k;
-      else { let m = 0.3; g.lados.forEach((L, k) => { if (L.inclina && L.s > 0) return; const t = Math.max(0, Math.min(1, ((p.x - L.a.x) * (L.b.x - L.a.x) + (p.y - L.a.y) * (L.b.y - L.a.y)) / (L.l * L.l))), d = Math.hypot(L.a.x + (L.b.x - L.a.x) * t - p.x, L.a.y + (L.b.y - L.a.y) * t - p.y); if (d < m) { m = d; pegouLado.current = k; } }); }
+      else { let m = 0.3; const ls = tpLinhasOitao(g, paredes); g.lados.forEach((L0, k) => { if ((L0.inclina && L0.s > 0) || ls[k].l < 0.05) return; const L = ls[k]; const t = Math.max(0, Math.min(1, ((p.x - L.a.x) * (L.b.x - L.a.x) + (p.y - L.a.y) * (L.b.y - L.a.y)) / (L.l * L.l))), d = Math.hypot(L.a.x + (L.b.x - L.a.x) * t - p.x, L.a.y + (L.b.y - L.a.y) * t - p.y); if (d < m) { m = d; pegouLado.current = k; } }); }
     }
     return ch;
   };
