@@ -2,6 +2,7 @@
 import { StrictMode, Component } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App.jsx'
+import { manterCamposAlinhados } from './alinhaCampos.js'
 
 // ═══════════════════════════════════════════════════════════════
 // TELA BRANCA — as duas proteções que faltavam
@@ -169,6 +170,10 @@ const reactTree = isRenderRoute
   : <StrictMode><RouteSwitch /></StrictMode>;
 
 createRoot(document.getElementById('root')).render(reactTree);
+
+// Campos de uma mesma linha sempre na mesma altura, em todas as telas (rótulo que
+// quebra em duas linhas não empurra o campo). Fora da rota que gera o PDF.
+if (!isRenderRoute) manterCamposAlinhados();
 
 // Sinaliza pro guarda de tela branca do index.html que o app subiu, e limpa a
 // marca da recarga automática (senão a próxima tela branca não recarregaria).
