@@ -2848,11 +2848,26 @@ function esCortarLinha(pts, P, d) {
   ts.sort((x, y) => x - y);
   return [ts[0], ts[ts.length - 1]];
 }
+// a mesma reta num contorno recortado: todos os trechos de dentro (convexo: um só)
+function esContornoConvexo(pts) {
+  let s = 0; for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length], c = pts[(i + 2) % pts.length], cr = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x); if (Math.abs(cr) < 1e-5) continue; if (s && Math.sign(cr) !== s) return false; s = Math.sign(cr); }
+  return true;
+}
+function esTrechos(pts, P, d) {
+  if (esContornoConvexo(pts)) { const c = esCortarLinha(pts, P, d); return c ? [c] : []; }
+  for (const e of [1e-4, -1e-4]) { // um triz para o lado: a reta não corre em cima de uma borda
+    const Q = { x: P.x - d.y * e, y: P.y + d.x * e }, xs = [], out = [];
+    for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length], fa = (a.x - Q.x) * -d.y + (a.y - Q.y) * d.x, fb = (b.x - Q.x) * -d.y + (b.y - Q.y) * d.x; if ((fa > 0) === (fb > 0)) continue; const r = fa / (fa - fb); xs.push((a.x + (b.x - a.x) * r - Q.x) * d.x + (a.y + (b.y - a.y) * r - Q.y) * d.y); }
+    xs.sort((x, y) => x - y); for (let i = 0; i + 1 < xs.length; i += 2) if (xs[i + 1] - xs[i] > 1e-3) out.push([xs[i], xs[i + 1]]);
+    if (out.length) return out;
+  }
+  return [];
+}
 // telhado juntado de várias partes (telhados que se tocam): a reta corta cada
 // contorno e os trechos encostados viram um só
 function esBasesTelhado(geo) { return (geo.partes || [geo]).map((g) => (g.lados || []).map((L) => L.a)).filter((p) => p.length >= 3); }
 function esCortarMulti(polys, P, d, folga = 0.05) {
-  const iv = polys.map((pts) => esCortarLinha(pts, P, d)).filter(Boolean).sort((a, b) => a[0] - b[0]);
+  const iv = polys.flatMap((pts) => esTrechos(pts, P, d)).sort((a, b) => a[0] - b[0]);
   if (!iv.length) return null;
   const un = [iv[0].slice()]; for (const x of iv.slice(1)) { const u = un[un.length - 1]; if (x[0] <= u[1] + folga) u[1] = Math.max(u[1], x[1]); else un.push(x.slice()); }
   return un.find((u) => u[0] <= 1e-6 && u[1] >= -1e-6) || un.reduce((a, b) => (b[1] - b[0] > a[1] - a[0] ? b : a));
@@ -2951,6 +2966,46 @@ function esTrelica(nos, barras, cargas) {
   for (let r = N - 1; r >= 0; r--) { let s = b[r]; for (let k = r + 1; k < N; k++) s -= A[r][k] * u[k]; u[r] = s / A[r][r]; }
   return geo.map((g) => ((u[2 * g.j] - u[2 * g.i]) * g.c + (u[2 * g.j + 1] - u[2 * g.i + 1]) * g.s) / g.L);
 }
+// a tesoura de A a B (na direção n; u = ao longo da cumeeira) cabe ali? Não, se há laje embaixo ou parede no mesmo alinhamento
+function esTesouraCabe(A, B, n, u, o) {
+  const vao = Math.hypot(B.x - A.x, B.y - A.y);
+  let sobreLaje = 0; for (let i = 1; i < 10; i++) { const q = { x: A.x + (B.x - A.x) * i / 10, y: A.y + (B.y - A.y) * i / 10 }; if ((o.lajes || []).some((pts) => esDentroPoli(q, pts))) sobreLaje++; }
+  if (sobreLaje >= 5) return false;
+  return !(o.paredes || []).some((w) => {
+    const L = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y); if (L < 0.5) return false; const wx = (w.b.x - w.a.x) / L, wy = (w.b.y - w.a.y) / L; if (Math.abs(wx * u.x + wy * u.y) > 0.1) return false;
+    if (Math.abs((w.a.x - A.x) * u.x + (w.a.y - A.y) * u.y) >= 0.6) return false;
+    const sa = (w.a.x - A.x) * n.x + (w.a.y - A.y) * n.y, sb = (w.b.x - A.x) * n.x + (w.b.y - A.y) * n.y; // cobre a maior parte do vão
+    return Math.min(vao, Math.max(sa, sb)) - Math.max(0, Math.min(sa, sb)) >= 0.7 * vao;
+  });
+}
+// telhado recortado (L, T, U) numa peça só: cada cumeeira tem as suas tesouras, de
+// beiral a beiral das duas águas dela; onde uma das águas acaba num rincão não há
+// tesoura (as terças ali se apoiam no rincão)
+function esCumeeirasRecortado(geo) {
+  const fs = (geo.facetas || []).filter((f) => f.s > 0 && f.k >= 0), out = [], igual = (p, q) => Math.hypot(p.x - q.x, p.y - q.y) < 0.05;
+  fs.forEach((f, i) => f.pts.forEach((a, m) => {
+    const b = f.pts[(m + 1) % f.pts.length], l = Math.hypot(b.x - a.x, b.y - a.y); if (l < 0.3 || Math.abs(f.z(a) - f.z(b)) > 0.05) return;
+    const g = fs.slice(i + 1).find((x) => x.pts.some((p, r) => { const q = x.pts[(r + 1) % x.pts.length]; return igual(p, b) && igual(q, a); })); if (!g) return;
+    const F = geo.lados[f.k], G = geo.lados[g.k]; if (F.nx * G.nx + F.ny * G.ny > -0.99) return;
+    out.push({ a, b, l, F, G, ks: [f.k, g.k] });
+  }));
+  return out;
+}
+function esTesourasRecortado(geo, o) {
+  const base = geo.lados.map((L) => L.a), out = [];
+  esCumeeirasRecortado(geo).forEach((c) => {
+    const u = { x: (c.b.x - c.a.x) / c.l, y: (c.b.y - c.a.y) / c.l }, n = { x: c.F.nx, y: c.F.ny }, meio = { x: (c.a.x + c.b.x) / 2, y: (c.a.y + c.b.y) / 2 };
+    const iv = esTrechos(base, meio, u).find((x) => x[0] <= 0 && x[1] >= 0); if (!iv) return;
+    const t0 = Math.max(-c.l / 2, iv[0] + 0.15), t1 = Math.min(c.l / 2, iv[1] - 0.15), nT = Math.max(1, Math.ceil((t1 - t0) / ES_MADEIRA.espTesoura - 1e-9));
+    const pe = (L, P) => { const d = (P.x - L.a.x) * L.nx + (P.y - L.a.y) * L.ny, q = { x: P.x - L.nx * d, y: P.y - L.ny * d }, r = ((q.x - L.a.x) * (L.b.x - L.a.x) + (q.y - L.a.y) * (L.b.y - L.a.y)) / L.l; return r >= -0.05 && r <= L.l + 0.05 ? q : null; };
+    for (let k = 0; k <= nT; k++) {
+      const t = t0 + (t1 - t0) * k / nT, P = { x: meio.x + u.x * t, y: meio.y + u.y * t }, A = pe(c.F, P), B = pe(c.G, P); if (!A || !B) continue;
+      const vao = Math.hypot(B.x - A.x, B.y - A.y); if (vao < 1.5 || !esTesouraCabe(A, B, n, u, o)) continue;
+      out.push({ A, B, L: vao, dir: n, asa: `${c.a.x.toFixed(2)};${c.a.y.toFixed(2)}` });
+    }
+  });
+  return out;
+}
 // linhas das tesouras: perpendiculares ao beiral principal, de parede a parede,
 // a cada espTesoura, onde não há laje embaixo nem parede no mesmo alinhamento
 function esLinhasTesoura(geo, o) {
@@ -2965,6 +3020,7 @@ function esLinhasTesoura(geo, o) {
     if (!comp.length) return esLinhasTesoura({ ...geo, partes: inc.length > 1 ? inc : null, lados: inc.flatMap((pg) => pg.lados), _junto: true }, o);
     return [...comp.flatMap(dePedaco), ...(inc.length > 1 ? esLinhasTesoura({ ...geo, partes: inc, lados: inc.flatMap((pg) => pg.lados), _junto: true }, o) : inc.flatMap(dePedaco))];
   }
+  if (geo.convexo === false && !geo._junto && (geo.facetas || []).filter((f) => f.s > 0).length > 1) return esTesourasRecortado(geo, o);
   const bases = esBasesTelhado(geo), base = bases.flat(), ag = geo.lados.filter((L) => L.inclina !== false && L.s > 0);
   if (!ag.length || base.length < 3) return [];
   // direção das tesouras: perpendicular ao par de águas opostas mais comprido (o da cumeeira
@@ -2985,15 +3041,7 @@ function esLinhasTesoura(geo, o) {
     const P = { x: Lm.a.x + u.x * t, y: Lm.a.y + u.y * t }, c = esCortarMulti(bases, P, n, geo._junto ? 1.0 : 0.05); // águas do IFC com uma fresta entre elas: a tesoura passa por cima
     if (!c || c[1] - c[0] < 1.5) continue;
     const A = { x: P.x + n.x * c[0], y: P.y + n.y * c[0] }, B = { x: P.x + n.x * c[1], y: P.y + n.y * c[1] };
-    let sobreLaje = 0; for (let i = 1; i < 10; i++) { const q = { x: A.x + (B.x - A.x) * i / 10, y: A.y + (B.y - A.y) * i / 10 }; if ((o.lajes || []).some((pts) => esDentroPoli(q, pts))) sobreLaje++; }
-    if (sobreLaje >= 5) continue;
-    const paralela = (o.paredes || []).some((w) => {
-      const L = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y); if (L < 0.5) return false; const wx = (w.b.x - w.a.x) / L, wy = (w.b.y - w.a.y) / L; if (Math.abs(wx * u.x + wy * u.y) > 0.1) return false;
-      if (Math.abs((w.a.x - P.x) * u.x + (w.a.y - P.y) * u.y) >= 0.6) return false;
-      const sa = (w.a.x - A.x) * n.x + (w.a.y - A.y) * n.y, sb = (w.b.x - A.x) * n.x + (w.b.y - A.y) * n.y; // cobre a maior parte do vão
-      return Math.min(c[1] - c[0], Math.max(sa, sb)) - Math.max(0, Math.min(sa, sb)) >= 0.7 * (c[1] - c[0]);
-    });
-    if (paralela) continue;
+    if (!esTesouraCabe(A, B, n, u, o)) continue;
     out.push({ A, B, L: c[1] - c[0], dir: n });
   }
   return out;
@@ -3032,7 +3080,7 @@ function esMadeiramento(geo, o) {
   const eds = o.edicoes || [], apagado = (p, tol = 0.35) => eds.some((e) => e.tipo === "apagar" && Math.hypot(e.x - p.x, e.y - p.y) < tol);
   // tesouras: entram como "paredes" para apoiar as terças
   // espigões: arestas entre duas águas que descem até um canto (as horizontais
-  // são a cumeeira, que já é terça). Telhado convexo não tem rincão (água-furtada).
+  // são a cumeeira, que já é terça). Telhado convexo não tem rincão (água-furtada); o recortado e o juntado têm.
   const espigoes = [];
   {
     const fs = (geo.facetas || []).filter((f) => f.s > 0), igual = (p, q2) => Math.hypot(p.x - q2.x, p.y - q2.y) < 0.05;
@@ -3049,7 +3097,9 @@ function esMadeiramento(geo, o) {
         if (espigoes.some((e) => Math.hypot(e.baixo.x - baixo.x, e.baixo.y - baixo.y) < 0.05 && Math.hypot(e.alto.x - alto.x, e.alto.y - alto.y) < 0.05)) continue;
         // espigão (o telhado desce dos dois lados) ou rincão (água-furtada: sobe dos dois lados)
         const cx = f.pts.reduce((s2, p) => s2 + p.x, 0) / f.pts.length, cy = f.pts.reduce((s2, p) => s2 + p.y, 0) / f.pts.length, mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2, dl = Math.hypot(cx - mx, cy - my) || 1;
-        const dentro = { x: mx + (cx - mx) / dl * 0.2, y: my + (cy - my) / dl * 0.2 }, rincao = zDe(dentro) > zDe({ x: mx, y: my }) + 1e-4;
+        // recortado: a água pode dar a volta no próprio centro; vai um passo para dentro, na perpendicular da aresta, no plano dela
+        const giro = f.pts.reduce((s2, p, r) => { const q2 = f.pts[(r + 1) % f.pts.length]; return s2 + p.x * q2.y - q2.x * p.y; }, 0) > 0 ? 1 : -1;
+        const dentro = f.z ? { x: mx - giro * (b.y - a.y) / Lp * 0.2, y: my + giro * (b.x - a.x) / Lp * 0.2 } : { x: mx + (cx - mx) / dl * 0.2, y: my + (cy - my) / dl * 0.2 }, rincao = f.z ? f.z(dentro) > f.z({ x: mx, y: my }) + 1e-4 : zDe(dentro) > zDe({ x: mx, y: my }) + 1e-4;
         espigoes.push({ baixo, alto, L: Lp, s: Math.abs(zb - za) / Lp, rincao });
       }
     }
@@ -3059,11 +3109,12 @@ function esMadeiramento(geo, o) {
   // meias-tesouras: nas águas das pontas (telhado de 3 ou 4 águas), perpendiculares
   // ao beiral delas, da parede até a tesoura de espigão ou até o espigão (onde se apoiam)
   if (linhasT.length && espigoes.length) {
-    const bases = esBasesTelhado(geo), dM = linhasT[0].dir;
+    const bases = esBasesTelhado(geo), dM = linhasT[0].dir, comCume = geo.convexo === false ? new Set(esCumeeirasRecortado(geo).flatMap((c) => c.ks)) : null;
     for (const L2 of geo.lados || []) {
       if (!(L2.inclina !== false && L2.s > 0)) continue;
+      if (comCume && (comCume.has(geo.lados.indexOf(L2)) || !(geo.facetas || []).some((f) => geo.lados[f.k] === L2))) continue; // recortado: água com cumeeira já tem as tesouras dela
       const l2 = L2.l || Math.hypot(L2.b.x - L2.a.x, L2.b.y - L2.a.y), u2 = { x: (L2.b.x - L2.a.x) / l2, y: (L2.b.y - L2.a.y) / l2 }, n2 = { x: L2.nx, y: L2.ny };
-      if (Math.abs(u2.x * dM.x + u2.y * dM.y) < 0.9) continue; // só a água da ponta (beiral paralelo às tesouras)
+      if (!comCume && Math.abs(u2.x * dM.x + u2.y * dM.y) < 0.9) continue; // só a água da ponta (beiral paralelo às tesouras)
       const nM = Math.max(1, Math.ceil(l2 / ES_MADEIRA.espTesoura - 1e-9));
       for (let k = 1; k < nM; k++) {
         const P = { x: L2.a.x + u2.x * l2 * k / nM, y: L2.a.y + u2.y * l2 * k / nM }, c = esCortarMulti(bases, P, n2); if (!c) continue;
@@ -3130,12 +3181,11 @@ function esMadeiramento(geo, o) {
       verif.push({ agua: nome, tipo: "Caibros", sec: caibro.sec, ok: !caibro.falha, r: caibro.v.r, texto: `vão ${fsTxt(vaoC)} m entre terças${balC > 0.05 ? `, beiral de ${fsTxt(balC)} m em balanço` : ""}, a cada ${fsTxt(M.espCaibro)} m${vaoC > 0.7 ? ", com 1 kN da montagem no meio do vão" : ""}` });
       const hR = ripa.sec.h, hC = caibro.sec.h;
       for (let t = tMin + M.espCaibro / 2; t < tMax - 0.05; t += M.espCaibro) {
-        const c = esCortarLinha(f.pts, P2(t, 0), n); if (!c || c[1] - c[0] < 0.2) continue;
+        for (const c of esTrechos(f.pts, P2(t, 0), n)) if (c[1] - c[0] >= 0.2)
         peca("caibro", caibro.sec, { ...P2(t, c[0]), z: zPl(c[0]) - hR - hC / 2 / cos }, { ...P2(t, c[1]), z: zPl(c[1]) - hR - hC / 2 / cos }, { agua: iF });
       }
       for (let d = dMin + 0.05; d < dMax - 0.05; d += g * cos) {
-        const c = esCortarLinha(f.pts, P2(0, d), u); if (!c || c[1] - c[0] < 0.2) continue;
-        const z = zPl(d) - hR / 2; peca("ripa", ripa.sec, { ...P2(c[0], d), z }, { ...P2(c[1], d), z }, { agua: iF });
+        const z = zPl(d) - hR / 2; for (const c of esTrechos(f.pts, P2(0, d), u)) if (c[1] - c[0] >= 0.2) peca("ripa", ripa.sec, { ...P2(c[0], d), z }, { ...P2(c[1], d), z }, { agua: iF });
       }
     }
     // ---- terças
@@ -3145,8 +3195,9 @@ function esMadeiramento(geo, o) {
     pesoAcimaG = Math.max(pesoAcimaG, pesoAcimaM2);
     let piorT = null, piorP = null;
     for (let j = 0; j <= nT; j++) {
-      const d = j === nT ? dMax - 0.03 : j * passo, c = esCortarLinha(f.pts, P2(0, d), u);
-      if (!c || c[1] - c[0] < (j ? 0.4 : 0.15)) continue; // ponta de cumeeira de poucos centímetros (bico do telhado) não vira peça
+      const d = j === nT ? dMax - 0.03 : j * passo;
+      for (const c of esTrechos(f.pts, P2(0, d), u)) { // água recortada: a terça sai em trechos
+      if (c[1] - c[0] < (j ? 0.4 : 0.15)) continue; // ponta de cumeeira de poucos centímetros (bico do telhado) não vira peça
       const trib = j === 0 ? passo / 2 + Math.max(0, -dMin) : j === nT ? passo / 2 : passo; // largura em planta
       const wg0 = (gT / cos + pesoAcimaM2 / cos) * trib, wq = q * trib;
       if (j === 0) {
@@ -3227,6 +3278,7 @@ function esMadeiramento(geo, o) {
         }
         apoios.push({ x: p.x, y: p.y, g: Ng, q: Nq, sobre: s.sobre, area: trib * Lr });
       });
+      }
     }
     // aço: correntes (barras redondas) no meio dos vãos das terças, da beirada à cumeeira — travam a mesa comprimida (sucção) e o eixo fraco
     if (aco && piorT && (piorT.vaoMax > 2.0 || 1.4 * suc > 0.9 * (gT + pesoAcimaM2))) {
@@ -3356,10 +3408,10 @@ function esMadeiramento(geo, o) {
     const larg = (semCaibro ? 0 : M.espTerca * 0.5);
     const wgD = (gT + pesoAcimaG) * Math.sqrt(1 + sG * sG) * larg, wqD = q * larg; // por metro em planta
     if (ap.length < 2) {
-      avisos.push(`Espigão ${ie + 1} (${fsTxt(e.L)} m em planta) sem apoio no topo: precisa de pontalete sobre laje, tesoura de espigão ou meia-tesoura.`);
+      avisos.push(`${e.rincao ? "Rincão" : "Espigão"} ${ie + 1} (${fsTxt(e.L)} m em planta) sem apoio no topo: precisa de pontalete sobre laje, tesoura de espigão ou meia-tesoura.`);
       const sec = lista("terca")[lista("terca").length - 1], z1 = zR(0) - acimaG - sec.h / 2, z2 = zR(e.L) - acimaG - sec.h / 2;
       peca("espigao", sec, { ...e.baixo, z: z1 }, { ...e.alto, z: z2 }, { semApoio: true });
-      verif.push({ agua: `Espigão ${ie + 1}`, tipo: "Espigões", sec, ok: false, r: Infinity, texto: "sem apoio no topo" });
+      verif.push({ agua: `${e.rincao ? "Rincão" : "Espigão"} ${ie + 1}`, tipo: "Espigões", sec, ok: false, r: Infinity, texto: "sem apoio no topo" });
       return;
     }
     // vãos (comprimento na inclinação) e momento com as cargas concentradas
@@ -3422,8 +3474,9 @@ function esMadeiramento(geo, o) {
   // pelo menos um de cada três vãos; linha ligando os banzos inferiores de ponta a ponta
   // (os superiores ficam ligados pelas terças). Força em cada nó do banzo comprimido
   // F1d = Nd/150 (6.6.2); o X da ponta resiste a 2/3 da soma das forças do trecho.
-  const principais = tesouras.filter((x) => !x.meia);
-  if (principais.length >= 2) {
+  const asas = [...new Set(tesouras.filter((x) => !x.meia).map((x) => linhasT[x.i].asa))]; // recortado: cada braço trava as suas
+  for (const asa of asas) {
+    const principais = tesouras.filter((x) => !x.meia && linhasT[x.i].asa === asa); if (principais.length < 2) continue;
     const d0 = linhasT[principais[0].i].dir, uT = { x: -d0.y, y: d0.x }, ord = [...principais].sort((a, b) => (a.A.x * uT.x + a.A.y * uT.y) - (b.A.x * uT.x + b.A.y * uT.y));
     const secC = aco ? ES_PERFIS_UE[0] : M.pecas.terca[0], nV = ord.length - 1, dist = (a, b) => Math.hypot(b.topo.x - a.topo.x, b.topo.y - a.topo.y);
     const planoX = new Set([0, nV - 1]); { let acc = 0; for (let k = 0; k < nV; k++) { acc += dist(ord[k], ord[k + 1]); if (acc > 20 && !planoX.has(k)) { planoX.add(k); acc = 0; } if (planoX.has(k)) acc = 0; } }

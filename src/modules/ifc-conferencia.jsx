@@ -35,7 +35,7 @@ function icPecasDoDesenho(pavimentos) {
       if (!a.pts || a.pts.length < 3) return; const ch = `${ip}a${i}`, z0 = nv + (a.cota || 0), z1 = z0 + (a.esp || 0.05);
       if (a.tipo === "telhado") {
         let g = null; try { g = tpTelhadoGeo(a); } catch (e) { g = null; }
-        if (g) out.push({ ch, tipo: "telhado", nome: "Telhado", pts: g.contorno, z0: nv + g.cota, z1: nv + g.cumeeira, topo: (x, y) => nv + g.z({ x, y }), facetas: g.facetas.map((f) => f.pts.map((q) => [q.x, q.y, nv + g.z(q)])) });
+        if (g) out.push({ ch, tipo: "telhado", nome: "Telhado", pts: g.contorno, z0: nv + g.cota, z1: nv + g.cumeeira, topo: (x, y) => nv + g.z({ x, y }), facetas: g.facetas.map((f) => f.pts.map((q) => [q.x, q.y, nv + (f.z || g.z)(q)])) });
       } else if (a.tipo === "laje" || a.tipo === "contrapiso" || a.tipo === "solido") {
         const emPe = a.tipo === "solido" && /^(parede|contencao|revestimento|pilar)$/.test(a.uso || "") || (a.tipo === "solido" && a.uso === "piscina" && (a.esp || 0) > 0.6), m = a.malha && a.malha.f && a.malha.f.length ? a.malha : null;
         const pc = { ch, tipo: emPe ? "parede" : "piso", nome: a.tipo === "laje" ? "Laje" : a.tipo === "contrapiso" ? "Contrapiso" : "Peça", uso: a.uso || a.tipo, pts: a.pts, z0, z1 };

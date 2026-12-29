@@ -3730,6 +3730,15 @@ const api = {
   licitacoes: {
     listar: (filtros) => get("/api/licitacoes?" + new URLSearchParams(filtros || {})),
     buscar: ()        => post("/api/licitacoes/buscar", {}),
+    // a documentação do escritório: { perfil, docs }
+    perfil:       ()  => get("/api/licitacoes/perfil"),
+    salvarPerfil: (p) => put("/api/licitacoes/perfil", p),
+    // leitura do edital pela IA (guardada no servidor) e o resultado dela
+    analise:  (id)    => get("/api/licitacoes/analise?id=" + encodeURIComponent(id)),
+    analisar: (id, aoProgresso) => {
+      const fd = new FormData(); fd.append("id", id);
+      return api.ia._ler("/api/licitacoes/analisar", fd, "do edital", aoProgresso, { tempoMaxMs: 14 * 60 * 1000 });
+    },
   },
 
   // ── ONBOARDING (Sprint 3 — modelo pricing baseado em CUB) ──
@@ -115569,11 +115578,26 @@ function esCortarLinha(pts, P, d) {
   ts.sort((x, y) => x - y);
   return [ts[0], ts[ts.length - 1]];
 }
+// a mesma reta num contorno recortado: todos os trechos de dentro (convexo: um só)
+function esContornoConvexo(pts) {
+  let s = 0; for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length], c = pts[(i + 2) % pts.length], cr = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x); if (Math.abs(cr) < 1e-5) continue; if (s && Math.sign(cr) !== s) return false; s = Math.sign(cr); }
+  return true;
+}
+function esTrechos(pts, P, d) {
+  if (esContornoConvexo(pts)) { const c = esCortarLinha(pts, P, d); return c ? [c] : []; }
+  for (const e of [1e-4, -1e-4]) { // um triz para o lado: a reta não corre em cima de uma borda
+    const Q = { x: P.x - d.y * e, y: P.y + d.x * e }, xs = [], out = [];
+    for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length], fa = (a.x - Q.x) * -d.y + (a.y - Q.y) * d.x, fb = (b.x - Q.x) * -d.y + (b.y - Q.y) * d.x; if ((fa > 0) === (fb > 0)) continue; const r = fa / (fa - fb); xs.push((a.x + (b.x - a.x) * r - Q.x) * d.x + (a.y + (b.y - a.y) * r - Q.y) * d.y); }
+    xs.sort((x, y) => x - y); for (let i = 0; i + 1 < xs.length; i += 2) if (xs[i + 1] - xs[i] > 1e-3) out.push([xs[i], xs[i + 1]]);
+    if (out.length) return out;
+  }
+  return [];
+}
 // telhado juntado de várias partes (telhados que se tocam): a reta corta cada
 // contorno e os trechos encostados viram um só
 function esBasesTelhado(geo) { return (geo.partes || [geo]).map((g) => (g.lados || []).map((L) => L.a)).filter((p) => p.length >= 3); }
 function esCortarMulti(polys, P, d, folga = 0.05) {
-  const iv = polys.map((pts) => esCortarLinha(pts, P, d)).filter(Boolean).sort((a, b) => a[0] - b[0]);
+  const iv = polys.flatMap((pts) => esTrechos(pts, P, d)).sort((a, b) => a[0] - b[0]);
   if (!iv.length) return null;
   const un = [iv[0].slice()]; for (const x of iv.slice(1)) { const u = un[un.length - 1]; if (x[0] <= u[1] + folga) u[1] = Math.max(u[1], x[1]); else un.push(x.slice()); }
   return un.find((u) => u[0] <= 1e-6 && u[1] >= -1e-6) || un.reduce((a, b) => (b[1] - b[0] > a[1] - a[0] ? b : a));
@@ -115672,6 +115696,46 @@ function esTrelica(nos, barras, cargas) {
   for (let r = N - 1; r >= 0; r--) { let s = b[r]; for (let k = r + 1; k < N; k++) s -= A[r][k] * u[k]; u[r] = s / A[r][r]; }
   return geo.map((g) => ((u[2 * g.j] - u[2 * g.i]) * g.c + (u[2 * g.j + 1] - u[2 * g.i + 1]) * g.s) / g.L);
 }
+// a tesoura de A a B (na direção n; u = ao longo da cumeeira) cabe ali? Não, se há laje embaixo ou parede no mesmo alinhamento
+function esTesouraCabe(A, B, n, u, o) {
+  const vao = Math.hypot(B.x - A.x, B.y - A.y);
+  let sobreLaje = 0; for (let i = 1; i < 10; i++) { const q = { x: A.x + (B.x - A.x) * i / 10, y: A.y + (B.y - A.y) * i / 10 }; if ((o.lajes || []).some((pts) => esDentroPoli(q, pts))) sobreLaje++; }
+  if (sobreLaje >= 5) return false;
+  return !(o.paredes || []).some((w) => {
+    const L = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y); if (L < 0.5) return false; const wx = (w.b.x - w.a.x) / L, wy = (w.b.y - w.a.y) / L; if (Math.abs(wx * u.x + wy * u.y) > 0.1) return false;
+    if (Math.abs((w.a.x - A.x) * u.x + (w.a.y - A.y) * u.y) >= 0.6) return false;
+    const sa = (w.a.x - A.x) * n.x + (w.a.y - A.y) * n.y, sb = (w.b.x - A.x) * n.x + (w.b.y - A.y) * n.y; // cobre a maior parte do vão
+    return Math.min(vao, Math.max(sa, sb)) - Math.max(0, Math.min(sa, sb)) >= 0.7 * vao;
+  });
+}
+// telhado recortado (L, T, U) numa peça só: cada cumeeira tem as suas tesouras, de
+// beiral a beiral das duas águas dela; onde uma das águas acaba num rincão não há
+// tesoura (as terças ali se apoiam no rincão)
+function esCumeeirasRecortado(geo) {
+  const fs = (geo.facetas || []).filter((f) => f.s > 0 && f.k >= 0), out = [], igual = (p, q) => Math.hypot(p.x - q.x, p.y - q.y) < 0.05;
+  fs.forEach((f, i) => f.pts.forEach((a, m) => {
+    const b = f.pts[(m + 1) % f.pts.length], l = Math.hypot(b.x - a.x, b.y - a.y); if (l < 0.3 || Math.abs(f.z(a) - f.z(b)) > 0.05) return;
+    const g = fs.slice(i + 1).find((x) => x.pts.some((p, r) => { const q = x.pts[(r + 1) % x.pts.length]; return igual(p, b) && igual(q, a); })); if (!g) return;
+    const F = geo.lados[f.k], G = geo.lados[g.k]; if (F.nx * G.nx + F.ny * G.ny > -0.99) return;
+    out.push({ a, b, l, F, G, ks: [f.k, g.k] });
+  }));
+  return out;
+}
+function esTesourasRecortado(geo, o) {
+  const base = geo.lados.map((L) => L.a), out = [];
+  esCumeeirasRecortado(geo).forEach((c) => {
+    const u = { x: (c.b.x - c.a.x) / c.l, y: (c.b.y - c.a.y) / c.l }, n = { x: c.F.nx, y: c.F.ny }, meio = { x: (c.a.x + c.b.x) / 2, y: (c.a.y + c.b.y) / 2 };
+    const iv = esTrechos(base, meio, u).find((x) => x[0] <= 0 && x[1] >= 0); if (!iv) return;
+    const t0 = Math.max(-c.l / 2, iv[0] + 0.15), t1 = Math.min(c.l / 2, iv[1] - 0.15), nT = Math.max(1, Math.ceil((t1 - t0) / ES_MADEIRA.espTesoura - 1e-9));
+    const pe = (L, P) => { const d = (P.x - L.a.x) * L.nx + (P.y - L.a.y) * L.ny, q = { x: P.x - L.nx * d, y: P.y - L.ny * d }, r = ((q.x - L.a.x) * (L.b.x - L.a.x) + (q.y - L.a.y) * (L.b.y - L.a.y)) / L.l; return r >= -0.05 && r <= L.l + 0.05 ? q : null; };
+    for (let k = 0; k <= nT; k++) {
+      const t = t0 + (t1 - t0) * k / nT, P = { x: meio.x + u.x * t, y: meio.y + u.y * t }, A = pe(c.F, P), B = pe(c.G, P); if (!A || !B) continue;
+      const vao = Math.hypot(B.x - A.x, B.y - A.y); if (vao < 1.5 || !esTesouraCabe(A, B, n, u, o)) continue;
+      out.push({ A, B, L: vao, dir: n, asa: `${c.a.x.toFixed(2)};${c.a.y.toFixed(2)}` });
+    }
+  });
+  return out;
+}
 // linhas das tesouras: perpendiculares ao beiral principal, de parede a parede,
 // a cada espTesoura, onde não há laje embaixo nem parede no mesmo alinhamento
 function esLinhasTesoura(geo, o) {
@@ -115686,6 +115750,7 @@ function esLinhasTesoura(geo, o) {
     if (!comp.length) return esLinhasTesoura({ ...geo, partes: inc.length > 1 ? inc : null, lados: inc.flatMap((pg) => pg.lados), _junto: true }, o);
     return [...comp.flatMap(dePedaco), ...(inc.length > 1 ? esLinhasTesoura({ ...geo, partes: inc, lados: inc.flatMap((pg) => pg.lados), _junto: true }, o) : inc.flatMap(dePedaco))];
   }
+  if (geo.convexo === false && !geo._junto && (geo.facetas || []).filter((f) => f.s > 0).length > 1) return esTesourasRecortado(geo, o);
   const bases = esBasesTelhado(geo), base = bases.flat(), ag = geo.lados.filter((L) => L.inclina !== false && L.s > 0);
   if (!ag.length || base.length < 3) return [];
   // direção das tesouras: perpendicular ao par de águas opostas mais comprido (o da cumeeira
@@ -115706,15 +115771,7 @@ function esLinhasTesoura(geo, o) {
     const P = { x: Lm.a.x + u.x * t, y: Lm.a.y + u.y * t }, c = esCortarMulti(bases, P, n, geo._junto ? 1.0 : 0.05); // águas do IFC com uma fresta entre elas: a tesoura passa por cima
     if (!c || c[1] - c[0] < 1.5) continue;
     const A = { x: P.x + n.x * c[0], y: P.y + n.y * c[0] }, B = { x: P.x + n.x * c[1], y: P.y + n.y * c[1] };
-    let sobreLaje = 0; for (let i = 1; i < 10; i++) { const q = { x: A.x + (B.x - A.x) * i / 10, y: A.y + (B.y - A.y) * i / 10 }; if ((o.lajes || []).some((pts) => esDentroPoli(q, pts))) sobreLaje++; }
-    if (sobreLaje >= 5) continue;
-    const paralela = (o.paredes || []).some((w) => {
-      const L = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y); if (L < 0.5) return false; const wx = (w.b.x - w.a.x) / L, wy = (w.b.y - w.a.y) / L; if (Math.abs(wx * u.x + wy * u.y) > 0.1) return false;
-      if (Math.abs((w.a.x - P.x) * u.x + (w.a.y - P.y) * u.y) >= 0.6) return false;
-      const sa = (w.a.x - A.x) * n.x + (w.a.y - A.y) * n.y, sb = (w.b.x - A.x) * n.x + (w.b.y - A.y) * n.y; // cobre a maior parte do vão
-      return Math.min(c[1] - c[0], Math.max(sa, sb)) - Math.max(0, Math.min(sa, sb)) >= 0.7 * (c[1] - c[0]);
-    });
-    if (paralela) continue;
+    if (!esTesouraCabe(A, B, n, u, o)) continue;
     out.push({ A, B, L: c[1] - c[0], dir: n });
   }
   return out;
@@ -115753,7 +115810,7 @@ function esMadeiramento(geo, o) {
   const eds = o.edicoes || [], apagado = (p, tol = 0.35) => eds.some((e) => e.tipo === "apagar" && Math.hypot(e.x - p.x, e.y - p.y) < tol);
   // tesouras: entram como "paredes" para apoiar as terças
   // espigões: arestas entre duas águas que descem até um canto (as horizontais
-  // são a cumeeira, que já é terça). Telhado convexo não tem rincão (água-furtada).
+  // são a cumeeira, que já é terça). Telhado convexo não tem rincão (água-furtada); o recortado e o juntado têm.
   const espigoes = [];
   {
     const fs = (geo.facetas || []).filter((f) => f.s > 0), igual = (p, q2) => Math.hypot(p.x - q2.x, p.y - q2.y) < 0.05;
@@ -115770,7 +115827,9 @@ function esMadeiramento(geo, o) {
         if (espigoes.some((e) => Math.hypot(e.baixo.x - baixo.x, e.baixo.y - baixo.y) < 0.05 && Math.hypot(e.alto.x - alto.x, e.alto.y - alto.y) < 0.05)) continue;
         // espigão (o telhado desce dos dois lados) ou rincão (água-furtada: sobe dos dois lados)
         const cx = f.pts.reduce((s2, p) => s2 + p.x, 0) / f.pts.length, cy = f.pts.reduce((s2, p) => s2 + p.y, 0) / f.pts.length, mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2, dl = Math.hypot(cx - mx, cy - my) || 1;
-        const dentro = { x: mx + (cx - mx) / dl * 0.2, y: my + (cy - my) / dl * 0.2 }, rincao = zDe(dentro) > zDe({ x: mx, y: my }) + 1e-4;
+        // recortado: a água pode dar a volta no próprio centro; vai um passo para dentro, na perpendicular da aresta, no plano dela
+        const giro = f.pts.reduce((s2, p, r) => { const q2 = f.pts[(r + 1) % f.pts.length]; return s2 + p.x * q2.y - q2.x * p.y; }, 0) > 0 ? 1 : -1;
+        const dentro = f.z ? { x: mx - giro * (b.y - a.y) / Lp * 0.2, y: my + giro * (b.x - a.x) / Lp * 0.2 } : { x: mx + (cx - mx) / dl * 0.2, y: my + (cy - my) / dl * 0.2 }, rincao = f.z ? f.z(dentro) > f.z({ x: mx, y: my }) + 1e-4 : zDe(dentro) > zDe({ x: mx, y: my }) + 1e-4;
         espigoes.push({ baixo, alto, L: Lp, s: Math.abs(zb - za) / Lp, rincao });
       }
     }
@@ -115780,11 +115839,12 @@ function esMadeiramento(geo, o) {
   // meias-tesouras: nas águas das pontas (telhado de 3 ou 4 águas), perpendiculares
   // ao beiral delas, da parede até a tesoura de espigão ou até o espigão (onde se apoiam)
   if (linhasT.length && espigoes.length) {
-    const bases = esBasesTelhado(geo), dM = linhasT[0].dir;
+    const bases = esBasesTelhado(geo), dM = linhasT[0].dir, comCume = geo.convexo === false ? new Set(esCumeeirasRecortado(geo).flatMap((c) => c.ks)) : null;
     for (const L2 of geo.lados || []) {
       if (!(L2.inclina !== false && L2.s > 0)) continue;
+      if (comCume && (comCume.has(geo.lados.indexOf(L2)) || !(geo.facetas || []).some((f) => geo.lados[f.k] === L2))) continue; // recortado: água com cumeeira já tem as tesouras dela
       const l2 = L2.l || Math.hypot(L2.b.x - L2.a.x, L2.b.y - L2.a.y), u2 = { x: (L2.b.x - L2.a.x) / l2, y: (L2.b.y - L2.a.y) / l2 }, n2 = { x: L2.nx, y: L2.ny };
-      if (Math.abs(u2.x * dM.x + u2.y * dM.y) < 0.9) continue; // só a água da ponta (beiral paralelo às tesouras)
+      if (!comCume && Math.abs(u2.x * dM.x + u2.y * dM.y) < 0.9) continue; // só a água da ponta (beiral paralelo às tesouras)
       const nM = Math.max(1, Math.ceil(l2 / ES_MADEIRA.espTesoura - 1e-9));
       for (let k = 1; k < nM; k++) {
         const P = { x: L2.a.x + u2.x * l2 * k / nM, y: L2.a.y + u2.y * l2 * k / nM }, c = esCortarMulti(bases, P, n2); if (!c) continue;
@@ -115851,12 +115911,11 @@ function esMadeiramento(geo, o) {
       verif.push({ agua: nome, tipo: "Caibros", sec: caibro.sec, ok: !caibro.falha, r: caibro.v.r, texto: `vão ${fsTxt(vaoC)} m entre terças${balC > 0.05 ? `, beiral de ${fsTxt(balC)} m em balanço` : ""}, a cada ${fsTxt(M.espCaibro)} m${vaoC > 0.7 ? ", com 1 kN da montagem no meio do vão" : ""}` });
       const hR = ripa.sec.h, hC = caibro.sec.h;
       for (let t = tMin + M.espCaibro / 2; t < tMax - 0.05; t += M.espCaibro) {
-        const c = esCortarLinha(f.pts, P2(t, 0), n); if (!c || c[1] - c[0] < 0.2) continue;
+        for (const c of esTrechos(f.pts, P2(t, 0), n)) if (c[1] - c[0] >= 0.2)
         peca("caibro", caibro.sec, { ...P2(t, c[0]), z: zPl(c[0]) - hR - hC / 2 / cos }, { ...P2(t, c[1]), z: zPl(c[1]) - hR - hC / 2 / cos }, { agua: iF });
       }
       for (let d = dMin + 0.05; d < dMax - 0.05; d += g * cos) {
-        const c = esCortarLinha(f.pts, P2(0, d), u); if (!c || c[1] - c[0] < 0.2) continue;
-        const z = zPl(d) - hR / 2; peca("ripa", ripa.sec, { ...P2(c[0], d), z }, { ...P2(c[1], d), z }, { agua: iF });
+        const z = zPl(d) - hR / 2; for (const c of esTrechos(f.pts, P2(0, d), u)) if (c[1] - c[0] >= 0.2) peca("ripa", ripa.sec, { ...P2(c[0], d), z }, { ...P2(c[1], d), z }, { agua: iF });
       }
     }
     // ---- terças
@@ -115866,8 +115925,9 @@ function esMadeiramento(geo, o) {
     pesoAcimaG = Math.max(pesoAcimaG, pesoAcimaM2);
     let piorT = null, piorP = null;
     for (let j = 0; j <= nT; j++) {
-      const d = j === nT ? dMax - 0.03 : j * passo, c = esCortarLinha(f.pts, P2(0, d), u);
-      if (!c || c[1] - c[0] < (j ? 0.4 : 0.15)) continue; // ponta de cumeeira de poucos centímetros (bico do telhado) não vira peça
+      const d = j === nT ? dMax - 0.03 : j * passo;
+      for (const c of esTrechos(f.pts, P2(0, d), u)) { // água recortada: a terça sai em trechos
+      if (c[1] - c[0] < (j ? 0.4 : 0.15)) continue; // ponta de cumeeira de poucos centímetros (bico do telhado) não vira peça
       const trib = j === 0 ? passo / 2 + Math.max(0, -dMin) : j === nT ? passo / 2 : passo; // largura em planta
       const wg0 = (gT / cos + pesoAcimaM2 / cos) * trib, wq = q * trib;
       if (j === 0) {
@@ -115948,6 +116008,7 @@ function esMadeiramento(geo, o) {
         }
         apoios.push({ x: p.x, y: p.y, g: Ng, q: Nq, sobre: s.sobre, area: trib * Lr });
       });
+      }
     }
     // aço: correntes (barras redondas) no meio dos vãos das terças, da beirada à cumeeira — travam a mesa comprimida (sucção) e o eixo fraco
     if (aco && piorT && (piorT.vaoMax > 2.0 || 1.4 * suc > 0.9 * (gT + pesoAcimaM2))) {
@@ -116077,10 +116138,10 @@ function esMadeiramento(geo, o) {
     const larg = (semCaibro ? 0 : M.espTerca * 0.5);
     const wgD = (gT + pesoAcimaG) * Math.sqrt(1 + sG * sG) * larg, wqD = q * larg; // por metro em planta
     if (ap.length < 2) {
-      avisos.push(`Espigão ${ie + 1} (${fsTxt(e.L)} m em planta) sem apoio no topo: precisa de pontalete sobre laje, tesoura de espigão ou meia-tesoura.`);
+      avisos.push(`${e.rincao ? "Rincão" : "Espigão"} ${ie + 1} (${fsTxt(e.L)} m em planta) sem apoio no topo: precisa de pontalete sobre laje, tesoura de espigão ou meia-tesoura.`);
       const sec = lista("terca")[lista("terca").length - 1], z1 = zR(0) - acimaG - sec.h / 2, z2 = zR(e.L) - acimaG - sec.h / 2;
       peca("espigao", sec, { ...e.baixo, z: z1 }, { ...e.alto, z: z2 }, { semApoio: true });
-      verif.push({ agua: `Espigão ${ie + 1}`, tipo: "Espigões", sec, ok: false, r: Infinity, texto: "sem apoio no topo" });
+      verif.push({ agua: `${e.rincao ? "Rincão" : "Espigão"} ${ie + 1}`, tipo: "Espigões", sec, ok: false, r: Infinity, texto: "sem apoio no topo" });
       return;
     }
     // vãos (comprimento na inclinação) e momento com as cargas concentradas
@@ -116143,8 +116204,9 @@ function esMadeiramento(geo, o) {
   // pelo menos um de cada três vãos; linha ligando os banzos inferiores de ponta a ponta
   // (os superiores ficam ligados pelas terças). Força em cada nó do banzo comprimido
   // F1d = Nd/150 (6.6.2); o X da ponta resiste a 2/3 da soma das forças do trecho.
-  const principais = tesouras.filter((x) => !x.meia);
-  if (principais.length >= 2) {
+  const asas = [...new Set(tesouras.filter((x) => !x.meia).map((x) => linhasT[x.i].asa))]; // recortado: cada braço trava as suas
+  for (const asa of asas) {
+    const principais = tesouras.filter((x) => !x.meia && linhasT[x.i].asa === asa); if (principais.length < 2) continue;
     const d0 = linhasT[principais[0].i].dir, uT = { x: -d0.y, y: d0.x }, ord = [...principais].sort((a, b) => (a.A.x * uT.x + a.A.y * uT.y) - (b.A.x * uT.x + b.A.y * uT.y));
     const secC = aco ? ES_PERFIS_UE[0] : M.pecas.terca[0], nV = ord.length - 1, dist = (a, b) => Math.hypot(b.topo.x - a.topo.x, b.topo.y - a.topo.y);
     const planoX = new Set([0, nV - 1]); { let acc = 0; for (let k = 0; k < nV; k++) { acc += dist(ord[k], ord[k + 1]); if (acc > 20 && !planoX.has(k)) { planoX.add(k); acc = 0; } if (planoX.has(k)) acc = 0; } }
@@ -117891,7 +117953,7 @@ function icPecasDoDesenho(pavimentos) {
       if (!a.pts || a.pts.length < 3) return; const ch = `${ip}a${i}`, z0 = nv + (a.cota || 0), z1 = z0 + (a.esp || 0.05);
       if (a.tipo === "telhado") {
         let g = null; try { g = tpTelhadoGeo(a); } catch (e) { g = null; }
-        if (g) out.push({ ch, tipo: "telhado", nome: "Telhado", pts: g.contorno, z0: nv + g.cota, z1: nv + g.cumeeira, topo: (x, y) => nv + g.z({ x, y }), facetas: g.facetas.map((f) => f.pts.map((q) => [q.x, q.y, nv + g.z(q)])) });
+        if (g) out.push({ ch, tipo: "telhado", nome: "Telhado", pts: g.contorno, z0: nv + g.cota, z1: nv + g.cumeeira, topo: (x, y) => nv + g.z({ x, y }), facetas: g.facetas.map((f) => f.pts.map((q) => [q.x, q.y, nv + (f.z || g.z)(q)])) });
       } else if (a.tipo === "laje" || a.tipo === "contrapiso" || a.tipo === "solido") {
         const emPe = a.tipo === "solido" && /^(parede|contencao|revestimento|pilar)$/.test(a.uso || "") || (a.tipo === "solido" && a.uso === "piscina" && (a.esp || 0) > 0.6), m = a.malha && a.malha.f && a.malha.f.length ? a.malha : null;
         const pc = { ch, tipo: emPe ? "parede" : "piso", nome: a.tipo === "laje" ? "Laje" : a.tipo === "contrapiso" ? "Contrapiso" : "Peça", uso: a.uso || a.tipo, pts: a.pts, z0, z1 };
@@ -118881,8 +118943,9 @@ function tpAnaliseAreas(areas, paredes) {
 // Cada lado do contorno define ou não inclinação (%). Lado inclinado = água;
 // lado sem inclinação = oitão (empena). A superfície é o mínimo dos planos
 // das águas: z(p) = nível + inclinação × distância até a linha do lado
-// (positiva para dentro). Isso dá certo para contornos convexos — retângulo
-// de 1, 2, 3 ou 4 águas, em L divide-se em dois telhados, como no Revit.
+// (positiva para dentro). Isso dá certo para contornos convexos (retângulo
+// de 1, 2, 3 ou 4 águas); o recortado (em L, T, U, com degraus) ganha rincão
+// e sai de tpAguasRecortado.
 // O nível vale na linha do contorno desenhado; o beiral estende para fora
 // e desce pela própria inclinação.
 const TP_TELHAS = [
@@ -118918,25 +118981,210 @@ function tpRecortar(pts, f) {
   }
   return out;
 }
+// ---- telhado de contorno recortado (em L, em T, em U, com degraus)
+// O contorno sobe junto com as águas: a cada altura, o lado inclinado anda para
+// dentro 1/inclinação por metro e o lado sem água (oitão) fica parado. O que
+// cada lado varre é a água dele; onde dois lados se encontram nasce a cumeeira,
+// o espigão ou o rincão. É o telhado por perímetro do Revit.
+// lados: na ordem do contorno, com a normal para dentro. Devolve as águas
+// [{ k, pts }], os trechos que nenhuma água cobre (planos) e os degraus
+// verticais (oitão que entra pelo telhado): [{ x, y, z }] cada um.
+// coincidência de medidas pode embaralhar a conta: confere a área e, se não
+// fechar, repete com o contorno mexido em décimos de milímetro
+function tpAguasRecortado(contorno, lados, cota) {
+  const A = tpAreaPoli(contorno);
+  for (let v = 0; v < 6; v++) {
+    const r = tpSubirContorno(contorno.map((p, k) => ({ x: p.x + v * 5e-5 * Math.sin(7.3 * k + v), y: p.y + v * 5e-5 * Math.cos(4.1 * k + 2 * v) })), lados, cota);
+    if (r && Math.abs([...r.aguas, ...r.planos].reduce((s, f) => s + tpAreaPoli(f.pts), 0) - A) < 0.002 * A) return r;
+  }
+  return null;
+}
+function tpSubirContorno(contorno, lados, cota) {
+  const EPS = 1e-6, TOQ = 1e-5, n = contorno.length;
+  const gira = contorno.reduce((s, p, k) => { const q = contorno[(k + 1) % n]; return s + p.x * q.y - q.x * p.y; }, 0) > 0 ? 1 : -1;
+  // arestas em sentido anti-horário (normal para dentro à esquerda)
+  const ord = contorno.map((_, k) => (gira > 0 ? k : n - 1 - k));
+  const arestas = ord.map((k) => {
+    const L = lados[k], p = gira > 0 ? contorno[k] : contorno[(k + 1) % n], q = gira > 0 ? contorno[(k + 1) % n] : contorno[k], l = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+    const ux = (q.x - p.x) / l, uy = (q.y - p.y) / l, agua = L.inclina && L.s > 0;
+    return { k, p, l, ux, uy, nx: -uy, ny: ux, s: agua ? L.s : 0, h0: agua ? cota - L.s * L.bei : Infinity };
+  });
+  const parada = (e, h) => !e.s || h < e.h0 - EPS;
+  const inicio = Math.min(...arestas.map((e) => e.h0));
+  if (!isFinite(inicio)) return null;
+  const zEm = (e, p) => e.h0 + e.s * ((p.x - e.p.x) * e.nx + (p.y - e.p.y) * e.ny);
+  const veloc = (e, h) => (parada(e, h) ? 0 : 1 / e.s);
+  // degrau entre dois lados na mesma linha que sobem em ritmos diferentes
+  const virtual = (p, a, e, h) => { const g = veloc(e, h) >= veloc(a, h) ? 1 : -1; return { k: -1, p, l: 0, ux: g * e.nx, uy: g * e.ny, nx: -g * e.ux, ny: -g * e.uy, s: 0, h0: Infinity }; };
+  const d2 = (p, q) => Math.hypot(p.x - q.x, p.y - q.y);
+  // um laço = [{ e, p }]: a aresta e começa em p e vai até o p do próximo
+  const areaDe = (lc) => lc.reduce((s, v, i) => { const w = lc[(i + 1) % lc.length]; return s + v.p.x * w.p.y - w.p.x * v.p.y; }, 0) / 2;
+  const limpar = (laco, h) => {
+    const fila = [laco], pronto = [];
+    let guarda = 0;
+    while (fila.length && guarda++ < 2000) {
+      let lc = fila.pop();
+      lc = lc.filter((v, i) => d2(v.p, lc[(i + 1) % lc.length].p) > TOQ);
+      if (lc.length < 3 || Math.abs(areaDe(lc)) < 1e-7) continue;
+      let partiu = false;
+      for (let i = 0; i < lc.length && !partiu; i++) for (let j = 0; j < lc.length && !partiu; j++) {
+        if (j === i || j === (i - 1 + lc.length) % lc.length) continue;
+        const v = lc[i].p, a = lc[j].p, b = lc[(j + 1) % lc.length].p, l = d2(a, b), ux = (b.x - a.x) / l, uy = (b.y - a.y) / l, t = (v.x - a.x) * ux + (v.y - a.y) * uy;
+        if (t < -TOQ || t > l + TOQ || Math.abs((v.x - a.x) * -uy + (v.y - a.y) * ux) > TOQ) continue;
+        const roda = (de, ate) => { const o = []; for (let m = de; ; m = (m + 1) % lc.length) { o.push(lc[m]); if (m === ate) break; } return o; };
+        fila.push(roda(i, j));                                                             // de v até a aresta j, que volta e fecha em v
+        fila.push([{ e: lc[j].e, p: v }, ...((j + 1) % lc.length === i ? [] : roda((j + 1) % lc.length, (i - 1 + lc.length) % lc.length))]); // de v pelo resto da aresta j
+        partiu = true;
+      }
+      if (partiu) continue;
+      // lados seguidos na mesma linha: ou são a mesma água, ou ganham um degrau entre eles
+      const o = [];
+      for (let i = 0; i < lc.length; i++) {
+        const v = lc[i], a = lc[(i - 1 + lc.length) % lc.length];
+        if (a.e.ux * v.e.ux + a.e.uy * v.e.uy > 1 - 1e-9 && a.e !== v.e && !(a.e.s === v.e.s && (a.e.s ? Math.abs(zEm(a.e, v.p) - zEm(v.e, v.p)) < 1e-4 : true))) o.push({ e: virtual(v.p, a.e, v.e, h), p: v.p });
+        o.push(v);
+      }
+      const u = o.filter((v, i) => { const a = o[(i - 1 + o.length) % o.length]; return !(a.e.ux * v.e.ux + a.e.uy * v.e.uy > 1 - 1e-9); });
+      if (u.length >= 3) pronto.push(u);
+    }
+    return pronto;
+  };
+  const vel = (a, b, h) => { // velocidade do canto entre a aresta a e a b
+    const va = veloc(a, h), vb = veloc(b, h), den = a.nx * b.ny - a.ny * b.nx;
+    if (Math.abs(den) < 1e-9) return { x: a.nx * va, y: a.ny * va };
+    return { x: (va * b.ny - vb * a.ny) / den, y: (vb * a.nx - va * b.nx) / den };
+  };
+  let lacos = limpar(arestas.map((e) => ({ e, p: { ...e.p } })), inicio), h = inicio, voltas = 0;
+  const faixas = new Map(), degraus = [], planos = [];
+  const somaFaixa = (e, h0, h1, p0, q0, p1, q1) => {
+    if (e.s && !parada(e, h0)) { if (!faixas.has(e.k)) faixas.set(e.k, []); faixas.get(e.k).push([p0, q0, q1, p1]); }
+    else degraus.push({ e, h0, h1, p0, q0, p1, q1 });
+  };
+  while (lacos.length && voltas++ < 400) {
+    const partidas = arestas.map((e) => e.h0).filter((x) => isFinite(x) && x > h + EPS), novos = [];
+    let prox = partidas.length ? Math.min(...partidas) : Infinity;
+    const mov = lacos.map((lc) => lc.map((v, i) => vel(lc[(i - 1 + lc.length) % lc.length].e, v.e, h)));
+    lacos.forEach((lc, c) => {
+      const m = mov[c], N = lc.length;
+      for (let i = 0; i < N; i++) {
+        const j = (i + 1) % N, e = lc[i].e, c0 = (lc[j].p.x - lc[i].p.x) * e.ux + (lc[j].p.y - lc[i].p.y) * e.uy, c1 = (m[j].x - m[i].x) * e.ux + (m[j].y - m[i].y) * e.uy;
+        if (c1 < -1e-9) prox = Math.min(prox, h + Math.max(0, -c0 / c1)); // o lado some
+        for (let w = 0; w < N; w++) { // um canto encosta no lado i
+          if (w === i || w === j) continue;
+          const ve = veloc(e, h), d0 = (lc[w].p.x - lc[i].p.x) * e.nx + (lc[w].p.y - lc[i].p.y) * e.ny, dv = m[w].x * e.nx + m[w].y * e.ny - ve;
+          if (d0 < -TOQ || dv > -1e-9) continue;
+          const dt = Math.max(0, d0) / -dv; if (h + dt >= prox) continue;
+          const P = { x: lc[w].p.x + m[w].x * dt, y: lc[w].p.y + m[w].y * dt }, A = { x: lc[i].p.x + m[i].x * dt, y: lc[i].p.y + m[i].y * dt }, B = { x: lc[j].p.x + m[j].x * dt, y: lc[j].p.y + m[j].y * dt };
+          const t = (P.x - A.x) * e.ux + (P.y - A.y) * e.uy, l = (B.x - A.x) * e.ux + (B.y - A.y) * e.uy;
+          if (t >= -TOQ && t <= l + TOQ && (dt > EPS || (t > TOQ && t < l - TOQ))) prox = h + dt;
+        }
+      }
+    });
+    if (!isFinite(prox)) { lacos.forEach((lc) => planos.push({ z: h, pts: lc.map((v) => v.p) })); lacos = []; break; }
+    const dt = prox - h;
+    lacos.forEach((lc, c) => {
+      const m = mov[c], fim = lc.map((v, i) => ({ x: v.p.x + m[i].x * dt, y: v.p.y + m[i].y * dt }));
+      if (dt > EPS) lc.forEach((v, i) => { const j = (i + 1) % lc.length; somaFaixa(v.e, h, prox, v.p, lc[j].p, fim[i], fim[j]); });
+      novos.push(...limpar(lc.map((v, i) => ({ e: v.e, p: fim[i] })), prox));
+    });
+    lacos = novos; h = prox;
+  }
+  if (lacos.length) return null;
+  // junta as faixas de cada água num polígono: a borda de cima de uma faixa some
+  // contra a de baixo da seguinte
+  const aguas = [];
+  for (const e of arestas) {
+    const fx = faixas.get(e.k); if (!fx) continue;
+    const T = (p) => (p.x - e.p.x) * e.ux + (p.y - e.p.y) * e.uy, D = (p) => (p.x - e.p.x) * e.nx + (p.y - e.p.y) * e.ny, P = (t, d) => ({ x: e.p.x + e.ux * t + e.nx * d, y: e.p.y + e.uy * t + e.ny * d });
+    const seg = [], niveis = [];
+    const nivel = (d) => { let v = niveis.find((x) => Math.abs(x.d - d) < 4 * TOQ); if (!v) niveis.push(v = { d, baixo: [], cima: [] }); return v; };
+    for (const [p0, q0, q1, p1] of fx) {
+      nivel(D(p0)).baixo.push([T(p0), T(q0)]); nivel(D(p1)).cima.push([T(p1), T(q1)]);
+      seg.push([q0, q1], [p1, p0]);
+    }
+    for (const v of niveis) {
+      const xs = [...new Set([...v.baixo, ...v.cima].flat())].sort((a, b) => a - b), cobre = (l, x) => l.some(([a, b]) => a < x && b > x);
+      for (let i = 0; i + 1 < xs.length; i++) { if (xs[i + 1] - xs[i] < TOQ) continue; const x = (xs[i] + xs[i + 1]) / 2, a = cobre(v.baixo, x), b = cobre(v.cima, x);
+        if (a && !b) seg.push([P(xs[i], v.d), P(xs[i + 1], v.d)]); else if (b && !a) seg.push([P(xs[i + 1], v.d), P(xs[i], v.d)]); }
+    }
+    const usa = seg.filter(([a, b]) => d2(a, b) > TOQ);
+    while (usa.length) {
+      const [a0, b0] = usa.pop(), pol = [a0]; let fim = b0, ok = false;
+      for (let g = 0; g < 1000; g++) {
+        if (d2(fim, a0) < 8 * TOQ) { ok = true; break; }
+        let mi = -1, md = 8 * TOQ; usa.forEach(([a], i) => { const d = d2(a, fim); if (d < md) { md = d; mi = i; } });
+        if (mi < 0) break;
+        pol.push(fim); fim = usa.splice(mi, 1)[0][1];
+      }
+      if (ok && pol.length >= 3) aguas.push({ k: e.k, pts: pol });
+    }
+  }
+  // pontos no meio de uma reta saem, menos onde outra água encosta
+  const reto = (a, p, b) => { const l = d2(a, b); return l > EPS && Math.abs((p.x - a.x) * (b.y - a.y) - (p.y - a.y) * (b.x - a.x)) / l < 5 * TOQ && (p.x - a.x) * (b.x - p.x) + (p.y - a.y) * (b.y - p.y) > 0; };
+  for (const f of aguas) for (let i = 0; i < f.pts.length && f.pts.length > 3;) { const m = f.pts.length; if (reto(f.pts[(i - 1 + m) % m], f.pts[i], f.pts[(i + 1) % m])) f.pts.splice(i, 1); else i++; }
+  const cantos = aguas.flatMap((f) => f.pts);
+  for (const f of aguas) f.pts = f.pts.flatMap((a, i) => { const b = f.pts[(i + 1) % f.pts.length], no = [];
+    for (const p of cantos) if (d2(p, a) > 1e-3 && d2(p, b) > 1e-3 && reto(a, p, b) && !no.some((q) => d2(p, q) < 1e-3)) no.push(p);
+    return [a, ...no.sort((p, q) => d2(a, p) - d2(a, q))]; });
+  // oitão que passa da ponta do lado dele: a face em pé que fica entre as duas águas
+  const pe = [];
+  for (const g of degraus) {
+    const T = (p) => (p.x - g.e.p.x) * g.e.ux + (p.y - g.e.p.y) * g.e.uy, quad = [{ x: T(g.p0), y: g.h0 }, { x: T(g.q0), y: g.h0 }, { x: T(g.q1), y: g.h1 }, { x: T(g.p1), y: g.h1 }];
+    for (const f of [(q) => q.x, (q) => g.e.l - q.x]) { const r = tpRecortar(quad, f); if (r.length >= 3 && tpAreaPoli(r) > 1e-4) pe.push(r.map((q) => ({ x: g.e.p.x + g.e.ux * q.x, y: g.e.p.y + g.e.uy * q.x, z: q.y }))); }
+  }
+  return { aguas: aguas.filter((f) => tpAreaPoli(f.pts) > 1e-6), planos: planos.filter((f) => tpAreaPoli(f.pts) > 1e-3), degraus: pe };
+}
+// contorno riscado à mão, antes de virar telhado: tira ponto repetido e ponto no
+// meio de uma reta (até 1 cm) e alinha degrau de menos de 5 cm — é clique
+// impreciso, e cada um viraria uma água estreita com rincão
+function tpLimparContorno(pts) {
+  let P = pts.map((p) => ({ x: p.x, y: p.y }));
+  const d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y), r = (x) => Math.round(x * 1000) / 1000;
+  const naReta = (p, a, b) => { const l = d(a, b) || 1, ux = (b.x - a.x) / l, uy = (b.y - a.y) / l, t = (p.x - a.x) * ux + (p.y - a.y) * uy; return { x: r(a.x + ux * t), y: r(a.y + uy * t), e: Math.abs((p.x - a.x) * uy - (p.y - a.y) * ux) }; };
+  for (let volta = 0, mudou = true; mudou && volta < 200 && P.length > 3; volta++) {
+    mudou = false;
+    const n = P.length, at = (i) => P[(i + 2 * n) % n];
+    for (let i = 0; i < n && !mudou; i++) {
+      const a = at(i - 1), p = at(i), q = at(i + 1), b = at(i + 2);
+      if (d(p, q) < 0.01 || naReta(p, a, q).e < 0.01) { P = P.filter((_, k) => k !== i); mudou = true; continue; } // repetido, no meio da reta ou bico que volta
+      if (n < 5 || d(p, q) >= 0.05) continue;
+      const la = d(a, p), lc = d(q, b); if (la < 0.05 || lc < 0.05 || ((p.x - a.x) * (b.x - q.x) + (p.y - a.y) * (b.y - q.y)) / (la * lc) < 0.999) continue;
+      const s = la >= lc ? naReta(b, a, p) : naReta(a, q, b), alvo = ((la >= lc ? i + 2 : i - 1) + n) % n;
+      P[alvo] = { x: s.x, y: s.y }; P = P.filter((_, k) => k !== i && k !== (i + 1) % n); mudou = true;
+    }
+  }
+  return P;
+}
+// o contorno com beiral ainda é o mesmo desenho? (recorte mais estreito que o beiral dobra sobre si)
+function tpContornoOk(novo, pts) {
+  const n = pts.length, cr = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+  for (let k = 0; k < n; k++) {
+    const a = novo[k], b = novo[(k + 1) % n], p = pts[k], q = pts[(k + 1) % n];
+    if (Math.hypot(q.x - p.x, q.y - p.y) > 1e-6 && (b.x - a.x) * (q.x - p.x) + (b.y - a.y) * (q.y - p.y) <= 1e-9) return false;
+    for (let j = k + 2; j < n; j++) { if (k === 0 && j === n - 1) continue; const c = novo[j], d = novo[(j + 1) % n]; if (cr(a, b, c) * cr(a, b, d) < -1e-12 && cr(c, d, a) * cr(c, d, b) < -1e-12) return false; }
+  }
+  return true;
+}
 function tpTelhadoGeo(t) {
   const pts = t.pts || [], n = pts.length, cota = t.cota || 0, beiral = Math.max(0, t.beiral || 0);
-  const cen = tpCentro(pts);
-  const lados = pts.map((a, k) => {
+  const cen = tpCentro(pts), convexo = n >= 3 && tpConvexo(pts);
+  const horario = pts.reduce((s, p, k) => { const q = pts[(k + 1) % n]; return s + p.x * q.y - q.x * p.y; }, 0) < 0;
+  let lados = pts.map((a, k) => {
     const b = pts[(k + 1) % n], l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
     let nx = -(b.y - a.y) / l, ny = (b.x - a.x) / l;
-    if ((cen.x - a.x) * nx + (cen.y - a.y) * ny < 0) { nx = -nx; ny = -ny; } // normal para dentro
+    if (convexo ? (cen.x - a.x) * nx + (cen.y - a.y) * ny < 0 : horario) { nx = -nx; ny = -ny; } // normal para dentro
     const cfg = (t.lados || [])[k] || {};
     const inclina = cfg.inclina !== false;
     // beiral do lado: o do lado (vindo do IFC: lado que termina na parede/platibanda não tem) ou o do telhado
     const bei = cfg.beiral != null ? Math.max(0, Number(cfg.beiral) || 0) : beiral;
     return { a, b, l, nx, ny, inclina, bei, s: inclina ? Math.max(0, Number(cfg.pct != null ? cfg.pct : tpTelha(t.telha).pct)) / 100 : 0 };
   });
-  const convexo = n >= 3 && tpConvexo(pts);
   // contorno com beiral: cada lado sai o seu beiral para fora; vértices = cruzamento dos lados vizinhos
-  let contorno = pts;
-  if (convexo && lados.some((L) => L.bei > 0)) {
-    contorno = lados.map((L, k) => {
-      const P = lados[(k - 1 + n) % n];
+  let contorno = pts, beiralMenor = false;
+  const nulo = (L) => Math.hypot(L.b.x - L.a.x, L.b.y - L.a.y) < 1e-6; // ponto repetido no contorno: vale o lado seguinte
+  const comBeiral = (ls) => ls.map((_, k) => {
+      let i = k, j = (k - 1 + n) % n; for (let g = 0; g < n && nulo(ls[i]); g++) i = (i + 1) % n; for (let g = 0; g < n && nulo(ls[j]); g++) j = (j - 1 + n) % n;
+      const L = ls[i], P = ls[j];
       const p1 = { x: P.a.x - P.nx * P.bei, y: P.a.y - P.ny * P.bei }, d1 = { x: P.b.x - P.a.x, y: P.b.y - P.a.y };
       const p2 = { x: L.a.x - L.nx * L.bei, y: L.a.y - L.ny * L.bei }, d2 = { x: L.b.x - L.a.x, y: L.b.y - L.a.y };
       const den = d1.x * d2.y - d1.y * d2.x;
@@ -118944,12 +119192,34 @@ function tpTelhadoGeo(t) {
       const u = ((p2.x - p1.x) * d2.y - (p2.y - p1.y) * d2.x) / den;
       return { x: p1.x + d1.x * u, y: p1.y + d1.y * u };
     });
+  if (n >= 3 && lados.some((L) => L.bei > 0)) {
+    if (convexo) contorno = comBeiral(lados);
+    else for (const f of [1, 0.8, 0.6, 0.4, 0.2, 0]) { // recorte mais estreito que o beiral: o beiral encurta até caber
+      const ls = lados.map((L) => ({ ...L, bei: L.bei * f })), c = comBeiral(ls);
+      if (f && !tpContornoOk(c, pts)) continue;
+      beiralMenor = f < 1; lados = ls; contorno = f ? c : pts; break;
+    }
   }
   const aguas = lados.map((L, k) => ({ ...L, k })).filter((L) => L.inclina && L.s > 0);
   const zDo = (L, p) => cota + L.s * ((p.x - L.a.x) * L.nx + (p.y - L.a.y) * L.ny);
-  const z = (p) => (convexo && aguas.length ? Math.min(...aguas.map((L) => zDo(L, p))) : cota);
-  let facetas = [];
-  if (!convexo || !aguas.length) facetas = [{ pts: contorno, s: 0, k: -1 }];
+  let z = (p) => (convexo && aguas.length ? Math.min(...aguas.map((L) => zDo(L, p))) : cota);
+  let facetas = [], degraus = [], plano = null; // plano: por que o telhado (ou um pedaço dele) ficou sem caimento
+  if (!aguas.length) { facetas = [{ pts: contorno, s: 0, k: -1 }]; plano = "nenhum"; }
+  else if (!convexo) {
+    const A = aguas[0], uma = aguas.every((L) => Math.abs(L.s - A.s) < 1e-6 && L.nx * A.nx + L.ny * A.ny > 1 - 1e-9 && Math.abs(zDo(A, L.a) - cota) < 1e-3);
+    const r = uma ? null : tpAguasRecortado(contorno, lados, cota);
+    if (uma) facetas = [{ pts: contorno, s: A.s, k: A.k, z: (p) => zDo(A, p) }]; // uma água só: um plano, no contorno todo
+    else if (r) {
+      facetas = [...r.aguas.map((f) => ({ pts: f.pts, s: lados[f.k].s, k: f.k, z: (p) => zDo(lados[f.k], p) })), ...r.planos.map((f) => ({ pts: f.pts, s: 0, k: -1, z: () => f.z }))];
+      degraus = r.degraus; if (r.planos.length) plano = "trecho";
+    } else { facetas = [{ pts: contorno, s: 0, k: -1 }]; plano = "conta"; }
+    // a altura num ponto é a da água em cima dele; fora do telhado, a da mais próxima
+    if (facetas[0].z) z = (p) => {
+      let f = facetas.length === 1 ? facetas[0] : facetas.find((x) => tpDentroPoli(p, x.pts));
+      if (!f) { let m = Infinity; for (const x of facetas) for (let k = 0; k < x.pts.length; k++) { const a = x.pts[k], b = x.pts[(k + 1) % x.pts.length], ex = b.x - a.x, ey = b.y - a.y, u = Math.max(0, Math.min(1, ((p.x - a.x) * ex + (p.y - a.y) * ey) / (ex * ex + ey * ey || 1))), d = Math.hypot(a.x + ex * u - p.x, a.y + ey * u - p.y); if (d < m) { m = d; f = x; } } }
+      return f.z(p);
+    };
+  }
   else for (const L of aguas) {
     let pol = contorno;
     for (const M of aguas) { if (M === L || pol.length < 3) continue; pol = tpRecortar(pol, (p) => zDo(L, p) - zDo(M, p)); }
@@ -118957,8 +119227,8 @@ function tpTelhadoGeo(t) {
   }
   const areaProjecao = tpAreaPoli(contorno);
   const areaReal = facetas.reduce((s, f) => s + tpAreaPoli(f.pts) * Math.sqrt(1 + f.s * f.s), 0);
-  const cumeeira = Math.max(cota, ...facetas.flatMap((f) => f.pts.map(z)));
-  return { lados, contorno, facetas, z, convexo, areaProjecao, areaReal, cumeeira, cota };
+  const cumeeira = Math.max(cota, ...facetas.flatMap((f) => f.pts.map(f.z || z)));
+  return { lados, contorno, facetas, degraus, z, convexo, plano, beiralMenor, areaProjecao, areaReal, cumeeira, cota };
 }
 
 // ───────────── Desenho → dados do orçamento de obra ─────────────
@@ -119298,10 +119568,12 @@ function tpDesenhoParaObra(paredes, areas0, coberturaRef, paredesRef, refeitos) 
     const maior = g.lados.reduce((m, L) => (L.l > m.l ? L : m), g.lados[0]);
     const ux = (maior.b.x - maior.a.x) / maior.l, uy = (maior.b.y - maior.a.y) / maior.l;
     const pu = g.contorno.map((q) => q.x * ux + q.y * uy), pn = g.contorno.map((q) => -q.x * uy + q.y * ux);
+    const comp = Math.max(...pu) - Math.min(...pu);
     return {
       tipo: tpTelha(a.telha).id,
-      comprimento: r2(Math.max(...pu) - Math.min(...pu)),
-      largura: r2(Math.max(...pn) - Math.min(...pn)),
+      comprimento: r2(comp),
+      // recortado (L, T, U): largura média, para o orçamento cobrar a área do telhado e não a do retângulo em volta
+      largura: r2(g.convexo || !comp ? Math.max(...pn) - Math.min(...pn) : g.areaProjecao / comp),
       aguas: Math.min(4, aguas.length),
       inclinacao: aguas.length ? Math.round(aguas.reduce((s, L) => s + L.s, 0) / aguas.length * 100) / 100 : 0,
     };
@@ -123839,7 +124111,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       (d.areas || []).forEach((a, i) => {
         if (a.tipo !== "telhado" || !a.pts || a.pts.length < 3 || tpTelha(a.telha).vidro) return;
         let geo; try { geo = tpTelhadoGeo({ ...a, cota: tpApoioTelhado(a, dTodo.paredes || [], dTodo.areas || [], altM) }); } catch (err) { return; }
-        if (geo && geo.convexo) tels.push({ a, i, geo });
+        if (geo && (geo.convexo || !geo.plano)) tels.push({ a, i, geo });
       });
       // juntar os que se tocam
       const grupo = tels.map((_, k) => k), raiz = (k) => (grupo[k] === k ? k : (grupo[k] = raiz(grupo[k])));
@@ -123856,6 +124128,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         try {
           const m = esMadeiramento(geo, { telha: a.telha, gTelha, q: ct.q, classe, tratada: Pm.tratada !== false, material: a.estrutura === "aco" ? "aco" : "madeira", lajes, paredes: ws,
             vento: { ...Vp, h: geo.cota, nivel: p.nivel || 0, cpi: Pm.cpi != null ? +Pm.cpi : 0 }, edicoes: ((estrutura.edicoesTelhado || {})[p.id] || []) });
+          if (m.avisos.length && gs.some((x) => !x.geo.convexo)) continue; // recortado com terça ou rincão sem apoio (sem laje no encontro das alas): fica a carga por área, que não perde nada
           if (m.pecas.length) r[p.id + ":" + gs[0].i] = { pav: p.id, area: gs[0].i, juntos: gs.map((x) => x.i), ...m };
         } catch (err) { /* geometria que o lançamento não entende: fica a carga por área */ }
       }
@@ -124180,7 +124453,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   };
   const criarArea = (pts) => {
     if (pts.length >= 3 && ferramenta === "telhado") {
-      const tel = TP_TELHAS[0];
+      const tel = TP_TELHAS[0]; pts = tpLimparContorno(pts);
       mudar(null, [...areas, { tipo: "telhado", pts, cota: null, cotaManual: false, beiral: 0.6, telha: tel.id, lados: pts.map(() => ({ inclina: true, pct: tel.pct })) }]);
     } else if (pts.length >= 3 && tpEhPoli(ferramenta)) {
       const t = TP_AREA_TIPOS[ferramenta];
@@ -124835,7 +125108,6 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       ctx.textBaseline = "alphabetic";
       const [cx, cy] = T(tpCentro(a.pts));
       ctx.fillStyle = cor; ctx.fillText(`Telhado ${tpFmt(g.areaProjecao)} m²`, cx, cy + 22 * dpr);
-      if (!g.convexo) { ctx.fillStyle = "#b45309"; ctx.fillText("contorno com canto para dentro: divida em dois telhados", cx, cy + 38 * dpr); }
     });
 
     // peças do arquivo: platibanda e parede alta em projeção (tracejado, estão
@@ -126288,7 +126560,10 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       const g = geoTelhado(a), marc = marcadas.has("a" + i);
       const pos = [];
       const V = (p, zz) => [p.x - cx, zz, p.y - cz];
-      for (const f of g.facetas) for (let k = 1; k + 1 < f.pts.length; k++) pos.push(...V(f.pts[0], g.z(f.pts[0])), ...V(f.pts[k], g.z(f.pts[k])), ...V(f.pts[k + 1], g.z(f.pts[k + 1])));
+      for (const f of g.facetas) {
+        const zf = f.z || g.z, tri = g.convexo ? f.pts.slice(2).map((_, k) => [0, k + 1, k + 2]) : THREE.ShapeUtils.triangulateShape(f.pts.map((q) => new THREE.Vector2(q.x, q.y)), []);
+        for (const t of tri) for (const k of t) pos.push(...V(f.pts[k], zf(f.pts[k])));
+      }
       if (pos.length) {
         const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); geo.computeVertexNormals();
         const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: marc ? 0x8dbbff : tpTelha(a.telha).cor, side: THREE.DoubleSide, ...(tpTelha(a.telha).vidro && !marc ? { transparent: true, opacity: 0.45 } : {}) }));
@@ -126296,12 +126571,13 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         const lin = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 1), new THREE.LineBasicMaterial({ color: marc ? 0x0474f4 : 0x6b7280 })); G.add(lin);
         // as ondas (ou canais) da telha, no sentido da queda de cada água
         const lt = []; for (const f of g.facetas) {
-          const c0 = tpCentro(f.pts), dz = { x: (g.z({ x: c0.x + 0.05, y: c0.y }) - g.z({ x: c0.x - 0.05, y: c0.y })) / 0.1, y: (g.z({ x: c0.x, y: c0.y + 0.05 }) - g.z({ x: c0.x, y: c0.y - 0.05 })) / 0.1 };
-          for (const [p, q] of e3LinhasNaFace(f.pts, dz, tpTelha(a.telha).vidro ? 0.7 : 0.25)) lt.push(p.x - cx, g.z(p) + 0.006, p.y - cz, q.x - cx, g.z(q) + 0.006, q.y - cz);
+          const zf = f.z || g.z, c0 = tpCentro(f.pts), dz = { x: (zf({ x: c0.x + 0.05, y: c0.y }) - zf({ x: c0.x - 0.05, y: c0.y })) / 0.1, y: (zf({ x: c0.x, y: c0.y + 0.05 }) - zf({ x: c0.x, y: c0.y - 0.05 })) / 0.1 };
+          for (const [p, q] of e3LinhasNaFace(f.pts, dz, tpTelha(a.telha).vidro ? 0.7 : 0.25)) lt.push(p.x - cx, zf(p) + 0.006, p.y - cz, q.x - cx, zf(q) + 0.006, q.y - cz);
         }
         if (lt.length) { const gl = new THREE.BufferGeometry(); gl.setAttribute("position", new THREE.Float32BufferAttribute(lt, 3)); G.add(new THREE.LineSegments(gl, new THREE.LineBasicMaterial({ color: marc ? 0x0474f4 : 0x3f4752, transparent: true, opacity: 0.22 }))); }
       }
       const emp = [];
+      for (const d of g.degraus || []) for (let k = 1; k + 1 < d.length; k++) emp.push(...V(d[0], d[0].z), ...V(d[k], d[k].z), ...V(d[k + 1], d[k + 1].z)); // oitão que sobe por cima da outra água
       for (const L of g.lados) {
         if (L.inclina && L.s > 0) continue;
         const N = 24, cotaBase = g.cota;
@@ -126537,7 +126813,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       let g; try { g = tpTelhadoGeo({ ...a, cota: tpApoioTelhado(a, p.paredes, p.areas, altM) }); } catch (err) { continue; }
       for (const f of g.facetas || []) for (const [x0, x1] of tpIntervalosLinha(f.pts, a0, u, n)) {
         const P = (sv) => ({ x: a0.x + u.x * sv, y: a0.y + u.y * sv });
-        cortesTel.push({ sa: x0, sb: x1, za: p.nivel + g.z(P(x0)), zb: p.nivel + g.z(P(x1)), al: { pav: p.id, key: "a" + ia } });
+        cortesTel.push({ sa: x0, sb: x1, za: p.nivel + (f.z || g.z)(P(x0)), zb: p.nivel + (f.z || g.z)(P(x1)), al: { pav: p.id, key: "a" + ia } });
       }
     }
     let zMax = 3; for (const p of pavs) { zMax = Math.max(zMax, p.nivel + Math.max(0, ...(p.paredes || []).map((w) => w.h || 0), ...(p.areas || []).filter((a) => a.tipo === "solido" && a.uso === "parede").map((a) => (a.cota || 0) + (a.esp || 0))) + 0.3); }
@@ -129021,26 +129297,29 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                   ? <button style={{ border: "none", background: "none", color: TP_AZUL, fontSize: 11.5, padding: "3px 0 0", cursor: "pointer", fontFamily: "inherit" }} onClick={() => editarAreas([ai], (x) => ({ ...x, cotaManual: false }))}>Voltar ao automático</button>
                   : <div style={{ fontSize: 11, color: "#6b7280", paddingTop: 3 }}>automático: topo da laje/paredes</div>}
               </div>
-              <div style={{ gridColumn: "1 / -1", fontSize: 12, color: "#4b5563", marginTop: 2 }}>Lados (o número aparece na planta)</div>
+              <div style={{ gridColumn: "1 / -1", fontSize: 12, color: "#4b5563", marginTop: 2 }}>Lados: medida e inclinação (%). O número aparece na planta.</div>
               <div style={{ gridColumn: "1 / -1", display: "flex", flexDirection: "column", gap: 6 }}>
                 {g.lados.map((L, k) => (
-                  <div key={k} style={{ display: "grid", gridTemplateColumns: "22px 1fr 76px", gap: 6, alignItems: "center" }}>
+                  <div key={k} style={{ display: "grid", gridTemplateColumns: "20px minmax(0, 1fr) 58px", gap: 6, alignItems: "center" }}>
                     <span style={{ width: 20, height: 20, borderRadius: 10, background: TP_AZUL, color: "#fff", fontSize: 11, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center" }}>{k + 1}</span>
                     <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, color: "#111827", cursor: "pointer", minWidth: 0 }}>
                       <input type="checkbox" id={"tp-t-l" + k} checked={L.inclina} onChange={(e) => mudarLado(k, { inclina: e.target.checked })} />
-                      <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{tpFmt(L.l)} m · {L.inclina ? "água" : "oitão"}</span>
+                      <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{tpFmt(L.l)} m</span>
                     </label>
                     {L.inclina
                       ? <TpCampo id={"tp-t-p" + k} rotulo="" casas={0} valor={L.s * 100} onConfirmar={(v) => mudarLado(k, { pct: v })} />
-                      : <span style={{ fontSize: 12, color: "#9ca3af", textAlign: "center" }}>—</span>}
+                      : <span style={{ fontSize: 12, color: "#6b7280", textAlign: "center" }}>oitão</span>}
                   </div>
                 ))}
               </div>
               <TpCampo id="tp-t-proj" rotulo="Projeção (m²)" valor={g.areaProjecao} somenteLeitura onConfirmar={() => {}} />
               <TpCampo id="tp-t-real" rotulo="Telhado real (m²)" valor={g.areaReal} somenteLeitura onConfirmar={() => {}} />
               <TpCampo id="tp-t-cume" rotulo="Altura da cumeeira (m)" valor={g.cumeeira} somenteLeitura onConfirmar={() => {}} />
-              {!g.convexo && <div style={{ gridColumn: "1 / -1", fontSize: 11.5, color: "#92400e", background: "#fffbeb", border: "1px solid #fde68a", borderRadius: 6, padding: "6px 8px" }}>O contorno tem canto para dentro (em L, em U). Divida em dois telhados retangulares, como no Revit; por enquanto ele aparece plano.</div>}
-              <div style={{ gridColumn: "1 / -1", fontSize: 11.5, color: "#4b5563", lineHeight: 1.4 }}>Marque os lados que têm água. Todos marcados = 4 águas; dois opostos = 2 águas com oitões; um só = 1 água. O contorno muda arrastando os cantos e lados na planta.</div>
+              {(g.plano || g.beiralMenor) && <div data-tp-telhado-aviso="1" style={{ gridColumn: "1 / -1", fontSize: 11.5, color: "#111827", background: "#f3f4f6", border: "1px solid #e5e7eb", borderRadius: 6, padding: "6px 8px", lineHeight: 1.4 }}>
+                {g.plano === "nenhum" ? "Nenhum lado tem água: o telhado fica plano. Marque os lados por onde a chuva escorre." : g.plano === "trecho" ? "Um trecho do telhado não recebe água de nenhum lado marcado e fica plano. Marque mais um lado nesse trecho." : g.plano ? "Não deu para fechar as águas deste contorno. Confira os cantos na planta ou divida em dois telhados." : ""}
+                {g.beiralMenor ? `${g.plano ? " " : ""}O recorte é mais estreito que o beiral: aqui o beiral ficou com ${tpFmt(Math.max(...g.lados.map((L) => L.bei)) * 100, 0)} cm.` : ""}
+              </div>}
+              <div style={{ gridColumn: "1 / -1", fontSize: 11.5, color: "#4b5563", lineHeight: 1.4 }}>Marque os lados que têm água. Todos marcados = água em cada lado; dois opostos = 2 águas com oitões; um só = 1 água. Em contorno recortado (L, T, U) os rincões saem sozinhos. O contorno muda arrastando os cantos e lados na planta.</div>
             </div>
           );
         })()}
@@ -132113,14 +132392,86 @@ function licFaltam(fecha) {
   return d < 1 ? "Menos de 1 dia" : `${d === 1 ? "Falta" : "Faltam"} ${d} ${d === 1 ? "dia" : "dias"}`;
 }
 
-function LicitacaoCartao({ i, isMobile }) {
+const LIC_SITUACAO = {
+  participar: "Participar", falta_pouco: "Falta pouco", nao: "Não participar",
+  boa: "Boa para começar", avaliar: "Avaliar", dificil: "Difícil agora",
+};
+const LIC_EXIG = { falta: "Falta", falta_rapido: "Providenciar", conferir: "Conferir", fazer: "Preencher", tem: "Vocês têm" };
+const LIC_ETAPA = { fila: "Na fila", ligando: "Baixando o edital", lendo: "Lendo o edital", conferindo: "Conferindo", reconectando: "Reconectando", sem_sinal: "Sem sinal, tentando" };
+
+// ── O resultado da leitura do edital ──────────────────────────
+function LicitacaoAnalise({ a, isMobile }) {
+  const [tudo, setTudo] = useState(false);
+  const tit = { fontSize: 13, fontWeight: 700, color: "#111827", margin: "16px 0 6px" };
+  const p = { fontSize: 13, color: "#111827", lineHeight: 1.5, margin: 0, overflowWrap: "anywhere" };
+  const pend = a.exigencias.filter((e) => e.situacao !== "tem");
+  const lista = tudo ? a.exigencias : pend;
+  const bloco = (t, l) => (l && l.length ? <><div style={tit}>{t}</div><ul style={{ margin: 0, paddingLeft: 18 }}>{l.map((x, n) => <li key={n} style={{ ...p, marginBottom: 3 }}>{x}</li>)}</ul></> : null);
+  const dado = (t, v) => (v ? <div style={{ ...p, marginBottom: 3 }}><span style={{ color: "#4b5563" }}>{t}: </span>{v}</div> : null);
+  return (
+    <div data-lic-analise="1" style={{ borderTop: LIC_BORDA, marginTop: 14, paddingTop: 14 }}>
+      <div style={{ fontSize: 15, fontWeight: 700, color: "#111827" }}>{LIC_SITUACAO[a.veredito]}</div>
+      <p style={{ ...p, color: "#4b5563", marginTop: 2 }}>{a.motivo}</p>
+      {a.desatualizada && <p style={{ ...p, color: LIC_AZUL, marginTop: 6 }}>A documentação mudou depois desta leitura. Leia de novo para comparar os atestados e a equipe.</p>}
+      <p style={{ ...p, marginTop: 10 }}>{a.resumo}</p>
+      <div style={{ marginTop: 10 }}>
+        {dado("Julgamento", a.criterio)}{dado("Enviar em", a.ondeEnviar)}{dado("Propostas até", a.prazoPropostas)}{dado("Execução", a.prazoExecucao)}{dado("Pagamento", a.pagamento)}
+      </div>
+      <div style={tit}>{tudo ? `Exigências (${a.exigencias.length})` : pend.length ? `O que falta ou precisa conferir (${pend.length})` : "Exigências"}</div>
+      <div>
+        {lista.map((e, n) => (
+          <div key={n} style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "110px minmax(0, 1fr)", columnGap: 14, padding: "8px 0", borderTop: n ? "1px solid rgba(38,36,33,0.08)" : "none" }}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: e.situacao === "falta" ? "#111827" : e.situacao === "tem" ? "#4b5563" : LIC_AZUL, lineHeight: 1.6 }}>{LIC_EXIG[e.situacao]}</div>
+            <div>
+              <p style={p}>{e.d}{!e.impede && <span style={{ color: "#4b5563" }}> (não impede de participar)</span>}</p>
+              {(e.porque || e.pagina > 0) && <p style={{ ...p, fontSize: 12, color: "#4b5563" }}>{[e.porque, e.pagina > 0 ? `${e.documento}, p. ${e.pagina}` : ""].filter(Boolean).join(" · ")}</p>}
+            </div>
+          </div>
+        ))}
+      </div>
+      {pend.length < a.exigencias.length && <button onClick={() => setTudo(!tudo)} style={{ background: "none", border: "none", padding: isMobile ? "10px 0" : "6px 0", color: LIC_AZUL, fontWeight: 600, fontSize: 13, fontFamily: "inherit", cursor: "pointer" }}>{tudo ? "Mostrar só o que falta" : `Ver todas as ${a.exigencias.length} exigências`}</button>}
+      {bloco("O que entregar", a.entregas)}
+      {bloco("Pontuação técnica", a.pontuacao)}
+      {bloco("Atenção", a.riscos)}
+      {bloco("Não encontrado nos arquivos", [...(a.naoEncontrado || []), ...(a.naoLidos || []).map((x) => `Arquivo não lido: ${x}`)])}
+      <p style={{ ...p, fontSize: 12, color: "#4b5563", marginTop: 14 }}>Lido por IA em {licData(a.em ? new Date(Date.parse(a.em) - 3 * 3600e3).toISOString().slice(0, 16) : "")}. Confira no edital antes de decidir.</p>
+    </div>
+  );
+}
+
+function LicitacaoCartao({ i, isMobile, podeAnalisar, aoAnalisar }) {
+  const [analise, setAnalise] = useState(null);
+  const [verAnalise, setVerAnalise] = useState(false);
+  const [lendo, setLendo] = useState(null);
+  const [erro, setErro] = useState("");
+  const vivo = useRef(true);
+  useEffect(() => { vivo.current = true; return () => { vivo.current = false; }; }, []);
+  async function abrir() {
+    if (verAnalise) { setVerAnalise(false); return; }
+    setErro("");
+    try { const a = await api.licitacoes.analise(i.id); if (vivo.current) { setAnalise(a); setVerAnalise(!!a); } }
+    catch (e) { if (vivo.current) setErro(e.message || "Não foi possível abrir a análise"); }
+  }
+  async function analisar() {
+    setErro(""); setLendo({ etapa: "ligando" });
+    try {
+      await api.licitacoes.analisar(i.id, (p) => { if (vivo.current) setLendo(p); });
+      const a = await api.licitacoes.analise(i.id);
+      if (vivo.current) { setAnalise(a); setVerAnalise(!!a); }
+      if (a && aoAnalisar) aoAnalisar(i.id, { veredito: a.veredito, motivo: a.motivo });
+    } catch (e) { if (vivo.current) setErro(e.message || "Não foi possível ler o edital"); }
+    finally { if (vivo.current) setLendo(null); }
+  }
+  const sit = i.analise ? i.analise.veredito : i.triagem ? i.triagem.nivel : "";
+  const porques = i.analise ? [i.analise.motivo] : i.triagem ? [...i.triagem.contra, ...i.triagem.pro] : [];
   const [aberta, setAberta] = useState(false);
   const longa = i.objeto.length > 200;
   const perto = licInstante(i.fecha) - Date.now() < 5 * 864e5;
   const link = { color: LIC_AZUL, fontSize: 13, fontWeight: 600, textDecoration: "none", padding: isMobile ? "8px 0" : 0 };
   const proposta = licLink(i.sistema);
   return (
-    <div data-lic-item="1" style={{ background: "#fff", border: LIC_BORDA, borderRadius: 16, padding: "14px 16px", display: "flex", flexDirection: isMobile ? "column" : "row", gap: isMobile ? 10 : 24 }}>
+    <div data-lic-item="1" style={{ background: "#fff", border: LIC_BORDA, borderRadius: 16, padding: "14px 16px" }}>
+     <div style={{ display: "flex", flexDirection: isMobile ? "column" : "row", gap: isMobile ? 10 : 24 }}>
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: 14, fontWeight: 600, color: "#111827", lineHeight: 1.45, overflowWrap: "anywhere",
           ...(aberta || !longa ? {} : { display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }) }}>
@@ -132130,7 +132481,13 @@ function LicitacaoCartao({ i, isMobile }) {
         <div style={{ fontSize: 12, color: "#4b5563", marginTop: 5, overflowWrap: "anywhere" }}>
           {[i.orgao, i.cidade + (i.uf ? "/" + i.uf : ""), i.modalidade + (i.numero ? " nº " + i.numero : "")].filter(Boolean).join(" · ")}
         </div>
+        {sit && <div data-lic-situacao={sit} style={{ fontSize: 13, color: "#4b5563", marginTop: 8, lineHeight: 1.45 }}>
+          <b style={{ color: sit === "participar" || sit === "boa" || sit === "falta_pouco" ? LIC_AZUL : "#111827" }}>{LIC_SITUACAO[sit]}{i.analise ? "" : " (sem ler o edital)"}</b>{porques.length ? ". " + porques.join(". ").replace(/\.+$/, "") + "." : ""}
+        </div>}
         <div style={{ display: "flex", flexWrap: "wrap", columnGap: 18, rowGap: 4, marginTop: 8, alignItems: "center" }}>
+          {i.triagem && i.analise && <button onClick={abrir} style={{ ...link, background: "none", border: "none", cursor: "pointer", fontFamily: "inherit" }}>{verAnalise ? "Fechar análise" : "Ver análise"}</button>}
+          {i.triagem && podeAnalisar && !lendo && <button onClick={analisar} style={{ ...link, background: "none", border: "none", cursor: "pointer", fontFamily: "inherit" }}>{i.analise ? "Ler de novo" : "Analisar edital"}</button>}
+          {lendo && <span role="status" style={{ fontSize: 13, color: "#4b5563" }}>{LIC_ETAPA[lendo.etapa] || "Lendo o edital"}… {lendo.decorridoMs > 1000 ? `${Math.round(lendo.decorridoMs / 1000)} s` : ""}</span>}
           <a href={licLink(i.link)} target="_blank" rel="noopener noreferrer" style={link}>Ver edital</a>
           {proposta && <a href={proposta} target="_blank" rel="noopener noreferrer" style={link}>Enviar proposta</a>}
           {(i.tambem || []).map((u, n) => <a key={u} href={licLink(u)} target="_blank" rel="noopener noreferrer" style={link}>{i.tambem.length > 1 ? `Outra publicação ${n + 1}` : "Outra publicação"}</a>)}
@@ -132142,7 +132499,110 @@ function LicitacaoCartao({ i, isMobile }) {
         <div style={{ fontSize: 12, color: "#111827", marginTop: 4 }}>{i.fecha ? "Propostas até " + licData(i.fecha) : "Prazo não informado"}</div>
         <div style={{ fontSize: 12, marginTop: 2, color: perto ? LIC_AZUL : "#4b5563", fontWeight: perto ? 700 : 400 }}>{licFaltam(i.fecha)}</div>
       </div>
+     </div>
+      {erro && <div role="alert" style={{ fontSize: 13, color: "#dc2626", marginTop: 10 }}>{erro}</div>}
+      {verAnalise && analise && <LicitacaoAnalise a={analise} isMobile={isMobile} />}
     </div>
+  );
+}
+
+// ── Documentação do escritório ────────────────────────────────
+// O que vocês têm pronto. É com isto que cada edital é comparado.
+const LIC_TIPO_AT = { residencial: "Residencial", comercial: "Comercial", industrial: "Industrial", educacao: "Educação", saude: "Saúde", publico: "Prédio público", restauro: "Restauro", urbanismo: "Urbanismo", outro: "Outro" };
+const LIC_PARC = { estrutural: "Estrutural", eletrico: "Elétrico", hidrossanitario: "Hidrossanitário", incendio: "Incêndio", climatizacao: "Climatização", orcamento: "Orçamento", topografia: "Topografia" };
+const licLerNum = (s) => { const n = Number(String(s || "").replace(/[^\d,]/g, "").replace(",", ".")); return Number.isFinite(n) ? n : 0; };
+// número em pt-BR: livre enquanto digita, formatado ao sair
+function LicNumero({ valor, casas, aoMudar, ...resto }) {
+  const f = (v) => (v ? Number(v).toLocaleString("pt-BR", { minimumFractionDigits: casas || 0, maximumFractionDigits: casas || 0 }) : "");
+  const [t, setT] = useState(f(valor));
+  const foco = useRef(false);
+  useEffect(() => { if (!foco.current) setT(f(valor)); }, [valor]);
+  return <input {...resto} inputMode="decimal" value={t} onFocus={() => { foco.current = true; }} onChange={(e) => { setT(e.target.value); aoMudar(licLerNum(e.target.value)); }} onBlur={() => { foco.current = false; setT(f(licLerNum(t))); }} />;
+}
+function LicitacoesDocumentos({ isMobile, podeEditar }) {
+  const [p, setP] = useState(null);
+  const [docs, setDocs] = useState([]);
+  const [estado, setEstado] = useState("");
+  const espera = useRef(null), pendente = useRef(null);
+  useEffect(() => {
+    let vivo = true;
+    api.licitacoes.perfil().then((r) => { if (vivo) { setP(r.perfil); setDocs(r.docs); } }).catch((e) => { if (vivo) setEstado(e.message || "Não foi possível carregar"); });
+    return () => { vivo = false; if (pendente.current) enviar(); };
+  }, []);
+  async function enviar() {
+    clearTimeout(espera.current);
+    const x = pendente.current; pendente.current = null;
+    if (!x) return;
+    try { await api.licitacoes.salvarPerfil(x); if (!pendente.current) setEstado("Salvo"); }
+    catch (e) { if (!pendente.current) pendente.current = x; setEstado("Não salvou: " + (e.message || "tente de novo")); }
+  }
+  function mudar(novo) {
+    setP(novo); pendente.current = novo; setEstado("Salvando…");
+    clearTimeout(espera.current); espera.current = setTimeout(enviar, 900);
+  }
+  if (!p) return <div style={{ fontSize: 13, color: "#4b5563" }}>{estado || "Carregando…"}</div>;
+  const hoje = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10), em30 = new Date(Date.now() + 27 * 864e5).toISOString().slice(0, 10);
+  const campo = { fontFamily: "inherit", fontSize: isMobile ? 16 : 13, height: isMobile ? 44 : 36, padding: "0 10px", border: LIC_BORDA, borderRadius: 12, background: "#fff", color: "#111827", boxSizing: "border-box", width: "100%", minWidth: 0 };
+  const cartao = { background: "#fff", border: LIC_BORDA, borderRadius: 16, padding: "14px 16px", marginBottom: 14 };
+  const h = { fontSize: 15, fontWeight: 700, margin: 0 }, sub = { fontSize: 13, color: "#4b5563", margin: "2px 0 12px", lineHeight: 1.45 };
+  const rot = { display: "block", fontSize: 12, color: "#4b5563", marginBottom: 4 };
+  const check = { width: 18, height: 18, minHeight: 0, margin: 0, accentColor: LIC_AZUL, flexShrink: 0 };
+  const btn = { fontFamily: "inherit", fontSize: 13, fontWeight: 600, height: isMobile ? 44 : 36, padding: "0 14px", border: LIC_BORDA, borderRadius: 12, background: "#fff", color: "#111827", cursor: "pointer" };
+  const doc = (k, x) => mudar({ ...p, docs: { ...p.docs, [k]: { ...p.docs[k], ...x } } });
+  const at = (id, x) => mudar({ ...p, atestados: p.atestados.map((a) => (a.id === id ? { ...a, ...x } : a)) });
+  const regra = (x) => mudar({ ...p, regras: { ...p.regras, ...x } });
+  const prontos = docs.filter((d) => p.docs[d.k].tem && !(p.docs[d.k].validade && p.docs[d.k].validade < hoje)).length;
+  return (
+    <fieldset disabled={!podeEditar} style={{ border: "none", margin: 0, padding: 0, minWidth: 0 }} data-lic-docs="1">
+      <div role="status" style={{ fontSize: 12, color: /^Não/.test(estado) ? "#dc2626" : "#4b5563", minHeight: 18, marginBottom: 8 }}>{estado}{/^Não salvou/.test(estado) && <button onClick={enviar} style={{ background: "none", border: "none", color: LIC_AZUL, fontWeight: 600, fontFamily: "inherit", fontSize: 12, cursor: "pointer" }}>Tentar de novo</button>}</div>
+      <section style={cartao}>
+        <h3 style={h}>Documentos ({prontos} de {docs.length} prontos)</h3>
+        <p style={sub}>Marque o que já têm. A validade avisa quando renovar.</p>
+        {docs.map((d, n) => {
+          const x = p.docs[d.k], venc = x.tem && x.validade ? (x.validade < hoje ? "Vencido" : x.validade <= em30 ? "Vence em breve" : "") : "";
+          return (
+            <div key={d.k} style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "minmax(0, 1fr) 110px 160px", columnGap: 12, rowGap: 6, alignItems: "center", padding: "7px 0", borderTop: n ? "1px solid rgba(38,36,33,0.08)" : "none", minHeight: isMobile ? 44 : 36 }}>
+              <label style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13, cursor: "pointer", minHeight: isMobile ? 36 : 0 }}><input type="checkbox" style={check} checked={x.tem} onChange={(e) => doc(d.k, { tem: e.target.checked })} />{d.rot}</label>
+              {(!isMobile || venc) && <span style={{ fontSize: 12, fontWeight: 700, color: venc === "Vencido" ? "#dc2626" : LIC_AZUL }}>{venc}</span>}
+              {d.vence && x.tem ? <input type="date" aria-label={`Validade: ${d.rot}`} value={x.validade} onChange={(e) => doc(d.k, { validade: e.target.value })} style={campo} /> : !isMobile && <span />}
+            </div>
+          );
+        })}
+      </section>
+      <section style={cartao}>
+        <h3 style={h}>Atestados de projetos</h3>
+        <p style={sub}>Liste os projetos concluídos. Só contam na análise depois de assinados pelo cliente. Com a CAT-A do CAU, valem mais.</p>
+        {p.atestados.map((a) => (
+          <div key={a.id} data-lic-atestado="1" style={{ borderTop: "1px solid rgba(38,36,33,0.08)", padding: "12px 0", display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "2fr 1.5fr 1fr 1fr 90px 80px 1.2fr auto", gap: 10, alignItems: "end" }}>
+            <label style={{ gridColumn: isMobile ? "1 / -1" : "auto" }}><span style={rot}>Projeto</span><input style={campo} placeholder="Digite o nome do projeto" value={a.titulo} onChange={(e) => at(a.id, { titulo: e.target.value })} /></label>
+            <label style={{ gridColumn: isMobile ? "1 / -1" : "auto" }}><span style={rot}>Cliente</span><input style={campo} placeholder="Digite o nome do cliente" value={a.cliente} onChange={(e) => at(a.id, { cliente: e.target.value })} /></label>
+            <label><span style={rot}>Cliente é</span><select style={campo} value={a.de} onChange={(e) => at(a.id, { de: e.target.value })}><option value="empresa">Empresa</option><option value="orgao">Órgão público</option><option value="pessoa">Pessoa física</option></select></label>
+            <label><span style={rot}>Tipo</span><select style={campo} value={a.tipo} onChange={(e) => at(a.id, { tipo: e.target.value })}>{Object.entries(LIC_TIPO_AT).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+            <label><span style={rot}>Área (m²)</span><LicNumero style={campo} valor={a.m2} aoMudar={(v) => at(a.id, { m2: v })} /></label>
+            <label><span style={rot}>Ano</span><input style={campo} inputMode="numeric" maxLength={4} value={a.ano || ""} onChange={(e) => at(a.id, { ano: e.target.value.replace(/\D/g, "") })} /></label>
+            <label><span style={rot}>Situação</span><select style={campo} value={a.situacao} onChange={(e) => at(a.id, { situacao: e.target.value })}><option value="pedir">A pedir</option><option value="assinado">Assinado</option><option value="cat">Com CAT-A</option></select></label>
+            <button style={btn} onClick={async () => { if (await dialogo.confirmar({ titulo: "Remover atestado?", mensagem: a.titulo || "Atestado sem nome", confirmar: "Remover", destrutivo: true })) mudar({ ...p, atestados: p.atestados.filter((x) => x.id !== a.id) }); }}>Remover</button>
+          </div>
+        ))}
+        <button style={{ ...btn, marginTop: 6 }} onClick={() => setP({ ...p, atestados: [...p.atestados, { id: "at" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), titulo: "", cliente: "", de: "empresa", tipo: "comercial", m2: 0, ano: "", situacao: "pedir" }] })}>+ Atestado</button>
+      </section>
+      <section style={cartao}>
+        <h3 style={h}>Parceiros para os complementares</h3>
+        <p style={sub}>Marque os que já têm profissional certo para assinar.</p>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "10px 22px" }}>
+          {Object.entries(LIC_PARC).map(([k, v]) => <label key={k} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, minHeight: isMobile ? 36 : 0, cursor: "pointer" }}><input type="checkbox" style={check} checked={!!p.parceiros[k]} onChange={(e) => mudar({ ...p, parceiros: { ...p.parceiros, [k]: e.target.checked } })} />{v}</label>)}
+        </div>
+      </section>
+      <section style={cartao}>
+        <h3 style={h}>Regras</h3>
+        <p style={sub}>Valor em branco quer dizer sem limite. Não vale para credenciamento, em que o valor é dividido entre todos.</p>
+        <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "repeat(3, minmax(0, 220px))", gap: 12 }}>
+          <label><span style={rot}>Valor mínimo (R$)</span><LicNumero casas={2} style={campo} valor={p.regras.valorMin} aoMudar={(v) => regra({ valorMin: v })} /></label>
+          <label><span style={rot}>Valor máximo (R$)</span><LicNumero casas={2} style={campo} valor={p.regras.valorMax} aoMudar={(v) => regra({ valorMax: v })} /></label>
+          <label><span style={rot}>Editais lidos sozinho por dia</span><select style={campo} value={p.regras.porDia} onChange={(e) => regra({ porDia: Number(e.target.value) })}>{[0, 3, 5, 10, 20].map((n) => <option key={n} value={n}>{n || "Nenhum"}</option>)}</select></label>
+        </div>
+      </section>
+    </fieldset>
   );
 }
 
@@ -132159,7 +132619,9 @@ function LicitacoesRadar({ usuario }) {
   const [texto, setTexto] = useState("");
   const [busca, setBusca] = useState("");
   const [uf, setUf] = useState("");
-  const [ordem, setOrdem] = useState("prazo");
+  const [ordem, setOrdem] = useState("indicadas");
+  const [situacao, setSituacao] = useState("");
+  const perm = getPermissoes("projetos");
   const [novas, setNovas] = useState(false);
   const [r, setR] = useState(null);
   const [itens, setItens] = useState([]);
@@ -132175,23 +132637,23 @@ function LicitacoesRadar({ usuario }) {
     const n = ++pedido.current;
     if (!silencioso) { setCarregando(true); setErro(""); }
     try {
-      const d = await api.licitacoes.listar({ area, tipo, busca, uf, ordem, novas: novas ? "1" : "", inicio: inicio || "" });
+      const d = await api.licitacoes.listar({ area, tipo, busca, uf, ordem: area === "obras" && ordem === "indicadas" ? "prazo" : ordem, situacao: area === "projetos" ? situacao : "", novas: novas ? "1" : "", inicio: inicio || "" });
       if (n !== pedido.current) return; // chegou atrasada: outro filtro já foi pedido
       setR(d); setErro("");
       setItens((a) => (inicio ? [...a, ...d.itens.filter((x) => !a.some((y) => y.id === x.id))] : d.itens));
     } catch (e) { if (n === pedido.current && !silencioso) setErro(e.message || "Não foi possível carregar as licitações"); }
     finally { if (n === pedido.current) setCarregando(false); }
-  }, [area, tipo, busca, uf, ordem, novas]);
-  useEffect(() => { carregar(0); }, [carregar]);
+  }, [area, tipo, busca, uf, ordem, situacao, novas]);
+  useEffect(() => { if (area !== "docs") carregar(0); }, [carregar, area]);
 
   // com a busca rodando, atualiza sozinha enquanto a lista está no começo
   const rodando = !!(r && r.rodando);
   const noComeco = itens.length <= 30;
   useEffect(() => {
-    if (!rodando || !noComeco) return;
-    const t = setInterval(() => { if (!document.hidden) carregar(0, true); }, 30000);
+    if (!rodando || !noComeco || area === "docs") return;
+    const t = setInterval(() => { if (!document.hidden && !document.querySelector("[data-lic-analise]")) carregar(0, true); }, 30000);
     return () => clearInterval(t);
-  }, [rodando, noComeco, carregar]);
+  }, [rodando, noComeco, carregar, area]);
 
   async function buscarAgora() {
     setPedindo(true); setErro("");
@@ -132200,7 +132662,8 @@ function LicitacoesRadar({ usuario }) {
     finally { setPedindo(false); }
   }
 
-  const A = LIC_AREAS.find((a) => a.k === area);
+  const A = LIC_AREAS.find((a) => a.k === area) || LIC_AREAS[0];
+  const emDocs = area === "docs";
   const cont = (r && r.contagem) || {};
   const nuncaRodou = !!(r && !r.lidaEm);
   const podeBuscar = usuario && usuario.nivel === "admin";
@@ -132221,7 +132684,7 @@ function LicitacoesRadar({ usuario }) {
       </div>
 
       {/* abas: Projetos e Obras, sempre separadas */}
-      <div role="tablist" style={{ display: "flex", gap: 10, marginBottom: 12 }}>
+      <div role="tablist" style={{ display: "flex", flexWrap: "wrap", gap: 10, marginBottom: 12 }}>
         {LIC_AREAS.map((a) => {
           const on = a.k === area;
           return (
@@ -132231,7 +132694,10 @@ function LicitacoesRadar({ usuario }) {
             </button>
           );
         })}
+        <button role="tab" aria-selected={emDocs} data-lic-area="docs" onClick={() => setArea("docs")}
+          style={{ ...btn, height: 46, fontSize: 15, flex: isMobile ? "1 1 100%" : "0 0 200px", border: `1.5px solid ${emDocs ? LIC_AZUL : "rgba(38,36,33,0.14)"}`, color: emDocs ? LIC_AZUL : "#4b5563" }}>Documentação</button>
       </div>
+      {emDocs ? <LicitacoesDocumentos isMobile={isMobile} podeEditar={perm.podeEditar} /> : (<>
       <div style={{ display: "flex", flexWrap: "wrap", columnGap: 22, borderBottom: LIC_BORDA, marginBottom: 14 }}>
         {A.tipos.map((t) => {
           const on = t.k === tipo;
@@ -132244,13 +132710,18 @@ function LicitacoesRadar({ usuario }) {
         })}
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "minmax(0, 1fr) 170px 190px auto", gap: 10, alignItems: "center", marginBottom: 12 }}>
+      <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : area === "projetos" ? "minmax(0, 1fr) 160px 170px 170px auto" : "minmax(0, 1fr) 170px 190px auto", gap: 10, alignItems: "center", marginBottom: 12 }}>
         <input aria-label="Buscar" placeholder="Digite uma palavra, órgão ou cidade" value={texto} onChange={(e) => setTexto(e.target.value)} style={{ ...campo, gridColumn: isMobile ? "1 / -1" : "auto", width: "100%" }} />
         <select aria-label="Estado" value={uf} onChange={(e) => setUf(e.target.value)} style={{ ...campo, width: "100%" }}>
           <option value="">Todos os estados</option>
           {((r && r.ufs) || []).map((u) => <option key={u} value={u}>{u}</option>)}
         </select>
-        <select aria-label="Ordem" value={ordem} onChange={(e) => setOrdem(e.target.value)} style={{ ...campo, width: "100%" }}>
+        {area === "projetos" && <select aria-label="Situação" value={situacao} onChange={(e) => setSituacao(e.target.value)} style={{ ...campo, width: "100%" }}>
+          <option value="">Todas as situações</option>
+          {["participar", "falta_pouco", "nao", "boa", "avaliar", "dificil"].map((k) => <option key={k} value={k}>{LIC_SITUACAO[k]}</option>)}
+        </select>}
+        <select aria-label="Ordem" value={area === "obras" && ordem === "indicadas" ? "prazo" : ordem} onChange={(e) => setOrdem(e.target.value)} style={{ ...campo, width: "100%" }}>
+          {area === "projetos" && <option value="indicadas">Mais indicadas</option>}
           <option value="prazo">Prazo próximo</option>
           <option value="publicada">Mais recentes</option>
           <option value="valor">Maior valor</option>
@@ -132272,9 +132743,10 @@ function LicitacoesRadar({ usuario }) {
           {!r && carregando ? "Carregando…" : r ? (r.total ? `${licNum(r.total)} ${r.total === 1 ? "licitação" : "licitações"}` : "Nenhuma licitação com esses filtros.") : ""}
         </div>
         <div style={{ display: "grid", gap: 10, opacity: carregando && itens.length ? 0.6 : 1 }}>
-          {itens.map((i) => <LicitacaoCartao key={i.id} i={i} isMobile={isMobile} />)}
+          {itens.map((i) => <LicitacaoCartao key={i.id} i={i} isMobile={isMobile} podeAnalisar={perm.podeEditar} aoAnalisar={(id, analise) => setItens((l) => l.map((x) => (x.id === id ? { ...x, analise } : x)))} />)}
         </div>
         {r && itens.length < r.total && <button style={{ ...btn, marginTop: 14 }} disabled={carregando} onClick={() => carregar(itens.length)}>{carregando ? "Carregando…" : "Mostrar mais"}</button>}
+      </>)}
       </>)}
     </div>
   );

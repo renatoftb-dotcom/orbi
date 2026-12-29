@@ -489,8 +489,9 @@ function tpAnaliseAreas(areas, paredes) {
 // Cada lado do contorno define ou não inclinação (%). Lado inclinado = água;
 // lado sem inclinação = oitão (empena). A superfície é o mínimo dos planos
 // das águas: z(p) = nível + inclinação × distância até a linha do lado
-// (positiva para dentro). Isso dá certo para contornos convexos — retângulo
-// de 1, 2, 3 ou 4 águas, em L divide-se em dois telhados, como no Revit.
+// (positiva para dentro). Isso dá certo para contornos convexos (retângulo
+// de 1, 2, 3 ou 4 águas); o recortado (em L, T, U, com degraus) ganha rincão
+// e sai de tpAguasRecortado.
 // O nível vale na linha do contorno desenhado; o beiral estende para fora
 // e desce pela própria inclinação.
 const TP_TELHAS = [
@@ -526,25 +527,210 @@ function tpRecortar(pts, f) {
   }
   return out;
 }
+// ---- telhado de contorno recortado (em L, em T, em U, com degraus)
+// O contorno sobe junto com as águas: a cada altura, o lado inclinado anda para
+// dentro 1/inclinação por metro e o lado sem água (oitão) fica parado. O que
+// cada lado varre é a água dele; onde dois lados se encontram nasce a cumeeira,
+// o espigão ou o rincão. É o telhado por perímetro do Revit.
+// lados: na ordem do contorno, com a normal para dentro. Devolve as águas
+// [{ k, pts }], os trechos que nenhuma água cobre (planos) e os degraus
+// verticais (oitão que entra pelo telhado): [{ x, y, z }] cada um.
+// coincidência de medidas pode embaralhar a conta: confere a área e, se não
+// fechar, repete com o contorno mexido em décimos de milímetro
+function tpAguasRecortado(contorno, lados, cota) {
+  const A = tpAreaPoli(contorno);
+  for (let v = 0; v < 6; v++) {
+    const r = tpSubirContorno(contorno.map((p, k) => ({ x: p.x + v * 5e-5 * Math.sin(7.3 * k + v), y: p.y + v * 5e-5 * Math.cos(4.1 * k + 2 * v) })), lados, cota);
+    if (r && Math.abs([...r.aguas, ...r.planos].reduce((s, f) => s + tpAreaPoli(f.pts), 0) - A) < 0.002 * A) return r;
+  }
+  return null;
+}
+function tpSubirContorno(contorno, lados, cota) {
+  const EPS = 1e-6, TOQ = 1e-5, n = contorno.length;
+  const gira = contorno.reduce((s, p, k) => { const q = contorno[(k + 1) % n]; return s + p.x * q.y - q.x * p.y; }, 0) > 0 ? 1 : -1;
+  // arestas em sentido anti-horário (normal para dentro à esquerda)
+  const ord = contorno.map((_, k) => (gira > 0 ? k : n - 1 - k));
+  const arestas = ord.map((k) => {
+    const L = lados[k], p = gira > 0 ? contorno[k] : contorno[(k + 1) % n], q = gira > 0 ? contorno[(k + 1) % n] : contorno[k], l = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+    const ux = (q.x - p.x) / l, uy = (q.y - p.y) / l, agua = L.inclina && L.s > 0;
+    return { k, p, l, ux, uy, nx: -uy, ny: ux, s: agua ? L.s : 0, h0: agua ? cota - L.s * L.bei : Infinity };
+  });
+  const parada = (e, h) => !e.s || h < e.h0 - EPS;
+  const inicio = Math.min(...arestas.map((e) => e.h0));
+  if (!isFinite(inicio)) return null;
+  const zEm = (e, p) => e.h0 + e.s * ((p.x - e.p.x) * e.nx + (p.y - e.p.y) * e.ny);
+  const veloc = (e, h) => (parada(e, h) ? 0 : 1 / e.s);
+  // degrau entre dois lados na mesma linha que sobem em ritmos diferentes
+  const virtual = (p, a, e, h) => { const g = veloc(e, h) >= veloc(a, h) ? 1 : -1; return { k: -1, p, l: 0, ux: g * e.nx, uy: g * e.ny, nx: -g * e.ux, ny: -g * e.uy, s: 0, h0: Infinity }; };
+  const d2 = (p, q) => Math.hypot(p.x - q.x, p.y - q.y);
+  // um laço = [{ e, p }]: a aresta e começa em p e vai até o p do próximo
+  const areaDe = (lc) => lc.reduce((s, v, i) => { const w = lc[(i + 1) % lc.length]; return s + v.p.x * w.p.y - w.p.x * v.p.y; }, 0) / 2;
+  const limpar = (laco, h) => {
+    const fila = [laco], pronto = [];
+    let guarda = 0;
+    while (fila.length && guarda++ < 2000) {
+      let lc = fila.pop();
+      lc = lc.filter((v, i) => d2(v.p, lc[(i + 1) % lc.length].p) > TOQ);
+      if (lc.length < 3 || Math.abs(areaDe(lc)) < 1e-7) continue;
+      let partiu = false;
+      for (let i = 0; i < lc.length && !partiu; i++) for (let j = 0; j < lc.length && !partiu; j++) {
+        if (j === i || j === (i - 1 + lc.length) % lc.length) continue;
+        const v = lc[i].p, a = lc[j].p, b = lc[(j + 1) % lc.length].p, l = d2(a, b), ux = (b.x - a.x) / l, uy = (b.y - a.y) / l, t = (v.x - a.x) * ux + (v.y - a.y) * uy;
+        if (t < -TOQ || t > l + TOQ || Math.abs((v.x - a.x) * -uy + (v.y - a.y) * ux) > TOQ) continue;
+        const roda = (de, ate) => { const o = []; for (let m = de; ; m = (m + 1) % lc.length) { o.push(lc[m]); if (m === ate) break; } return o; };
+        fila.push(roda(i, j));                                                             // de v até a aresta j, que volta e fecha em v
+        fila.push([{ e: lc[j].e, p: v }, ...((j + 1) % lc.length === i ? [] : roda((j + 1) % lc.length, (i - 1 + lc.length) % lc.length))]); // de v pelo resto da aresta j
+        partiu = true;
+      }
+      if (partiu) continue;
+      // lados seguidos na mesma linha: ou são a mesma água, ou ganham um degrau entre eles
+      const o = [];
+      for (let i = 0; i < lc.length; i++) {
+        const v = lc[i], a = lc[(i - 1 + lc.length) % lc.length];
+        if (a.e.ux * v.e.ux + a.e.uy * v.e.uy > 1 - 1e-9 && a.e !== v.e && !(a.e.s === v.e.s && (a.e.s ? Math.abs(zEm(a.e, v.p) - zEm(v.e, v.p)) < 1e-4 : true))) o.push({ e: virtual(v.p, a.e, v.e, h), p: v.p });
+        o.push(v);
+      }
+      const u = o.filter((v, i) => { const a = o[(i - 1 + o.length) % o.length]; return !(a.e.ux * v.e.ux + a.e.uy * v.e.uy > 1 - 1e-9); });
+      if (u.length >= 3) pronto.push(u);
+    }
+    return pronto;
+  };
+  const vel = (a, b, h) => { // velocidade do canto entre a aresta a e a b
+    const va = veloc(a, h), vb = veloc(b, h), den = a.nx * b.ny - a.ny * b.nx;
+    if (Math.abs(den) < 1e-9) return { x: a.nx * va, y: a.ny * va };
+    return { x: (va * b.ny - vb * a.ny) / den, y: (vb * a.nx - va * b.nx) / den };
+  };
+  let lacos = limpar(arestas.map((e) => ({ e, p: { ...e.p } })), inicio), h = inicio, voltas = 0;
+  const faixas = new Map(), degraus = [], planos = [];
+  const somaFaixa = (e, h0, h1, p0, q0, p1, q1) => {
+    if (e.s && !parada(e, h0)) { if (!faixas.has(e.k)) faixas.set(e.k, []); faixas.get(e.k).push([p0, q0, q1, p1]); }
+    else degraus.push({ e, h0, h1, p0, q0, p1, q1 });
+  };
+  while (lacos.length && voltas++ < 400) {
+    const partidas = arestas.map((e) => e.h0).filter((x) => isFinite(x) && x > h + EPS), novos = [];
+    let prox = partidas.length ? Math.min(...partidas) : Infinity;
+    const mov = lacos.map((lc) => lc.map((v, i) => vel(lc[(i - 1 + lc.length) % lc.length].e, v.e, h)));
+    lacos.forEach((lc, c) => {
+      const m = mov[c], N = lc.length;
+      for (let i = 0; i < N; i++) {
+        const j = (i + 1) % N, e = lc[i].e, c0 = (lc[j].p.x - lc[i].p.x) * e.ux + (lc[j].p.y - lc[i].p.y) * e.uy, c1 = (m[j].x - m[i].x) * e.ux + (m[j].y - m[i].y) * e.uy;
+        if (c1 < -1e-9) prox = Math.min(prox, h + Math.max(0, -c0 / c1)); // o lado some
+        for (let w = 0; w < N; w++) { // um canto encosta no lado i
+          if (w === i || w === j) continue;
+          const ve = veloc(e, h), d0 = (lc[w].p.x - lc[i].p.x) * e.nx + (lc[w].p.y - lc[i].p.y) * e.ny, dv = m[w].x * e.nx + m[w].y * e.ny - ve;
+          if (d0 < -TOQ || dv > -1e-9) continue;
+          const dt = Math.max(0, d0) / -dv; if (h + dt >= prox) continue;
+          const P = { x: lc[w].p.x + m[w].x * dt, y: lc[w].p.y + m[w].y * dt }, A = { x: lc[i].p.x + m[i].x * dt, y: lc[i].p.y + m[i].y * dt }, B = { x: lc[j].p.x + m[j].x * dt, y: lc[j].p.y + m[j].y * dt };
+          const t = (P.x - A.x) * e.ux + (P.y - A.y) * e.uy, l = (B.x - A.x) * e.ux + (B.y - A.y) * e.uy;
+          if (t >= -TOQ && t <= l + TOQ && (dt > EPS || (t > TOQ && t < l - TOQ))) prox = h + dt;
+        }
+      }
+    });
+    if (!isFinite(prox)) { lacos.forEach((lc) => planos.push({ z: h, pts: lc.map((v) => v.p) })); lacos = []; break; }
+    const dt = prox - h;
+    lacos.forEach((lc, c) => {
+      const m = mov[c], fim = lc.map((v, i) => ({ x: v.p.x + m[i].x * dt, y: v.p.y + m[i].y * dt }));
+      if (dt > EPS) lc.forEach((v, i) => { const j = (i + 1) % lc.length; somaFaixa(v.e, h, prox, v.p, lc[j].p, fim[i], fim[j]); });
+      novos.push(...limpar(lc.map((v, i) => ({ e: v.e, p: fim[i] })), prox));
+    });
+    lacos = novos; h = prox;
+  }
+  if (lacos.length) return null;
+  // junta as faixas de cada água num polígono: a borda de cima de uma faixa some
+  // contra a de baixo da seguinte
+  const aguas = [];
+  for (const e of arestas) {
+    const fx = faixas.get(e.k); if (!fx) continue;
+    const T = (p) => (p.x - e.p.x) * e.ux + (p.y - e.p.y) * e.uy, D = (p) => (p.x - e.p.x) * e.nx + (p.y - e.p.y) * e.ny, P = (t, d) => ({ x: e.p.x + e.ux * t + e.nx * d, y: e.p.y + e.uy * t + e.ny * d });
+    const seg = [], niveis = [];
+    const nivel = (d) => { let v = niveis.find((x) => Math.abs(x.d - d) < 4 * TOQ); if (!v) niveis.push(v = { d, baixo: [], cima: [] }); return v; };
+    for (const [p0, q0, q1, p1] of fx) {
+      nivel(D(p0)).baixo.push([T(p0), T(q0)]); nivel(D(p1)).cima.push([T(p1), T(q1)]);
+      seg.push([q0, q1], [p1, p0]);
+    }
+    for (const v of niveis) {
+      const xs = [...new Set([...v.baixo, ...v.cima].flat())].sort((a, b) => a - b), cobre = (l, x) => l.some(([a, b]) => a < x && b > x);
+      for (let i = 0; i + 1 < xs.length; i++) { if (xs[i + 1] - xs[i] < TOQ) continue; const x = (xs[i] + xs[i + 1]) / 2, a = cobre(v.baixo, x), b = cobre(v.cima, x);
+        if (a && !b) seg.push([P(xs[i], v.d), P(xs[i + 1], v.d)]); else if (b && !a) seg.push([P(xs[i + 1], v.d), P(xs[i], v.d)]); }
+    }
+    const usa = seg.filter(([a, b]) => d2(a, b) > TOQ);
+    while (usa.length) {
+      const [a0, b0] = usa.pop(), pol = [a0]; let fim = b0, ok = false;
+      for (let g = 0; g < 1000; g++) {
+        if (d2(fim, a0) < 8 * TOQ) { ok = true; break; }
+        let mi = -1, md = 8 * TOQ; usa.forEach(([a], i) => { const d = d2(a, fim); if (d < md) { md = d; mi = i; } });
+        if (mi < 0) break;
+        pol.push(fim); fim = usa.splice(mi, 1)[0][1];
+      }
+      if (ok && pol.length >= 3) aguas.push({ k: e.k, pts: pol });
+    }
+  }
+  // pontos no meio de uma reta saem, menos onde outra água encosta
+  const reto = (a, p, b) => { const l = d2(a, b); return l > EPS && Math.abs((p.x - a.x) * (b.y - a.y) - (p.y - a.y) * (b.x - a.x)) / l < 5 * TOQ && (p.x - a.x) * (b.x - p.x) + (p.y - a.y) * (b.y - p.y) > 0; };
+  for (const f of aguas) for (let i = 0; i < f.pts.length && f.pts.length > 3;) { const m = f.pts.length; if (reto(f.pts[(i - 1 + m) % m], f.pts[i], f.pts[(i + 1) % m])) f.pts.splice(i, 1); else i++; }
+  const cantos = aguas.flatMap((f) => f.pts);
+  for (const f of aguas) f.pts = f.pts.flatMap((a, i) => { const b = f.pts[(i + 1) % f.pts.length], no = [];
+    for (const p of cantos) if (d2(p, a) > 1e-3 && d2(p, b) > 1e-3 && reto(a, p, b) && !no.some((q) => d2(p, q) < 1e-3)) no.push(p);
+    return [a, ...no.sort((p, q) => d2(a, p) - d2(a, q))]; });
+  // oitão que passa da ponta do lado dele: a face em pé que fica entre as duas águas
+  const pe = [];
+  for (const g of degraus) {
+    const T = (p) => (p.x - g.e.p.x) * g.e.ux + (p.y - g.e.p.y) * g.e.uy, quad = [{ x: T(g.p0), y: g.h0 }, { x: T(g.q0), y: g.h0 }, { x: T(g.q1), y: g.h1 }, { x: T(g.p1), y: g.h1 }];
+    for (const f of [(q) => q.x, (q) => g.e.l - q.x]) { const r = tpRecortar(quad, f); if (r.length >= 3 && tpAreaPoli(r) > 1e-4) pe.push(r.map((q) => ({ x: g.e.p.x + g.e.ux * q.x, y: g.e.p.y + g.e.uy * q.x, z: q.y }))); }
+  }
+  return { aguas: aguas.filter((f) => tpAreaPoli(f.pts) > 1e-6), planos: planos.filter((f) => tpAreaPoli(f.pts) > 1e-3), degraus: pe };
+}
+// contorno riscado à mão, antes de virar telhado: tira ponto repetido e ponto no
+// meio de uma reta (até 1 cm) e alinha degrau de menos de 5 cm — é clique
+// impreciso, e cada um viraria uma água estreita com rincão
+function tpLimparContorno(pts) {
+  let P = pts.map((p) => ({ x: p.x, y: p.y }));
+  const d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y), r = (x) => Math.round(x * 1000) / 1000;
+  const naReta = (p, a, b) => { const l = d(a, b) || 1, ux = (b.x - a.x) / l, uy = (b.y - a.y) / l, t = (p.x - a.x) * ux + (p.y - a.y) * uy; return { x: r(a.x + ux * t), y: r(a.y + uy * t), e: Math.abs((p.x - a.x) * uy - (p.y - a.y) * ux) }; };
+  for (let volta = 0, mudou = true; mudou && volta < 200 && P.length > 3; volta++) {
+    mudou = false;
+    const n = P.length, at = (i) => P[(i + 2 * n) % n];
+    for (let i = 0; i < n && !mudou; i++) {
+      const a = at(i - 1), p = at(i), q = at(i + 1), b = at(i + 2);
+      if (d(p, q) < 0.01 || naReta(p, a, q).e < 0.01) { P = P.filter((_, k) => k !== i); mudou = true; continue; } // repetido, no meio da reta ou bico que volta
+      if (n < 5 || d(p, q) >= 0.05) continue;
+      const la = d(a, p), lc = d(q, b); if (la < 0.05 || lc < 0.05 || ((p.x - a.x) * (b.x - q.x) + (p.y - a.y) * (b.y - q.y)) / (la * lc) < 0.999) continue;
+      const s = la >= lc ? naReta(b, a, p) : naReta(a, q, b), alvo = ((la >= lc ? i + 2 : i - 1) + n) % n;
+      P[alvo] = { x: s.x, y: s.y }; P = P.filter((_, k) => k !== i && k !== (i + 1) % n); mudou = true;
+    }
+  }
+  return P;
+}
+// o contorno com beiral ainda é o mesmo desenho? (recorte mais estreito que o beiral dobra sobre si)
+function tpContornoOk(novo, pts) {
+  const n = pts.length, cr = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+  for (let k = 0; k < n; k++) {
+    const a = novo[k], b = novo[(k + 1) % n], p = pts[k], q = pts[(k + 1) % n];
+    if (Math.hypot(q.x - p.x, q.y - p.y) > 1e-6 && (b.x - a.x) * (q.x - p.x) + (b.y - a.y) * (q.y - p.y) <= 1e-9) return false;
+    for (let j = k + 2; j < n; j++) { if (k === 0 && j === n - 1) continue; const c = novo[j], d = novo[(j + 1) % n]; if (cr(a, b, c) * cr(a, b, d) < -1e-12 && cr(c, d, a) * cr(c, d, b) < -1e-12) return false; }
+  }
+  return true;
+}
 function tpTelhadoGeo(t) {
   const pts = t.pts || [], n = pts.length, cota = t.cota || 0, beiral = Math.max(0, t.beiral || 0);
-  const cen = tpCentro(pts);
-  const lados = pts.map((a, k) => {
+  const cen = tpCentro(pts), convexo = n >= 3 && tpConvexo(pts);
+  const horario = pts.reduce((s, p, k) => { const q = pts[(k + 1) % n]; return s + p.x * q.y - q.x * p.y; }, 0) < 0;
+  let lados = pts.map((a, k) => {
     const b = pts[(k + 1) % n], l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
     let nx = -(b.y - a.y) / l, ny = (b.x - a.x) / l;
-    if ((cen.x - a.x) * nx + (cen.y - a.y) * ny < 0) { nx = -nx; ny = -ny; } // normal para dentro
+    if (convexo ? (cen.x - a.x) * nx + (cen.y - a.y) * ny < 0 : horario) { nx = -nx; ny = -ny; } // normal para dentro
     const cfg = (t.lados || [])[k] || {};
     const inclina = cfg.inclina !== false;
     // beiral do lado: o do lado (vindo do IFC: lado que termina na parede/platibanda não tem) ou o do telhado
     const bei = cfg.beiral != null ? Math.max(0, Number(cfg.beiral) || 0) : beiral;
     return { a, b, l, nx, ny, inclina, bei, s: inclina ? Math.max(0, Number(cfg.pct != null ? cfg.pct : tpTelha(t.telha).pct)) / 100 : 0 };
   });
-  const convexo = n >= 3 && tpConvexo(pts);
   // contorno com beiral: cada lado sai o seu beiral para fora; vértices = cruzamento dos lados vizinhos
-  let contorno = pts;
-  if (convexo && lados.some((L) => L.bei > 0)) {
-    contorno = lados.map((L, k) => {
-      const P = lados[(k - 1 + n) % n];
+  let contorno = pts, beiralMenor = false;
+  const nulo = (L) => Math.hypot(L.b.x - L.a.x, L.b.y - L.a.y) < 1e-6; // ponto repetido no contorno: vale o lado seguinte
+  const comBeiral = (ls) => ls.map((_, k) => {
+      let i = k, j = (k - 1 + n) % n; for (let g = 0; g < n && nulo(ls[i]); g++) i = (i + 1) % n; for (let g = 0; g < n && nulo(ls[j]); g++) j = (j - 1 + n) % n;
+      const L = ls[i], P = ls[j];
       const p1 = { x: P.a.x - P.nx * P.bei, y: P.a.y - P.ny * P.bei }, d1 = { x: P.b.x - P.a.x, y: P.b.y - P.a.y };
       const p2 = { x: L.a.x - L.nx * L.bei, y: L.a.y - L.ny * L.bei }, d2 = { x: L.b.x - L.a.x, y: L.b.y - L.a.y };
       const den = d1.x * d2.y - d1.y * d2.x;
@@ -552,12 +738,34 @@ function tpTelhadoGeo(t) {
       const u = ((p2.x - p1.x) * d2.y - (p2.y - p1.y) * d2.x) / den;
       return { x: p1.x + d1.x * u, y: p1.y + d1.y * u };
     });
+  if (n >= 3 && lados.some((L) => L.bei > 0)) {
+    if (convexo) contorno = comBeiral(lados);
+    else for (const f of [1, 0.8, 0.6, 0.4, 0.2, 0]) { // recorte mais estreito que o beiral: o beiral encurta até caber
+      const ls = lados.map((L) => ({ ...L, bei: L.bei * f })), c = comBeiral(ls);
+      if (f && !tpContornoOk(c, pts)) continue;
+      beiralMenor = f < 1; lados = ls; contorno = f ? c : pts; break;
+    }
   }
   const aguas = lados.map((L, k) => ({ ...L, k })).filter((L) => L.inclina && L.s > 0);
   const zDo = (L, p) => cota + L.s * ((p.x - L.a.x) * L.nx + (p.y - L.a.y) * L.ny);
-  const z = (p) => (convexo && aguas.length ? Math.min(...aguas.map((L) => zDo(L, p))) : cota);
-  let facetas = [];
-  if (!convexo || !aguas.length) facetas = [{ pts: contorno, s: 0, k: -1 }];
+  let z = (p) => (convexo && aguas.length ? Math.min(...aguas.map((L) => zDo(L, p))) : cota);
+  let facetas = [], degraus = [], plano = null; // plano: por que o telhado (ou um pedaço dele) ficou sem caimento
+  if (!aguas.length) { facetas = [{ pts: contorno, s: 0, k: -1 }]; plano = "nenhum"; }
+  else if (!convexo) {
+    const A = aguas[0], uma = aguas.every((L) => Math.abs(L.s - A.s) < 1e-6 && L.nx * A.nx + L.ny * A.ny > 1 - 1e-9 && Math.abs(zDo(A, L.a) - cota) < 1e-3);
+    const r = uma ? null : tpAguasRecortado(contorno, lados, cota);
+    if (uma) facetas = [{ pts: contorno, s: A.s, k: A.k, z: (p) => zDo(A, p) }]; // uma água só: um plano, no contorno todo
+    else if (r) {
+      facetas = [...r.aguas.map((f) => ({ pts: f.pts, s: lados[f.k].s, k: f.k, z: (p) => zDo(lados[f.k], p) })), ...r.planos.map((f) => ({ pts: f.pts, s: 0, k: -1, z: () => f.z }))];
+      degraus = r.degraus; if (r.planos.length) plano = "trecho";
+    } else { facetas = [{ pts: contorno, s: 0, k: -1 }]; plano = "conta"; }
+    // a altura num ponto é a da água em cima dele; fora do telhado, a da mais próxima
+    if (facetas[0].z) z = (p) => {
+      let f = facetas.length === 1 ? facetas[0] : facetas.find((x) => tpDentroPoli(p, x.pts));
+      if (!f) { let m = Infinity; for (const x of facetas) for (let k = 0; k < x.pts.length; k++) { const a = x.pts[k], b = x.pts[(k + 1) % x.pts.length], ex = b.x - a.x, ey = b.y - a.y, u = Math.max(0, Math.min(1, ((p.x - a.x) * ex + (p.y - a.y) * ey) / (ex * ex + ey * ey || 1))), d = Math.hypot(a.x + ex * u - p.x, a.y + ey * u - p.y); if (d < m) { m = d; f = x; } } }
+      return f.z(p);
+    };
+  }
   else for (const L of aguas) {
     let pol = contorno;
     for (const M of aguas) { if (M === L || pol.length < 3) continue; pol = tpRecortar(pol, (p) => zDo(L, p) - zDo(M, p)); }
@@ -565,8 +773,8 @@ function tpTelhadoGeo(t) {
   }
   const areaProjecao = tpAreaPoli(contorno);
   const areaReal = facetas.reduce((s, f) => s + tpAreaPoli(f.pts) * Math.sqrt(1 + f.s * f.s), 0);
-  const cumeeira = Math.max(cota, ...facetas.flatMap((f) => f.pts.map(z)));
-  return { lados, contorno, facetas, z, convexo, areaProjecao, areaReal, cumeeira, cota };
+  const cumeeira = Math.max(cota, ...facetas.flatMap((f) => f.pts.map(f.z || z)));
+  return { lados, contorno, facetas, degraus, z, convexo, plano, beiralMenor, areaProjecao, areaReal, cumeeira, cota };
 }
 
 // ───────────── Desenho → dados do orçamento de obra ─────────────
@@ -906,10 +1114,12 @@ function tpDesenhoParaObra(paredes, areas0, coberturaRef, paredesRef, refeitos) 
     const maior = g.lados.reduce((m, L) => (L.l > m.l ? L : m), g.lados[0]);
     const ux = (maior.b.x - maior.a.x) / maior.l, uy = (maior.b.y - maior.a.y) / maior.l;
     const pu = g.contorno.map((q) => q.x * ux + q.y * uy), pn = g.contorno.map((q) => -q.x * uy + q.y * ux);
+    const comp = Math.max(...pu) - Math.min(...pu);
     return {
       tipo: tpTelha(a.telha).id,
-      comprimento: r2(Math.max(...pu) - Math.min(...pu)),
-      largura: r2(Math.max(...pn) - Math.min(...pn)),
+      comprimento: r2(comp),
+      // recortado (L, T, U): largura média, para o orçamento cobrar a área do telhado e não a do retângulo em volta
+      largura: r2(g.convexo || !comp ? Math.max(...pn) - Math.min(...pn) : g.areaProjecao / comp),
       aguas: Math.min(4, aguas.length),
       inclinacao: aguas.length ? Math.round(aguas.reduce((s, L) => s + L.s, 0) / aguas.length * 100) / 100 : 0,
     };
@@ -5447,7 +5657,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       (d.areas || []).forEach((a, i) => {
         if (a.tipo !== "telhado" || !a.pts || a.pts.length < 3 || tpTelha(a.telha).vidro) return;
         let geo; try { geo = tpTelhadoGeo({ ...a, cota: tpApoioTelhado(a, dTodo.paredes || [], dTodo.areas || [], altM) }); } catch (err) { return; }
-        if (geo && geo.convexo) tels.push({ a, i, geo });
+        if (geo && (geo.convexo || !geo.plano)) tels.push({ a, i, geo });
       });
       // juntar os que se tocam
       const grupo = tels.map((_, k) => k), raiz = (k) => (grupo[k] === k ? k : (grupo[k] = raiz(grupo[k])));
@@ -5464,6 +5674,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         try {
           const m = esMadeiramento(geo, { telha: a.telha, gTelha, q: ct.q, classe, tratada: Pm.tratada !== false, material: a.estrutura === "aco" ? "aco" : "madeira", lajes, paredes: ws,
             vento: { ...Vp, h: geo.cota, nivel: p.nivel || 0, cpi: Pm.cpi != null ? +Pm.cpi : 0 }, edicoes: ((estrutura.edicoesTelhado || {})[p.id] || []) });
+          if (m.avisos.length && gs.some((x) => !x.geo.convexo)) continue; // recortado com terça ou rincão sem apoio (sem laje no encontro das alas): fica a carga por área, que não perde nada
           if (m.pecas.length) r[p.id + ":" + gs[0].i] = { pav: p.id, area: gs[0].i, juntos: gs.map((x) => x.i), ...m };
         } catch (err) { /* geometria que o lançamento não entende: fica a carga por área */ }
       }
@@ -5788,7 +5999,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   };
   const criarArea = (pts) => {
     if (pts.length >= 3 && ferramenta === "telhado") {
-      const tel = TP_TELHAS[0];
+      const tel = TP_TELHAS[0]; pts = tpLimparContorno(pts);
       mudar(null, [...areas, { tipo: "telhado", pts, cota: null, cotaManual: false, beiral: 0.6, telha: tel.id, lados: pts.map(() => ({ inclina: true, pct: tel.pct })) }]);
     } else if (pts.length >= 3 && tpEhPoli(ferramenta)) {
       const t = TP_AREA_TIPOS[ferramenta];
@@ -6443,7 +6654,6 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       ctx.textBaseline = "alphabetic";
       const [cx, cy] = T(tpCentro(a.pts));
       ctx.fillStyle = cor; ctx.fillText(`Telhado ${tpFmt(g.areaProjecao)} m²`, cx, cy + 22 * dpr);
-      if (!g.convexo) { ctx.fillStyle = "#b45309"; ctx.fillText("contorno com canto para dentro: divida em dois telhados", cx, cy + 38 * dpr); }
     });
 
     // peças do arquivo: platibanda e parede alta em projeção (tracejado, estão
@@ -7896,7 +8106,10 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       const g = geoTelhado(a), marc = marcadas.has("a" + i);
       const pos = [];
       const V = (p, zz) => [p.x - cx, zz, p.y - cz];
-      for (const f of g.facetas) for (let k = 1; k + 1 < f.pts.length; k++) pos.push(...V(f.pts[0], g.z(f.pts[0])), ...V(f.pts[k], g.z(f.pts[k])), ...V(f.pts[k + 1], g.z(f.pts[k + 1])));
+      for (const f of g.facetas) {
+        const zf = f.z || g.z, tri = g.convexo ? f.pts.slice(2).map((_, k) => [0, k + 1, k + 2]) : THREE.ShapeUtils.triangulateShape(f.pts.map((q) => new THREE.Vector2(q.x, q.y)), []);
+        for (const t of tri) for (const k of t) pos.push(...V(f.pts[k], zf(f.pts[k])));
+      }
       if (pos.length) {
         const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); geo.computeVertexNormals();
         const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: marc ? 0x8dbbff : tpTelha(a.telha).cor, side: THREE.DoubleSide, ...(tpTelha(a.telha).vidro && !marc ? { transparent: true, opacity: 0.45 } : {}) }));
@@ -7904,12 +8117,13 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         const lin = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 1), new THREE.LineBasicMaterial({ color: marc ? 0x0474f4 : 0x6b7280 })); G.add(lin);
         // as ondas (ou canais) da telha, no sentido da queda de cada água
         const lt = []; for (const f of g.facetas) {
-          const c0 = tpCentro(f.pts), dz = { x: (g.z({ x: c0.x + 0.05, y: c0.y }) - g.z({ x: c0.x - 0.05, y: c0.y })) / 0.1, y: (g.z({ x: c0.x, y: c0.y + 0.05 }) - g.z({ x: c0.x, y: c0.y - 0.05 })) / 0.1 };
-          for (const [p, q] of e3LinhasNaFace(f.pts, dz, tpTelha(a.telha).vidro ? 0.7 : 0.25)) lt.push(p.x - cx, g.z(p) + 0.006, p.y - cz, q.x - cx, g.z(q) + 0.006, q.y - cz);
+          const zf = f.z || g.z, c0 = tpCentro(f.pts), dz = { x: (zf({ x: c0.x + 0.05, y: c0.y }) - zf({ x: c0.x - 0.05, y: c0.y })) / 0.1, y: (zf({ x: c0.x, y: c0.y + 0.05 }) - zf({ x: c0.x, y: c0.y - 0.05 })) / 0.1 };
+          for (const [p, q] of e3LinhasNaFace(f.pts, dz, tpTelha(a.telha).vidro ? 0.7 : 0.25)) lt.push(p.x - cx, zf(p) + 0.006, p.y - cz, q.x - cx, zf(q) + 0.006, q.y - cz);
         }
         if (lt.length) { const gl = new THREE.BufferGeometry(); gl.setAttribute("position", new THREE.Float32BufferAttribute(lt, 3)); G.add(new THREE.LineSegments(gl, new THREE.LineBasicMaterial({ color: marc ? 0x0474f4 : 0x3f4752, transparent: true, opacity: 0.22 }))); }
       }
       const emp = [];
+      for (const d of g.degraus || []) for (let k = 1; k + 1 < d.length; k++) emp.push(...V(d[0], d[0].z), ...V(d[k], d[k].z), ...V(d[k + 1], d[k + 1].z)); // oitão que sobe por cima da outra água
       for (const L of g.lados) {
         if (L.inclina && L.s > 0) continue;
         const N = 24, cotaBase = g.cota;
@@ -8145,7 +8359,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       let g; try { g = tpTelhadoGeo({ ...a, cota: tpApoioTelhado(a, p.paredes, p.areas, altM) }); } catch (err) { continue; }
       for (const f of g.facetas || []) for (const [x0, x1] of tpIntervalosLinha(f.pts, a0, u, n)) {
         const P = (sv) => ({ x: a0.x + u.x * sv, y: a0.y + u.y * sv });
-        cortesTel.push({ sa: x0, sb: x1, za: p.nivel + g.z(P(x0)), zb: p.nivel + g.z(P(x1)), al: { pav: p.id, key: "a" + ia } });
+        cortesTel.push({ sa: x0, sb: x1, za: p.nivel + (f.z || g.z)(P(x0)), zb: p.nivel + (f.z || g.z)(P(x1)), al: { pav: p.id, key: "a" + ia } });
       }
     }
     let zMax = 3; for (const p of pavs) { zMax = Math.max(zMax, p.nivel + Math.max(0, ...(p.paredes || []).map((w) => w.h || 0), ...(p.areas || []).filter((a) => a.tipo === "solido" && a.uso === "parede").map((a) => (a.cota || 0) + (a.esp || 0))) + 0.3); }
@@ -10629,26 +10843,29 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                   ? <button style={{ border: "none", background: "none", color: TP_AZUL, fontSize: 11.5, padding: "3px 0 0", cursor: "pointer", fontFamily: "inherit" }} onClick={() => editarAreas([ai], (x) => ({ ...x, cotaManual: false }))}>Voltar ao automático</button>
                   : <div style={{ fontSize: 11, color: "#6b7280", paddingTop: 3 }}>automático: topo da laje/paredes</div>}
               </div>
-              <div style={{ gridColumn: "1 / -1", fontSize: 12, color: "#4b5563", marginTop: 2 }}>Lados (o número aparece na planta)</div>
+              <div style={{ gridColumn: "1 / -1", fontSize: 12, color: "#4b5563", marginTop: 2 }}>Lados: medida e inclinação (%). O número aparece na planta.</div>
               <div style={{ gridColumn: "1 / -1", display: "flex", flexDirection: "column", gap: 6 }}>
                 {g.lados.map((L, k) => (
-                  <div key={k} style={{ display: "grid", gridTemplateColumns: "22px 1fr 76px", gap: 6, alignItems: "center" }}>
+                  <div key={k} style={{ display: "grid", gridTemplateColumns: "20px minmax(0, 1fr) 58px", gap: 6, alignItems: "center" }}>
                     <span style={{ width: 20, height: 20, borderRadius: 10, background: TP_AZUL, color: "#fff", fontSize: 11, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center" }}>{k + 1}</span>
                     <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, color: "#111827", cursor: "pointer", minWidth: 0 }}>
                       <input type="checkbox" id={"tp-t-l" + k} checked={L.inclina} onChange={(e) => mudarLado(k, { inclina: e.target.checked })} />
-                      <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{tpFmt(L.l)} m · {L.inclina ? "água" : "oitão"}</span>
+                      <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{tpFmt(L.l)} m</span>
                     </label>
                     {L.inclina
                       ? <TpCampo id={"tp-t-p" + k} rotulo="" casas={0} valor={L.s * 100} onConfirmar={(v) => mudarLado(k, { pct: v })} />
-                      : <span style={{ fontSize: 12, color: "#9ca3af", textAlign: "center" }}>—</span>}
+                      : <span style={{ fontSize: 12, color: "#6b7280", textAlign: "center" }}>oitão</span>}
                   </div>
                 ))}
               </div>
               <TpCampo id="tp-t-proj" rotulo="Projeção (m²)" valor={g.areaProjecao} somenteLeitura onConfirmar={() => {}} />
               <TpCampo id="tp-t-real" rotulo="Telhado real (m²)" valor={g.areaReal} somenteLeitura onConfirmar={() => {}} />
               <TpCampo id="tp-t-cume" rotulo="Altura da cumeeira (m)" valor={g.cumeeira} somenteLeitura onConfirmar={() => {}} />
-              {!g.convexo && <div style={{ gridColumn: "1 / -1", fontSize: 11.5, color: "#92400e", background: "#fffbeb", border: "1px solid #fde68a", borderRadius: 6, padding: "6px 8px" }}>O contorno tem canto para dentro (em L, em U). Divida em dois telhados retangulares, como no Revit; por enquanto ele aparece plano.</div>}
-              <div style={{ gridColumn: "1 / -1", fontSize: 11.5, color: "#4b5563", lineHeight: 1.4 }}>Marque os lados que têm água. Todos marcados = 4 águas; dois opostos = 2 águas com oitões; um só = 1 água. O contorno muda arrastando os cantos e lados na planta.</div>
+              {(g.plano || g.beiralMenor) && <div data-tp-telhado-aviso="1" style={{ gridColumn: "1 / -1", fontSize: 11.5, color: "#111827", background: "#f3f4f6", border: "1px solid #e5e7eb", borderRadius: 6, padding: "6px 8px", lineHeight: 1.4 }}>
+                {g.plano === "nenhum" ? "Nenhum lado tem água: o telhado fica plano. Marque os lados por onde a chuva escorre." : g.plano === "trecho" ? "Um trecho do telhado não recebe água de nenhum lado marcado e fica plano. Marque mais um lado nesse trecho." : g.plano ? "Não deu para fechar as águas deste contorno. Confira os cantos na planta ou divida em dois telhados." : ""}
+                {g.beiralMenor ? `${g.plano ? " " : ""}O recorte é mais estreito que o beiral: aqui o beiral ficou com ${tpFmt(Math.max(...g.lados.map((L) => L.bei)) * 100, 0)} cm.` : ""}
+              </div>}
+              <div style={{ gridColumn: "1 / -1", fontSize: 11.5, color: "#4b5563", lineHeight: 1.4 }}>Marque os lados que têm água. Todos marcados = água em cada lado; dois opostos = 2 águas com oitões; um só = 1 água. Em contorno recortado (L, T, U) os rincões saem sozinhos. O contorno muda arrastando os cantos e lados na planta.</div>
             </div>
           );
         })()}

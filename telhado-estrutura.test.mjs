@@ -10,7 +10,7 @@ const raiz = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(raiz, "src", "modules", "teste-projeto.jsx"), "utf8"), es = readFileSync(join(raiz, "src", "modules", "estrutural.jsx"), "utf8");
 const corte = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); if (i < 0 || j < 0) throw new Error("Marcador não encontrado: " + (i < 0 ? a : b)); return src.slice(i, j); };
 const puro = corte("const TP_AZUL", "let _tpThreePromise") + "\n" + corte("// Geometria de polígonos", "// Editor em tela cheia.");
-const T = new Function("useState", "useRef", "useEffect", es + "\n" + puro + "\nreturn { tpTelhadoGeo, esMadeiramento, tpJuntarGeosTelhado, tpEncostam, esVentoTelhado, esCalcularEstrutura };")(() => [], () => ({}), () => {});
+const T = new Function("useState", "useRef", "useEffect", es + "\n" + puro + "\nreturn { tpAreaPoli, tpDentroPoli, tpLimparContorno, tpTelhadoGeo, esMadeiramento, tpJuntarGeosTelhado, tpEncostam, esVentoTelhado, esCalcularEstrutura };")(() => [], () => ({}), () => {});
 
 const testes = []; let falhas = 0; const teste = (n, f) => testes.push([n, f]);
 const ret = (x0, y0, x1, y1) => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
@@ -104,6 +104,60 @@ teste("telhado sobre laje: os pontaletes descarregam na laje (carga distribuída
   const pn = r.desc.pavimentos[0].paineis.filter((x) => x.laje === 0);
   const s = T.esCalcularEstrutura([{ paredes: casa, areas: [laje, { ...tel, _apoiosTelhado: [] }], nivel: 0 }], {}).desc.pavimentos[0].paineis.filter((x) => x.laje === 0);
   assert.ok(pn.length && Math.abs((pn[0].g - s[0].g) - 6 / 48) < 1e-6 && Math.abs((pn[0].q - s[0].q) - 3 / 48) < 1e-6, `${pn[0] && pn[0].g} × ${s[0] && s[0].g}`);
+});
+
+// ---- telhado recortado (L, T, U, com degraus)
+const Pt = (l) => l.map(([x, y]) => ({ x, y })), emL = [[0, 0], [10, 0], [10, 4], [6, 4], [6, 9], [0, 9]];
+const recorte = (l, inclina = () => true, beiral = 0.6, pct = () => 30) => { const pts = Pt(l); return T.tpTelhadoGeo({ tipo: "telhado", pts, telha: "Telha Barro Portuguesa", beiral, cota: 2.8, lados: pts.map((_, k) => ({ inclina: inclina(k), pct: pct(k) })) }); };
+const perto = (a, b, tol = 1e-3) => Math.abs(a - b) <= tol;
+teste("telhado em L, 30% em todos os lados: inclina, com uma água por lado, cumeeira no lugar e rincão", () => {
+  for (const l of [emL, [...emL].reverse()]) {
+    const g = recorte(l, undefined, 0);
+    assert.strictEqual(g.plano, null); assert.strictEqual(g.facetas.length, 6);
+    assert.ok(perto(g.areaProjecao, 70) && perto(g.areaReal, 70 * Math.sqrt(1.09)), `${g.areaReal}`);
+    assert.ok(perto(g.cumeeira, 2.8 + 3 * 0.3), `${g.cumeeira}`);            // braço de 6 m: 3 m até a cumeeira
+    assert.ok(perto(g.z({ x: 7, y: 2 }), 2.8 + 2 * 0.3) && perto(g.z({ x: 3, y: 5 }), 2.8 + 0.9)); // a cumeeira do braço de 4 m é mais baixa
+    assert.ok(perto(g.z({ x: 5, y: 3 }), 2.8 + 0.3));                       // no rincão, 1 m para dentro do canto
+    for (const f of g.facetas) for (const p of f.pts) assert.ok(perto(f.z(p), g.z(p), 2e-3), "as águas se encontram na mesma altura");
+  }
+  const b = recorte(emL); assert.ok(perto(b.areaProjecao, 94.24, 1e-2) && !b.beiralMenor); // 0,6 em volta
+});
+teste("recortado: oitão, uma água só, degrau de parede, T, U e recorte mais estreito que o beiral", () => {
+  const o = recorte(emL, (k) => k !== 1 && k !== 4, 0); assert.strictEqual(o.facetas.length, 4); assert.ok(perto(o.areaReal, 70 * Math.sqrt(1.09)) && perto(o.z({ x: 9.99, y: 2 }), 3.4));
+  const u = recorte(emL, (k) => k === 0, 0); assert.strictEqual(u.facetas.length, 1); assert.ok(perto(u.z({ x: 1, y: 9 }), 2.8 + 2.7));
+  const d = recorte([[0, 0], [11, 0], [11, 6], [3, 6], [3, 6.2], [0, 6.2]]); assert.strictEqual(d.plano, null); assert.ok(perto(d.areaReal, d.areaProjecao * Math.sqrt(1.09)) && d.cumeeira > 3.6);
+  const t = recorte([[0, 0], [12, 0], [12, 4], [8, 4], [8, 9], [4, 9], [4, 4], [0, 4]]); assert.ok(perto(t.areaProjecao, 94.64, 1e-2) && t.facetas.length === 8);
+  const e = recorte([[0, 0], [12, 0], [12, 9], [7, 9], [7, 4], [6, 4], [6, 9], [0, 9]]); assert.ok(e.beiralMenor && e.plano === null && e.areaProjecao > 103);
+  assert.strictEqual(recorte(emL, () => false).plano, "nenhum");
+});
+teste("recortado: 600 contornos sorteados fecham (as águas cobrem o contorno, sem buraco nem sobra)", () => {
+  let s = 7; const R = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+  for (let q = 0; q < 600; q++) {
+    const n = 3 + Math.floor(R() * 4), xs = [0], a = [], b = []; for (let i = 0; i < n; i++) { xs.push(xs[i] + 0.2 + R() * 5); a.push(-R() * 4); b.push(3 + R() * 5); }
+    const l = []; for (let i = 0; i < n; i++) l.push([xs[i], a[i]], [xs[i + 1], a[i]]); for (let i = n - 1; i >= 0; i--) l.push([xs[i + 1], b[i]], [xs[i], b[i]]);
+    const g = recorte(l, q % 2 ? () => true : () => R() > 0.25, 0, q % 3 ? () => 30 : () => 10 + R() * 40), soma = g.facetas.reduce((t, f) => t + T.tpAreaPoli(f.pts), 0);
+    assert.ok(g.plano !== "conta" && perto(soma, g.areaProjecao, 0.002 * g.areaProjecao), `contorno ${q}: ${soma} × ${g.areaProjecao}`);
+  }
+});
+teste("contorno riscado à mão: ponto repetido, ponto quase na reta e degrau de milímetros não estragam o telhado", () => {
+  const riscado = [[0, 0], [5, 0.004], [10, 0], [10, 0], [10, 6], [6, 6], [6, 6.03], [0, 6.03], [0, 0.005]];
+  const l = T.tpLimparContorno(Pt(riscado)); assert.strictEqual(l.length, 4, JSON.stringify(l));
+  const g = recorte(l.map((p) => [p.x, p.y])); assert.ok(g.convexo && g.facetas.length === 4 && g.cumeeira > 3.6);
+  assert.deepStrictEqual(T.tpLimparContorno(Pt(emL)), Pt(emL)); // recorte de verdade fica
+  assert.strictEqual(T.tpLimparContorno(Pt([[0, 0], [10, 0], [10, 6], [6, 6], [6, 6.2], [0, 6.2]])).length, 6); // degrau de 20 cm também
+  // já desenhado com ponto repetido: inclina do mesmo jeito
+  const r = recorte([[0, 0], [10, 0], [10, 0], [10, 4], [6, 4], [6, 9], [0, 9]]); assert.ok(r.plano === null && perto(r.areaProjecao, 94.24, 1e-2), `${r.plano} ${r.areaProjecao}`);
+  const q = recorte(riscado); assert.ok(q.plano === null && q.cumeeira > 3.5 && perto(q.areaReal, q.areaProjecao * Math.sqrt(1.09), 0.05), `${q.plano} ${q.cumeeira} ${q.areaReal}`);
+});
+teste("recortado sobre laje: madeiramento verificado, com rincão, e a sobrecarga chega aos apoios", () => {
+  for (const l of [emL, [[0, 0], [12, 0], [12, 4], [8, 4], [8, 9], [4, 9], [4, 4], [0, 4]]]) {
+    const g = recorte(l), pts = Pt(l), ws = pts.map((p, k) => ({ a: p, b: pts[(k + 1) % pts.length], t: 0.14, h: 2.8 }));
+    const r = T.esMadeiramento(g, { telha: "Telha Barro Portuguesa", gTelha: 0.45, q: 0.25, lajes: [pts], paredes: ws, vento: { V0: 45 } });
+    assert.ok(r.ok, JSON.stringify([r.avisos, r.verif.filter((v) => !v.ok)])); assert.ok(r.pecas.some((p) => p.rincao));
+    assert.ok(Math.abs(r.qTotal / (0.25 * g.areaProjecao) - 1) < 0.05, `${r.qTotal} × ${0.25 * g.areaProjecao}`);
+    // nenhuma peça fora do telhado
+    const dentro = (q) => g.facetas.some((f) => T.tpDentroPoli(q, f.pts)); for (const p of r.pecas.filter((x) => ["terca", "caibro", "ripa", "cumeeira"].includes(x.tipo))) assert.ok(dentro({ x: (p.a.x + p.b.x) / 2 + 1e-3, y: (p.a.y + p.b.y) / 2 + 1e-3 }) || dentro({ x: (p.a.x + p.b.x) / 2 - 1e-3, y: (p.a.y + p.b.y) / 2 - 1e-3 }), p.tipo + " fora do telhado");
+  }
 });
 
 for (const [nome, f] of testes) { try { f(); console.log("  ✓ " + nome); } catch (e) { falhas++; console.log("  ✗ " + nome + "\n    " + e.message); } }
