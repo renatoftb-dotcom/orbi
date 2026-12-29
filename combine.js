@@ -151,6 +151,8 @@ const ORDER = [
   // teste-projeto.jsx: protótipo isolado de traço de parede (planta + 3D +
   // quantitativo). Só no menu da Padovan. Antes de app.jsx, que monta a aba.
   "teste-projeto.jsx",
+  // licitacoes.jsx: radar das licitações abertas (PNCP). Só no menu da Padovan.
+  "licitacoes.jsx",
   "app.jsx",
   // Rota standalone /render-pdf/:uuid pra Puppeteer capturar PDFs.
   // Tem que vir DEPOIS de orcamento-teste.jsx (pra ter PropostaPreview disponível)

@@ -96,6 +96,9 @@ function IconeMaster({ nome, tamanho = 18, cor = "currentColor" }) {
     case "teste-projeto":
       // Régua/esquadro — protótipo de traço de parede
       return (<svg {...props}><path d="M3 21V3l18 18z"/><path d="M7 17v-4l4 4z"/></svg>);
+    case "licitacoes":
+      // Documento com lupa — licitações abertas
+      return (<svg {...props}><path d="M20 10V8l-6-6H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h5"/><polyline points="14 2 14 8 20 8"/><circle cx="16.5" cy="16.5" r="3"/><line x1="18.7" y1="18.7" x2="21.5" y2="21.5"/></svg>);
     case "whatsapp":
       // Balão de conversa redondo — teste do WhatsApp
       return (<svg {...props}><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>);
@@ -429,7 +432,7 @@ const AZUL_VK_APP = "#0474f4";
 function moduloDaAba(aba) {
   const a = String(aba || "");
   if (a === "clientes") return "clientes";
-  if (a === "projetos" || a.indexOf("projetos:") === 0 || a === "teste-projeto") return "projetos";
+  if (a === "projetos" || a.indexOf("projetos:") === 0 || a === "teste-projeto" || a === "licitacoes") return "projetos";
   if (a === "obras") return "obras";
   if (a === "fornecedores") return "fornecedores";
   if (a === "insumos") return "insumos";
@@ -1821,6 +1824,7 @@ export default function ModuloClientesFornecedores() {
     ...(permMenu.podeVer("insumos") ? [{ k:"insumos",     icon:"insumos",    label:"Insumos", count: data?.materiais?.length }] : []),
     ...(waPiloto ? [{ k:"whatsapp-piloto", icon:"whatsapp", label:"WhatsApp (teste)" }] : []),
     ...(usuario?.empresa_id === "emp_padovan-arquitetos_moebj62t" ? [{ k:"teste-projeto", icon:"teste-projeto", label:"Projetar" }] : []),
+    ...(usuario?.empresa_id === "emp_padovan-arquitetos_moebj62t" && permMenu.podeVer("projetos") ? [{ k:"licitacoes", icon:"licitacoes", label:"Licitações" }] : []),
     // O Financeiro voltou como módulo Escritório, no fim deste menu.
     // O importador de nota fiscal foi apagado: estava fora do menu desde a
     // Sprint 3 e chamava a API da Anthropic direto do navegador, sem chave.
@@ -2389,6 +2393,7 @@ export default function ModuloClientesFornecedores() {
           {aba === "insumos"                && <Insumos data={data} save={save} />}
           {aba === "whatsapp-piloto" && waPiloto && <WhatsappPiloto data={data} usuario={usuario} />}
           {aba === "teste-projeto" && <TesteProjeto data={data} usuario={usuario} save={save} />}
+          {aba === "licitacoes" && <LicitacoesRadar usuario={usuario} />}
           {typeof aba === "string" && aba.indexOf("escritorio") === 0 && <Escritorio key={escritorioKey} abaInicial={aba.indexOf(":") > 0 ? aba.slice(aba.indexOf(":") + 1) : "dados"} data={data} save={save} onReload={loadData} aoTrocarAba={(k) => setAba("escritorio:" + k)}
             aoAbrirObra={(id) => { setObraParaAbrir(id || null); setObrasKey(n => n + 1); setAba("obras"); }} />}
           {aba === "orcamento"              && <OrcamentoConfig usuario={usuario} data={data} setUsuario={setUsuario} />}

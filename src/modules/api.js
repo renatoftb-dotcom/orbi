@@ -573,6 +573,12 @@ const api = {
     },
   },
 
+  // ── LICITAÇÕES — radar das abertas no PNCP (só empresas liberadas) ──
+  licitacoes: {
+    listar: (filtros) => get("/api/licitacoes?" + new URLSearchParams(filtros || {})),
+    buscar: ()        => post("/api/licitacoes/buscar", {}),
+  },
+
   // ── ONBOARDING (Sprint 3 — modelo pricing baseado em CUB) ──
   // Tela bloqueante pra empresas novas: 6 perguntas + estado + calibragem.
   // Resultado: pct_matriz_calculado / pct_calibrado salvos na empresa.
