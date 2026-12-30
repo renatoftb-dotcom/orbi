@@ -8612,16 +8612,21 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   };
   // A foto do 3D para a imagem da fachada: cena limpa, no ângulo da tela, e as
   // portas e janelas que aparecem dali (imagem-fachada.jsx).
-  const fotografar3d = () => {
+  const fotografar3d = (angulo) => {
     const T = three.current, THREE = window.THREE; if (!T || !THREE) throw new Error("O 3D ainda não carregou. Feche e tente de novo.");
     if (vistaEf === "demolicao") throw new Error("Na fase Demolição o 3D mostra o que sai. Troque para a fase Final e tente de novo.");
     let f;
-    try { f = ifFotografar(THREE, T, () => { exportando.current = "imagem"; desenhar3d(); }); }
+    try { f = ifFotografar(THREE, T, () => { exportando.current = "imagem"; desenhar3d(); }, angulo); }
     finally { exportando.current = false; desenhar3d(); }
     return { url: f.url, proporcao: f.proporcao, fatos: ifFatos(pavsOrd.map((p) => { const d = visDe(dadosDe(p.id)) || {}; return { id: p.id, paredes: d.paredes || [], areas: d.areas || [] }; }), f.vistas, {
       telha: (a) => tpTelha(a.telha).id,
       abertura: (o) => { const t = tpEsq(o.tipo), mat = o.mat || t.mat || "", m = t.cat === "G" ? { id: o.modelo || "barras" } : tpModeloEsq(o); return { tipo: t.id, mat, cor: t.cat === "G" ? "" : e3CorDe(o, mat), modelo: m ? m.id : "", folhas: tpFolhas(o) }; },
     }) };
+  };
+  const oitoVistas3d = () => {
+    const T = three.current, THREE = window.THREE; if (!T || !THREE) throw new Error("O 3D ainda não carregou. Feche e tente de novo.");
+    try { return ifOitoVistas(THREE, T, () => { exportando.current = "imagem"; desenhar3d(); }); }
+    finally { exportando.current = false; desenhar3d(); }
   };
   // Telhado selecionado no 3D: o número e a inclinação de cada lado, sempre à
   // frente, e a água do lado em edição acesa. Fica num grupo à parte: trocar de
@@ -13411,7 +13416,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         </div>
       )}
 
-      {imgOk && (imgAberta || imgGerando) && <ImagemFachada aberta={imgAberta} projetoId={projeto.id} projetoNome={projeto.nome} isMobile={isMobile} capturar={fotografar3d} onFechar={() => setImgAberta(false)} onGerando={setImgGerando} />}
+      {imgOk && (imgAberta || imgGerando) && <ImagemFachada aberta={imgAberta} projetoId={projeto.id} projetoNome={projeto.nome} isMobile={isMobile} capturar={fotografar3d} oitoVistas={oitoVistas3d} giroDaTela={() => (three.current ? ifGiroDe(three.current.theta) : 0)} onFechar={() => setImgAberta(false)} onGerando={setImgGerando} />}
 
       {verAtalhos && (
         <div style={{ position: "fixed", inset: 0, zIndex: 20, background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>

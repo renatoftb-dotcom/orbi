@@ -367,12 +367,14 @@ const api = {
       status: () => get("/api/ia/imagens/status"),
       lista: (projetoId) => get(`/api/ia/imagens?projeto=${encodeURIComponent(projetoId)}`),
       excluir: (id) => del(`/api/ia/imagens/${encodeURIComponent(id)}`),
-      gerar: async ({ captura, projeto, fatos, opcoes, proporcao }, aoProgresso) => {
+      // folha com as oito vistas numeradas → { vista: 1 a 8, altura: "olhos" | "alta", motivo }
+      melhorAngulo: async (folha) => { const fd = new FormData(); fd.append("captura", folha, "vistas.jpg"); return api.ia._ler("/api/ia/imagens/angulo", fd, "do ângulo"); },
+      gerar: async ({ captura, referencia, projeto, fatos, opcoes, proporcao }, aoProgresso) => {
         const fd = new FormData();
-        fd.append("captura", captura, "3d.jpg");
+        fd.append("captura", captura, "3d.jpg"); if (referencia) fd.append("referencia", referencia, "referencia.jpg");
         fd.append("projeto", projeto); fd.append("proporcao", proporcao);
         fd.append("fatos", JSON.stringify(fatos || {})); fd.append("opcoes", JSON.stringify(opcoes || {}));
-        return api.ia._ler("/api/ia/imagens", fd, "da imagem", aoProgresso);
+        return api.ia._ler("/api/ia/imagens", fd, "da imagem", aoProgresso, { tempoMaxMs: 15 * 60 * 1000 }); // análise, geração, conferência e correção
       },
     },
 
