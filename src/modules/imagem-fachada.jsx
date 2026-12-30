@@ -99,7 +99,7 @@ function ifPisosAoPe(colunas, pavs) {
   const que = (k) => (/\|[pr]\d*/.test(k) ? "parede" : tipos.get(k) || ""), faixas = [];
   for (const c of colunas || []) {
     const t = c.l.map((q) => que(q.k)); let f = null;
-    for (let i = t.length - 1; i > 0 && !f; i--) { if (t[i] !== "verde" || t[i - 1] !== "piso") continue; let a = i - 1; while (a > 0 && t[a - 1] === "piso") a--; if (a > 0 && t[a - 1] === "parede") f = { u: c.u, y0: c.l[a].v, y1: c.l[i - 1].v, larg: Math.hypot(c.l[i].x - c.l[a].x, c.l[i].z - c.l[a].z) }; }
+    for (let i = t.length - 1; i > 0 && !f; i--) { if (t[i] !== "verde" || t[i - 1] !== "piso") continue; let a = i - 1; while (a > 0 && t[a - 1] === "piso") a--; if (a > 0 && t[a - 1] === "parede") f = { u: c.u, y0: c.l[a].v, y1: c.l[i - 1].v, larg: i - a > 1 ? Math.hypot(c.l[i - 1].x - c.l[a].x, c.l[i - 1].z - c.l[a].z) * (i - a) / (i - a - 1) : 0.5 }; }
     if (!f || f.larg < 0.3) continue; const g = faixas[faixas.length - 1], u = g && g[g.length - 1];
     if (u && f.u - u.u < 0.045 && Math.abs(f.y0 - u.y0) < 0.035 && Math.abs(f.y1 - u.y1) < 0.035) g.push(f); else faixas.push([f]);
   }
