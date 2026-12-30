@@ -133616,59 +133616,175 @@ function LicNumero({ valor, casas, aoMudar, ...resto }) {
   useEffect(() => { if (!foco.current) setT(f(valor)); }, [valor]);
   return <input {...resto} inputMode="decimal" value={t} onFocus={() => { foco.current = true; }} onChange={(e) => { setT(e.target.value); aoMudar(licLerNum(e.target.value)); }} onBlur={() => { foco.current = false; setT(f(licLerNum(t))); }} />;
 }
-function LicitacoesDocumentos({ isMobile, podeEditar }) {
+const licHoje = () => new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
+const licSomaDias = (iso, n) => new Date(Date.parse(iso + "T12:00:00Z") + n * 864e5).toISOString().slice(0, 10);
+// situação de um documento: falta | vencido | semdata | vencendo | ok
+function licSituacaoDoc(d, x) {
+  if (!x || !x.tem) return { k: "falta", rot: "Falta" };
+  if (!d.vence) return { k: "ok", rot: "Pronto" };
+  if (!x.validade) return d.extra ? { k: "ok", rot: "Pronto" } : { k: "semdata", rot: "Informe a validade" };
+  const n = Math.round((Date.parse(x.validade) - Date.parse(licHoje())) / 864e5);
+  if (n < 0) return { k: "vencido", rot: "Vencido" };
+  // certidão curta (FGTS, 30 dias) avisa mais perto do fim, senão avisaria sempre
+  if (n <= (d.dias ? Math.min(30, Math.round(d.dias / 3)) : 30)) return { k: "vencendo", rot: n === 0 ? "Vence hoje" : n === 1 ? "Vence amanhã" : `Vence em ${n} dias` };
+  return { k: "ok", rot: "Em dia" };
+}
+const licListaDocs = (docs, p) => [...docs.map((d) => ({ d, x: p.docs[d.k] })), ...(p.extras || []).map((x) => ({ d: { k: x.id, rot: x.rot, vence: true, extra: true, grupo: "Outros" }, x }))];
+function licResumoDocs(docs, p) {
+  const r = { total: 0, falta: 0, vencido: 0, semdata: 0, vencendo: 0, ok: 0 };
+  for (const { d, x } of licListaDocs(docs, p)) { r.total++; r[licSituacaoDoc(d, x).k]++; }
+  return r;
+}
+const licPlural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+
+// O arquivo do documento. Sobe na pasta privada dos papéis e abre por link curto.
+// "Ver" é link, não botão: continua valendo para quem só tem leitura.
+function LicArquivo({ arquivo, rotulo, isMobile, aoAnexar, aoRemover }) {
+  const [enviando, setEnviando] = useState(false);
+  const [erro, setErro] = useState("");
+  const [vendo, setVendo] = useState(false);
+  const campo = useRef(null);
+  const link = { background: "none", border: "none", padding: isMobile ? "10px 0" : "4px 0", color: LIC_AZUL, fontWeight: 600, fontSize: 13, fontFamily: "inherit", cursor: "pointer", textDecoration: "none" };
+  async function escolher(e) {
+    const f = e.target.files && e.target.files[0]; e.target.value = "";
+    if (!f) return;
+    setErro(""); setEnviando(true);
+    try { aoAnexar(await enviarAnexo(f, "comprovante_pagamento")); }
+    catch (x) { setErro(x.message || "Não foi possível enviar o arquivo"); }
+    finally { setEnviando(false); }
+  }
+  return (
+    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", columnGap: 16, rowGap: 2, minWidth: 0 }}>
+      {arquivo && <a href="#ver" onClick={(e) => { e.preventDefault(); setVendo(true); }} style={{ ...link, overflowWrap: "anywhere" }}>Ver {arquivo.nome}</a>}
+      <button type="button" disabled={enviando} onClick={() => campo.current.click()} style={link}>{enviando ? "Enviando…" : arquivo ? "Trocar" : "Anexar arquivo"}</button>
+      {arquivo && !enviando && <button type="button" onClick={aoRemover} style={{ ...link, color: "#4b5563" }}>Remover arquivo</button>}
+      <input ref={campo} type="file" accept="application/pdf,image/png,image/jpeg,image/webp" aria-label={`Arquivo: ${rotulo}`} onChange={escolher} style={{ display: "none" }} />
+      {erro && <span role="alert" style={{ fontSize: 12, color: "#dc2626" }}>{erro}</span>}
+      {vendo && arquivo && <VisorProposta anexo={arquivo} aoFechar={() => setVendo(false)} />}
+    </div>
+  );
+}
+
+// Uma linha do checklist: a situação à vista; os campos abrem no clique
+function LicDocLinha({ d, x, isMobile, estilo, aoMudar, aoTrocarArquivo, aoRemover, abertaAoCriar }) {
+  const [aberta, setAberta] = useState(!!abertaAoCriar);
+  const { campo, rot, check } = estilo, s = licSituacaoDoc(d, x);
+  const cor = s.k === "vencido" ? "#dc2626" : s.k === "ok" ? "#4b5563" : s.k === "falta" ? "#111827" : LIC_AZUL;
+  const nota = [x.tem && x.validade ? `Válido até ${licData(x.validade)}` : "", x.tem && !x.arquivo ? "Sem arquivo" : "", x.numero ? `Nº ${x.numero}` : "", x.responsavel ? `Com ${x.responsavel}` : ""].filter(Boolean).join(" · ");
+  const emitiu = (v) => aoMudar({ emissao: v, ...(d.dias && v && !x.validade ? { tem: true, validade: licSomaDias(v, d.dias) } : {}) });
+  return (
+    <div data-lic-doc={d.k} data-lic-sit={s.k} style={{ borderTop: "1px solid rgba(38,36,33,0.08)", padding: "4px 0" }}>
+      <a href="#abrir" aria-expanded={aberta} onClick={(e) => { e.preventDefault(); setAberta(!aberta); }}
+        style={{ display: "grid", gridTemplateColumns: isMobile ? "minmax(0, 1fr) auto" : "minmax(0, 1fr) 150px 60px", columnGap: 12, alignItems: "center", minHeight: 44, color: "#111827", textDecoration: "none" }}>
+        <span style={{ minWidth: 0 }}>
+          <span style={{ display: "block", fontSize: 13, fontWeight: 600, lineHeight: 1.4, overflowWrap: "anywhere" }}>{d.rot || "Documento sem nome"}</span>
+          {nota && <span style={{ display: "block", fontSize: 12, color: "#4b5563", lineHeight: 1.4, overflowWrap: "anywhere" }}>{nota}</span>}
+        </span>
+        <span style={{ fontSize: 13, fontWeight: 700, color: cor, textAlign: isMobile ? "right" : "left" }}>{s.rot}</span>
+        {!isMobile && <span style={{ fontSize: 13, fontWeight: 600, color: LIC_AZUL, textAlign: "right" }}>{aberta ? "Fechar" : "Abrir"}</span>}
+      </a>
+      {aberta && (
+        <div style={{ padding: "4px 0 14px" }}>
+          {d.extra && <label style={{ display: "block", marginBottom: 6 }}><span style={rot}>Documento</span><input style={campo} placeholder="Digite o nome do documento" value={x.rot} onChange={(e) => aoMudar({ rot: e.target.value })} /></label>}
+          {d.onde && <p style={{ fontSize: 13, color: "#4b5563", margin: "0 0 10px", lineHeight: 1.45 }}>{d.onde}{d.link && <> <a href={d.link} target="_blank" rel="noopener noreferrer" style={{ color: LIC_AZUL, fontWeight: 600, textDecoration: "none" }}>Abrir o site</a></>}</p>}
+          <label style={{ display: "inline-flex", alignItems: "center", gap: 10, fontSize: 13, minHeight: isMobile ? 40 : 30, cursor: "pointer" }}><input type="checkbox" style={check} checked={x.tem} onChange={(e) => aoMudar({ tem: e.target.checked })} />Já temos este documento</label>
+          <LicArquivo arquivo={x.arquivo} rotulo={d.rot} isMobile={isMobile} aoAnexar={(a) => aoTrocarArquivo(a)} aoRemover={() => aoTrocarArquivo(null)} />
+          <div style={{ display: "grid", gridTemplateColumns: isMobile ? "repeat(2, minmax(0, 1fr))" : "repeat(4, minmax(0, 1fr))", gap: 10, marginTop: 8 }}>
+            <label><span style={rot}>Emissão</span><input type="date" style={campo} value={x.emissao} onChange={(e) => emitiu(e.target.value)} /></label>
+            {d.vence && <label><span style={rot}>Validade</span><input type="date" style={campo} value={x.validade} onChange={(e) => aoMudar({ validade: e.target.value, ...(e.target.value ? { tem: true } : {}) })} /></label>}
+            <label><span style={rot}>Número</span><input style={campo} placeholder="Digite o número" value={x.numero} onChange={(e) => aoMudar({ numero: e.target.value })} /></label>
+            <label><span style={rot}>Responsável</span><input style={campo} placeholder="Digite o nome" value={x.responsavel} onChange={(e) => aoMudar({ responsavel: e.target.value })} /></label>
+            <label style={{ gridColumn: "1 / -1" }}><span style={rot}>Observação</span><input style={campo} placeholder="Digite uma observação" value={x.obs} onChange={(e) => aoMudar({ obs: e.target.value })} /></label>
+          </div>
+          {aoRemover && <button type="button" onClick={aoRemover} style={{ ...estilo.btn, marginTop: 10 }}>Remover documento</button>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function LicitacoesDocumentos({ isMobile, podeEditar, aoResumo }) {
   const [p, setP] = useState(null);
+  const [ver, setVer] = useState("todos");
+  const [novo, setNovo] = useState("");
+  const atual = useRef(null);   // o anexo termina de subir depois: junta com o que foi digitado enquanto isso
+  const apagar = useRef([]);    // arquivos trocados ou removidos: saem do armazenamento só depois de salvar
   const [docs, setDocs] = useState([]);
   const [estado, setEstado] = useState("");
   const espera = useRef(null), pendente = useRef(null);
   useEffect(() => {
     let vivo = true;
-    api.licitacoes.perfil().then((r) => { if (vivo) { setP(r.perfil); setDocs(r.docs); } }).catch((e) => { if (vivo) setEstado(e.message || "Não foi possível carregar"); });
+    api.licitacoes.perfil().then((r) => { if (vivo) { atual.current = r.perfil; setP(r.perfil); setDocs(r.docs); } }).catch((e) => { if (vivo) setEstado(e.message || "Não foi possível carregar"); });
     return () => { vivo = false; if (pendente.current) enviar(); };
   }, []);
+  useEffect(() => { if (p && docs.length && aoResumo) aoResumo(licResumoDocs(docs, p)); }, [p, docs]);
   async function enviar() {
     clearTimeout(espera.current);
     const x = pendente.current; pendente.current = null;
     if (!x) return;
-    try { await api.licitacoes.salvarPerfil(x); if (!pendente.current) setEstado("Salvo"); }
+    try {
+      await api.licitacoes.salvarPerfil(x);
+      if (!pendente.current) { setEstado("Salvo"); for (const id of apagar.current.splice(0)) api.uploads.remove(id).catch(() => {}); }
+    }
     catch (e) { if (!pendente.current) pendente.current = x; setEstado("Não salvou: " + (e.message || "tente de novo")); }
   }
-  function mudar(novo) {
-    setP(novo); pendente.current = novo; setEstado("Salvando…");
+  const local = (f) => { atual.current = f(atual.current); setP(atual.current); };
+  function mudar(f) {
+    local(f); pendente.current = atual.current; setEstado("Salvando…");
     clearTimeout(espera.current); espera.current = setTimeout(enviar, 900);
   }
   if (!p) return <div style={{ fontSize: 13, color: "#4b5563" }}>{estado || "Carregando…"}</div>;
-  const hoje = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10), em30 = new Date(Date.now() + 27 * 864e5).toISOString().slice(0, 10);
   const campo = { fontFamily: "inherit", fontSize: isMobile ? 16 : 13, height: isMobile ? 44 : 36, padding: "0 10px", border: LIC_BORDA, borderRadius: 12, background: "#fff", color: "#111827", boxSizing: "border-box", width: "100%", minWidth: 0 };
   const cartao = { background: "#fff", border: LIC_BORDA, borderRadius: 16, padding: "14px 16px", marginBottom: 14 };
   const h = { fontSize: 15, fontWeight: 700, margin: 0 }, sub = { fontSize: 13, color: "#4b5563", margin: "2px 0 12px", lineHeight: 1.45 };
   const rot = { display: "block", fontSize: 12, color: "#4b5563", marginBottom: 4 };
   const check = { width: 18, height: 18, minHeight: 0, margin: 0, accentColor: LIC_AZUL, flexShrink: 0 };
   const btn = { fontFamily: "inherit", fontSize: 13, fontWeight: 600, height: isMobile ? 44 : 36, padding: "0 14px", border: LIC_BORDA, borderRadius: 12, background: "#fff", color: "#111827", cursor: "pointer" };
-  const doc = (k, x) => mudar({ ...p, docs: { ...p.docs, [k]: { ...p.docs[k], ...x } } });
-  const at = (id, x) => mudar({ ...p, atestados: p.atestados.map((a) => (a.id === id ? { ...a, ...x } : a)) });
-  const regra = (x) => mudar({ ...p, regras: { ...p.regras, ...x } });
-  const prontos = docs.filter((d) => p.docs[d.k].tem && !(p.docs[d.k].validade && p.docs[d.k].validade < hoje)).length;
+  const doc = (k, x) => mudar((q) => ({ ...q, docs: { ...q.docs, [k]: { ...q.docs[k], ...x } } }));
+  const extra = (id, x) => mudar((q) => ({ ...q, extras: q.extras.map((a) => (a.id === id ? { ...a, ...x } : a)) }));
+  const at = (id, x) => mudar((q) => ({ ...q, atestados: q.atestados.map((a) => (a.id === id ? { ...a, ...x } : a)) }));
+  const regra = (x) => mudar((q) => ({ ...q, regras: { ...q.regras, ...x } }));
+  // troca ou remove o anexo; o antigo sai do armazenamento depois de salvar
+  async function trocar(antigo, novoArq, gravar) {
+    if (!novoArq && !(await dialogo.confirmar({ titulo: "Remover arquivo?", mensagem: antigo.nome, confirmar: "Remover", destrutivo: true }))) return;
+    if (antigo && antigo.public_id) apagar.current.push(antigo.public_id);
+    gravar(novoArq);
+  }
+  const novoId = (pre) => pre + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const estilo = { campo, rot, check, btn };
+  const R = licResumoDocs(docs, p), pend = R.total - R.ok;
+  const linhas = licListaDocs(docs, p).filter(({ d, x }) => ver === "todos" || licSituacaoDoc(d, x).k !== "ok" || d.k === novo);
+  const grupos = [...new Set(linhas.map(({ d }) => d.grupo))];
   return (
     <fieldset disabled={!podeEditar} style={{ border: "none", margin: 0, padding: 0, minWidth: 0 }} data-lic-docs="1">
       <div role="status" style={{ fontSize: 12, color: /^Não/.test(estado) ? "#dc2626" : "#4b5563", minHeight: 18, marginBottom: 8 }}>{estado}{/^Não salvou/.test(estado) && <button onClick={enviar} style={{ background: "none", border: "none", color: LIC_AZUL, fontWeight: 600, fontFamily: "inherit", fontSize: 12, cursor: "pointer" }}>Tentar de novo</button>}</div>
       <section style={cartao}>
-        <h3 style={h}>Documentos ({prontos} de {docs.length} prontos)</h3>
-        <p style={sub}>Marque o que já têm. A validade avisa quando renovar.</p>
-        {docs.map((d, n) => {
-          const x = p.docs[d.k], venc = x.tem && x.validade ? (x.validade < hoje ? "Vencido" : x.validade <= em30 ? "Vence em breve" : "") : "";
-          return (
-            <div key={d.k} style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "minmax(0, 1fr) 110px 160px", columnGap: 12, rowGap: 6, alignItems: "center", padding: "7px 0", borderTop: n ? "1px solid rgba(38,36,33,0.08)" : "none", minHeight: isMobile ? 44 : 36 }}>
-              <label style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13, cursor: "pointer", minHeight: isMobile ? 36 : 0 }}><input type="checkbox" style={check} checked={x.tem} onChange={(e) => doc(d.k, { tem: e.target.checked })} />{d.rot}</label>
-              {(!isMobile || venc) && <span style={{ fontSize: 12, fontWeight: 700, color: venc === "Vencido" ? "#dc2626" : LIC_AZUL }}>{venc}</span>}
-              {d.vence && x.tem ? <input type="date" aria-label={`Validade: ${d.rot}`} value={x.validade} onChange={(e) => doc(d.k, { validade: e.target.value })} style={campo} /> : !isMobile && <span />}
-            </div>
-          );
-        })}
+        <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+          <div>
+            <h3 style={h}>Documentos ({R.ok} de {R.total} em dia)</h3>
+            <p style={{ ...sub, margin: "2px 0 0" }} data-lic-resumo="1">{[R.vencido && licPlural(R.vencido, "vencido", "vencidos"), R.vencendo && licPlural(R.vencendo, "vence em breve", "vencem em breve"), R.semdata && `${R.semdata} sem validade informada`, R.falta && licPlural(R.falta, "falta", "faltam")].filter(Boolean).join(" · ") || "Tudo em dia"}</p>
+          </div>
+          <span style={{ display: "flex", gap: 8 }}>
+            {[["todos", `Todos (${R.total})`], ["pendentes", `Pendentes (${pend})`]].map(([k, v]) => <a key={k} href={"#" + k} aria-current={ver === k} onClick={(e) => { e.preventDefault(); setVer(k); }} style={{ ...btn, display: "inline-flex", alignItems: "center", textDecoration: "none", borderColor: ver === k ? LIC_AZUL : "rgba(38,36,33,0.14)", color: ver === k ? LIC_AZUL : "#4b5563" }}>{v}</a>)}
+          </span>
+        </div>
+        {!linhas.length && <p style={{ ...sub, margin: "14px 0 4px" }}>Nenhum documento pendente.</p>}
+        {grupos.map((g) => (
+          <div key={g} style={{ marginTop: 16 }}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: "#4b5563", marginBottom: 4 }}>{g}</div>
+            {linhas.filter(({ d }) => d.grupo === g).map(({ d, x }) => {
+              const muda = d.extra ? (y) => extra(d.k, y) : (y) => doc(d.k, y);
+              return <LicDocLinha key={d.k} d={d} x={x} isMobile={isMobile} estilo={estilo} aoMudar={muda} abertaAoCriar={d.k === novo}
+                aoTrocarArquivo={(a) => trocar(x.arquivo, a, (n) => muda({ arquivo: n, ...(n ? { tem: true } : {}) }))}
+                aoRemover={d.extra ? async () => { if (await dialogo.confirmar({ titulo: "Remover documento?", mensagem: x.rot || "Documento sem nome", confirmar: "Remover", destrutivo: true })) { if (x.arquivo) apagar.current.push(x.arquivo.public_id); mudar((q) => ({ ...q, extras: q.extras.filter((y) => y.id !== d.k) })); } } : null} />;
+            })}
+          </div>
+        ))}
+        <button type="button" style={{ ...btn, marginTop: 12 }} onClick={() => { const id = novoId("ex"); setNovo(id); local((q) => ({ ...q, extras: [...q.extras, { id, rot: "", tem: false, validade: "", emissao: "", numero: "", responsavel: "", obs: "", arquivo: null }] })); }}>+ Outro documento</button>
       </section>
       <section style={cartao}>
         <h3 style={h}>Atestados de projetos</h3>
-        <p style={sub}>Liste os projetos concluídos. Só contam na análise depois de assinados pelo cliente. Com a CAT-A do CAU, valem mais.</p>
+        <p style={sub}>Liste os projetos concluídos. Só contam na análise depois de assinados pelo cliente. Com a CAT-A do CAU, valem mais. Anexe o PDF assinado ou a CAT-A.</p>
         {p.atestados.map((a) => (
           <div key={a.id} data-lic-atestado="1" style={{ borderTop: "1px solid rgba(38,36,33,0.08)", padding: "12px 0", display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "2fr 1.5fr 1fr 1fr 90px 80px 1.2fr auto", gap: 10, alignItems: "end" }}>
             <label style={{ gridColumn: isMobile ? "1 / -1" : "auto" }}><span style={rot}>Projeto</span><input style={campo} placeholder="Digite o nome do projeto" value={a.titulo} onChange={(e) => at(a.id, { titulo: e.target.value })} /></label>
@@ -133678,16 +133794,18 @@ function LicitacoesDocumentos({ isMobile, podeEditar }) {
             <label><span style={rot}>Área (m²)</span><LicNumero style={campo} valor={a.m2} aoMudar={(v) => at(a.id, { m2: v })} /></label>
             <label><span style={rot}>Ano</span><input style={campo} inputMode="numeric" maxLength={4} value={a.ano || ""} onChange={(e) => at(a.id, { ano: e.target.value.replace(/\D/g, "") })} /></label>
             <label><span style={rot}>Situação</span><select style={campo} value={a.situacao} onChange={(e) => at(a.id, { situacao: e.target.value })}><option value="pedir">A pedir</option><option value="assinado">Assinado</option><option value="cat">Com CAT-A</option></select></label>
-            <button style={btn} onClick={async () => { if (await dialogo.confirmar({ titulo: "Remover atestado?", mensagem: a.titulo || "Atestado sem nome", confirmar: "Remover", destrutivo: true })) mudar({ ...p, atestados: p.atestados.filter((x) => x.id !== a.id) }); }}>Remover</button>
+            <button style={btn} onClick={async () => { if (await dialogo.confirmar({ titulo: "Remover atestado?", mensagem: a.titulo || "Atestado sem nome", confirmar: "Remover", destrutivo: true })) { if (a.arquivo) apagar.current.push(a.arquivo.public_id); mudar((q) => ({ ...q, atestados: q.atestados.filter((x) => x.id !== a.id) })); } }}>Remover</button>
+            <label style={{ gridColumn: isMobile ? "1 / -1" : "1 / 2" }}><span style={rot}>RRT</span><input style={campo} placeholder="Digite o número do RRT" value={a.rrt || ""} onChange={(e) => at(a.id, { rrt: e.target.value })} /></label>
+            <div style={{ gridColumn: isMobile ? "1 / -1" : "2 / -1" }}><LicArquivo arquivo={a.arquivo} rotulo={a.titulo || "atestado"} isMobile={isMobile} aoAnexar={(n) => trocar(a.arquivo, n, (y) => at(a.id, { arquivo: y }))} aoRemover={() => trocar(a.arquivo, null, (y) => at(a.id, { arquivo: y }))} /></div>
           </div>
         ))}
-        <button style={{ ...btn, marginTop: 6 }} onClick={() => setP({ ...p, atestados: [...p.atestados, { id: "at" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), titulo: "", cliente: "", de: "empresa", tipo: "comercial", m2: 0, ano: "", situacao: "pedir" }] })}>+ Atestado</button>
+        <button style={{ ...btn, marginTop: 6 }} onClick={() => local((q) => ({ ...q, atestados: [...q.atestados, { id: novoId("at"), titulo: "", cliente: "", de: "empresa", tipo: "comercial", m2: 0, ano: "", situacao: "pedir", rrt: "", arquivo: null }] }))}>+ Atestado</button>
       </section>
       <section style={cartao}>
         <h3 style={h}>Parceiros para os complementares</h3>
         <p style={sub}>Marque os que já têm profissional certo para assinar.</p>
         <div style={{ display: "flex", flexWrap: "wrap", gap: "10px 22px" }}>
-          {Object.entries(LIC_PARC).map(([k, v]) => <label key={k} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, minHeight: isMobile ? 36 : 0, cursor: "pointer" }}><input type="checkbox" style={check} checked={!!p.parceiros[k]} onChange={(e) => mudar({ ...p, parceiros: { ...p.parceiros, [k]: e.target.checked } })} />{v}</label>)}
+          {Object.entries(LIC_PARC).map(([k, v]) => <label key={k} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, minHeight: isMobile ? 36 : 0, cursor: "pointer" }}><input type="checkbox" style={check} checked={!!p.parceiros[k]} onChange={(e) => mudar((q) => ({ ...q, parceiros: { ...q.parceiros, [k]: e.target.checked } }))} />{v}</label>)}
         </div>
       </section>
       <section style={cartao}>
@@ -133725,6 +133843,12 @@ function LicitacoesRadar({ usuario }) {
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState("");
   const [pedindo, setPedindo] = useState(false);
+  const [resumo, setResumo] = useState(null);
+  useEffect(() => {
+    let vivo = true;
+    api.licitacoes.perfil().then((x) => { if (vivo) setResumo(licResumoDocs(x.docs, x.perfil)); }).catch(() => {});
+    return () => { vivo = false; };
+  }, []);
   const pedido = useRef(0);
 
   // espera parar de digitar para consultar
@@ -133792,9 +133916,14 @@ function LicitacoesRadar({ usuario }) {
           );
         })}
         <button role="tab" aria-selected={emDocs} data-lic-area="docs" onClick={() => setArea("docs")}
-          style={{ ...btn, height: 46, fontSize: 15, flex: isMobile ? "1 1 100%" : "0 0 200px", border: `1.5px solid ${emDocs ? LIC_AZUL : "rgba(38,36,33,0.14)"}`, color: emDocs ? LIC_AZUL : "#4b5563" }}>Documentação</button>
+          style={{ ...btn, height: 46, fontSize: 15, flex: isMobile ? "1 1 100%" : "0 0 240px", whiteSpace: "nowrap", border: `1.5px solid ${emDocs ? LIC_AZUL : "rgba(38,36,33,0.14)"}`, color: emDocs ? LIC_AZUL : "#4b5563" }}>Documentação{resumo ? ` (${resumo.ok} de ${resumo.total})` : ""}</button>
       </div>
-      {emDocs ? <LicitacoesDocumentos isMobile={isMobile} podeEditar={perm.podeEditar} /> : (<>
+      {!emDocs && resumo && resumo.vencido + resumo.vencendo > 0 && (
+        <div data-lic-aviso="1" style={{ fontSize: 13, color: "#111827", marginBottom: 12 }}>
+          {[resumo.vencido && licPlural(resumo.vencido, "documento vencido", "documentos vencidos"), resumo.vencendo && licPlural(resumo.vencendo, "documento vence em breve", "documentos vencem em breve")].filter(Boolean).join(" e ")}. <button onClick={() => setArea("docs")} style={{ background: "none", border: "none", padding: isMobile ? "10px 0" : 0, color: LIC_AZUL, fontWeight: 600, fontFamily: "inherit", fontSize: 13, cursor: "pointer" }}>Ver documentação</button>
+        </div>
+      )}
+      {emDocs ? <LicitacoesDocumentos isMobile={isMobile} podeEditar={perm.podeEditar} aoResumo={setResumo} /> : (<>
       <div style={{ display: "flex", flexWrap: "wrap", columnGap: 22, borderBottom: LIC_BORDA, marginBottom: 14 }}>
         {A.tipos.map((t) => {
           const on = t.k === tipo;
