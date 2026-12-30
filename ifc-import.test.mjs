@@ -2,7 +2,7 @@
 import { readFileSync } from "fs";
 import assert from "assert";
 const src = readFileSync(new URL("./src/modules/ifc-import.jsx", import.meta.url), "utf-8");
-const M = new Function(src + "\nreturn { tpLerIfc, ifcLerEntidades, ifcSeparadores, ifcTipoTelha, ifcInclinacao, ifcTipoPortao, ifcModeloPortao, ifcMaterialPortao, ifcSuperficieDeCima, ifcComFuros, ifcFaceMenos, ifcFecharLinhas, ifcAreaPoli, ifcDentro, ifcRecortesDaParede, ifcRecorte, ifcCurva, ifcModelo, ifcMaterialDaPorta };")();
+const M = new Function(src + "\nreturn { ifcNomearComodos, tpLerIfc, ifcLerEntidades, ifcSeparadores, ifcTipoTelha, ifcInclinacao, ifcTipoPortao, ifcModeloPortao, ifcMaterialPortao, ifcSuperficieDeCima, ifcComFuros, ifcFaceMenos, ifcFecharLinhas, ifcAreaPoli, ifcDentro, ifcRecortesDaParede, ifcRecorte, ifcCurva, ifcModelo, ifcMaterialDaPorta };")();
 let ok = 0, falhou = 0;
 const t = (nome, fn) => { try { fn(); ok++; } catch (e) { falhou++; console.log("FALHOU:", nome, "\n ", e.message); } };
 
@@ -262,6 +262,18 @@ t("grade fixa e material do portão pelo nome", () => {
   assert.strictEqual(M.ifcMaterialPortao("Portão de correr alumínio"), "aluminio");
   assert.strictEqual(M.ifcMaterialPortao("Portão pivotante em ipê"), "madeira");
   assert.strictEqual(M.ifcMaterialPortao("Portão basculante - barras verticais"), "aco");
+});
+t("cômodo sem nome no arquivo: reconhecido pelo que tem dentro e pelas portas", () => {
+  // quarto | banheiro em cima; embaixo, corredor de fora a fora; à direita, cozinha
+  const R = (nome, x0, y0, x1, y1) => ({ nome, pts: [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }] }), S = [R("q", 0, 0, 4, 3), R("b", 4, 0, 6, 3), R("c", 0, 3, 6, 4.2), R("k", 6, 0, 10, 4.2)], em = (p, r) => p.x > r.pts[0].x && p.x < r.pts[2].x && p.y > r.pts[0].y && p.y < r.pts[2].y;
+  const w = (x0, y0, x1, y1, ab) => ({ a: { x: x0, y: y0 }, b: { x: x1, y: y1 }, t: 0.1, h: 2.8, ...(ab ? { ab } : {}) }), d = (x) => ({ tipo: "porta_giro", x, larg: 0.8, alt: 2.1, peit: 0 });
+  const f = (pistas, porta = 1.5) => { const L = M.ifcNomearComodos({ pistas, abertos: [], detectar: (_, p) => { const r = S.find((q) => em(p, q)); return r ? { pts: r.pts } : { aberto: true }; }, areas: [{ tipo: "laje", pts: R("", 0, 0, 10, 4.2).pts }],
+    paredes: [w(0, 0, 10, 0), w(4, 0, 4, 3, porta ? [d(porta)] : null), w(0, 3, 6, 3, [d(2)].concat(porta ? [] : [d(5)])), w(6, 0, 6, 4.2, [d(3.6)]), w(0, 4.2, 10, 4.2), w(0, 0, 0, 4.2), w(10, 0, 10, 4.2)] }); return Object.fromEntries(S.map((q) => [q.nome, (L.find((c) => c.pts === q.pts) || {}).nome])); };
+  const P = [{ t: "cama", x: 2, y: 1 }, { t: "bacia", x: 5, y: 1 }, { t: "banho", x: 5, y: 2 }, { t: "fogao", x: 8, y: 1 }, { t: "sofa", x: 8, y: 3 }];
+  assert.deepStrictEqual(f(P), { q: "Suíte", b: "WC Suíte", c: "Circulação", k: "Sala e cozinha" });
+  assert.deepStrictEqual(f(P, 0), { q: "Quarto", b: "Banheiro", c: "Circulação", k: "Sala e cozinha" }); // banheiro que abre para o corredor
+  assert.deepStrictEqual(f([{ t: "bacia", x: 5, y: 1 }], 0), { q: "Ambiente", b: "Lavabo", c: "Circulação", k: "Ambiente" });
+  assert.strictEqual(M.ifcNomearComodos({ pistas: P, abertos: [], paredes: [], areas: [], detectar: () => ({ aberto: true }) }).length, 0);
 });
 console.log(`${ok} passou, ${falhou} falhou`);
 if (falhou) process.exitCode = 1;

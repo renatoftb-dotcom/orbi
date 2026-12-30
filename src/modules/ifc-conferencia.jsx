@@ -222,6 +222,21 @@ function icLajesDescobertas(D) {
   return out;
 }
 
+// Em que cômodo fica um ponto do desenho, e onde estão as portas e janelas de um tipo do arquivo
+const icComodosDe = (p) => [...(p.areas || []).filter((a) => a.tipo === "ambiente"), ...(p.espacos || [])].filter((a) => a.nome && a.pts && a.pts.length > 2);
+function icComodoEm(pavimentos, q) {
+  if (!q) return ""; const L = [...(pavimentos || [])].sort((a, b) => (+b.nivel || 0) - (+a.nivel || 0)), p = L.find((x) => (+x.nivel || 0) <= (q.z == null ? 0 : q.z) + 0.3) || L[L.length - 1]; if (!p) return "";
+  for (const [a, b] of [[0, 0], [0.35, 0], [-0.35, 0], [0, 0.35], [0, -0.35]]) { const c = icComodosDe(p).find((x) => icDentro(q.x + a, q.y + b, x.pts)); if (c) return c.nome; }
+  return "";
+}
+function icOndeFica(pavimentos, nome) {
+  const out = new Map();
+  for (const p of pavimentos || []) { const C = icComodosDe(p); if (!C.length) continue;
+    for (const w of p.paredes || []) { const L = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y) || 1, ux = (w.b.x - w.a.x) / L, uy = (w.b.y - w.a.y) / L; for (const o of w.ab || []) {
+      if (!o.nomeIfc || ifcNomeDoTipo(o.nomeIfc) !== nome) continue; const k = (w.t || 0.1) / 2 + 0.25, n = [1, -1].map((s) => { const c = C.find((x) => icDentro(w.a.x + ux * o.x - uy * k * s, w.a.y + uy * o.x + ux * k * s, x.pts)); return c ? c.nome : ""; }).filter(Boolean).sort(), t = n.length > 1 ? `entre ${n[0]} e ${n[1]}` : n.length ? `${n[0]}, para fora` : ""; if (t) out.set(t, (out.get(t) || 0) + 1); } } }
+  const l = [...out.entries()].map(([t, n]) => (n > 1 ? `${t} (${n})` : t)); return l.length > 5 ? `${l.slice(0, 5).join("; ")} e mais ${l.length - 5}` : l.join("; ");
+}
+
 // ---- TELA
 // As peças da última conferência ficam só na memória da página (são grandes
 // demais para gravar): a comparação em 3D vale enquanto a página estiver aberta;
@@ -491,6 +506,7 @@ function IcJanela({ conf, pavimentos, isMobile, aoFechar, aoSeguir, aoRefazer, a
                   <span style={{ display: "block", fontSize: 12, color: "#6b7280" }}>{icPl(s.n, "peça", "peças")}{s.m2 > 0 ? ` · ${icNum(s.m2)} m²` : ""}{s.certeza !== "alta" ? ` · certeza ${s.certeza === "media" ? "média" : "baixa"}` : ""}</span>
                   <span style={{ display: "block", fontSize: 13, color: "#111827", margin: "4px 0 2px", lineHeight: 1.45 }}><span style={{ color: "#6b7280" }}>{icRotulo(s.classe, s.atual, s.matAtual)}</span> → <span style={{ fontWeight: 600, color: "#0474f4" }}>{icRotulo(s.classe, s.destino, s.material || s.matAtual)}</span></span>
                   <span style={{ display: "block", fontSize: 12.5, color: "#4b5563", lineHeight: 1.45 }}>{s.motivo}</span>
+                  {(() => { const t = icOndeFica(pavimentos, s.nome); return t ? <span data-ic-onde="1" style={{ display: "block", fontSize: 12.5, color: "#111827", lineHeight: 1.45, marginTop: 2 }}>Fica: {t}.</span> : null; })()}
                 </button>
                 {s.aplicada ? <div style={{ fontSize: 12.5, color: "#0474f4", fontWeight: 600, marginTop: 6 }}>Aplicada</div> : aoMudar && <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
                   <button type="button" data-ic-corrigir="1" aria-pressed={on("corrigir")} onClick={() => decidir(s.id, "corrigir")} style={{ ...pq, border: "1px solid #0474f4", background: on("corrigir") ? "#0474f4" : "#fff", color: on("corrigir") ? "#fff" : "#0474f4", fontWeight: 600 }}>Corrigir</button>
@@ -506,7 +522,7 @@ function IcJanela({ conf, pavimentos, isMobile, aoFechar, aoSeguir, aoRefazer, a
             {itens.map((i) => (<div key={i.n}>
               <button type="button" onClick={() => { setVendo(null); setFoco(foco === i.n ? null : i.n); }} style={{ display: "flex", gap: 10, width: "100%", textAlign: "left", background: foco === i.n ? "#eef5ff" : "#fff", border: "none", borderBottom: "1px solid #f0f2f5", padding: "10px 14px", cursor: "pointer", fontFamily: "inherit" }}>
                 <span style={{ flexShrink: 0, width: 24, height: 24, borderRadius: 999, background: i.grave ? "#dc2626" : "#4b5563", color: "#fff", fontSize: 11, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center" }}>{i.n}</span>
-                <span style={{ minWidth: 0 }}><span style={{ display: "block", fontSize: 13.5, fontWeight: 600, color: "#111827" }}>{i.titulo}</span><span style={{ display: "block", fontSize: 12.5, color: "#4b5563", lineHeight: 1.45, overflowWrap: "anywhere" }}>{i.texto}</span></span>
+                <span style={{ minWidth: 0 }}><span style={{ display: "block", fontSize: 13.5, fontWeight: 600, color: "#111827" }}>{i.titulo}</span><span style={{ display: "block", fontSize: 12.5, color: "#4b5563", lineHeight: 1.45, overflowWrap: "anywhere" }}>{i.texto}{(() => { const t = icComodoEm(pavimentos, i.onde); return t ? ` Fica em: ${t}.` : ""; })()}</span></span>
               </button>
               {i.tipo === "descoberta" && <div style={{ padding: "0 14px 12px 48px", borderBottom: "1px solid #f0f2f5", marginTop: -1, background: foco === i.n ? "#eef5ff" : "#fff" }}>
                 <div style={{ fontSize: 12.5, color: "#4b5563", lineHeight: 1.45 }}>{i.imperm ? "Laje impermeabilizada. A impermeabilização dela ainda não entra sozinha no orçamento: lance na obra." : "Se o telhado existe no projeto, ele não veio na exportação: confira no Revit e exporte o IFC de novo."}</div>

@@ -117543,6 +117543,7 @@ function tpLerIfc(txt, opcoes = {}) {
   const lote = ifcLoteDoArquivo(m, { superficieDe, furosDaLaje, paredes: paredesIfc });
   const pilaresSoltos = m.porTipo("IFCCOLUMN").map((c) => { const f = ifcForma(m, c); if (!f.body) return null; const zs = f.body.pts.map((p) => p[2]), pts = f.body.base && f.body.base.length >= 3 ? f.body.base : ifcCascaConvexa(f.body.pts), ce = pts.reduce((t, p) => [t[0] + p[0] / pts.length, t[1] + p[1] / pts.length], [0, 0]);
     if (paredesIfc.some((w) => w.trechos.some((tr) => ifcDistSeg(ce, tr.a, tr.b) < tr.t / 2 + 0.1))) return null; return { id: c.id, pts, z0: Math.min(...zs), z1: Math.max(...zs), nome: ifcDecodificar(String(c.a[2] || "")) }; }).filter(Boolean);
+  const detectar = opcoes.detectar || (typeof tpDetectarAmbiente === "function" ? tpDetectarAmbiente : null), nomeados = []; let pistas = null;
   const pavimentos = usadosSt.map((st, k) => {
     const prox = usadosSt[k + 1], wsTodas = paredesIfc.filter((w) => w.st === st), ws = wsTodas.filter((w) => !w.uso), paredes = [];
     const nivel = r3(st.z - z00);
@@ -117820,12 +117821,26 @@ function tpLerIfc(txt, opcoes = {}) {
     for (const sep of ifcSeparadores(espacosPav, paredes)) areas.push({ tipo: "separador", pts: sep });
     // a mesma abertura duas vezes na parede (porta + vão do mesmo lugar, ou dois exportados): fica uma
     for (const w of paredes) if (w.ab && w.ab.length > 1) w.ab = w.ab.filter((o, i) => !w.ab.some((p, j) => j < i && Math.abs(p.x - o.x) < 0.05 && Math.abs(p.larg - o.larg) < 0.05 && Math.abs((p.peit || 0) - (o.peit || 0)) < 0.05));
+    // sem "Ambientes" no arquivo: o cômodo é reconhecido pelo que tem dentro (louças, camas, fogão)
+    if (!espacosPav.length && detectar && !opcoes.reforma) {
+      const topo = prox ? prox.z : Infinity; if (!pistas) pistas = ifcPistas(m);
+      espacosPav.push(...ifcNomearComodos({ paredes, areas, detectar, pistas: pistas.filter((q) => q.c[2] > st.z - 0.6 && q.c[2] < topo - 0.3).map((q) => ({ t: q.t, ...P(q.c) })),
+        abertos: areasLegais.filter((e) => e.st === st && e.cont && /^(garagem|varanda|area gourmet)/.test(ifcSemAcento(e.nome))).map((e) => ({ nome: e.nome.charAt(0).toUpperCase() + e.nome.slice(1), pts: e.cont.map(P) })) }));
+      for (const e of espacosPav) { for (const sp of e.seps || []) areas.push({ tipo: "separador", pts: sp }); delete e.seps; } // o lado aberto da garagem
+      nomeados.push(...espacosPav);
+    }
     return { id: k === 0 ? "t" : "pav" + k + Math.random().toString(36).slice(2, 6), nome: k === 0 ? "Térreo" : st.nome || `Pav ${k}`, nivel, paredes: paredes.map(({ _ifc, _z0, ...w }) => {
       // porta/janela sem fase própria fica com a da parede (sem o "demolir")
       const fw = faseDe(_ifc); if (!fw) return w;
       return { ...w, ...fw, ...(w.ab ? { ab: w.ab.map((o) => (o.fase ? o : { ...o, fase: fw.fase })) } : {}) };
     }), areas, espacos: espacosPav };
   });
+  if (nomeados.length) {
+    const i = avisos.findIndex((x) => x.includes('ponha "Ambientes" no Revit')); if (i >= 0) avisos[i] = avisos[i].replace(/ Para os cômodos virem com nome.*$/, "");
+    const sem = nomeados.filter((e) => e.nome === "Ambiente").length, com = nomeados.length - sem, c = new Map(); for (const e of nomeados) if (e.nome !== "Ambiente") c.set(e.nome, (c.get(e.nome) || 0) + 1);
+    avisos.push(`O arquivo não traz os cômodos com nome. ${com ? `${com} ${com > 1 ? "foram reconhecidos" : "foi reconhecido"} pelas louças, móveis e portas: ${[...c.entries()].map(([n, q]) => (q > 1 ? `${n} (${q})` : n)).join(", ")}. Confira os nomes na planta.` : ""}${sem ? ` ${sem} ${sem > 1 ? "ficaram" : "ficou"} como "Ambiente": ${sem > 1 ? "dê o nome deles" : "dê o nome dele"} na planta.` : ""}`);
+    if (!quantidades.ambientes) for (const e of nomeados) { const A = ifcAreaPoli(e.pts.map((q) => [q.x, q.y])); quantidades.ambientes++; quantidades.ambientesM2 = Math.round((quantidades.ambientesM2 + A) * 100) / 100; if (/^(wc|banheiro|lavabo)/i.test(e.nome)) quantidades.banheiros++; quantidades.espacos.push({ nome: e.nome, area: Math.round(A * 100) / 100, pavimento: "" }); }
+  }
   const nAb = (tp) => pavimentos.reduce((t, p) => t + p.paredes.reduce((s, w) => s + (w.ab || []).filter((o) => tp(o.tipo)).length, 0), 0);
   const resumo = {
     schema, programa, pavimentos: pavimentos.length,
@@ -117976,6 +117991,82 @@ function ifcEsquadriasSoltas(m, { E, tipoDe, aberturas, comPele }) {
   const vazias = m.porTipo("IFCCURTAINWALL").filter((c) => !ifcForma(m, c).body && !temFilho.has(c.id)).length;
   return { grupos, usados, vazias };
 }
+// ---------- cômodos sem nome no arquivo: reconhecidos pelo que têm dentro ----------
+// Só peça que não deixa dúvida: torneira, espelho e armário solto não dizem que cômodo é.
+const IFC_PISTAS = [
+  ["bacia", /bacia sanit|vaso sanit|\bbacia\b|water closet|\btoilet\b|ducha higi/], ["banho", /chuveiro|\bducha\b|shower|\bbox (?!spring)|\bbanheira|bathtub/],
+  ["churrasco", /churrasqueira|\bbbq\b|parrilla/], ["cama", /\bcama\b|\bbed\b|cabeceira/],
+  ["fogao", /cooktop|\bfogao\b|\bforno\b|\bstove\b/], ["geladeira", /geladeira|refrigerador|refrigerator|lava.?lou[cs]a/],
+  ["roupa", /lava e seca|lavadora|maquina.{0,4}lavar|washer|tanque (de )?roupa|tanque de lavar/],
+  ["sofa", /\bsofa?\b|\bcouch\b/], ["jantar", /mesa de jantar|dining/], ["guarda", /guarda.?roupa|armario.*\d ?portas?|wardrobe/],
+  ["escritorio", /escrivaninha|mesa de escritorio|cadeira executiva|office/], ["tv", /\btv\b/], ["academia", /esteira erg|\bhalter|estacao de musc|treadmill/],
+];
+function ifcPistas(m) {
+  const out = [];
+  for (const e of m.porTipo("IFCFLOWTERMINAL", "IFCSANITARYTERMINAL", "IFCFURNISHINGELEMENT", "IFCFURNITURE", "IFCBUILDINGELEMENTPROXY", "IFCELECTRICAPPLIANCE")) {
+    const n = ifcSemAcento(ifcDecodificar(String(e.a[2] || ""))).replace(/(:\d+)+$/, "").replace(/_+/g, " "); if (/puxador|tapete|torneira|assento|suporte|quadro|decorativ/.test(n)) continue;
+    const t = (IFC_PISTAS.find(([, re]) => re.test(n)) || [])[0]; if (!t) continue;
+    // o meio da peça (o ponto de inserção costuma cair na face ou dentro da parede)
+    let c = null; try { const f = ifcForma(m, e), Q = f.body && f.body.pts; if (Q && Q.length) c = [0, 1, 2].map((k) => { let a = Infinity, b = -Infinity; for (const q of Q) { if (q[k] < a) a = q[k]; if (q[k] > b) b = q[k]; } return (a + b) / 2; }); } catch (err) { c = null; }
+    if (!c) { const M = m.placement(e.a[5]); c = M && ifcAplicar(M, [0, 0, 0]); }
+    if (c && c.every(Number.isFinite)) out.push({ t, c }); if (out.length >= 600) break;
+  }
+  return out;
+}
+// { paredes, areas, pistas: [{ t, x, y }], abertos: [{ nome, pts }], detectar(paredes, ponto, separadores) }
+// → [{ nome, ponto, pts, porPista: true }]. Cômodo fechado sem pista fica "Circulação" (se for passagem) ou "Ambiente".
+function ifcNomearComodos({ paredes, areas, pistas, abertos, detectar }) {
+  const dentro = (p, Q) => { let d = false; for (let i = 0, j = Q.length - 1; i < Q.length; j = i++) { const a = Q[i], b = Q[j]; if ((a.y > p.y) !== (b.y > p.y) && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) d = !d; } return d; };
+  const area = (Q) => Math.abs(Q.reduce((t, a, i) => { const b = Q[(i + 1) % Q.length]; return t + a.x * b.y - b.x * a.y; }, 0)) / 2;
+  const naParede = (p, f = 0.02) => paredes.some((w) => { const L = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y) || 1, ux = (w.b.x - w.a.x) / L, uy = (w.b.y - w.a.y) / L, s = (p.x - w.a.x) * ux + (p.y - w.a.y) * uy; return s > -f && s < L + f && Math.abs(-(p.x - w.a.x) * uy + (p.y - w.a.y) * ux) < (w.t || 0.1) / 2 + f; });
+  const C = [], fora = [], cobre = areas.filter((a) => (a.tipo === "laje" || a.tipo === "telhado") && a.pts && a.pts.length > 2);
+  const achar = (p) => {
+    const ja = C.find((c) => dentro(p, c.pts)); if (ja) return ja; if (naParede(p) || fora.some((Q) => dentro(p, Q))) return null;
+    let d = null; try { d = detectar(paredes, p, []); } catch (e) { d = null; } if (!d || d.aberto || !d.pts || d.pts.length < 3) return null;
+    const A = area(d.pts); if (A < 0.8) return null;
+    // fechado pelos muros, a céu aberto: é o quintal, não cômodo
+    let n = 0, k = 0; const xs = d.pts.map((q) => q.x), ys = d.pts.map((q) => q.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    for (let i = 0; i < 12; i++) for (let j = 0; j < 12; j++) { const q = { x: x0 + (x1 - x0) * (i + 0.5) / 12, y: y0 + (y1 - y0) * (j + 0.5) / 12 }; if (dentro(q, d.pts)) { n++; if (cobre.some((a) => dentro(q, a.pts))) k++; } }
+    if (cobre.length && n && k < 0.5 * n) { fora.push(d.pts); return null; }
+    const c = { pts: d.pts, A, ponto: { x: p.x, y: p.y }, tem: {}, portas: 0, liga: new Set() }; C.push(c); return c;
+  };
+  for (const q of pistas) { let c = achar(q);
+    // a coifa ou a boca da churrasqueira fica no nicho dela: vale para o cômodo ao lado
+    if (!c && q.t === "churrasco") for (const k of [0.5, 0.9, 1.3]) { for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const e = achar({ x: q.x + a * k, y: q.y + b * k }); if (e && (!c || e.A > c.A)) c = e; } if (c) break; }
+    if (c) c.tem[q.t] = (c.tem[q.t] || 0) + 1; }
+  // o que sobrou debaixo da cobertura, sem peça nenhuma dentro
+  let abertas = 0; const passo = 0.7;
+  for (const a of cobre) { const xs = a.pts.map((q) => q.x), ys = a.pts.map((q) => q.y); for (let x = Math.min(...xs) + 0.35; x < Math.max(...xs); x += passo) for (let y = Math.min(...ys) + 0.35; y < Math.max(...ys); y += passo) { const q = { x, y }; if (abertas > 40 || !dentro(q, a.pts) || naParede(q, 0.05)) continue; const n = C.length; if (!achar(q) && C.length === n && !fora.some((Q) => dentro(q, Q))) abertas++; } }
+  if (!C.length && !(abertos || []).length) return [];
+  // que cômodo cada porta (ou vão de passar) liga
+  for (const w of paredes) { const L = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y) || 1, ux = (w.b.x - w.a.x) / L, uy = (w.b.y - w.a.y) / L; for (const o of w.ab || []) {
+    if (!/^porta/.test(o.tipo) && !(o.tipo === "vao" && (o.peit || 0) < 0.1 && o.alt > 1.9)) continue; const k = (w.t || 0.1) / 2 + 0.2, [a, b] = [1, -1].map((s) => { const p = { x: w.a.x + ux * o.x - uy * k * s, y: w.a.y + uy * o.x + ux * k * s }; return C.find((c) => dentro(p, c.pts)); });
+    if (a === b) continue; for (const c of [a, b]) if (c) { c.portas++; if (!a || !b) c.sai = true; } if (a && b) { a.liga.add(b); b.liga.add(a); } } }
+  const lados = (c) => { let P = 0; c.pts.forEach((a, i) => { const b = c.pts[(i + 1) % c.pts.length]; P += Math.hypot(b.x - a.x, b.y - a.y); }); const s = P / 2, d = Math.sqrt(Math.max(0, s * s - 4 * c.A)); return [(s + d) / 2, (s - d) / 2]; };
+  for (const c of C) { const t = c.tem, coz = t.fogao || t.geladeira;
+    c.k = t.churrasco ? "gourmet" : t.cama ? "quarto" : t.bacia ? (t.banho ? "banho" : "lavabo") : coz ? "cozinha" : t.roupa ? "servico" : t.sofa ? "sala" : t.jantar ? "jantar" : t.guarda ? "closet" : t.banho ? "banho" : t.academia ? "academia" : t.escritorio ? "escritorio" : t.tv ? "tv" : ""; }
+  // vaso sanitário num cômodo que só abre para o quarto: é o banheiro dele, mesmo sem achar o chuveiro
+  for (const c of C) if (c.k === "lavabo" && c.liga.size === 1 && !c.sai && [...c.liga].some((x) => x.k === "quarto")) c.k = "banho";
+  // banheiro que só abre para o quarto (direto ou pelo closet) faz dele uma suíte
+  for (const c of C) if (c.k === "banho" && c.liga.size === 1 && !c.sai) { const v = [...c.liga][0]; if (!v) continue;
+    const q = v.k === "quarto" ? v : (v.k === "closet" || (!v.k && v.A < 15)) && v.liga.size === 2 && !v.sai ? [...v.liga].find((x) => x.k === "quarto") : null; if (!q) continue; q.suite = true; c.daSuite = true; if (v !== q) { v.k = "closet"; v.daSuite = true; q.closet = true; } }
+  for (const c of C) if (c.k === "closet" && !c.daSuite) { const q = [...c.liga].find((x) => x.k === "quarto"); if (c.liga.size === 1 && !c.sai && q && q.suite) { c.daSuite = true; q.closet = true; } else if (c.A > 20 || !q) c.k = ""; }
+  const suites = C.filter((c) => c.suite), master = suites.length > 1 ? suites.filter((c) => c.closet).sort((a, b) => b.A - a.A)[0] : null;
+  for (const c of C) { const w = lados(c)[1], t = c.tem;
+    c.nome = c.k === "quarto" ? (c === master ? "Suíte Master" : c.suite ? "Suíte" : "Quarto") : c.k === "banho" ? (c.daSuite ? "WC Suíte" : "Banheiro") : c.k === "lavabo" ? "Lavabo" : c.k === "gourmet" ? "Área gourmet"
+      : c.k === "cozinha" ? (t.sofa ? "Sala e cozinha" : t.jantar ? "Cozinha e jantar" : "Cozinha") : c.k === "servico" ? "Lavanderia" : c.k === "sala" ? "Sala" : c.k === "jantar" ? "Sala de jantar" : c.k === "tv" ? "Sala de TV"
+      : c.k === "closet" ? (c.daSuite ? "Closet Suíte" : "Closet") : c.k === "academia" ? "Academia" : c.k === "escritorio" ? "Escritório" : !c.liga.size && c.portas && w < 1.2 ? "Depósito" : c.portas === 1 && c.A < 6 && [...c.liga].some((x) => x.k === "cozinha" || x.k === "servico") ? "Despensa" : c.portas >= 2 && w < 1.8 ? "Circulação" : "Ambiente"; }
+  if (master) for (const c of C) if (c.daSuite && (c.liga.has(master) || [...c.liga].some((x) => x.k === "closet" && x.liga.has(master)))) c.nome += " Master";
+  const out = C.map((c) => ({ nome: c.nome, ponto: c.ponto, pts: c.pts, porPista: true }));
+  // garagem e varanda do quadro de áreas: abertas, então o contorno do quadro fecha o lado sem parede
+  for (const g of abertos || []) { const sep = g.pts.map((a, i) => ({ a, b: g.pts[(i + 1) % g.pts.length] })), xs = g.pts.map((q) => q.x), ys = g.pts.map((q) => q.y); let mel = null, n = 0;
+    for (const fx of [0.5, 0.3, 0.7]) for (const fy of [0.5, 0.3, 0.7]) { const p = { x: Math.min(...xs) + (Math.max(...xs) - Math.min(...xs)) * fx, y: Math.min(...ys) + (Math.max(...ys) - Math.min(...ys)) * fy }; if (n > 3 || !dentro(p, g.pts) || naParede(p, 0.05) || out.some((c) => dentro(p, c.pts)) || (mel && dentro(p, mel.pts))) continue; n++;
+      let d = null; try { d = detectar(paredes, p, sep); } catch (e) { d = null; } if (d && !d.aberto && d.pts && d.pts.length > 2 && (!mel || area(d.pts) > area(mel.pts))) mel = { pts: d.pts, ponto: p }; }
+    if (!mel || area(mel.pts) <= 4) continue;
+    const livre = (p) => !naParede(p, 0.02), seps = sep.filter(({ a, b }) => Math.hypot(b.x - a.x, b.y - a.y) > 0.05 && Array.from({ length: 21 }, (_, k) => k / 20).some((k) => livre({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k }))).map(({ a, b }) => [a, b]);
+    out.push({ nome: g.nome, ...mel, porPista: true, seps }); }
+  return out;
+}
 // Plantas do paisagismo (RPC do Revit, blocos de vegetação): o nome e onde cada uma está.
 function ifcPlantas(m) {
   const out = [];
@@ -117999,7 +118090,7 @@ function ifcPinturaDeFora(m, paredes, materiaisDe) {
 }
 // O que existe no arquivo e o desenho não usa, por tipo: { nome, classe, n, larg, alt, prof, z0, materiais?, obra? }.
 // "obra": tem cara de construção (e não de móvel, planta ou aparelho). A lista vai para a IA na conferência.
-const IFC_FORA_OBRA = /cobogo|\brufo|calha|guarda.?corpo|corrimao|railing|brise|pergol|marquise|claraboia|skylight|esquadria|caixilho|chamine|platibanda|toldo|escada|rampa|elevador|\bmuro/, IFC_FORA_NAO = /rpc|vegeta|arvore|palmeira|propriedade|topogr|toposol|terreno|\blote\b|espelhos? |modulos? |tomada|interruptor|soleira|pingadeira|guarnicao|ferragem|puxador|borda do muro|entorno/;
+const IFC_FORA_OBRA = /cobogo|\bviga\b|\bpilar\b|\brufo|calha|guarda.?corpo|corrimao|railing|brise|pergol|marquise|claraboia|skylight|esquadria|caixilho|chamine|platibanda|toldo|escada|rampa|elevador|\bmuro/, IFC_FORA_NAO = /rpc|vegeta|arvore|palmeira|propriedade|topogr|toposol|terreno|\blote\b|espelhos? |modulos? |tomada|interruptor|soleira|pingadeira|guarnicao|ferragem|puxador|borda do muro|entorno|\bguia\b/;
 function ifcPecasDeFora(m, { usados, tipoDe, materiaisDe, z00 }) {
   const por = new Map();
   for (const e of m.porTipo("IFCBUILDINGELEMENTPROXY", "IFCPLATE", "IFCRAILING", "IFCSTAIR", "IFCRAMP", "IFCFLOWSEGMENT", "IFCSHADINGDEVICE", "IFCFURNISHINGELEMENT")) {
@@ -118482,6 +118573,21 @@ function icLajesDescobertas(D) {
   return out;
 }
 
+// Em que cômodo fica um ponto do desenho, e onde estão as portas e janelas de um tipo do arquivo
+const icComodosDe = (p) => [...(p.areas || []).filter((a) => a.tipo === "ambiente"), ...(p.espacos || [])].filter((a) => a.nome && a.pts && a.pts.length > 2);
+function icComodoEm(pavimentos, q) {
+  if (!q) return ""; const L = [...(pavimentos || [])].sort((a, b) => (+b.nivel || 0) - (+a.nivel || 0)), p = L.find((x) => (+x.nivel || 0) <= (q.z == null ? 0 : q.z) + 0.3) || L[L.length - 1]; if (!p) return "";
+  for (const [a, b] of [[0, 0], [0.35, 0], [-0.35, 0], [0, 0.35], [0, -0.35]]) { const c = icComodosDe(p).find((x) => icDentro(q.x + a, q.y + b, x.pts)); if (c) return c.nome; }
+  return "";
+}
+function icOndeFica(pavimentos, nome) {
+  const out = new Map();
+  for (const p of pavimentos || []) { const C = icComodosDe(p); if (!C.length) continue;
+    for (const w of p.paredes || []) { const L = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y) || 1, ux = (w.b.x - w.a.x) / L, uy = (w.b.y - w.a.y) / L; for (const o of w.ab || []) {
+      if (!o.nomeIfc || ifcNomeDoTipo(o.nomeIfc) !== nome) continue; const k = (w.t || 0.1) / 2 + 0.25, n = [1, -1].map((s) => { const c = C.find((x) => icDentro(w.a.x + ux * o.x - uy * k * s, w.a.y + uy * o.x + ux * k * s, x.pts)); return c ? c.nome : ""; }).filter(Boolean).sort(), t = n.length > 1 ? `entre ${n[0]} e ${n[1]}` : n.length ? `${n[0]}, para fora` : ""; if (t) out.set(t, (out.get(t) || 0) + 1); } } }
+  const l = [...out.entries()].map(([t, n]) => (n > 1 ? `${t} (${n})` : t)); return l.length > 5 ? `${l.slice(0, 5).join("; ")} e mais ${l.length - 5}` : l.join("; ");
+}
+
 // ---- TELA
 // As peças da última conferência ficam só na memória da página (são grandes
 // demais para gravar): a comparação em 3D vale enquanto a página estiver aberta;
@@ -118751,6 +118857,7 @@ function IcJanela({ conf, pavimentos, isMobile, aoFechar, aoSeguir, aoRefazer, a
                   <span style={{ display: "block", fontSize: 12, color: "#6b7280" }}>{icPl(s.n, "peça", "peças")}{s.m2 > 0 ? ` · ${icNum(s.m2)} m²` : ""}{s.certeza !== "alta" ? ` · certeza ${s.certeza === "media" ? "média" : "baixa"}` : ""}</span>
                   <span style={{ display: "block", fontSize: 13, color: "#111827", margin: "4px 0 2px", lineHeight: 1.45 }}><span style={{ color: "#6b7280" }}>{icRotulo(s.classe, s.atual, s.matAtual)}</span> → <span style={{ fontWeight: 600, color: "#0474f4" }}>{icRotulo(s.classe, s.destino, s.material || s.matAtual)}</span></span>
                   <span style={{ display: "block", fontSize: 12.5, color: "#4b5563", lineHeight: 1.45 }}>{s.motivo}</span>
+                  {(() => { const t = icOndeFica(pavimentos, s.nome); return t ? <span data-ic-onde="1" style={{ display: "block", fontSize: 12.5, color: "#111827", lineHeight: 1.45, marginTop: 2 }}>Fica: {t}.</span> : null; })()}
                 </button>
                 {s.aplicada ? <div style={{ fontSize: 12.5, color: "#0474f4", fontWeight: 600, marginTop: 6 }}>Aplicada</div> : aoMudar && <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
                   <button type="button" data-ic-corrigir="1" aria-pressed={on("corrigir")} onClick={() => decidir(s.id, "corrigir")} style={{ ...pq, border: "1px solid #0474f4", background: on("corrigir") ? "#0474f4" : "#fff", color: on("corrigir") ? "#fff" : "#0474f4", fontWeight: 600 }}>Corrigir</button>
@@ -118766,7 +118873,7 @@ function IcJanela({ conf, pavimentos, isMobile, aoFechar, aoSeguir, aoRefazer, a
             {itens.map((i) => (<div key={i.n}>
               <button type="button" onClick={() => { setVendo(null); setFoco(foco === i.n ? null : i.n); }} style={{ display: "flex", gap: 10, width: "100%", textAlign: "left", background: foco === i.n ? "#eef5ff" : "#fff", border: "none", borderBottom: "1px solid #f0f2f5", padding: "10px 14px", cursor: "pointer", fontFamily: "inherit" }}>
                 <span style={{ flexShrink: 0, width: 24, height: 24, borderRadius: 999, background: i.grave ? "#dc2626" : "#4b5563", color: "#fff", fontSize: 11, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center" }}>{i.n}</span>
-                <span style={{ minWidth: 0 }}><span style={{ display: "block", fontSize: 13.5, fontWeight: 600, color: "#111827" }}>{i.titulo}</span><span style={{ display: "block", fontSize: 12.5, color: "#4b5563", lineHeight: 1.45, overflowWrap: "anywhere" }}>{i.texto}</span></span>
+                <span style={{ minWidth: 0 }}><span style={{ display: "block", fontSize: 13.5, fontWeight: 600, color: "#111827" }}>{i.titulo}</span><span style={{ display: "block", fontSize: 12.5, color: "#4b5563", lineHeight: 1.45, overflowWrap: "anywhere" }}>{i.texto}{(() => { const t = icComodoEm(pavimentos, i.onde); return t ? ` Fica em: ${t}.` : ""; })()}</span></span>
               </button>
               {i.tipo === "descoberta" && <div style={{ padding: "0 14px 12px 48px", borderBottom: "1px solid #f0f2f5", marginTop: -1, background: foco === i.n ? "#eef5ff" : "#fff" }}>
                 <div style={{ fontSize: 12.5, color: "#4b5563", lineHeight: 1.45 }}>{i.imperm ? "Laje impermeabilizada. A impermeabilização dela ainda não entra sozinha no orçamento: lance na obra." : "Se o telhado existe no projeto, ele não veio na exportação: confira no Revit e exporte o IFC de novo."}</div>
