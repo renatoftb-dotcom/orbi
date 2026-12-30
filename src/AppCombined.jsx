@@ -118812,6 +118812,12 @@ const ifTextoOpcoes = (o) => { const v = ifOpcoesDe(o); return IF_OPCOES.filter(
 const IF_MODOS = [["tela", "Da tela"], ["olhos", "Da rua"], ["alta", "Do alto"]];
 const ifGiroDe = (theta) => ((Math.round(theta / (Math.PI / 4)) % 8) + 8) % 8;
 
+// O revestimento que o arquiteto pôs no projeto, pelo nome da peça no arquivo. Cada
+// um sai com a sua cor na foto, para a IA saber onde ele começa e termina.
+const IF_REVEST = [["pedra", /moledo|pedra|arenito|canjiquinha|filete|travertino|basalto/, 0x8f8878], ["granito", /granito|marmore/, 0x5f6468], ["madeira", /madeira|ripad|freijo|cumaru|\bipe\b|\bmdf\b|deck/, 0x9a5f33], ["tijolo", /tijol/, 0xa4553a], ["concreto", /concreto/, 0xa3a5a4], ["ceramica", /ceramic|porcelanat|pastilha/, 0xc9c1b4]];
+const ifRevest = (nome) => { const t = String(nome || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""); return IF_REVEST.find((x) => x[1].test(t)) || null; };
+const ifCorDaPeca = (a) => { const v = a && a.uso === "revestimento" && ifRevest(a.nomeIfc); return v ? v[2] : null; };
+
 // O que o projeto sabe. pavs: [{ id, paredes, areas }]; vistas: { "pav|id": { x, y } }
 // só com as aberturas que aparecem no ângulo (null = não deu para saber). pecas: as
 // áreas ("pav|a3") que aparecem. O que não aparece não vai para o pedido: dizer que a
@@ -118826,6 +118832,7 @@ function ifFatos(pavs, vistas, desc, pecas) {
       if (pecas && !pecas.has(p.id + "|a" + ia)) { if (a.tipo === "telhado") telhadoEscondido = true; continue; }
       if (a.tipo === "telhado") telhas.add(desc.telha(a));
       else if (a.tipo === "terreno") elementos.add("terreno");
+      else if (a.tipo === "solido" && a.uso === "revestimento" && ifRevest(a.nomeIfc)) elementos.add("rev_" + ifRevest(a.nomeIfc)[0]);
       else if (a.tipo === "solido" && doSolido[a.uso]) elementos.add(doSolido[a.uso]);
       else if (a.tipo === "contrapiso" && ["pedra", "deck", "porcelanato"].includes(a.acab)) elementos.add("piso_" + a.acab);
     }
@@ -127528,7 +127535,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       }
       const g = new THREE.ExtrudeGeometry(shape, { depth: Math.max(0.01, a.esp || 0.05), bevelEnabled: false });
       const marc = marcadas.has("a" + i);
-      const mat = new THREE.MeshLambertMaterial({ color: marc ? 0x8dbbff : a.tipo === "solido" ? tpSolido(a).cor3d : TP_AREA_TIPOS[a.tipo].cor3d });
+      const mat = new THREE.MeshLambertMaterial({ color: marc ? 0x8dbbff : a.tipo === "solido" ? (exp === "imagem" && ifCorDaPeca(a)) || tpSolido(a).cor3d : TP_AREA_TIPOS[a.tipo].cor3d });
       const mesh = new THREE.Mesh(g, mat);
       mesh.rotation.x = -Math.PI / 2; mesh.position.y = a.tipo === "terreno" ? -0.03 : (a.cota || 0);
       if (a.tipo === "terreno") { mesh.scale.z = 0.02 / Math.max(0.01, a.esp || 0.05); mesh.material.color.set(marc ? 0x8dbbff : 0xc7d3c0); }
