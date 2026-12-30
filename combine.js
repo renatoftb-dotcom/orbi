@@ -159,6 +159,8 @@ const ORDER = [
   // eletrico.jsx: projeto elétrico do Projetar (cargas e circuitos). JS puro mais a
   // janela dos circuitos; só funções, chamadas por teste-projeto.jsx ao desenhar.
   "eletrico.jsx",
+  // eletrico-prancha.jsx: as pranchas do elétrico em PDF (planta, quadro de cargas, unifilar).
+  "eletrico-prancha.jsx",
   // licitacoes.jsx: radar das licitações abertas (PNCP). Só no menu da Padovan.
   "licitacoes.jsx",
   "app.jsx",

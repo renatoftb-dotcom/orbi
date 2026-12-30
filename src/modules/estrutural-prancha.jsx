@@ -409,11 +409,10 @@ function epQuadroAco(cn, pos, altMax) {
 }
 function epResumoAco(cn, titulo, pos) { const m = {}; for (const p of pos) m[p.d] = (m[p.d] || 0) + p.n * p.comp; const ds = Object.keys(m).map(Number).sort((a, b) => a - b), tot = ds.reduce((s, d) => s + m[d] * esKgBarra(d), 0), ls = ds.map((d) => [d <= 5 ? "CA-60" : "CA-50", epBit(d), epF(m[d], 1), epF(m[d] * esKgBarra(d), 1), epF(m[d] * esKgBarra(d) * ES_BARRA.perda, 1)]), t = ["Total", "", "", epF(tot, 1), epF(tot * ES_BARRA.perda, 1)]; t.negrito = 1; ls.push(t); return epTabela(cn, titulo, ["Aço", "Ø (mm)", "Total (m)", "Peso (kg)", "+10% (kg)"], ls, [16, 14, 20, 20, 20], { esq: [0] }); }
 
-// monta e devolve { blob, folhas: [título] }
-function epPdf(jsPDF, calc, params, info = {}) {
-  const F = EP_FOLHAS[info.folha] || EP_FOLHAS.a2, doc = new jsPDF({ orientation: "landscape", unit: "mm", format: [F.w, F.h], compress: true }), cn = epCaneta(doc), D = epDetalhar(calc, params), P = D.P;
-  const mE = 20, m = 8, carH = 30, A = { x: mE + 6, y: m + 6, w: F.w - mE - m - 12, h: F.h - 2 * m - carH - 12 }, folhas = [], escDe = (w, h) => [50, 75, 100, 125, 150, 200, 250].find((e) => w * 1000 / e + 40 <= A.w && h * 1000 / e + 44 <= A.h) || 250;
-  const caixa = calc.lanc.flatMap((e) => e.pilares), ext = (k) => (caixa.length ? Math.max(...caixa.map((p) => p[k])) - Math.min(...caixa.map((p) => p[k])) + 1.6 : 1), esc = escDe(ext("x"), ext("y"));
+// folhas, encaixe dos blocos e carimbo: comum ao estrutural e ao elétrico. o: { disciplina, letra }
+function epFolhas(jsPDF, info, o) {
+  const F = EP_FOLHAS[info.folha] || EP_FOLHAS.a2, doc = new jsPDF({ orientation: "landscape", unit: "mm", format: [F.w, F.h], compress: true }), cn = epCaneta(doc);
+  const mE = 20, m = 8, carH = 30, A = { x: mE + 6, y: m + 6, w: F.w - mE - m - 12, h: F.h - 2 * m - carH - 12 }, folhas = [];
   const nova = (tit) => { if (folhas.length) doc.addPage([F.w, F.h], "landscape"); folhas.push(tit); };
   // blocos em prateleiras, na ordem
   // (grupo que cabe inteiro no que sobrou da folha anterior entra nela, com o título dele)
@@ -431,6 +430,20 @@ function epPdf(jsPDF, calc, params, info = {}) {
     if (cy != null) { const q = prat([...cab, ...bl], cy + 9); if (q.fim <= A.y + A.h) { cn.lin(A.x, cy + 5, A.x + A.w, cy + 5, 0.13, "#9ca3af"); pinta(q.r); folhas[folhas.length - 1] += ` + ${tit}`; cy = q.fim; return; } }
     nova(tit); const q = prat([...cab, ...bl], A.y, true); pinta(q.r); cy = q.fim;
   };
+  const fechar = (rodape) => {
+  // moldura e carimbo de cada folha
+  const tot = folhas.length; folhas.forEach((t, i) => { doc.setPage(i + 1); cn.ret(mE, m, F.w - mE - m, F.h - 2 * m, 0.6); const y = F.h - m - carH, x = F.w - m - Math.min(330, F.w - mE - m), w = F.w - m - x, c1 = x + w * 0.48, c2 = x + w * 0.86; cn.ret(x, y, w, carH, 0.4, "#111827", null, "#ffffff"); cn.lin(c1, y, c1, y + carH, 0.25); cn.lin(c2, y, c2, y + carH, 0.25);
+    const cab = (s, max, wd) => { let q = max; while (q > 6 && cn.larg(s, q) * 1.08 > wd) q -= 0.5; return q; }; cn.txt(o.disciplina, x + 3, y + 5, { s: 7, c: "#4b5563" }); cn.txt(t, x + 3, y + 12, { s: cab(t, 13, c1 - x - 6), b: 1 }); cn.txt(info.obra || "", x + 3, y + 18, { s: 8 }); cn.txt(info.escritorio || "", x + 3, y + 23, { s: 8 }); cn.txt(`Data: ${info.data || ""}`, x + 3, y + 28, { s: 7, c: "#4b5563" });
+    cn.txt("Responsável técnico", c1 + 3, y + 5, { s: 7, c: "#4b5563" }); cn.lin(c1 + 3, y + 18, c2 - 3, y + 18, 0.18); cn.txt("Nome, registro e assinatura", c1 + 3, y + 21, { s: 6, c: "#4b5563" }); cn.txt("ART ou RRT nº", c1 + 3, y + 27, { s: 7, c: "#4b5563" });
+    cn.txt("Folha", c2 + 3, y + 5, { s: 7, c: "#4b5563" }); cn.txt(`${o.letra}${String(i + 1).padStart(2, "0")}`, c2 + 3, y + 15, { s: 18, b: 1 }); cn.txt(`de ${String(tot).padStart(2, "0")}`, c2 + 3, y + 20, { s: 8 }); cn.txt(rodape, c2 + 3, y + 27, { s: 6.5, c: "#4b5563" }); });
+  };
+  return { F, doc, cn, A, folhas, grupo, fechar };
+}
+// monta e devolve { blob, folhas: [título] }
+function epPdf(jsPDF, calc, params, info = {}) {
+  const D = epDetalhar(calc, params), P = D.P, { doc, cn, A, folhas, grupo, fechar } = epFolhas(jsPDF, info, { disciplina: "PROJETO ESTRUTURAL", letra: "E" });
+  const escDe = (w, h) => [50, 75, 100, 125, 150, 200, 250].find((e) => w * 1000 / e + 40 <= A.w && h * 1000 / e + 44 <= A.h) || 250;
+  const caixa = calc.lanc.flatMap((e) => e.pilares), ext = (k) => (caixa.length ? Math.max(...caixa.map((p) => p[k])) - Math.min(...caixa.map((p) => p[k])) + 1.6 : 1), esc = escDe(ext("x"), ext("y"));
   const fund = D.grupos.find((g) => g.tipo === "fundacao"), c = ES_NBR.cobrimento, L0 = calc.lanc[0];
   // notas gerais
   const notas = [`Concreto C${P.fck}, relação a/c até ${epF(ES_NBR.fatorAC ? ES_NBR.fatorAC[P.caa] : { 1: 0.65, 2: 0.6, 3: 0.55, 4: 0.45 }[P.caa])}; agressividade ${["", "I", "II", "III", "IV"][P.caa]} (NBR 6118:2026, Tabelas 7.1 e 7.2).`, `Cobrimento: laje ${c.laje[P.caa]} mm; viga e pilar ${c.vigaPilar[P.caa]} mm; em contato com o solo ${c.contatoSolo[P.caa]} mm; blocos e sapatas ${ES_FUND.cobrimento * 1000} mm.`, "Aço CA-50; Ø5 em CA-60. Comprimentos (C) em cm, medidos por fora; o corte desconta as dobras.", "Dobras: pino de 5Ø até Ø16 e 8Ø a partir de Ø20; estribo com pino de 3Ø e gancho de 135° com ponta de 5 cm (9.4.2.3 e 9.4.6.1).", "Estribos do pilar também no cruzamento com vigas e lajes (18.4.3).", "Medidas das plantas em metros, de eixo a eixo dos pilares. Seções em cm (largura × altura).",
@@ -461,38 +474,40 @@ function epPdf(jsPDF, calc, params, info = {}) {
     const des = []; for (const g of ls) { const e = calc.lanc[g.k]; if (g.lajes.some((l) => l.r.tipo === "macica")) for (const [arm, t] of [["pos", "Armação de baixo das lajes"], ["neg", "Armação de cima das lajes"]]) des.push(epPlanta(cn, { titulo: `${t}, teto do ${D.nomeP(g.k)}`, lanc: e, tipo: "forma", arm, vigas: e.vigas.filter((v) => !v.baldrame), lajes: g.lajes, neg: g.neg, borda: g.borda, esc, nota: arm === "pos" ? "cada barra desenhada vale para o painel todo; bitola e comprimento na tabela das lajes" : "barras na face de cima, com gancho; bitola e comprimento na tabela das lajes" })); }
     if (des.length) grupo("Lajes: armação", des, 1); const es = ls.flatMap((g) => g.esc.flatMap((q) => q.cortes.map((_, k) => epBlocoEscada(cn, q, k)))); if (es.length) grupo("Escada: armação", [...es, blocoEscNota]);
     grupo("Lajes e resumo", bl, 1); } }
-  // moldura e carimbo de cada folha
-  const tot = folhas.length; folhas.forEach((t, i) => { doc.setPage(i + 1); cn.ret(mE, m, F.w - mE - m, F.h - 2 * m, 0.6); const y = F.h - m - carH, x = F.w - m - Math.min(330, F.w - mE - m), w = F.w - m - x, c1 = x + w * 0.48, c2 = x + w * 0.86; cn.ret(x, y, w, carH, 0.4, "#111827", null, "#ffffff"); cn.lin(c1, y, c1, y + carH, 0.25); cn.lin(c2, y, c2, y + carH, 0.25);
-    const cab = (s, max, wd) => { let q = max; while (q > 6 && cn.larg(s, q) * 1.08 > wd) q -= 0.5; return q; }; cn.txt("PROJETO ESTRUTURAL", x + 3, y + 5, { s: 7, c: "#4b5563" }); cn.txt(t, x + 3, y + 12, { s: cab(t, 13, c1 - x - 6), b: 1 }); cn.txt(info.obra || "", x + 3, y + 18, { s: 8 }); cn.txt(info.escritorio || "", x + 3, y + 23, { s: 8 }); cn.txt(`Data: ${info.data || ""}`, x + 3, y + 28, { s: 7, c: "#4b5563" });
-    cn.txt("Responsável técnico", c1 + 3, y + 5, { s: 7, c: "#4b5563" }); cn.lin(c1 + 3, y + 18, c2 - 3, y + 18, 0.18); cn.txt("Nome, registro e assinatura", c1 + 3, y + 21, { s: 6, c: "#4b5563" }); cn.txt("ART ou RRT nº", c1 + 3, y + 27, { s: 7, c: "#4b5563" });
-    cn.txt("Folha", c2 + 3, y + 5, { s: 7, c: "#4b5563" }); cn.txt(`E${String(i + 1).padStart(2, "0")}`, c2 + 3, y + 15, { s: 18, b: 1 }); cn.txt(`de ${String(tot).padStart(2, "0")}`, c2 + 3, y + 20, { s: 8 }); cn.txt(D.avisos.length ? "NÃO EXECUTAR" : "Só vale assinada", c2 + 3, y + 27, { s: 6.5, c: "#4b5563" }); });
+  fechar(D.avisos.length ? "NÃO EXECUTAR" : "Só vale assinada");
   return { blob: doc.output("blob"), folhas, det: D, doc };
 }
 
-// ---------- janela "Pranchas" ----------
-function EpJanela({ calc, params, info, isMobile, fechar }) {
+// ---------- janela "Pranchas" (comum) ----------
+// o: { titulo, texto, linhas: [[rótulo, valor]], avisos, tituloAvisos, arquivo, espera, gerar(JsPDF, folha) → { blob, folhas } }
+function EpJanelaPdf({ titulo, texto, linhas, avisos, tituloAvisos, arquivo, espera, gerar: fazer, rodape, isMobile, fechar }) {
   const [folha, setFolha] = useState("a2"), [st, setSt] = useState({ e: "" });
-  const det = useMemo(() => { try { return calc ? epDetalhar(calc, params) : null; } catch (err) { return null; } }, [calc, params]);
   useEffect(() => () => { if (st.url) URL.revokeObjectURL(st.url); }, [st.url]);
-  const nome = `Estrutural - ${String(info.obra || "projeto").replace(/[^\p{L}\p{N} ._-]/gu, "").trim() || "projeto"}.pdf`;
-  const gerar = async () => { setSt({ e: "gerando" }); try { const JsPDF = await carregarJsPDF(); await new Promise((r) => setTimeout(r, 30)); const r = epPdf(JsPDF, calc, params, { ...info, folha, data: new Date().toLocaleDateString("pt-BR") }), url = URL.createObjectURL(r.blob); setSt({ e: "pronto", url, n: r.folhas.length }); const a = document.createElement("a"); a.href = url; a.download = nome; document.body.appendChild(a); a.click(); a.remove(); } catch (err) { setSt({ e: "erro", txt: (err && err.message) || "Não foi possível gerar o PDF." }); } };
+  const nome = `${String(arquivo || "projeto").replace(/[^\p{L}\p{N} ._-]/gu, "").trim() || "projeto"}.pdf`;
+  const gerar = async () => { setSt({ e: "gerando" }); try { const JsPDF = await carregarJsPDF(); await new Promise((r) => setTimeout(r, 30)); const r = await fazer(JsPDF, folha), url = URL.createObjectURL(r.blob); setSt({ e: "pronto", url, n: r.folhas.length }); const a = document.createElement("a"); a.href = url; a.download = nome; document.body.appendChild(a); a.click(); a.remove(); } catch (err) { setSt({ e: "erro", txt: (err && err.message) || "Não foi possível gerar o PDF." }); } };
   const azul = "#0474f4", bt = { border: "1px solid #d1d5db", background: "#fff", color: "#111827", borderRadius: 8, minHeight: 36, padding: "6px 14px", fontSize: 13.5, fontFamily: "inherit", cursor: "pointer" }, lin = (r, v) => <div key={r} style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "6px 0", borderBottom: "1px solid #f0f2f5", fontSize: 13.5 }}><span style={{ color: "#4b5563" }}>{r}</span><span style={{ fontWeight: 600, textAlign: "right" }}>{v}</span></div>;
   return (
-    <div role="dialog" aria-modal="true" aria-label="Pranchas do estrutural" style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(0,0,0,0.35)", display: "flex", alignItems: isMobile ? "flex-end" : "center", justifyContent: "center" }}>
+    <div role="dialog" aria-modal="true" aria-label={titulo} style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(0,0,0,0.35)", display: "flex", alignItems: isMobile ? "flex-end" : "center", justifyContent: "center" }}>
       <div data-tp-ep-janela="1" style={{ background: "#fff", borderRadius: isMobile ? "14px 14px 0 0" : 14, width: isMobile ? "100%" : 480, maxHeight: isMobile ? "92%" : "88%", overflowY: "auto", boxSizing: "border-box", padding: isMobile ? "16px 16px 24px" : 20, color: "#111827" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, marginBottom: 8 }}><div style={{ fontSize: 16, fontWeight: 700 }}>Pranchas do estrutural</div><button style={{ ...bt, minHeight: 32, padding: "4px 12px" }} onClick={fechar}>Fechar</button></div>
-        {!det ? <div style={{ fontSize: 13.5, color: "#4b5563" }}>O cálculo ainda não terminou. Aguarde um instante e abra de novo.</div> : <>
-          <div style={{ fontSize: 13, color: "#4b5563", lineHeight: 1.5, marginBottom: 8 }}>Locação e fundação, plantas de forma, armação de vigas, pilares, blocos ou sapatas e lajes, com a lista de aço.</div>
-          {lin("Concreto", `${epF(det.concreto)} m³`)}{lin("Aço (sem perda)", `${epF(det.kg, 0)} kg`)}{lin("Aço por m³", `${epF(det.kg / Math.max(0.01, det.concreto), 0)} kg/m³`)}
-          {det.avisos.length > 0 && <div data-tp-ep-avisos="1" style={{ background: "#eef5ff", border: "1px solid #bfdbfe", borderRadius: 8, padding: "8px 10px", margin: "10px 0 0", fontSize: 13, lineHeight: 1.5 }}><b style={{ fontWeight: 600 }}>Resolver antes de usar as pranchas ({det.avisos.length})</b>{det.avisos.slice(0, 12).map((a, k) => <div key={k}>{a}.</div>)}{det.avisos.length > 12 && <div>e mais {det.avisos.length - 12}.</div>}</div>}
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, marginBottom: 8 }}><div style={{ fontSize: 16, fontWeight: 700 }}>{titulo}</div><button style={{ ...bt, minHeight: 32, padding: "4px 12px" }} onClick={fechar}>Fechar</button></div>
+        {espera ? <div style={{ fontSize: 13.5, color: "#4b5563" }}>{espera}</div> : <>
+          <div style={{ fontSize: 13, color: "#4b5563", lineHeight: 1.5, marginBottom: 8 }}>{texto}</div>
+          {linhas.map(([a, b]) => lin(a, b))}
+          {avisos.length > 0 && <div data-tp-ep-avisos="1" style={{ background: "#eef5ff", border: "1px solid #bfdbfe", borderRadius: 8, padding: "8px 10px", margin: "10px 0 0", fontSize: 13, lineHeight: 1.5 }}><b style={{ fontWeight: 600 }}>{tituloAvisos} ({avisos.length})</b>{avisos.slice(0, 12).map((a, k) => <div key={k}>{a}.</div>)}{avisos.length > 12 && <div>e mais {avisos.length - 12}.</div>}</div>}
           <label htmlFor="ep-folha" style={{ display: "block", fontSize: 12.5, color: "#4b5563", margin: "12px 0 4px" }}>Tamanho da folha</label>
           <select id="ep-folha" value={folha} onChange={(e) => { setFolha(e.target.value); setSt({ e: "" }); }} style={{ width: "100%", height: 38, border: "1px solid #d1d5db", borderRadius: 8, padding: "0 8px", fontSize: 14, fontFamily: "inherit", background: "#fff" }}>{Object.entries(EP_FOLHAS).map(([k, f]) => <option key={k} value={k}>{f.rot} ({f.w} × {f.h} mm)</option>)}</select>
           <button data-tp-ep-gerar="1" disabled={st.e === "gerando"} onClick={gerar} style={{ ...bt, width: "100%", marginTop: 12, minHeight: 42, background: azul, borderColor: azul, color: "#fff", fontWeight: 600, opacity: st.e === "gerando" ? 0.7 : 1 }}>{st.e === "gerando" ? "Gerando…" : "Gerar o PDF"}</button>
           {st.e === "pronto" && <div data-tp-ep-pronto="1" style={{ fontSize: 13, color: "#4b5563", marginTop: 8 }}>PDF com {st.n} folhas. <a href={st.url} download={nome} style={{ color: azul }}>Baixar de novo</a></div>}
           {st.e === "erro" && <div style={{ fontSize: 13, color: "#b91c1c", marginTop: 8 }}>{st.txt}</div>}
-          <div style={{ fontSize: 12.5, color: "#4b5563", lineHeight: 1.5, marginTop: 12 }}>O carimbo sai com o responsável em branco. As pranchas só valem conferidas e assinadas por ele, com ART ou RRT.</div>
+          <div style={{ fontSize: 12.5, color: "#4b5563", lineHeight: 1.5, marginTop: 12 }}>{rodape ? rodape + " " : ""}O carimbo sai com o responsável em branco. As pranchas só valem conferidas e assinadas por ele, com ART ou RRT.</div>
         </>}
       </div>
     </div>
   );
+}
+function EpJanela({ calc, params, info, isMobile, fechar }) {
+  const det = useMemo(() => { try { return calc ? epDetalhar(calc, params) : null; } catch (err) { return null; } }, [calc, params]);
+  return <EpJanelaPdf titulo="Pranchas do estrutural" texto="Locação e fundação, plantas de forma, armação de vigas, pilares, blocos ou sapatas e lajes, com a lista de aço." arquivo={`Estrutural - ${info.obra || "projeto"}`} isMobile={isMobile} fechar={fechar}
+    espera={det ? null : "O cálculo ainda não terminou. Aguarde um instante e abra de novo."} linhas={det ? [["Concreto", `${epF(det.concreto)} m³`], ["Aço (sem perda)", `${epF(det.kg, 0)} kg`], ["Aço por m³", `${epF(det.kg / Math.max(0.01, det.concreto), 0)} kg/m³`]] : []}
+    avisos={det ? det.avisos : []} tituloAvisos="Resolver antes de usar as pranchas" gerar={(JsPDF, folha) => epPdf(JsPDF, calc, params, { ...info, folha, data: new Date().toLocaleDateString("pt-BR") })} />;
 }

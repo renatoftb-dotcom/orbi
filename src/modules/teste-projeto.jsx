@@ -5203,7 +5203,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   const emEl = etapa === "complementares" && subfase === "eletrico", emLum = emEl || (etapa === "executivo" && subfase === "luminotecnico");
   // Estrutural: a arquitetura fica clara por baixo e só pilar, viga, fundação, laje e telhado se pegam
   const emEst = etapa === "complementares" && subfase === "estrutural";
-  const [eletrico, setEletrico] = useState(() => projeto.eletrico || null), [verCirc, setVerCirc] = useState(false);   // só o que mudou do padrão (eletrico.jsx)
+  const [eletrico, setEletrico] = useState(() => projeto.eletrico || null), [verCirc, setVerCirc] = useState(false), [verDutos, setVerDutos] = useState(true);   // só o que mudou do padrão (eletrico.jsx)
   const lumVisivel = (a) => tpEhLum(a) && (plantaLumRef.current !== "forro" || (a.tipo === "luz" && a.tipoLuz !== "espelho" && !a.nicho) || a.tipo === "ar");   // LED do espelho e nicho ficam na parede: só na de interruptores
   const plantaLumRef = useRef("forro");
   const [ocultos, setOcultos] = useState(TP_SEM_OCULTOS);
@@ -5231,7 +5231,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   const [portal3d, setPortal3d] = useState("");
   // pranchas em PDF para o portal: { estado: ""|"gerando"|"pronto"|"erro", aviso, url }
   const [pranchas, setPranchas] = useState({ estado: "", aviso: "", url: "" });
-  const exportando = useRef(false);
+  const exportando = useRef(false), expEl = useRef(null);   // expEl: planta elétrica indo para a prancha ({ dpr, num })
   const [confirmarPav, setConfirmarPav] = useState(null);
   const [vis3d, setVis3d] = useState("todos");
   // 3D: modo "Quantitativo da obra" (cor da etapa do orçamento; o que não entra fica fantasma)
@@ -6653,7 +6653,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   };
   const desenharPlanta = () => {
     const c = planRef.current, v = vista.current; if (!c || !v || !c.width) return;
-    const ctx = c.getContext("2d"), W = c.width, H = c.height, dpr = window.devicePixelRatio || 1;
+    const ctx = c.getContext("2d"), W = c.width, H = c.height, dpr = expEl.current ? expEl.current.dpr : window.devicePixelRatio || 1;
     ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, W, H);
     iconeEq.current = null; cotasClic.current = []; rotulosClic.current = []; rotulosParede.current = []; rotulosEsq.current = []; escGrips.current = []; alcasEsq.current = []; cotasDes.current = [];
     const passo = v.s * TP_GRADE < 8 * dpr ? 1 : TP_GRADE;
@@ -8066,6 +8066,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       // Elétrico: circuito de cada ponto. Na luz, "C1·3" = circuito 1, comando 3; na tomada, o número ao lado do símbolo
       const nCirc = new Map(); if (emEl && circEl) for (const c of circEl.circuitos) for (const q of c.cargas) if (q.pav === pavAtivo) for (const i of q.i) nCirc.set(i, [...(nCirc.get(i) || []), c.n]);
       const rotCirc = (i) => (nCirc.has(i) ? nCirc.get(i).map((n) => "C" + n).join(" ") : ""), rotLuz = (a, i, txt = a.cmd) => [rotCirc(i), txt].filter(Boolean).join("·");
+      if (emEl && (verDutos || expEl.current) && circEl && circEl.quadro.dutos) elDesenharDutos(ctx, circEl.quadro.dutos, pavAtivo, T, dpr, v.s / dpr, expEl.current && expEl.current.num);
       // nicho iluminado do box: dentro da parede, em amarelo
       for (const { a, i } of lums) if (a.nicho && a.x2 != null && a.larg) {
         const Lf = Math.hypot(a.x2 - a.x, a.y2 - a.y) || 1, nx = Math.cos(+a.ang || 0) * a.larg / 2, ny = Math.sin(+a.ang || 0) * a.larg / 2;
@@ -9101,6 +9102,25 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       if (antes.w) desenharPlanta();
     }
   };
+  // planta elétrica do pavimento ativo para a prancha: a maior escala que cabe em wmm × hmm de papel, a 200 dpi
+  const plantaEletrica = (wmm, hmm, num) => {
+    const c = planRef.current; if (!c) return null;
+    const antes = { w: c.width, h: c.height, v: vista.current }, b = limites(), mg = 0.9, lx = b.x1 - b.x0 + 2 * mg, ly = b.y1 - b.y0 + 2 * mg, esc = [50, 75, 100, 125, 150, 200, 250, 500].find((e) => lx * 1000 / e <= wmm && ly * 1000 / e <= hmm) || 500, s = 200 / 25.4 * 1000 / esc;
+    exportando.current = true; expEl.current = { dpr: 1.8, num };
+    try {
+      c.width = Math.round(lx * s); c.height = Math.round(ly * s); vista.current = { s, ox: (mg - b.x0) * s, oy: (mg - b.y0) * s }; desenharPlanta();
+      return { url: c.toDataURL("image/jpeg", 0.9), w: lx * 1000 / esc, h: ly * 1000 / esc, escala: esc };
+    } finally { exportando.current = false; expEl.current = null; c.width = antes.w; c.height = antes.h; vista.current = antes.v; if (antes.w) desenharPlanta(); }
+  };
+  // todas as plantas da prancha, um pavimento por vez, e volta para onde estava. Abrir um pavimento pela primeira vez
+  // aplica nele as regras de lançamento: passa por todos antes, para a planta e o quadro de cargas saírem do mesmo cálculo
+  const plantasEletricas = async (folha) => {
+    const F = EP_FOLHAS[folha] || EP_FOLHAS.a2, volta = pavAtivo, r = [], espera = () => new Promise((ok) => setTimeout(ok, 450));
+    let R; try { if (pavsOrd.length > 1) for (const p of pavsOrd) { atual.current.irParaPav(p.id); await espera(); }
+      R = atual.current.circEl; const num = new Map(elpTrechos(R.quadro.dutos, pavsOrd).map((q) => [q.e.i, q.n]));
+      for (const p of pavsOrd) { atual.current.irParaPav(p.id); await espera(); const im = atual.current.plantaEletrica(F.w - 40, F.h - 82, num); if (im) r.push({ ...im, pav: p.id, titulo: `Planta elétrica${pavsOrd.length > 1 ? `, ${p.nome || (p.nivel ? "pavimento" : "térreo")}` : ""}` }); } } finally { atual.current.irParaPav(volta); }
+    return { R, plantas: r };
+  };
   const corteParaImagem = (Wc, Hc) => {
     const c = corteRef.current; if (!c) return null;
     const css = c.style.cssText, vv = corteVista.current;
@@ -9111,7 +9131,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       return c.toDataURL("image/png");
     } finally { c.style.cssText = css; corteVista.current = vv; desenharCorte(); }
   };
-  atual.current = { ajustar, desenharPlanta, desenhar3d, girar3d, desenharCorte, limites, topoUtil, esquerdaUtil, irParaPav, plantaParaImagem, corteParaImagem };
+  atual.current = { ajustar, desenharPlanta, desenhar3d, girar3d, desenharCorte, limites, topoUtil, esquerdaUtil, irParaPav, plantaParaImagem, plantaEletrica, corteParaImagem, circEl };
   useEffect(() => {
     const ajustarCanvas = (canvas) => {
       if (!canvas) return false;
@@ -9158,7 +9178,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   }, []);
 
   // desenha antes da tela pintar (no mesmo quadro da mudança), não depois
-  tpUseLayoutEffect(() => { desenharPlanta(); }, [previaPeca, previaLum, emLum, emEst, plantaLum, emEl, circEl, cotasLuz, distLuz, novaLuz, mostrarGrade, paredes, areas, inicio, poli, hover, espM, sel, caixa, ferramenta, ancora, modoTraco, previaEsq, editNome, escala, pavAtivo, dadosPav, cortes, estPorPav, estrutura, focoEst, preSel, vistaEf, estMadeira, ladoAtivo]);
+  tpUseLayoutEffect(() => { desenharPlanta(); }, [previaPeca, previaLum, emLum, emEst, plantaLum, emEl, verDutos, circEl, cotasLuz, distLuz, novaLuz, mostrarGrade, paredes, areas, inicio, poli, hover, espM, sel, caixa, ferramenta, ancora, modoTraco, previaEsq, editNome, escala, pavAtivo, dadosPav, cortes, estPorPav, estrutura, focoEst, preSel, vistaEf, estMadeira, ladoAtivo]);
   // o círculo do aviso some sozinho
   useEffect(() => { if (!focoEst) return; const t = setTimeout(() => setFocoEst(null), 4000); return () => clearTimeout(t); }, [focoEst]);
   useEffect(() => { const t = setTimeout(() => atual.current.desenharPlanta(), 230); return () => clearTimeout(t); }, [painelOculto]); // escala gráfica acompanha o painel
@@ -13053,8 +13073,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
               {emEl && <button data-tp-ver-circ="1" onClick={() => setVerCirc(true)} title="Circuitos da casa, cabos, disjuntores, entrada e opções da obra" style={{ border: `1px solid ${TP_AZUL}`, background: TP_AZUL, color: "#fff", borderRadius: 8, padding: isMobile ? "5px 8px" : "2px 8px", fontSize: 12, fontFamily: "inherit", fontWeight: 600, cursor: "pointer" }}>Circuitos ({circEl ? circEl.circuitos.length : 0})</button>}
               <button data-tp-lum-lancar-topo="1" title={plantaLum === "forro" ? "Luz, interruptores e cortineiros nos cômodos que faltam" : "Tomadas, quadro e ar-condicionado nos cômodos que faltam"} onClick={() => (plantaLum === "forro" ? lancarLuminotecnico(false) : lancarEletrica(false))}
                 style={{ border: `1px solid ${TP_AZUL}`, background: TP_AZUL, color: "#fff", borderRadius: 8, padding: isMobile ? "5px 8px" : "2px 8px", fontSize: 12, fontFamily: "inherit", fontWeight: 600, cursor: "pointer" }}>Lançar</button>
-              {[...(emEl ? [] : [["cotas", "Cotas", () => setCotasLuz((x) => !x), cotasLuz]]), ...(plantaLum === "forro" ? [["linhas", "Spots ou perfil", () => setVerLinhas(true)], ["forros", isMobile ? "Forros" : "Tipos de forro", () => setVerForros(true)]] : []), ["quant", "Quantitativo", () => setQuantLuz(true)], ["sair", isMobile ? "Arquitetura" : "Voltar à arquitetura", () => trocarSubfase("arquitetura")]].map(([id, rot, acao, lig]) => (
-                <button key={id} {...(id === "sair" ? { "data-tp-sair-lum": "1" } : { ["data-tp-lum-" + id]: "1" })} aria-pressed={id === "cotas" ? lig : undefined} title={id === "cotas" ? "Mostrar ou esconder as cotas" : id === "linhas" ? "Trocar cada linha de spots por perfil de LED, e voltar" : id === "forros" ? "Gesso, madeira, PVC ou laje aparente, por cômodo" : id === "sair" ? "Voltar à arquitetura" : "Pontos de luz por tipo e por cômodo"} onClick={acao}
+              {[...(emEl ? [["dutos", "Eletrodutos", () => setVerDutos((x) => !x), verDutos]] : [["cotas", "Cotas", () => setCotasLuz((x) => !x), cotasLuz]]), ...(plantaLum === "forro" ? [["linhas", "Spots ou perfil", () => setVerLinhas(true)], ["forros", isMobile ? "Forros" : "Tipos de forro", () => setVerForros(true)]] : []), ["quant", "Quantitativo", () => setQuantLuz(true)], ...(emEl ? [["pranchas", "Pranchas", () => { trocarFerramenta("selecionar"); setSel([]); setVerPranchas(true); }]] : []), ["sair", isMobile ? "Arquitetura" : "Voltar à arquitetura", () => trocarSubfase("arquitetura")]].map(([id, rot, acao, lig]) => (
+                <button key={id} {...(id === "sair" ? { "data-tp-sair-lum": "1" } : { ["data-tp-lum-" + id]: "1" })} aria-pressed={id === "cotas" || id === "dutos" ? lig : undefined} title={id === "dutos" ? "Mostrar ou esconder os eletrodutos" : id === "cotas" ? "Mostrar ou esconder as cotas" : id === "linhas" ? "Trocar cada linha de spots por perfil de LED, e voltar" : id === "forros" ? "Gesso, madeira, PVC ou laje aparente, por cômodo" : id === "sair" ? "Voltar à arquitetura" : id === "pranchas" ? "Plantas, quadro de cargas e diagrama unifilar em PDF" : "Pontos de luz por tipo e por cômodo"} onClick={acao}
                   style={{ border: `1px solid ${lig ? TP_AZUL : "#bfdbfe"}`, background: lig ? TP_AZUL : "#fff", color: lig ? "#fff" : TP_AZUL, borderRadius: 8, padding: isMobile ? "5px 8px" : "2px 8px", fontSize: 12, fontFamily: "inherit", cursor: "pointer" }}>{rot}</button>
               ))}
             </div>
@@ -13418,6 +13438,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         );
       })()}
 
+      {verPranchas && emEl && circEl && <ElpJanela R={circEl} pavs={pavsOrd} imagens={plantasEletricas} isMobile={isMobile} fechar={() => setVerPranchas(false)} info={{ obra: projeto.nome || nomeCliente || "", escritorio: ((data || {}).escritorio || {}).nome || "" }} />}
       {verPranchas && emEst && estrutura.ativa && <EpJanela calc={estPranchas} params={estrutura.params} isMobile={isMobile} fechar={() => setVerPranchas(false)} info={{ obra: projeto.nome || nomeCliente || "", cliente: nomeCliente || "", escritorio: ((data || {}).escritorio || {}).nome || "" }} />}
       {verCirc && emEl && circEl && <ElJanelaCircuitos R={circEl} isMobile={isMobile} mudar={mudarEl} fechar={() => setVerCirc(false)} ver={(c) => { const q = c.cargas.filter((x) => x.pav === pavAtivo && x.i.length); if (!q.length) { avisar("Os pontos deste circuito estão em outro pavimento ou não têm símbolo na planta."); return; } setVerCirc(false); trocarFerramenta("selecionar"); setSel(q.flatMap((x) => x.i.map((i) => "a" + i))); }} />}
       {quantLuz && emLum && plantaLum !== "forro" && (() => {

@@ -3,7 +3,7 @@ import { readFileSync } from "fs";
 import assert from "assert";
 const ler = (f) => readFileSync(new URL("./src/modules/" + f, import.meta.url), "utf-8"), src = ler("teste-projeto.jsx");
 const corte = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); if (i < 0 || j < 0) throw new Error("Marcador não encontrado: " + (i < 0 ? a : b)); return src.slice(i, j); };
-const E = new Function("useState", "useRef", "useEffect", corte("const TP_AZUL", "let _tpThreePromise") + "\n" + corte("// Geometria de polígonos", "// Editor em tela cheia.").replace(/^/, "") + "\n" + ler("eletrico.jsx").split("// ---------- Janela dos circuitos")[0] + "\nreturn { elCargas, elCircuitos, elVaAr, elConfig, elNumerosDe, EL_LIM, EL_CABO, EL_FCA, elFatorDemanda, EL_CPFL, elTomadasCpfl, elDemandaMotores, elCategoriaCpfl };")();
+const E = new Function("useState", "useRef", "useEffect", corte("const TP_AZUL", "let _tpThreePromise") + "\n" + corte("// Geometria de polígonos", "// Editor em tela cheia.").replace(/^/, "") + "\n" + ler("eletrico.jsx").split("// ---------- Janela dos circuitos")[0] + "\n" + ler("eletrico-prancha.jsx").split("// ---------- blocos")[0] + "\nreturn { elpTrechos, elpFios, elpQuadroCargas, elTextoTubos, elCargas, elCircuitos, elVaAr, elConfig, elNumerosDe, EL_LIM, EL_CABO, EL_FCA, elFatorDemanda, EL_CPFL, elTomadasCpfl, elDemandaMotores, elCategoriaCpfl };")();
 let ok = 0, falhou = 0; const t = (n, f) => { try { f(); ok++; } catch (e) { falhou++; console.log("FALHOU:", n, "\n ", e.message); } };
 const ret = (x0, y0, x1, y1) => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }], W = (ax, ay, bx, by, ab) => ({ a: { x: ax, y: ay }, b: { x: bx, y: by }, t: 0.14, h: 2.8, ab: ab || [] });
 const amb = (id, nome, x0, y0, x1, y1) => ({ tipo: "ambiente", id, nome, pts: ret(x0, y0, x1, y1) }), luz = (id, a, x, y, va = 10) => ({ tipo: "luz", tipoLuz: "spot", id, amb: a, x, y, va, cmd: "1" }), tom = (id, a, x, y, ang, itens, alt = "baixa", ex = {}) => ({ tipo: "tomada", id, amb: a, x, y, ang, itens, alt, ...ex });
@@ -84,4 +84,30 @@ t("GED 13: disjuntor da categoria é o geral, cobre a corrente, e a categoria so
   assert.strictEqual(E.elCategoriaCpfl("bi", 17, 15000, 0).cat.id, "B2"); assert.ok(E.elCircuitos(P(), { solar: true, entrada: "tri" }).avisos.some((a) => /medição indireta/.test(a)));
 });
 t("tabelas em ordem: seção maior sempre conduz mais e cai menos", () => { E.EL_CABO.forEach((c, i) => { const a = E.EL_CABO[i - 1]; if (a) assert.ok(c.s > a.s && c.b1 > a.b1 && c.dv < a.dv && (a.d3 == null || c.d3 > a.d3)); }); assert.deepStrictEqual(E.EL_FCA, [1, 0.8, 0.7, 0.65, 0.6, 0.57]); });
+const sw = (id, a, x, y, cmd) => ({ tipo: "interruptor", id, amb: a, x, y, ang: 0, cmd }), DU = (areas = base, cfg) => { const R = E.elCircuitos(P(areas), cfg); return { R, D: R.quadro.dutos }; };
+t("eletrodutos: toda carga com posição é alcançada, o caminho volta ao quadro e nunca é menor que a linha reta", () => {
+  const { R, D } = DU(); for (const q of R.cargas.filter((x) => x.i.length)) { const L = D.ate.get(q.k), p = base[q.i[0]]; assert.ok(L >= Math.hypot(p.x - 9, p.y - 2) - 1e-6, `${q.k} ${L}`); }
+  const por = new Map(D.tr.map((e) => [e.i, e])); for (const e of D.tr) { let a = e, k = 0; while (a.pai != null && k++ < 99) { assert.ok(por.has(a.pai)); for (const c of e.circ) assert.ok(por.get(a.pai).circ.has(c)); a = por.get(a.pai); } assert.strictEqual(D.nos[a.de].tipo, "quadro"); }
+});
+t("eletrodutos: ocupação da norma, no máximo os circuitos do agrupamento em cada tubo, chuveiro sozinho", () => {
+  const fio = { 1.5: 3, 2.5: 3.6, 4: 4.2, 6: 4.7, 10: 6.1, 16: 7.2 }, int = { 20: 15, 25: 19, 32: 25 };
+  for (const agrup of [1, 2, 3, 6]) { const { D } = DU(base, { agrup }); for (const e of D.tr) for (const x of e.tubos) { assert.ok(x.circ.length <= agrup); const n = x.fios.reduce((a, f) => a + f.n, 0), A = x.fios.reduce((a, f) => a + f.n * Math.PI * fio[f.s] ** 2 / 4, 0); if (int[x.d]) assert.ok(A <= (n === 1 ? 0.53 : n === 2 ? 0.31 : 0.4) * Math.PI * int[x.d] ** 2 / 4 + 1e-6, `Ø${x.d} ${A}`); } }
+  const { R, D } = DU(), ch = um(R, /^Chuveiro/)[0], ts = D.tr.filter((e) => e.circ.has(ch)); assert.ok(ts.length === 1 && ts[0].circ.size === 1 && ts[0].tipo === "proprio");
+});
+t("retorno: um fio com interruptor simples; paralelo leva mais dois entre as teclas; sem interruptor, nenhum", () => {
+  const ret = (l) => DU([...base, ...l]).D.cabos[1.5].R; assert.strictEqual(ret([]), 0); const um1 = ret([sw("s1", "q", 0.07, 3, "1")]), dois = ret([sw("s1", "q", 0.07, 3, "1"), sw("s2", "q", 3.93, 3, "1")]); assert.ok(um1 > 1.7 && dois > um1 + 6, `${um1} ${dois}`);
+});
+t("sem quadro não há eletroduto; em dois pavimentos o de cima sai da prumada e os trechos têm número sem repetir", () => {
+  assert.strictEqual(DU(base.filter((a) => a.tipo !== "quadro")).D, null); const pv = [{ id: "t", nome: "T", nivel: 0, paredes, areas: base }, { id: "s", nome: "S", nivel: 3, paredes, areas: base.filter((x) => x.tipo !== "quadro") }], D = E.elCircuitos(pv).quadro.dutos, l = E.elpTrechos(D, pv);
+  assert.ok(D.nos.some((n) => n.tipo === "prumada" && n.pav === "s") && D.tr.some((e) => e.pav === "s")); assert.deepStrictEqual(l.map((x) => x.n), l.map((_, i) => i + 1)); assert.ok(l.every((x) => x.e.tipo !== "desce"));
+});
+t("curto-circuito: cai do medidor ao quadro, a capacidade cobre, e circuito comprido perde a curva C", () => {
+  const Q = (c) => E.elCircuitos(P(), c).quadro.curto, a = Q({ distMed: 5 }), b = Q({ distMed: 40 }); assert.ok(a.ikQ < 10 && b.ikQ < a.ikQ && a.icn >= a.ikQ && b.icn >= b.ikQ); assert.ok(Q({ icc: 5 }).ikQ < Q({}).ikQ);
+  const R = E.elCircuitos(P()); for (const c of R.circuitos.filter((x) => x.s)) { assert.ok(c.ikmin < Q({}).ikQ * 1000); assert.strictEqual(c.curva, c.ikmin >= 10 * c.disj ? "C" : c.ikmin >= 5 * c.disj ? "B" : null); }
+  const g = E.elCircuitos(P(base.map((x) => (x.id === "l1" ? { ...x, x: 90 } : x)))).circuitos[0]; assert.ok(g.curva !== "C", `${g.ikmin} ${g.L}`);
+});
+t("prancha: quadro de cargas fecha com o total e os fios do trecho saem por circuito, com o terra no fim", () => {
+  const { R, D } = DU(), l = E.elpQuadroCargas(R); assert.strictEqual(l.length, R.circuitos.length + 1); assert.ok(l.every((x) => x.length === 13)); assert.strictEqual(+l[l.length - 1][4].replace(/\./g, ""), Math.round(R.total));
+  assert.strictEqual(E.elpFios({ fios: [{ c: 1, s: 1.5, t: "F", n: 1 }, { c: 1, s: 1.5, t: "N", n: 1 }, { c: 1, s: 1.5, t: "R", n: 2 }, { c: 9, s: 2.5, t: "F", n: 2 }, { s: 2.5, t: "T", n: 1 }] }), "C1: F+N+2R 1,5; C9: 2F 2,5; T 2,5"); assert.strictEqual(E.elTextoTubos({ tubos: [{ d: 25 }, { d: 20 }, { d: 25 }] })[0], "Ø20 + 2×Ø25");
+});
 console.log(`${ok} passou, ${falhou} falhou`); if (falhou) process.exit(1);
