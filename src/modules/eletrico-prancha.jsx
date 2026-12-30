@@ -73,8 +73,8 @@ const elpNotas = (R) => { const Q = R.quadro; return [
   "Entrada conforme a GED 13 da CPFL. Potências de aparelhos são usuais: conferir na etiqueta do aparelho comprado.",
   "O caminho dos eletrodutos é esquemático: desviar de vigas e pilares. Furo em viga só como indicado no projeto estrutural.",
 ]; };
-// Lista de material: a mesma que vai para o orçamento da obra
-const elpMaterial = (R) => elListaMaterial(R).map((x) => [x.item, x.un, tpFmt(Math.ceil(x.q - 1e-6), 0)]);
+// Lista de material resumida, a mesma do Quantitativo
+const elpMaterial = (R) => elResumoMaterial(R).map((x) => [x.item, x.un, tpFmt(x.q, 0)]);
 // plantas: [{ pav, titulo, url, w, h, escala }]; pavs: [{ id, nome }] na ordem
 function elpPdf(jsPDF, R, plantas, pavs, info = {}) {
   const { doc, cn, A, folhas, grupo, fechar } = epFolhas(jsPDF, info, { disciplina: "PROJETO ELÉTRICO", letra: "EL" }), Q = R.quadro, tr = elpTrechos(Q.dutos, pavs), pend = elpPendencias(R);

@@ -74,6 +74,8 @@ legenda, quadro de cargas, unifilar, entrada, material e notas. Folhas, carimbo 
 `elListaMaterial` é uma lista só, para a prancha e para o orçamento: eletrodutos, cabos, caixas, tomadas, interruptores,
 placas, luminárias, dados, ar, entrada do medidor ao quadro e proteções, cada item com o nome técnico e o do catálogo de
 Insumos. O Projetar grava em `obra.projeto.listasDesenho.ELETRICA` (`elParaOrcamento`), e o orçamento usa no lugar dos kits.
+- `elResumoMaterial`: a mesma lista consolidada (cabo por bitola, sem separar fase, neutro, terra e retorno), no
+  Quantitativo do Elétrico e na prancha.
 - Só vale com quadro, e com luz e tomada em todos os pavimentos (`elFaltaLancar`); senão fica a estimativa e o Projetar
   diz o que falta. Reforma segue pela estimativa. Lista digitada no orçamento e marcada continua mandando.
 - *(critérios nossos)* dados e interfone: 8 m de tubulação seca por ponto; fita de 7,2 W/m com fonte de 96 W a 80 %.

@@ -13468,6 +13468,11 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
           ["Caixas", [["", "Caixa 2 × 4", Q.caixas.c24], ["", "Caixa 4 × 4", Q.caixas.c44]].filter((l) => l[2])],
           ["Espelhos", Object.entries(Q.espelhos).sort().map(([k, n]) => { const [t, m] = k.split("|"); return ["", `Espelho ${t}, ${m} módulo${+m > 1 ? "s" : ""}`, n]; })],
         ].filter((b) => b[1].length);
+        const tabela = (
+                <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                  {blocos.map(([nome, l]) => <tbody key={nome}><tr><th colSpan={2} style={th}>{nome}</th><th style={{ ...th, textAlign: "right" }}>Quantidade</th></tr>{l.map(([sim, rot, q]) => <tr key={rot}><td style={{ ...td, width: 34 }}>{sim ? <TpSimboloEl tipo={sim} /> : null}</td><td style={td}>{rot}</td><td style={{ ...td, ...num }}>{q}</td></tr>)}</tbody>)}
+                </table>
+        );
         return (
           <div style={{ position: "fixed", inset: 0, zIndex: 20, background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "center", justifyContent: "center", padding: isMobile ? 8 : 16 }}>
             <div role="dialog" aria-modal="true" aria-label="Quantitativo elétrico" data-tp-quant-el="1" style={{ background: "#fff", borderRadius: 12, width: "100%", maxWidth: 560, maxHeight: "88vh", overflowY: "auto", padding: isMobile ? 14 : 20, boxSizing: "border-box", boxShadow: "0 10px 30px rgba(0,0,0,0.25)" }}>
@@ -13483,12 +13488,9 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                   <div style={{ marginTop: 6 }}>{l.map((q, k) => <div key={k} style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "4px 0", borderTop: "1px solid #f0f2f5" }}><span>{tpPecaDef(q.peca.peca).nome}{q.para ? ` (${q.para})` : ""}<span style={{ color: "#6b7280" }}> · {q.amb.nome || "Ambiente"}</span></span><span style={{ textAlign: "right", fontWeight: q.ok ? 400 : 600, color: q.ok ? "#374151" : "#b91c1c" }}>{q.ok ? `${Object.keys(TP_MODULOS).filter((m) => tpEhTomada(m) && q.it[m]).map((m) => TP_MODULOS[m].nome.replace("Tomada ", "")).join(" + ")}, ${TP_TOM_ALT[q.alt].nome.toLowerCase()}` : q.motivo}</span></div>)}</div>
                 </details>);
               })()}
-              {!blocos.length ? <div style={{ fontSize: 13.5, color: "#4b5563", padding: "10px 0" }}>Nenhum ponto lançado ainda.</div> : (
-                <table style={{ width: "100%", borderCollapse: "collapse" }}>
-                  {blocos.map(([nome, l]) => <tbody key={nome}><tr><th colSpan={2} style={th}>{nome}</th><th style={{ ...th, textAlign: "right" }}>Quantidade</th></tr>{l.map(([sim, rot, q]) => <tr key={rot}><td style={{ ...td, width: 34 }}>{sim ? <TpSimboloEl tipo={sim} /> : null}</td><td style={td}>{rot}</td><td style={{ ...td, ...num }}>{q}</td></tr>)}</tbody>)}
-                </table>
-              )}
-              {pavsOrd.length > 1 && <div style={{ fontSize: 13, color: "#4b5563", margin: "8px 8px 0" }}>Soma de todos os pavimentos.</div>}
+              {emEl && circEl && <ElListaResumida R={circEl} />}
+              {emEl && circEl ? (blocos.length > 0 && <details data-tp-el-pontos="1" style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: "8px 10px", margin: "6px 0" }}><summary style={{ cursor: "pointer", fontSize: 13, fontWeight: 600, color: "#111827" }}>Pontos por tipo e altura</summary>{tabela}</details>) : !blocos.length ? <div style={{ fontSize: 13.5, color: "#4b5563", padding: "10px 0" }}>Nenhum ponto lançado ainda.</div> : tabela}
+              {pavsOrd.length > 1 && !emEl && <div style={{ fontSize: 13, color: "#4b5563", margin: "8px 8px 0" }}>Soma de todos os pavimentos.</div>}
             </div>
           </div>
         );

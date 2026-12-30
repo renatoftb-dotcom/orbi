@@ -133644,6 +133644,11 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
           ["Caixas", [["", "Caixa 2 × 4", Q.caixas.c24], ["", "Caixa 4 × 4", Q.caixas.c44]].filter((l) => l[2])],
           ["Espelhos", Object.entries(Q.espelhos).sort().map(([k, n]) => { const [t, m] = k.split("|"); return ["", `Espelho ${t}, ${m} módulo${+m > 1 ? "s" : ""}`, n]; })],
         ].filter((b) => b[1].length);
+        const tabela = (
+                <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                  {blocos.map(([nome, l]) => <tbody key={nome}><tr><th colSpan={2} style={th}>{nome}</th><th style={{ ...th, textAlign: "right" }}>Quantidade</th></tr>{l.map(([sim, rot, q]) => <tr key={rot}><td style={{ ...td, width: 34 }}>{sim ? <TpSimboloEl tipo={sim} /> : null}</td><td style={td}>{rot}</td><td style={{ ...td, ...num }}>{q}</td></tr>)}</tbody>)}
+                </table>
+        );
         return (
           <div style={{ position: "fixed", inset: 0, zIndex: 20, background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "center", justifyContent: "center", padding: isMobile ? 8 : 16 }}>
             <div role="dialog" aria-modal="true" aria-label="Quantitativo elétrico" data-tp-quant-el="1" style={{ background: "#fff", borderRadius: 12, width: "100%", maxWidth: 560, maxHeight: "88vh", overflowY: "auto", padding: isMobile ? 14 : 20, boxSizing: "border-box", boxShadow: "0 10px 30px rgba(0,0,0,0.25)" }}>
@@ -133659,12 +133664,9 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                   <div style={{ marginTop: 6 }}>{l.map((q, k) => <div key={k} style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "4px 0", borderTop: "1px solid #f0f2f5" }}><span>{tpPecaDef(q.peca.peca).nome}{q.para ? ` (${q.para})` : ""}<span style={{ color: "#6b7280" }}> · {q.amb.nome || "Ambiente"}</span></span><span style={{ textAlign: "right", fontWeight: q.ok ? 400 : 600, color: q.ok ? "#374151" : "#b91c1c" }}>{q.ok ? `${Object.keys(TP_MODULOS).filter((m) => tpEhTomada(m) && q.it[m]).map((m) => TP_MODULOS[m].nome.replace("Tomada ", "")).join(" + ")}, ${TP_TOM_ALT[q.alt].nome.toLowerCase()}` : q.motivo}</span></div>)}</div>
                 </details>);
               })()}
-              {!blocos.length ? <div style={{ fontSize: 13.5, color: "#4b5563", padding: "10px 0" }}>Nenhum ponto lançado ainda.</div> : (
-                <table style={{ width: "100%", borderCollapse: "collapse" }}>
-                  {blocos.map(([nome, l]) => <tbody key={nome}><tr><th colSpan={2} style={th}>{nome}</th><th style={{ ...th, textAlign: "right" }}>Quantidade</th></tr>{l.map(([sim, rot, q]) => <tr key={rot}><td style={{ ...td, width: 34 }}>{sim ? <TpSimboloEl tipo={sim} /> : null}</td><td style={td}>{rot}</td><td style={{ ...td, ...num }}>{q}</td></tr>)}</tbody>)}
-                </table>
-              )}
-              {pavsOrd.length > 1 && <div style={{ fontSize: 13, color: "#4b5563", margin: "8px 8px 0" }}>Soma de todos os pavimentos.</div>}
+              {emEl && circEl && <ElListaResumida R={circEl} />}
+              {emEl && circEl ? (blocos.length > 0 && <details data-tp-el-pontos="1" style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: "8px 10px", margin: "6px 0" }}><summary style={{ cursor: "pointer", fontSize: 13, fontWeight: 600, color: "#111827" }}>Pontos por tipo e altura</summary>{tabela}</details>) : !blocos.length ? <div style={{ fontSize: 13.5, color: "#4b5563", padding: "10px 0" }}>Nenhum ponto lançado ainda.</div> : tabela}
+              {pavsOrd.length > 1 && !emEl && <div style={{ fontSize: 13, color: "#4b5563", margin: "8px 8px 0" }}>Soma de todos os pavimentos.</div>}
             </div>
           </div>
         );
@@ -134994,6 +134996,18 @@ function elListaMaterial(R) {
   const mod = EL_QUADROS_INS.find((n) => n >= Q.modulos); add("Quadro", Q.tam ? `Quadro de ${Q.tam} módulos (${Q.modulos} usados)` : `Quadros para ${Q.modulos} módulos`, mod ? `Quadro 100A Embutir ${mod} Disjuntores sem Barramento` : "Quadro 100A Embutir 46 Disjuntores sem Barramento", "un", mod ? 1 : Math.ceil(Q.modulos / 46));
   return l;
 }
+// Lista de compra: um item por linha, sem separar fase, neutro, terra e retorno. → [{ g, item, un, q }], na ordem dos grupos
+const EL_GRUPOS = ["Cabos", "Eletrodutos", "Quadro e disjuntores", "Caixas", "Tomadas", "Interruptores", "Placas", "Luminárias", "Outros"];
+function elResumoMaterial(R) {
+  const m = new Map(), T = [
+    [/^Cabo 750 V (.+?), .*/, "Cabos", "Cabo flexível $1"], [/^Cabo EPR 0,6\/1 kV (.+?), .*/, "Cabos", "Cabo EPR $1, do medidor ao quadro"],
+    [/^Espera de .*/, "Eletrodutos", "Eletroduto corrugado Ø25 mm"], [/^(Eletroduto [^,]+).*/, "Eletrodutos", "$1"],
+    [/^Quadro de (\d+) módulos.*/, "Quadro e disjuntores", "Quadro para $1 disjuntores"], [/^Quadro de dados.*/, "Outros", "Quadro de dados"], [/^((?:Disjuntor|DR|DPS|Quadros) .*)/, "Quadro e disjuntores", "$1"],
+    [/^(Caixa .*)/, "Caixas", "$1"], [/^(Placa .*)/, "Placas", "$1"], [/^(Tomada 2P\+T \d+ A).*/, "Tomadas", "$1"], [/^Interruptor (\d.*)/, "Interruptores", "Interruptor com $1"], [/^(Interruptor .*)/, "Interruptores", "$1"], [/^Fita de LED.*/, "Luminárias", "Fita de LED"]];
+  for (const x of elListaMaterial(R)) { const t = T.find(([re]) => re.test(x.item)), g = t ? t[1] : x.g === "Luminárias" ? "Luminárias" : "Outros", item = (t ? x.item.replace(t[0], t[2]) : x.item).replace(/^(Disjuntor(?: geral)?|DR) ([1-4])P /, (_, n, p) => `${n} ${["", "unipolar", "bipolar", "tripolar", "tetrapolar"][p]} `), k = g + "|" + item; if (!m.has(k)) m.set(k, { g, item, un: x.un, q: 0 }); m.get(k).q += x.q; }
+  const mm = (x) => (/Ø?(\d+(?:,\d+)?)/.exec(x.item) || [0, "0"])[1].replace(",", "."), metro = (x) => x.g === "Cabos" || x.g === "Eletrodutos", nome = (x) => (/EPR|enterrado/.test(x.item) ? 1 : 0);
+  return [...m.values()].map((x) => ({ ...x, q: Math.ceil(x.q - 1e-6) })).sort((a, b) => EL_GRUPOS.indexOf(a.g) - EL_GRUPOS.indexOf(b.g) || (metro(a) && metro(b) ? nome(a) - nome(b) || mm(a) - mm(b) : a.g === "Interruptores" ? a.item.localeCompare(b.item, "pt-BR") : 0));
+}
 // O que falta lançar para a lista valer no orçamento: [] = completa
 function elFaltaLancar(R) {
   const f = []; if (R.quadro.semQuadro) f.push("quadro"); for (const p of R.pavs || []) { const ar = p.areas || []; if (!ar.some((a) => a.tipo === "ambiente" && !a.aberto && !tpAmbienteExterno(a))) continue; const n = (R.pavs.length > 1 ? ` no ${p.nome || "pavimento"}` : ""); if (!ar.some((a) => a.tipo === "tomada")) f.push("tomadas" + n); if (!ar.some((a) => a.tipo === "luz")) f.push("luz" + n); }
@@ -135031,6 +135045,17 @@ function elNumerosDe(R, pav, a, i) {
 
 // ---------- Janela dos circuitos ----------
 const EL_CAMPO = 33;   // mesma altura do TpCampo: os campos da linha ficam alinhados
+// Janela da lista resumida (dentro do Quantitativo). Copiar leva uma linha por item, separada por tabulação
+function ElListaResumida({ R }) {
+  const [ok, setOk] = useState(false), l = elResumoMaterial(R), un = (x) => `${tpFmt(x.q, 0)}${x.un === "m" ? " m" : ""}`, th = { textAlign: "left", fontSize: 12, fontWeight: 600, color: "#4b5563", padding: "10px 8px 6px", borderBottom: "1px solid #d1d5db" }, td = { fontSize: 13.5, color: "#111827", padding: "6px 8px", borderBottom: "1px solid #f0f2f5" };
+  if (!l.length) return <div style={{ fontSize: 13.5, color: "#4b5563", padding: "10px 0" }}>Nenhum ponto lançado ainda.</div>;
+  const copiar = () => { const txt = l.map((x) => `${x.item}\t${x.q}\t${x.un}`).join("\n"), fim = () => { setOk(true); setTimeout(() => setOk(false), 2000); }; try { navigator.clipboard.writeText(txt).then(fim, () => { window.prompt("Copie o texto abaixo:", txt); }); } catch (err) { window.prompt("Copie o texto abaixo:", txt); } };
+  return (<div data-tp-el-lista="1">
+    {!R.quadro.dutos && <div style={{ fontSize: 13, color: "#111827", background: "#eef5ff", border: "1px solid #bfdbfe", borderRadius: 8, padding: "8px 10px", margin: "6px 0" }}>Lance o quadro na planta para somar os cabos e os eletrodutos.</div>}
+    <table style={{ width: "100%", borderCollapse: "collapse" }}>{EL_GRUPOS.filter((g) => l.some((x) => x.g === g)).map((g) => <tbody key={g}><tr><th style={th}>{g}</th><th style={{ ...th, textAlign: "right" }}>Quantidade</th></tr>{l.filter((x) => x.g === g).map((x) => <tr key={x.item}><td style={td}>{x.item}</td><td style={{ ...td, textAlign: "right", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums", fontWeight: 600 }}>{un(x)}</td></tr>)}</tbody>)}</table>
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, margin: "10px 0" }}><span style={{ fontSize: 12.5, color: "#4b5563" }}>Casa inteira. Metros com 10% de sobra.</span><button data-tp-el-copiar="1" onClick={copiar} style={{ padding: "6px 12px", borderRadius: 8, border: "1px solid #d1d5db", background: "#fff", color: "#111827", fontSize: 13, fontFamily: "inherit", cursor: "pointer", flex: "none", minHeight: 34 }}>{ok ? "Copiado" : "Copiar lista"}</button></div>
+  </div>);
+}
 function ElJanelaCircuitos({ R, isMobile, mudar, fechar, ver }) {
   const cfg = R.cfg, btn = { padding: "8px 12px", borderRadius: 8, border: "1px solid #d1d5db", background: "#fff", color: "#111827", fontSize: 13.5, fontWeight: 500, cursor: "pointer", minHeight: 36, fontFamily: "inherit" };
   const [nova, setNova] = useState({ nome: "", va: null, V: 220 }), rot = { display: "block", fontSize: 12, color: "#4b5563", marginBottom: 4 }, campo = { width: "100%", boxSizing: "border-box", padding: "0 8px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 14, fontFamily: "inherit", background: "#fff", color: "#111827", height: EL_CAMPO };
@@ -135199,8 +135224,8 @@ const elpNotas = (R) => { const Q = R.quadro; return [
   "Entrada conforme a GED 13 da CPFL. Potências de aparelhos são usuais: conferir na etiqueta do aparelho comprado.",
   "O caminho dos eletrodutos é esquemático: desviar de vigas e pilares. Furo em viga só como indicado no projeto estrutural.",
 ]; };
-// Lista de material: a mesma que vai para o orçamento da obra
-const elpMaterial = (R) => elListaMaterial(R).map((x) => [x.item, x.un, tpFmt(Math.ceil(x.q - 1e-6), 0)]);
+// Lista de material resumida, a mesma do Quantitativo
+const elpMaterial = (R) => elResumoMaterial(R).map((x) => [x.item, x.un, tpFmt(x.q, 0)]);
 // plantas: [{ pav, titulo, url, w, h, escala }]; pavs: [{ id, nome }] na ordem
 function elpPdf(jsPDF, R, plantas, pavs, info = {}) {
   const { doc, cn, A, folhas, grupo, fechar } = epFolhas(jsPDF, info, { disciplina: "PROJETO ELÉTRICO", letra: "EL" }), Q = R.quadro, tr = elpTrechos(Q.dutos, pavs), pend = elpPendencias(R);
