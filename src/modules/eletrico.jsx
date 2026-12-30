@@ -137,15 +137,46 @@ function elAvisos(circ, pavs, cfg) {
 // carregados; dv = V/(A·km), 2 condutores, FP 0,95.
 const EL_CABO = [[1.5, 17.5, null, 23.93], [2.5, 24, null, 14.68], [4, 32, null, 9.17], [6, 41, 46, 6.16], [10, 57, 61, 3.69], [16, 76, 79, 2.36], [25, 101, 101, 1.52], [35, 125, 122, 1.12], [50, 151, 144, 0.85], [70, 192, 178, 0.61]].map(([s, b1, d3, dv]) => ({ s, b1, d3, dv }));
 const EL_FCA = [1, 0.8, 0.7, 0.65, 0.6, 0.57];   // 1 a 6 circuitos no mesmo eletroduto
-const EL_DISJ = [10, 16, 20, 25, 32, 40, 50, 63], EL_GERAL = [40, 50, 63, 80, 100, 125, 160, 200], EL_DR = [40, 63, 80, 100, 125], EL_QUADROS = [12, 18, 24, 36, 48, 54, 72];
+const EL_DISJ = [10, 16, 20, 25, 32, 40, 50, 63], EL_DR = [40, 63, 80, 100, 125], EL_QUADROS = [12, 18, 24, 36, 48, 54, 72];
 const EL_QUEDA = { terminal: 4, total: 5, alimentador: 1.5 }, EL_DIST = 15;   // %, e distância da carga sem posição no desenho (m)
 const elPe = (s) => (s <= 16 ? s : s <= 35 ? 16 : s / 2), elMm = (s) => `${tpFmt(s, s % 1 ? 1 : 0)}\u00a0mm²`;
 function elNaParede(w, o, pv) { const L = tpLen(w) || 1; return { x: w.a.x + (w.b.x - w.a.x) * o.x / L, y: w.a.y + (w.b.y - w.a.y) * o.x / L, h: 0.5, nivel: +pv.nivel || 0 }; }
-// demanda provável de um tipo de carga (fatores que reproduzem os projetos de referência; conferir na GED 13)
+// ---------- CPFL, GED 13 v. 46.0 (19/03/2026): carga instalada, demanda e padrão de entrada ----------
+// Tabela 1, 127/220 V. ate = kW de carga (A e B) ou kVA de demanda (C); cu, al e terra em mm²; duto em mm.
+const EL_CPFL = [["A1", "mono", 6, 6, 10, 32, 32, 6, 90], ["A2", "mono", 12, 16, 16, 32, 63, 10, 90], ["B1", "bi", 18, 16, 16, 32, 63, 10, 90], ["B2", "bi", 25, 25, 25, 40, 80, 10, 90], ["C1", "tri", 23, 16, 25, 40, 63, 10, 90], ["C2", "tri", 30, 25, 25, 40, 80, 10, 90], ["C3", "tri", 38, 35, 35, 40, 100, 10, 90], ["C4", "tri", 47, 50, 50, 50, 125, 16, 200], ["C5", "tri", 57, 70, 70, 60, 150, 25, 300], ["C6", "tri", 76, 95, 95, 60, 200, 35, 300]].map(([id, tipo, ate, cu, al, duto, disj, terra, poste]) => ({ id, tipo, ate, cu, al, duto, disj, terra, poste, indireta: disj > 100 }));
+// Tabela 2: carga mínima de tomadas (W) pela área; acima de 250 m², 3 tomadas de 600 W e as demais do projeto a 100 W
+function elTomadasCpfl(m2, n) { const T = [[8, 700], [15, 900], [20, 1600], [30, 1700], [50, 2400], [70, 2500], [90, 2600], [110, 2700], [140, 2800], [170, 2900], [200, 3000], [220, 3100], [250, 3200]], x = T.find((q) => m2 <= q[0]); return x ? x[1] : Math.max(3200, 1800 + 100 * Math.max(0, n - 3)); }
+// Fator de demanda: geral = luz e tomadas (Tabela 3, por kW); os outros pelo número de aparelhos
+const EL_FD = { aquec: [1, 1, 0.84, 0.76, 0.7, 0.65, 0.6, 0.57, 0.54, 0.52, 0.49, 0.48, 0.46, 0.45, 0.44, 0.43, 0.42, 0.41, 0.4, 0.4, 0.39, 0.39, 0.39, 0.38], linha: [1, 0.7, 0.7, 0.7, 0.6, 0.6, 0.5], fogao: [1, 0.6, 0.48, 0.4, 0.37, 0.35, 0.33, 0.32, 0.31, 0.3, 0.3, 0.28] };   // Tabelas 4, 6 e 7
 function elFatorDemanda(tipo, va, n) {
   if (tipo === "geral") { const f = [0.86, 0.75, 0.66, 0.59, 0.52, 0.45, 0.4, 0.35, 0.31, 0.27]; return va <= 0 ? 1 : f[Math.ceil(va / 1000 - 1e-9) - 1] || 0.24; }
-  if (tipo === "aquec") { const f = [1, 0.92, 0.84, 0.76, 0.7, 0.65, 0.6, 0.57, 0.54, 0.52]; return n < 1 ? 1 : f[n - 1] || 0.49; }
-  return 1;
+  const f = EL_FD[tipo]; return !f || n < 1 ? 1 : f[Math.min(n, f.length) - 1];   // ar em residência e carro: 1
+}
+const elDemandaMotores = (l) => [...l].sort((a, b) => b - a).reduce((t, v, i) => t + v * (i === 0 ? 1 : i === 1 ? 0.9 : i < 5 ? 0.8 : 0.7), 0);   // Tabela 10
+// → { kW, demanda (VA), area, itens: [[nome, W, VA de demanda]] }
+function elCargaCpfl(cargas, pavs) {
+  const g = { aquec: [], linha: [], fogao: [], ar: [], carro: [], motor: [], outros: [] }; let comum = 0, tomadas = 0, area = 0, comodos = 0;
+  for (const p of pavs || []) for (const a of p.areas || []) if (a.tipo === "ambiente" && a.pts && a.pts.length >= 3 && !a.aberto && (!tpAmbienteExterno(a) || tpComodoDoNome(a.nome || "") === "garagem")) { area += tpAreaPoli(a.pts); comodos++; }
+  for (const q of cargas) {
+    if (!q.va) continue; const n = q.nome || "";
+    if (q.avulsa || /portão/.test(n)) g.motor.push(q.va); else if (q.k === "carro") g.carro.push(q.va); else if (/^Ar-cond/.test(n)) g.ar.push(q.va);
+    else if (q.chuveiro) g.aquec.push(Math.max(6500, q.va));   // 6.18: chuveiro com no mínimo 6.500 W
+    else if (/^Cooktop el/.test(n)) g.fogao.push(q.va); else if (/secadora|lava e seca/i.test(n)) g.linha.push(Math.max(2500, q.va)); else if (/^forno el|micro-ondas|lava-?\s?lou/i.test(n)) g.linha.push(Math.max(1400, q.va));
+    else if (q.tipo === "tue") g.outros.push(q.va); else { comum += q.va; if (q.tipo === "tug") tomadas++; }
+  }
+  if (!cargas.some((q) => q.va)) return { kW: 0, demanda: 0, area, itens: [] };
+  g.aquec.push(1000);   // ferro elétrico, como nos exemplos da GED
+  const s = (l) => l.reduce((a, b) => a + b, 0), min = elTomadasCpfl(area, tomadas) + 100 * Math.max(1, comodos), W = { ...Object.fromEntries(Object.entries(g).map(([k, l]) => [k, s(l)])), ar: s(g.ar) * 0.9 };   // Tabela 8: W ≈ 0,9 VA
+  // luz e tomadas: a demanda é a maior entre a carga mínima da CPFL e a do projeto (NBR 5410)
+  const D = { geral: Math.max(min * elFatorDemanda("geral", min), comum * elFatorDemanda("geral", comum)), motor: elDemandaMotores(g.motor) }; for (const k of ["aquec", "linha", "fogao", "ar", "carro", "outros"]) D[k] = s(g[k]) * elFatorDemanda(k, 0, g[k].length);
+  const nomes = { geral: "Luz e tomadas", aquec: "Chuveiros e ferro elétrico", linha: "Forno, micro-ondas, lava-louças e secadora", fogao: "Cooktop elétrico", ar: "Ar-condicionado", motor: "Motores e outras cargas", carro: "Carro elétrico", outros: "Tomadas de uso específico" };
+  const itens = Object.keys(nomes).map((k) => [nomes[k], Math.round(k === "geral" ? min : W[k]), Math.round(D[k])]).filter((x) => x[1] > 0);
+  return { kW: itens.reduce((t, x) => t + x[1], 0) / 1000, demanda: Math.round(s(Object.values(D))), area, itens };
+}
+// Categoria: A e B pela carga, C pela demanda; o disjuntor também cobre a corrente do projeto e o maior circuito
+function elCategoriaCpfl(tipo, kW, demanda, maior) {
+  const Id = tipo === "tri" ? demanda / (Math.sqrt(3) * 220) : demanda / (tipo === "bi" ? 220 : 127), l = EL_CPFL.filter((c) => c.tipo === tipo), C = Math.ceil(kW - 1e-9), cabe = l.find((c) => (tipo === "tri" ? demanda / 1000 : C) <= c.ate + 1e-9 && c.disj >= Math.max(Id, maior) - 1e-9);
+  return { cat: cabe || l[l.length - 1], cabe: !!cabe, Id };
 }
 // Dimensiona cada circuito (grava nele Ib, L, disj, s, iz, fca, queda, quedaT, fase, polos, so) e devolve o quadro e a entrada
 function elDimensionar(R, pavs) {
@@ -165,14 +196,14 @@ function elDimensionar(R, pavs) {
     c.qd = (k) => EL_CABO[k].dv * mom / 1000 / c.V * 100; c.porQueda = false; while (c.qd(c.k) > EL_QUEDA.terminal && c.k < EL_CABO.length - 1) { c.k++; c.porQueda = true; }
   }
   // demanda e entrada
-  const classe = { geral: { va: 0, n: 0 }, aquec: { va: 0, n: 0 }, ar: { va: 0, n: 0 }, carro: { va: 0, n: 0 } }, motores = [];
-  for (const q of R.cargas) { if (!q.va) continue; const m = q.avulsa || /portão/.test(q.nome); if (m) { motores.push(q.va); continue; } const k = q.k === "carro" ? "carro" : /^Ar-cond/.test(q.nome) ? "ar" : q.tipo === "tue" ? "aquec" : "geral"; classe[k].va += q.va; classe[k].n++; }
-  motores.sort((a, b) => b - a); const dMot = motores.reduce((t, v, i) => t + v * (i ? 0.5 : 1), 0);
-  const demanda = Math.round(Object.entries(classe).reduce((t, [k, x]) => t + x.va * elFatorDemanda(k, x.va, x.n), 0) + dMot);
-  const auto = total <= 12000 && !tem220 ? "mono" : total <= 25000 ? "bi" : "tri", tipo = ["mono", "bi", "tri"].includes(cfg.entrada) ? cfg.entrada : auto, F = { mono: ["R"], bi: ["R", "S"], tri: ["R", "S", "T"] }[tipo];
+  const ged = elCargaCpfl(R.cargas, pavs), demanda = ged.demanda, maior = Math.max(0, ...R.circuitos.map((c) => c.disj || 0)), escolhe = (t) => elCategoriaCpfl(t, ged.kW, demanda, maior);
+  const auto = !tem220 && escolhe("mono").cabe ? "mono" : escolhe("bi").cabe ? "bi" : "tri", tipo = ["mono", "bi", "tri"].includes(cfg.entrada) ? cfg.entrada : auto, F = { mono: ["R"], bi: ["R", "S"], tri: ["R", "S", "T"] }[tipo];
   if (tipo === "mono" && tem220) av.push("Entrada monofásica não tem 220 V: escolha bifásica ou trifásica");
-  const Id = tipo === "tri" ? demanda / (Math.sqrt(3) * 220) : demanda / (tipo === "bi" ? 220 : 127), maior = Math.max(0, ...R.circuitos.map((c) => c.disj || 0));
-  let geral = EL_GERAL.find((d) => d >= Math.max(Id - 1e-9, maior)); if (!geral) { geral = EL_GERAL[EL_GERAL.length - 1]; av.push(`Demanda de ${tpFmt(Id, 0)} A: acima do que este quadro atende. Consulte um engenheiro e a concessionária`); }
+  const { cat, cabe, Id } = escolhe(tipo), pede = Math.ceil(ged.kW - 1e-9) <= 12 ? "mono" : Math.ceil(ged.kW - 1e-9) <= 25 ? "bi" : "tri", ordemT = ["mono", "bi", "tri"];
+  let geral = cat.disj;
+  if (!cabe && tipo !== "tri") av.push(`Entrada ${tipo === "mono" ? "monofásica" : "bifásica"} não atende esta casa (${tpFmt(ged.kW, 1)} kW, ${tpFmt(Id, 0)} A). Escolha ${escolhe("bi").cabe && tipo === "mono" ? "bifásica" : "trifásica"}`);
+  if (!cabe && tipo === "tri") av.push(`Demanda de ${tpFmt(demanda / 1000, 0)} kVA: acima do que a CPFL liga em baixa tensão por esta tabela. Consulte um engenheiro e a concessionária`);
+  if (cabe && ordemT.indexOf(tipo) > ordemT.indexOf(pede)) av.push(`Com ${tpFmt(ged.kW, 1)} kW a CPFL liga ${pede === "mono" ? "em uma fase" : "em duas fases"}. A entrada ${tipo === "bi" ? "bifásica" : "trifásica"} pode ter taxa adicional (GED 13, 6.4)`);
   const Lm = +cfg.distMed > 0 ? +cfg.distMed : EL_DIST, qAl = (k) => EL_CABO[k].dv * (tipo === "tri" ? Math.sqrt(3) / 2 : 1) * Id * Lm / 1000 / (tipo === "mono" ? 127 : 220) * 100;
   let ka = EL_CABO.findIndex((x) => x.s >= 10 && x.d3 >= geral); if (ka < 0) { ka = EL_CABO.length - 1; av.push(`Alimentador para ${geral} A passa de 70 mm²: dimensionar à parte`); } while (qAl(ka) > EL_QUEDA.alimentador && ka < EL_CABO.length - 1) ka++;
   for (const c of R.circuitos) if (c.k != null) {
@@ -186,9 +217,10 @@ function elDimensionar(R, pavs) {
   if (!drG) av.push(`DR geral acima de 125 A: divida a casa em dois quadros ou use DR por grupo de circuitos`);
   const modulos = R.circuitos.length ? pg + (pg === 1 ? 2 : 4) + pg + 1 + R.circuitos.reduce((t, c) => t + c.polos, 0) + (carro ? 2 : 0) + R.reserva : 0, tam = EL_QUADROS.find((q) => q >= modulos) || null;
   if (modulos && !tam) av.push(`${modulos} módulos: divida em dois quadros`);
-  if (R.circuitos.length && total > 75000) av.push(`${tpFmt(total / 1000, 0)} kVA instalados: acima de 75 kW a CPFL pode exigir outra forma de ligação. Consulte antes do projeto`);
-  if (demanda > 38000) av.push("Demanda acima de 38 kVA: a CPFL pede responsável técnico pela entrada");
-  return { tipo, auto, F, demanda, Id, geral, s: EL_CABO[ka].s, pe: elPe(EL_CABO[ka].s), queda: qAl(ka), dist: Lm, dr: drG, drPolos: pg === 1 ? 2 : 4, dps: pg + 1, drCarro: carro ? Math.max(40, carro.disj) : null, modulos, tam, fases: S, desbal: vs.length > 1 && Math.max(...vs) > 0 ? (Math.max(...vs) - Math.min(...vs)) / Math.max(...vs) : 0, semQuadro: !qd, avisos: R.circuitos.length ? av : [] };
+  if (ged.kW > 75) av.push(`${tpFmt(ged.kW, 0)} kW instalados: acima de 75 kW a CPFL atende em média tensão`);
+  if (demanda > 38000) av.push("Demanda acima de 38 kVA: a CPFL pede ART ou RRT da entrada e medição indireta");
+  if (cfg.solar && !cat.indireta) av.push("Energia solar em ligação nova: a CPFL pede padrão com medição indireta (GED 13, 6.5.1)");
+  return { tipo, auto, F, demanda, ged, cat, Id, geral, s: EL_CABO[ka].s, pe: elPe(EL_CABO[ka].s), queda: qAl(ka), dist: Lm, dr: drG, drPolos: pg === 1 ? 2 : 4, dps: pg + 1, drCarro: carro ? Math.max(40, carro.disj) : null, modulos, tam, fases: S, desbal: vs.length > 1 && Math.max(...vs) > 0 ? (Math.max(...vs) - Math.min(...vs)) / Math.max(...vs) : 0, semQuadro: !qd, avisos: R.circuitos.length ? av : [] };
 }
 const elPolos = (p) => (p === 1 ? "monopolar" : p === 2 ? "bipolar" : "tripolar"), EL_ENTRADA = { mono: "Monofásica (F+N)", bi: "Bifásica (2F+N)", tri: "Trifásica (3F+N)" };
 function elResumoCircuito(c) {
@@ -208,7 +240,7 @@ function ElJanelaCircuitos({ R, isMobile, mudar, fechar, ver }) {
   const [nova, setNova] = useState({ nome: "", va: null, V: 220 }), rot = { display: "block", fontSize: 12, color: "#4b5563", marginBottom: 4 }, campo = { width: "100%", boxSizing: "border-box", padding: "0 8px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 14, fontFamily: "inherit", background: "#fff", color: "#111827", height: EL_CAMPO };
   const grupos = [["Iluminação", (c) => c.tipo === "luz"], ["Tomadas em 127 V", (c) => c.tipo === "tug" && c.V === 127], ["Tomadas em 220 V", (c) => c.tipo === "tug" && c.V === 220], ["Circuitos próprios", (c) => c.tipo === "tue"]].map(([n, f]) => [n, R.circuitos.filter(f)]).filter((g) => g[1].length);
   const num = { textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }, th = { textAlign: "left", fontSize: 12, fontWeight: 600, color: "#4b5563", padding: "12px 8px 6px", borderBottom: "1px solid #d1d5db" }, td = { fontSize: 13.5, color: "#111827", padding: "7px 8px", borderBottom: "1px solid #f0f2f5", verticalAlign: "top" };
-  const Q = R.quadro, linhaQ = (rot, v) => <div key={rot} style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 13.5, color: "#111827", padding: "5px 0", borderTop: "1px solid #f0f2f5" }}><span style={{ color: "#4b5563" }}>{rot}</span><span style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{v}</span></div>;
+  const Q = R.quadro, linhaQ = (rot, v) => <div key={rot} style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 13.5, color: "#111827", padding: "5px 0", borderTop: "1px solid #f0f2f5" }}><span style={{ color: "#4b5563", flexShrink: 0 }}>{rot}</span><span style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{v}</span></div>;
   const marcar = (id, texto, on, m) => <label key={id} data-tp-el-op={id} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13.5, color: "#111827", cursor: "pointer", minHeight: 32 }}><input type="checkbox" checked={on} onChange={(e) => mudar(m(e.target.checked))} />{texto}</label>;
   const [falta, setFalta] = useState(false), incluir = () => { if (!nova.nome.trim() || !(nova.va > 0)) { setFalta(true); return; } setFalta(false); mudar({ avulsas: [...cfg.avulsas, { id: Date.now().toString(36), nome: nova.nome.trim(), va: nova.va, V: nova.V }] }); setNova({ nome: "", va: null, V: 220 }); };
   return (
@@ -245,6 +277,19 @@ function ElJanelaCircuitos({ R, isMobile, mudar, fechar, ver }) {
             <TpCampo id="el-dmed" rotulo="Medidor ao quadro (m)" casas={0} valor={cfg.distMed} onConfirmar={(v) => mudar({ distMed: v })} />
             <div><label htmlFor="el-agr" style={rot}>Circuitos por eletroduto</label><select id="el-agr" value={cfg.agrup} onChange={(e) => mudar({ agrup: +e.target.value })} style={campo}>{EL_FCA.map((f, k) => <option key={k} value={k + 1}>{k + 1}</option>)}</select></div>
           </div>
+          <div style={{ fontSize: 13, fontWeight: 600, color: "#111827", margin: "10px 0 6px" }}>Padrão de entrada CPFL (GED 13)</div>
+          {linhaQ("Categoria", `${Q.cat.id}, ${EL_ENTRADA[Q.tipo][0].toLowerCase()}${EL_ENTRADA[Q.tipo].slice(1)}`)}
+          {linhaQ("Carga instalada", `${tpFmt(Q.ged.kW, 1)} kW`)}
+          {linhaQ("Demanda", `${tpFmt(Q.demanda / 1000, 1)} kVA`)}
+          {linhaQ("Disjuntor do medidor", `${elPolos(Q.F.length)}, ${Q.cat.disj} A, ${Q.cat.disj > 100 ? 12 : 10} kA`)}
+          {linhaQ("Ramal de entrada", `cobre ${elMm(Q.cat.cu)} ou alumínio ${elMm(Q.cat.al)}, eletroduto de ${Q.cat.duto}\u00a0mm`)}
+          {linhaQ("Aterramento", `cobre ${elMm(Q.cat.terra)}, eletroduto de 20\u00a0mm, haste a até 70 cm do poste`)}
+          {linhaQ("Poste e caixa", `${Q.cat.poste} daN, medição ${Q.cat.indireta ? "indireta, caixa tipo H" : `direta, caixa ${Q.tipo === "tri" ? "tipo III, E" : "tipo II, E"} ou de policarbonato`}`)}
+          {linhaQ("DPS no padrão", "obrigatório, junto do disjuntor: classe II, 12 kA no mínimo, cabo de 4\u00a0mm² com até 50\u00a0cm")}
+          <details data-tp-el-ged="1" style={{ margin: "6px 0 0" }}><summary style={{ cursor: "pointer", fontSize: 13, color: "#0474f4" }}>Ver a conta da carga e da demanda</summary>
+            <table style={{ width: "100%", borderCollapse: "collapse", marginTop: 4 }}><thead><tr><th style={th}>Grupo</th><th style={{ ...th, ...num }}>Carga (W)</th><th style={{ ...th, ...num }}>Demanda (VA)</th></tr></thead><tbody>{Q.ged.itens.map(([n, w, d]) => <tr key={n}><td style={td}>{n}</td><td style={{ ...td, ...num }}>{tpFmt(w, 0)}</td><td style={{ ...td, ...num }}>{tpFmt(d, 0)}</td></tr>)}</tbody></table>
+            <div style={{ fontSize: 12.5, color: "#4b5563", margin: "6px 0", lineHeight: 1.45 }}>Tomadas pela área dos cômodos ({tpFmt(Q.ged.area, 0)} m²), 100 W de luz por cômodo, chuveiro com no mínimo 6.500 W e um ferro elétrico de 1.000 W. Na demanda de luz e tomadas vale a maior entre esta carga mínima e a do projeto. Outra distribuidora tem norma própria.</div></details>
+          <div style={{ fontSize: 13, fontWeight: 600, color: "#111827", margin: "12px 0 6px" }}>Quadro da casa</div>
           {linhaQ("Disjuntor geral", `${elPolos(Q.F.length)}, ${Q.geral} A (demanda de ${tpFmt(Q.Id, 0)} A)`)}
           {linhaQ("Cabos do medidor ao quadro", `${Q.F.length}F + N de ${elMm(Q.s)}, terra de ${elMm(Q.pe)}, EPR 0,6/1 kV; queda de ${tpFmt(Q.queda, 1)}%`)}
           {linhaQ("DR geral", Q.dr ? `${Q.drPolos === 2 ? "bipolar" : "tetrapolar"}, ${Q.dr} A, 30 mA` : "dimensionar à parte")}
@@ -262,7 +307,7 @@ function ElJanelaCircuitos({ R, isMobile, mudar, fechar, ver }) {
                 {!isMobile && (c.s ? [elMm(c.s), `${c.disj} A`, c.fase, `${tpFmt(c.quedaT, 1)}%`] : ["—", "—", "—", "—"]).map((v, k) => <td key={k} style={{ ...td, ...num }}>{v}</td>)}</tr>)}</tbody>)}
           </table>
         )}
-        <div style={{ fontSize: 12.5, color: "#4b5563", marginTop: 10, lineHeight: 1.45 }}>A queda é a total, desde o medidor. Cabos de cobre com PVC 70 °C, em eletroduto embutido. Potências de aparelhos são valores usuais: confira na etiqueta e ajuste no ponto. <b style={{ fontWeight: 600, color: "#111827" }}>Pré-dimensionamento, com cabos e proteções pela NBR 5410 (ambiente a 30 °C). Falta conferir a entrada na norma da CPFL e verificar o curto-circuito.</b> Eletrodutos entram na próxima etapa.</div>
+        <div style={{ fontSize: 12.5, color: "#4b5563", marginTop: 10, lineHeight: 1.45 }}>A queda é a total, desde o medidor. Cabos de cobre com PVC 70 °C, em eletroduto embutido. Potências de aparelhos são valores usuais: confira na etiqueta e ajuste no ponto. <b style={{ fontWeight: 600, color: "#111827" }}>Pré-dimensionamento, com cabos e proteções pela NBR 5410 (ambiente a 30 °C) e entrada pela GED 13 da CPFL. Falta verificar o curto-circuito.</b> Eletrodutos entram na próxima etapa.</div>
       </div>
     </div>
   );

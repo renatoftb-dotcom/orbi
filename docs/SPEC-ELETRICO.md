@@ -35,10 +35,18 @@ Normas: resumos em `Claude outputs/Normas NBRs/`.
 - **Disjuntores:** 10 A na luz, 16 A ou mais no resto, curva C.
 - **DR:** um geral de 30 mA; carro elétrico com DR próprio tipo A, ligado antes do geral.
 - **DPS:** classe II, 275 V, 20 kA, nas fases e no neutro (como nos projetos de referência).
-- **Entrada:** até 12 kW monofásica (se não houver 220 V), até 25 kW bifásica, acima trifásica. Alimentador EPR 90 °C
-  enterrado (método D), cobre, mínimo de 10 mm², queda até 1,5 %.
-- **Demanda:** fatores que reproduzem os projetos de referência (luz e tomadas por faixa; aquecimento por número de
-  aparelhos; ar e carro 100 %; motores: o maior 100 % e os demais 50 %). Conferir na GED 13.
+- **Entrada (GED 13 da CPFL, v. 46.0):** categoria da Tabela 1 em 127/220 V, A e B pela carga instalada (kW), C pela
+  demanda (kVA). Até 12 kW monofásica (se não houver 220 V), até 25 kW bifásica, acima trifásica. A categoria sobe se o
+  disjuntor não cobrir a corrente do projeto ou o maior circuito. O disjuntor da categoria é o geral da casa.
+- **Alimentador:** EPR 90 °C enterrado (método D), cobre, mínimo de 10 mm², queda até 1,5 %.
+- **Carga instalada (6.17 e 6.18):** tomadas pela Tabela 2 (área dos cômodos fechados e da garagem; acima de 250 m², as
+  do projeto), 100 W de luz por cômodo, chuveiro com no mínimo 6.500 W, um ferro de 1.000 W, aparelhos de cozinha e
+  serviço, cooktop, ar, motores e carro.
+- **Demanda (6.22):** luz e tomadas pela Tabela 3 (a maior entre a carga mínima e a do projeto); chuveiros e ferro pela 4;
+  forno, micro-ondas, lava-louças e secadora pela 6; cooktop pela 7; ar e carro 100 %; motores 1 / 0,9 / 0,8 / 0,7 (10).
+  Cargas avulsas entram como motores. *(critério nosso)*
+- **Avisos da CPFL:** taxa ao pedir mais fases que o necessário, 38 kVA (ART ou RRT e medição indireta), 75 kW (média
+  tensão), energia solar em ligação nova (medição indireta).
 - Fontes: NBR 5410 (Tabelas 36, 37, 42 e 58; 5.3.4.1; 6.2.7; 6.3.5); queda em V/A·km do guia da Prysmian (Rev. 9);
   projetos VRZ e Massafera.
 - **Não verifica:** curto-circuito e tempo de atuação das proteções.
@@ -48,5 +56,6 @@ Normas: resumos em `Claude outputs/Normas NBRs/`.
 `circ` (carga → circuito escolhido ou "proprio"), `pot` (carga → VA), `agrup`, `distMed` e `entrada`. Entra no desfazer.
 
 ## A conferir no texto oficial
-CPFL: GED 13 (demanda e padrão de entrada). NBR 5410 conferida em 30/12/2026; para a etapa 3, usar 6.2.11.1:
+GED 13 conferida em 30/12/2026 (exemplos 1 a 4 da norma nos testes). Fora: Lins e Piratininga (380/220 V) e duas unidades
+no mesmo terreno. NBR 5410 conferida em 30/12/2026; para a etapa 3, usar 6.2.11.1:
 ocupação de 40 % (3 ou mais condutores), 15 m entre caixas menos 3 m por curva, até 3 curvas de 90°.

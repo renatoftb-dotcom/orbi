@@ -3,7 +3,7 @@ import { readFileSync } from "fs";
 import assert from "assert";
 const ler = (f) => readFileSync(new URL("./src/modules/" + f, import.meta.url), "utf-8"), src = ler("teste-projeto.jsx");
 const corte = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); if (i < 0 || j < 0) throw new Error("Marcador não encontrado: " + (i < 0 ? a : b)); return src.slice(i, j); };
-const E = new Function("useState", "useRef", "useEffect", corte("const TP_AZUL", "let _tpThreePromise") + "\n" + corte("// Geometria de polígonos", "// Editor em tela cheia.").replace(/^/, "") + "\n" + ler("eletrico.jsx").split("// ---------- Janela dos circuitos")[0] + "\nreturn { elCargas, elCircuitos, elVaAr, elConfig, elNumerosDe, EL_LIM, EL_CABO, EL_FCA, elFatorDemanda };")();
+const E = new Function("useState", "useRef", "useEffect", corte("const TP_AZUL", "let _tpThreePromise") + "\n" + corte("// Geometria de polígonos", "// Editor em tela cheia.").replace(/^/, "") + "\n" + ler("eletrico.jsx").split("// ---------- Janela dos circuitos")[0] + "\nreturn { elCargas, elCircuitos, elVaAr, elConfig, elNumerosDe, EL_LIM, EL_CABO, EL_FCA, elFatorDemanda, EL_CPFL, elTomadasCpfl, elDemandaMotores, elCategoriaCpfl };")();
 let ok = 0, falhou = 0; const t = (n, f) => { try { f(); ok++; } catch (e) { falhou++; console.log("FALHOU:", n, "\n ", e.message); } };
 const ret = (x0, y0, x1, y1) => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }], W = (ax, ay, bx, by, ab) => ({ a: { x: ax, y: ay }, b: { x: bx, y: by }, t: 0.14, h: 2.8, ab: ab || [] });
 const amb = (id, nome, x0, y0, x1, y1) => ({ tipo: "ambiente", id, nome, pts: ret(x0, y0, x1, y1) }), luz = (id, a, x, y, va = 10) => ({ tipo: "luz", tipoLuz: "spot", id, amb: a, x, y, va, cmd: "1" }), tom = (id, a, x, y, ang, itens, alt = "baixa", ex = {}) => ({ tipo: "tomada", id, amb: a, x, y, ang, itens, alt, ...ex });
@@ -73,6 +73,15 @@ t("entrada: tipo pela carga, geral cobre a demanda e o maior circuito, alimentad
   const so = [amb("q", "Quarto 1", 0.07, 0.07, 3.93, 3.93), luz("l1", "q", 2, 2), tom("t1", "q", 1, 0.07, S, { t10: 1 })]; assert.strictEqual(E.elCircuitos(P(so)).quadro.tipo, "mono"); assert.ok(E.elCircuitos(P(), { entrada: "mono" }).avisos.some((a) => /não tem 220 V/.test(a)));
   const c = E.elCircuitos(P(), { carro: true }); assert.strictEqual(c.quadro.drCarro, 40); assert.strictEqual(E.elCircuitos(P()).quadro.drCarro, null);
 });
-t("demanda: fatores iguais aos dos projetos de referência", () => { const f = E.elFatorDemanda; assert.deepStrictEqual([f("geral", 1082), f("geral", 7750), f("geral", 3500), f("geral", 13150), f("aquec", 0, 9), f("aquec", 0, 5), f("aquec", 0, 3)], [0.75, 0.35, 0.59, 0.24, 0.54, 0.7, 0.84]); });
+t("demanda: fatores da GED 13 (Tabelas 3, 4, 6, 7 e 10)", () => { const f = E.elFatorDemanda; assert.deepStrictEqual([f("geral", 1082), f("geral", 7750), f("geral", 3500), f("geral", 13150), f("aquec", 0, 9), f("aquec", 0, 5), f("aquec", 0, 3), f("aquec", 0, 2), f("aquec", 0, 30), f("linha", 0, 3), f("linha", 0, 12), f("fogao", 0, 2), f("ar", 0, 4)], [0.75, 0.35, 0.59, 0.24, 0.54, 0.7, 0.84, 1, 0.38, 0.7, 0.5, 0.6, 1]); assert.ok(Math.abs(E.elDemandaMotores([1520, 1520]) - 2888) < 1e-6); });
+t("GED 13, exemplos 1 a 4: tomadas pela área e categoria", () => {
+  assert.deepStrictEqual([40, 115, 180, 249, 300].map((a) => E.elTomadasCpfl(a, 30)), [2400, 2800, 3000, 3200, 4500]);
+  const f = E.elFatorDemanda, D = 4200 * f("geral", 4200) + 32500 * f("aquec", 0, 6) + 5500 * f("linha", 0, 3) + 4200 + E.elDemandaMotores([1520, 1520]); assert.ok(Math.abs(D - 34300) < 100, D);
+  assert.strictEqual(E.elCategoriaCpfl("mono", 10.3, 7000, 0).cat.id, "A2"); assert.strictEqual(E.elCategoriaCpfl("bi", 23.3, 16000, 0).cat.id, "B2"); assert.strictEqual(E.elCategoriaCpfl("tri", 48.1, D, 0).cat.id, "C3"); assert.strictEqual(E.elCategoriaCpfl("tri", 67, 71720, 0).cat.id, "C6"); assert.strictEqual(E.elCategoriaCpfl("tri", 70, 80000, 0).cabe, false);
+});
+t("GED 13: disjuntor da categoria é o geral, cobre a corrente, e a categoria sobe quando não cobre", () => {
+  for (const cfg of [{}, { carro: true }, { chuveiro: "central" }, { entrada: "tri" }]) { const Q = E.elCircuitos(P(), cfg).quadro; assert.ok(Q.geral === Q.cat.disj && Q.cat.disj >= Q.Id - 1e-9 && Q.cat.tipo === Q.tipo, JSON.stringify([cfg, Q.cat, Q.Id])); assert.ok(Math.abs(Q.ged.itens.reduce((a, x) => a + x[2], 0) - Q.demanda) <= 5); }
+  assert.strictEqual(E.elCategoriaCpfl("bi", 17, 15000, 0).cat.id, "B2"); assert.ok(E.elCircuitos(P(), { solar: true, entrada: "tri" }).avisos.some((a) => /medição indireta/.test(a)));
+});
 t("tabelas em ordem: seção maior sempre conduz mais e cai menos", () => { E.EL_CABO.forEach((c, i) => { const a = E.EL_CABO[i - 1]; if (a) assert.ok(c.s > a.s && c.b1 > a.b1 && c.dv < a.dv && (a.d3 == null || c.d3 > a.d3)); }); assert.deepStrictEqual(E.EL_FCA, [1, 0.8, 0.7, 0.65, 0.6, 0.57]); });
 console.log(`${ok} passou, ${falhou} falhou`); if (falhou) process.exit(1);
