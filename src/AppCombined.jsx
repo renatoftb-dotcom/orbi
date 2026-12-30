@@ -124242,7 +124242,14 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   const [modoQtd, setModoQtd] = useState(false);
   // imagem da fachada: "" (fechada) | "aberta"; imgOk: o servidor diz se este escritório tem
   const [imgOk, setImgOk] = useState(false), [imgAberta, setImgAberta] = useState(false), [imgGerando, setImgGerando] = useState(false);
-  useEffect(() => { let v = true; if (typeof api !== "undefined" && api.ia && api.ia.imagens) api.ia.imagens.status().then((s) => { if (v && s && s.liberada) setImgOk(true); }).catch(() => {}); return () => { v = false; }; }, []);
+  // servidor fora por um instante (reiniciando depois de uma publicação): pergunta de novo, senão o botão some até recarregar a página
+  useEffect(() => {
+    if (typeof api === "undefined" || !api.ia || !api.ia.imagens) return undefined;
+    let v = true, n = 0, t = null;
+    const perguntar = () => api.ia.imagens.status().then((s) => { if (v && s && s.liberada) setImgOk(true); }).catch(() => { if (v && ++n <= 20) t = setTimeout(perguntar, Math.min(30000, 4000 * n)); });
+    perguntar();
+    return () => { v = false; clearTimeout(t); };
+  }, []);
   const [qtdOcultas, setQtdOcultas] = useState([]);
   const [qtdLegAberta, setQtdLegAberta] = useState(() => typeof window === "undefined" || window.innerWidth >= 768);
   const [cortes, setCortes] = useState(() => (Array.isArray(projeto.cortes) ? projeto.cortes : [])); // cortes AA, BB… (linha na planta)
