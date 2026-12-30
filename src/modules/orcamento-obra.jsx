@@ -1107,6 +1107,20 @@ function contrapisoInternoTerreo(cp, out) {
   ] });
 }
 
+// Laje calculada no Projetar (lajeProjeto): área por tipo e concreto do projeto estrutural no lugar da área única e das
+// espessuras fixas (capa de 10 cm e maciça de 15 cm), que continuam valendo quando não há projeto
+function lajeDoProjeto(t, lp) {
+  const n = numOrZero, A = n(lp && lp.areaPre), M = n(lp && lp.areaMacica);
+  if (!(A + M > 0)) return { ...t, lajeProjeto: null, capaM: 0.1, espMacica: 0.15 };
+  return { ...t, areaLoje: A, areaLojeMacica: M, tipoLoje: lp.tipo || t.tipoLoje, capaM: A > 0 ? n(lp.concretoPre) / A : 0.1, espMacica: M > 0 ? n(lp.concretoMacica) / M : 0.15, lajeProjeto: { ferro: normalizarFerro(lp.ferro) } };
+}
+// Aço das lajes (positivas, negativas, bordas e adicionais) pela lista das pranchas do estrutural
+function acoDaLaje(out, base, t) {
+  if (!t.lajeProjeto) return; const ferro = t.lajeProjeto.ferro, barras = barrasPorBitola(ferro), peso = pesoTotalFerro(barras); if (!(peso > 0)) return;
+  emitBarras(out, base, barras, (k) => [MEM.nota("Aço da laje pela lista das pranchas do projeto estrutural (Projetar)."), ...memoriaBitolaSimples(k, ferro[k], barras, "na laje")]);
+  const bruto = peso * 0.06 * PERDA; emitir(out, { ...base, item: "Aço - Arame Recozido", unidade: "KG", qtd: teto(bruto), memoria: MEMB.arameDoPeso(peso, bruto, teto(bruto)) });
+}
+
 // ═══════════════════════════════════════════════════════════════
 // G_VIGA_RESPALDO_LAJE_TERREO.bas
 // ═══════════════════════════════════════════════════════════════
@@ -1154,7 +1168,7 @@ function vigaRespaldoLajeTerreo(cp, out) {
   const pregoBruto = arame * 0.55;
   const prego = teto(pregoBruto);
 
-  const volumeConcretoLojeBruto = ((t.areaLoje * 0.1) + t.concretoVigaRespaldo) * PERDA;
+  const volumeConcretoLojeBruto = ((t.areaLoje * t.capaM) + t.concretoVigaRespaldo) * PERDA;
   const volumeConcretoLoje = teto(volumeConcretoLojeBruto);
   const malhaPopBruto = (t.areaLoje / (2.9 * 1.9)) * PERDA;
   const malhaPop = teto(malhaPopBruto);
@@ -1171,7 +1185,7 @@ function vigaRespaldoLajeTerreo(cp, out) {
   const qtdEscorasBruto = t.tipoLoje === "Protendida" ? t.areaLoje * 0.6 * mesesEscoras * PERDA : t.areaLoje * mesesEscoras * PERDA;
   const qtdEscoras = teto(qtdEscorasBruto);
 
-  const lojeMacicaBruto = t.areaLojeMacica * 0.15 * PERDA;
+  const lojeMacicaBruto = t.areaLojeMacica * t.espMacica * PERDA;
   const lojeMacica = teto(lojeMacicaBruto);
   const maderiteLojeMacicaBruto = t.areaLojeMacica / 2.42 * PERDA;
   const maderiteLojeMacica = teto(maderiteLojeMacicaBruto);
@@ -1219,10 +1233,10 @@ function vigaRespaldoLajeTerreo(cp, out) {
   emitir(out, { ordem: o, tipo: "Bruto", etapa, subEtapa: "Viga Respaldo Térreo", item: "Aço - Arame Recozido", unidade: "KG", qtd: arame, memoria: MEMB.arameDoPeso(peso, arameBruto, arame) });
   emitir(out, { ordem: o, tipo: "Bruto", etapa, subEtapa: "Viga Respaldo Térreo", item: "Aço - Pregos 18x27", unidade: "KG", qtd: prego, memoria: MEMB.pregoDoArame(arame, pregoBruto, prego) });
   emitir(out, { ordem: o, tipo: "Bruto", etapa, subEtapa: "Laje Térreo", item: nomeConcreto(t.resistenciaConcretoLoje), unidade: "m3", qtd: volumeConcretoLoje, memoria: [
-    MEM.nota("Capa de concreto da laje pré-moldada (10 cm) somada ao volume da viga de respaldo."),
+    MEM.nota(t.lajeProjeto ? "Concreto da laje pré-moldada pelo projeto estrutural do Projetar (capa e nervuras) somado ao volume da viga de respaldo." : "Capa de concreto da laje pré-moldada (10 cm) somada ao volume da viga de respaldo."),
     MEM.dado("Área da laje do térreo", t.areaLoje, "m²", "bloco Laje (forro)"),
     MEM.dado("Concreto da viga de respaldo", t.concretoVigaRespaldo, "m³", "bloco Laje (forro)"),
-    MEM.conta("Volume com 10% de perda", "(área × 0,10 + viga) × 1,10", [["área", t.areaLoje], ["viga", t.concretoVigaRespaldo]], volumeConcretoLojeBruto, "m³"),
+    MEM.conta("Volume com 10% de perda", `(área × ${t.lajeProjeto ? numMem(t.capaM) : "0,10"} + viga) × 1,10`, [["área", t.areaLoje], ["viga", t.concretoVigaRespaldo]], volumeConcretoLojeBruto, "m³"),
     MEM.teto(volumeConcretoLojeBruto, volumeConcretoLoje, "m³", "Arredonda para cima (a usina entrega em m³ inteiro)"),
   ] });
   emitir(out, { ordem: o, tipo: "Bruto", etapa, subEtapa: "Laje Térreo", item: "Aço - Malha pop EQ092 4.2mm 15x15", unidade: "Unidades", qtd: malhaPop, memoria: [
@@ -1249,10 +1263,11 @@ function vigaRespaldoLajeTerreo(cp, out) {
       MEM.conta("Bombeadas", "uma concretagem", [], 1, "bombeada"),
     ] });
   }
+  acoDaLaje(out, { ordem: o, tipo: "Bruto", etapa, subEtapa: "Laje Térreo" }, t);
   emitir(out, { ordem: o, tipo: "Bruto", etapa, subEtapa: "Laje Maciça Térreo", item: nomeConcreto(t.resistenciaConcretoLoje), unidade: "m3", qtd: lojeMacica, memoria: [
-    MEM.nota("Trecho de laje maciça (concretada no lugar), com 15 cm de espessura."),
+    MEM.nota(t.lajeProjeto ? "Laje maciça, com a espessura média do projeto estrutural do Projetar." : "Trecho de laje maciça (concretada no lugar), com 15 cm de espessura."),
     MEM.dado("Área de laje maciça no térreo", t.areaLojeMacica, "m²", "bloco Laje (forro)"),
-    MEM.conta("Volume com 10% de perda", "área × 0,15 × 1,10", [["área", t.areaLojeMacica]], lojeMacicaBruto, "m³"),
+    MEM.conta("Volume com 10% de perda", `área × ${t.lajeProjeto ? numMem(t.espMacica) : "0,15"} × 1,10`, [["área", t.areaLojeMacica]], lojeMacicaBruto, "m³"),
     MEM.teto(lojeMacicaBruto, lojeMacica, "m³", "Arredonda para cima (a usina entrega em m³ inteiro)"),
   ] });
   emitir(out, { ordem: o, tipo: "Bruto", etapa, subEtapa: "Laje Maciça Térreo", item: "Madeira Caixaria - Madeirite Plastif. Preto 2,10x1,10mts 18mm", unidade: "Unidade", qtd: maderiteLojeMacica, memoria: [
@@ -1300,7 +1315,9 @@ function escadasConcreto(cp, out) {
     MEM.conta("Chapas, com 10% de perda", "área ÷ 2,42 × 1,10", [["área", forma]], chapasBruto, "chapas"),
     MEM.teto(chapasBruto, chapas, "chapas", "Arredonda para cima (chapa inteira)"),
   ] });
-  const barrasBruto = aco * PERDA / PESOS_FERRO.CA50_8MM, barras = teto(barrasBruto);
+  const ferroEsc = cp.escadaFerro || {}, barrasEsc = barrasPorBitola(ferroEsc), temAco = pesoTotalFerro(barrasEsc) > 0;
+  if (temAco) emitBarras(out, { ordem: o, tipo: "Bruto", etapa, subEtapa: sub }, barrasEsc, (k) => [MEM.nota("Armadura da escada pela lista das pranchas do projeto estrutural (Projetar)."), ...memoriaBitolaSimples(k, ferroEsc[k], barrasEsc, "na escada")]);
+  const barrasBruto = aco * PERDA / PESOS_FERRO.CA50_8MM, barras = temAco ? 0 : teto(barrasBruto);
   emitir(out, { ordem: o, tipo: "Bruto", etapa, subEtapa: sub, item: LABEL_BARRA.CA50_8MM, unidade: "Unidade", qtd: barras, memoria: [
     MEM.nota("Armadura da escada pela taxa de 80 kg de aço por m³ de concreto, em barras de CA50 8,0 mm (" + numMem(PESOS_FERRO.CA50_8MM) + " kg por barra de 12 m, NBR 7480). Com projeto estrutural, ajuste no item."),
     MEM.dado("Aço estimado", aco, "kg", "Projetar: volume × 80 kg/m³"),
@@ -1468,7 +1485,7 @@ function vigaRespaldoLajePav1(cp, out) {
   const pregoBruto = arame * 0.55;
   const prego = teto(pregoBruto);
 
-  const volumeConcretoLojeBruto = ((p1.areaLoje * 0.1) + p1.concretoVigaRespaldo) * PERDA;
+  const volumeConcretoLojeBruto = ((p1.areaLoje * p1.capaM) + p1.concretoVigaRespaldo) * PERDA;
   const volumeConcretoLoje = teto(volumeConcretoLojeBruto);
   const malhaPopBruto = (p1.areaLoje / (2.9 * 1.9)) * PERDA;
   const malhaPop = teto(malhaPopBruto);
@@ -1491,7 +1508,7 @@ function vigaRespaldoLajePav1(cp, out) {
   const qtdEscorasBruto = p1.tipoLoje === "Protendida" ? p1.areaLoje * 0.6 * mesesEscP1 * PERDA : p1.areaLoje * mesesEscP1 * PERDA;
   const qtdEscoras = teto(qtdEscorasBruto);
 
-  const lojeMacicaBruto = p1.areaLojeMacica * 0.15 * PERDA;
+  const lojeMacicaBruto = p1.areaLojeMacica * p1.espMacica * PERDA;
   const lojeMacica = teto(lojeMacicaBruto);
   const maderiteLojeMacicaBruto = p1.areaLojeMacica / 2.42 * PERDA;
   const maderiteLojeMacica = teto(maderiteLojeMacicaBruto);
@@ -1545,10 +1562,10 @@ function vigaRespaldoLajePav1(cp, out) {
   emitir(out, { ordem: o, tipo: "Bruto", etapa, subEtapa: "Viga Respaldo Pav 1", item: "Aço - Arame Recozido", unidade: "KG", qtd: arame, memoria: MEMB.arameDoPeso(peso, arameBruto, arame) });
   emitir(out, { ordem: o, tipo: "Bruto", etapa, subEtapa: "Viga Respaldo Pav 1", item: "Aço - Pregos 18x27", unidade: "KG", qtd: prego, memoria: MEMB.pregoDoArame(arame, pregoBruto, prego) });
   emitir(out, { ordem: o, tipo: "Bruto", etapa, subEtapa: "Laje Pav 1", item: nomeConcreto(p1.resistenciaConcretoLoje), unidade: "m3", qtd: volumeConcretoLoje, memoria: [
-    MEM.nota("Capa de concreto da laje pré-moldada do pav. 1 (10 cm) somada ao volume da viga de respaldo."),
+    MEM.nota(p1.lajeProjeto ? "Concreto da laje pré-moldada pelo projeto estrutural do Projetar (capa e nervuras) somado ao volume da viga de respaldo." : "Capa de concreto da laje pré-moldada do pav. 1 (10 cm) somada ao volume da viga de respaldo."),
     MEM.dado("Área da laje do pav. 1", p1.areaLoje, "m²", "bloco Laje Pav. 1"),
     MEM.dado("Concreto da viga de respaldo", p1.concretoVigaRespaldo, "m³", "bloco Laje Pav. 1"),
-    MEM.conta("Volume com 10% de perda", "(área × 0,10 + viga) × 1,10", [["área", p1.areaLoje], ["viga", p1.concretoVigaRespaldo]], volumeConcretoLojeBruto, "m³"),
+    MEM.conta("Volume com 10% de perda", `(área × ${p1.lajeProjeto ? numMem(p1.capaM) : "0,10"} + viga) × 1,10`, [["área", p1.areaLoje], ["viga", p1.concretoVigaRespaldo]], volumeConcretoLojeBruto, "m³"),
     MEM.teto(volumeConcretoLojeBruto, volumeConcretoLoje, "m³", "Arredonda para cima (a usina entrega em m³ inteiro)"),
   ] });
   emitir(out, { ordem: o, tipo: "Bruto", etapa, subEtapa: "Laje Pav 1", item: "Aço - Malha pop EQ092 4.2mm 15x15", unidade: "Unidades", qtd: malhaPop, memoria: [
@@ -1577,10 +1594,11 @@ function vigaRespaldoLajePav1(cp, out) {
       MEM.conta("Bombeadas", "uma concretagem", [], 1, "bombeada"),
     ] });
   }
+  acoDaLaje(out, { ordem: o, tipo: "Bruto", etapa, subEtapa: "Laje Pav 1" }, p1);
   emitir(out, { ordem: o, tipo: "Bruto", etapa, subEtapa: "Laje Maciça Pav 1", item: nomeConcreto(p1.resistenciaConcretoLoje), unidade: "m3", qtd: lojeMacica, memoria: [
-    MEM.nota("Trecho de laje maciça do pav. 1, com 15 cm de espessura."),
+    MEM.nota(p1.lajeProjeto ? "Laje maciça, com a espessura média do projeto estrutural do Projetar." : "Trecho de laje maciça do pav. 1, com 15 cm de espessura."),
     MEM.dado("Área de laje maciça no pav. 1", p1.areaLojeMacica, "m²", "bloco Laje Pav. 1"),
-    MEM.conta("Volume com 10% de perda", "área × 0,15 × 1,10", [["área", p1.areaLojeMacica]], lojeMacicaBruto, "m³"),
+    MEM.conta("Volume com 10% de perda", `área × ${p1.lajeProjeto ? numMem(p1.espMacica) : "0,15"} × 1,10`, [["área", p1.areaLojeMacica]], lojeMacicaBruto, "m³"),
     MEM.teto(lojeMacicaBruto, lojeMacica, "m³", "Arredonda para cima (a usina entrega em m³ inteiro)"),
   ] });
   emitir(out, { ordem: o, tipo: "Bruto", etapa, subEtapa: "Laje Maciça Pav 1", item: "Madeira Caixaria - Madeirite Plastif. Preto 2,10x1,10mts 18mm", unidade: "Unidade", qtd: maderiteLojeMacica, memoria: [
@@ -4468,6 +4486,23 @@ function interpretarListaColada(texto) {
   return out;
 }
 
+// Listas dos projetos complementares feitos no Projetar (p.listasDesenho[disciplina] = { itens: [{ nome, unidade, qtd,
+// de: [[item técnico, qtd]] }] }). Valem no lugar da estimativa por kits da disciplina; a lista digitada pelo escritório
+// com a disciplina marcada em "do projeto de engenharia" continua mandando.
+function listasDoDesenho(p) {
+  const l = p.listasDesenho || {}, marcadas = (p.instalacoes || {}).doProjeto || {}, digitados = Array.isArray(p.itensProjeto) ? p.itensProjeto : [], r = {};
+  for (const e of ETAPAS_PROJETO) { const its = ((l[e.id] || {}).itens || []).filter((i) => i && i.nome && numOrZero(i.qtd) > 0); if (its.length && !(marcadas[e.id] && digitados.some((i) => i && i.etapa === e.id && i.nome && numOrZero(i.qtd) > 0))) r[e.id] = its; }
+  return r;
+}
+function itensDoDesenho(cp, out) {
+  for (const [id, its] of Object.entries(cp.listasDesenho || {})) {
+    const e = ETAPAS_PROJETO.find((x) => x.id === id);
+    for (const it of its) emitir(out, { ordem: e.ordem, item: it.nome, tipo: e.tipo, etapa: e.nome, subEtapa: "Projeto do Projetar", unidade: it.unidade || "Unidades", qtd: numOrZero(it.qtd), memoria: [
+      MEM.nota("Quantidade da lista de material do projeto feito no Projetar, a mesma da prancha. Metros já com 10% de sobra."),
+      ...(it.de || []).map(([n, q]) => MEM.dado(n, numOrZero(q), it.unidade === "Mts" ? "m" : "un", "lista do projeto")),
+    ] });
+  }
+}
 function itensProjeto(cp, out, data) {
   const lista = Array.isArray(cp.itensProjeto) ? cp.itensProjeto : [];
   for (const it of lista) {
@@ -4551,7 +4586,8 @@ function escolherKit(kits, id, padrao) {
 function instalacoesPorAmbiente(cp, out, data) {
   const amb = cp.ambientes || {};
   const inst = cp.instalacoes || {};
-  const doProjeto = inst.doProjeto || {};
+  const doProjeto = { ...(inst.doProjeto || {}) };
+  for (const id of Object.keys(cp.listasDesenho || {})) doProjeto[id] = true;   // o projeto do Projetar substitui a estimativa
   const kits = composicoesAtivas(data);
   const tipos = ambientesAtivos(data);
   const pontosDef = typeof PONTOS_ELETRICOS !== "undefined" ? PONTOS_ELETRICOS : [];
@@ -4821,7 +4857,7 @@ function normalizarProjeto(projeto) {
     contrapisoPelosAmbientes: numOrZero(terreoIn.areaContrapiso) > 0,
 
     // cp.terreo — usado por vigaRespaldoLajeTerreo() (Pav. Térreo)
-    terreo: {
+    terreo: lajeDoProjeto({
       perimetroLoje: numOrZero(terreoIn.perimetroLoje),
       areaLoje: numOrZero(terreoIn.areaLoje),
       areaLojeMacica: numOrZero(terreoIn.areaLojeMacica),
@@ -4829,10 +4865,14 @@ function normalizarProjeto(projeto) {
       resistenciaConcretoLoje: nomeConcreto(terreoIn.resistenciaConcretoLoje),
       concretoVigaRespaldo: numOrZero(terreoIn.concretoVigaRespaldo),
       vigaRespaldo: normalizarFerro(terreoIn.vigaRespaldo),
-    },
+    }, terreoIn.lajeProjeto),
+
+    // cp.escadaFerro e cp.listasDesenho — aço da escada e listas dos projetos complementares, escritos pelo Projetar
+    escadaFerro: p.escadaFerro ? normalizarFerro(p.escadaFerro) : null,
+    listasDesenho: listasDoDesenho(p),
 
     // cp.pav1 — usado por paredesPav1() e vigaRespaldoLajePav1()
-    pav1: {
+    pav1: lajeDoProjeto({
       m2Parede20: parede20Pav1,
       m2Parede25: numOrZero(pav1In.m2Parede25),
       m2Parede15: numOrZero(pav1In.m2Parede15),
@@ -4854,7 +4894,7 @@ function normalizarProjeto(projeto) {
       resistenciaConcretoLoje: nomeConcreto(pav1In.resistenciaConcretoLoje),
       concretoVigaRespaldo: numOrZero(pav1In.concretoVigaRespaldo),
       vigaRespaldo: normalizarFerro(pav1In.vigaRespaldo),
-    },
+    }, pav1In.lajeProjeto),
 
     // cp.escadas — escadas desenhadas no Projetar (concreto moldado no lugar);
     // usado por escadasConcreto()
@@ -5865,6 +5905,7 @@ function gerarOrcamentoObra(projeto, data) {
   pisosRevestimentos(cp, out, data);
   forros(cp, out);
   instalacoesPorAmbiente(cp, out, data);
+  itensDoDesenho(cp, out);
   itensProjeto(cp, out, data);
   locacaoCanteiro(cp, out);
   prestadores(cp, out, data);
@@ -7502,11 +7543,12 @@ function OrcamentoObraView({ obra, obras, data, save, onObraAtualizada, isMobile
             <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
               {ETAPAS_PROJETO.filter((e) => DISCIPLINAS_INSTALACOES.includes(e.id)).map((e) => {
                 const marcado = !!get(`instalacoes.doProjeto.${e.id}`);
-                const temItens = itensProjetoLista.some((it) => it.etapa === e.id && it.nome);
+                const temItens = itensProjetoLista.some((it) => it.etapa === e.id && it.nome), doProjetar = !!listasDoDesenho(projetoDraft || {})[e.id];
                 return (
                   <label key={e.id} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "#111827", padding: "6px 10px", border: "1px solid rgba(38,36,33,0.14)", borderRadius: 8, background: marcado ? "#eef2ff" : "#fff", cursor: "pointer" }}>
                     <input type="checkbox" checked={marcado} onChange={(ev) => set(`instalacoes.doProjeto.${e.id}`, ev.target.checked)} />
                     {e.nome}
+                    {doProjetar && <span data-vk-do-projetar={e.id} style={{ color: "#0474f4", fontSize: 11 }} title="A lista de material vem do projeto feito no Projetar e substitui a estimativa. Para usar outra lista, digite os itens e marque a disciplina.">· lista do Projetar</span>}
                     {temItens && !marcado && <span style={{ color: "#b45309", fontSize: 11 }} title="Há itens do projeto nesta disciplina e a estimativa por kits também está ligada: vai somar os dois.">· soma com o projeto</span>}
                   </label>
                 );

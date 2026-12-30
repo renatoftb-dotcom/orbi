@@ -110,7 +110,7 @@ function elCircuitos(pavs, conf) {
   const ordem = (c) => [c.tipo === "luz" ? 0 : c.tipo === "tug" ? (c.V === 127 ? 1 : 2) : 3, ordPav.has(c.cargas[0].pav) ? ordPav.get(c.cargas[0].pav) : 99], vivos = circ.filter((c) => c.cargas.length).map((c, i) => ({ c, i, o: ordem(c) })).sort((a, b) => a.o[0] - b.o[0] || a.o[1] - b.o[1] || a.i - b.i).map(({ c }) => c), de = {};
   vivos.forEach((c, i) => { c.n = i + 1; c.va = vaDe(c); c.A = c.va / c.V; c.pts = ptsDe(c); c.dr = c.cargas.some((q) => q.dr); c.nome = elNomeCircuito(c); c.cargas.forEach((q) => { de[q.k] = c; }); });
   const N = vivos.length, reserva = !N ? 0 : N <= 6 ? 2 : N <= 12 ? 3 : N <= 30 ? 4 : Math.ceil(0.15 * N);   // NBR 5410, Tabela 59
-  const R = { cfg, cargas, circuitos: vivos, de, total: vivos.reduce((t, c) => t + c.va, 0), reserva };
+  const R = { cfg, cargas, pavs, circuitos: vivos, de, total: vivos.reduce((t, c) => t + c.va, 0), reserva };
   R.quadro = elDimensionar(R, pavs); R.avisos = [...elAvisos(vivos, pavs, cfg), ...R.quadro.avisos]; return R;
 }
 function elNomeCircuito(c) {
@@ -301,6 +301,50 @@ const elPolos = (p) => (p === 1 ? "monopolar" : p === 2 ? "bipolar" : "tripolar"
 function elResumoCircuito(c) {
   if (!c.s) return "Só a espera: eletroduto vazio até o quadro.";
   return `Cabo de ${elMm(c.s)}, disjuntor ${elPolos(c.polos)} de ${c.disj} A, fase ${c.fase}. Queda de ${tpFmt(c.queda, 1)}% em ${tpFmt(c.L, 0)} m${c.semPos ? " (distância estimada)" : ""}.${c.so ? " Eletroduto só dele." : ""}${c.porQueda ? " Cabo aumentado pela distância." : ""}`;
+}
+
+// ---------- Lista de material (vai para a prancha e para o orçamento da obra) ----------
+// → [{ g, item (nome técnico), nome (o do catálogo de Insumos), un: "m"|"un", q }]. Metros já com a sobra.
+const EL_DUTO_INS = { 20: "PVC – Elétrica - Corrugado amarelo 1/2”", 25: "PVC – Elétrica - Corrugado amarelo ¾”", 32: "PVC – Elétrica - Corrugado amarelo 1”", 40: "PVC – Elétrica - Corrugado Kanaflex 1.1/2''" };
+const EL_TECLAS_INS = { "1|0": "Interruptor simples 1 tecla", "2|0": "Interruptor simples 2 teclas", "3|0": "Interruptor simples 3 teclas", "0|1": "Interruptor paralela - 1 tecla", "0|2": "Interruptor paralelo 2 teclas", "0|3": "Interruptor paralelo - 3 teclas", "1|1": "Interruptor simples e paralelo 2 teclas", "2|1": "Interruptor 2 simples e paralela 3 teclas", "1|2": "Interruptor 2 paralelos e simples 3 teclas" };
+const EL_LUZ_INS = { spot: ["Spot de embutir no forro", "Elétrica - Spot Embutir Forro"], duplo: ["Spot duplo de embutir", "Elétrica - Spot Embutir Forro", 2], plafon: ["Plafon de teto", "Elétrica - Luminárias - Plafom Retangular"], painel: ["Plafon quadrado de embutir", "Elétrica - Luminárias - Led embutir - Ledvance Insert 18W"], solo: ["Spot de solo", "Elétrica - Spot Embutir Solo"], arandela: ["Arandela", "Elétrica - Luminárias ARANDELA"], ventilador: ["Ventilador de teto com luz", "Elétrica - Ventilador de teto com luz"] };
+const EL_QUADROS_INS = [18, 32, 34, 46], EL_FITA = { wm: 7.2, fonte: 96, folga: 0.8 };   // fita de 7,2 W/m; a fonte trabalha a 80 %
+function elListaMaterial(R) {
+  const Q = R.quadro, l = [], S = "Elétrica - ", P = S + "Interruptores e placas - ", cab = (s) => `${S}Cabo Flex Cobre ${String(s)}mm`, add = (g, item, nome, un, q) => { if (!(q > 1e-9)) return; const x = l.find((y) => y.item === item && y.nome === nome); if (x) x.q += q; else l.push({ g, item, nome, un, q }); };
+  if (Q.dutos) {
+    for (const [d] of [...EL_TUBO, [40]]) for (const piso of [false, true]) { const m = Q.dutos.tr.filter((e) => (e.tipo === "piso") === piso).reduce((t, e) => t + e.L * e.tubos.filter((x) => x.d === d).length, 0); if (m) add("Eletrodutos", piso ? `Eletroduto enterrado Ø${d} mm` : `Eletroduto ${d === 40 ? "rígido" : "corrugado"} Ø${d} mm`, piso ? `PVC – Elétrica - Corrugado Kanaflex ${d <= 25 ? "1''" : d === 32 ? "1.1/4''" : "1.1/2''"}` : EL_DUTO_INS[d], "m", m * EL_FOLGA); }
+    const nomes = { F: "fase", N: "neutro", T: "terra", R: "retorno" }; for (const [s, o] of Object.entries(Q.dutos.cabos).sort((a, b) => a[0] - b[0])) for (const t of ["F", "N", "T", "R"]) add("Cabos", `Cabo 750 V ${elMm(+s)}, ${nomes[t]}`, cab(s), "m", o[t] * EL_FOLGA);
+    add("Caixas", "Caixa octogonal no teto", "PVC – Elétrica - Caixa Octogonal 4x4” pvc embutir", "un", Q.dutos.caixasTeto);
+  }
+  if (R.circuitos.length) { const mE = Q.dist * EL_FOLGA; add("Entrada", `Cabo EPR 0,6/1 kV ${elMm(Q.s)}, medidor ao quadro`, cab(Q.s), "m", (Q.F.length + 1) * mE); add("Entrada", `Cabo EPR 0,6/1 kV ${elMm(Q.pe)}, terra do medidor ao quadro`, cab(Q.pe), "m", mE); add("Entrada", `Eletroduto enterrado Ø${Q.cat.duto} mm, medidor ao quadro`, `PVC – Elétrica - Corrugado Kanaflex ${Q.cat.duto <= 32 ? "1.1/4''" : Q.cat.duto <= 40 ? "1.1/2''" : Q.cat.duto <= 63 ? "2''" : "3''"}`, "m", mE); }
+  // caixas, tomadas e interruptores, pavimento por pavimento (o comando é do pavimento)
+  let fibra = 0, metros = 0; for (const pv of R.pavs || []) { const areas = pv.areas || [], tipo = tpTiposTecla(areas), caixa = (n, teclas) => { while (n > 0) { const m = Math.min(6, n), pq = m <= 3; add("Caixas", `Caixa de parede ${pq ? "4 × 2" : "4 × 4"}`, `PVC – Elétrica - Caixa ${pq ? "4x2" : "4x4"}” pvc embutir`, "un", 1); add("Tomadas e interruptores", `Placa ${pq ? "4 × 2" : "4 × 4"}`, P + (pq ? "Placa p/ 1 função" : 'Placa 4x4"'), "un", 1); n -= m; } }, t10 = () => add("Tomadas e interruptores", "Tomada 2P+T 10 A", P + "Tomada hexagonal (NBR 14136) 2P+T 10A", "un", 1);
+    for (const a of areas) {
+      if (a.tipo === "interruptor") { const ts = String(a.cmd || "").split(",").filter(Boolean), n = { simples: 0, paralelo: 0, intermediario: 0 }; ts.forEach((c) => { n[tipo(a, c)]++; }); caixa(ts.length + (a.tom === "media" ? 1 : 0)); if (a.tom === "baixa") caixa(1); if (a.tom) t10();
+        add("Tomadas e interruptores", "Interruptor intermediário, 1 tecla", P + "Interruptor intermediária 1 tecla", "un", n.intermediario); let s = n.simples, p = n.paralelo; while (s + p > 0) { const x = Math.min(3, s), y = Math.min(3 - x, p); add("Tomadas e interruptores", `Interruptor ${[x ? `${x} simples` : "", y ? `${y} paralelo${y > 1 ? "s" : ""}` : ""].filter(Boolean).join(" + ")}`, P + EL_TECLAS_INS[`${x}|${y}`], "un", 1); s -= x; p -= y; } }
+      else if (a.tipo === "tomada") { const it = tpItensDe(a); caixa(it.length); for (const k of it) { if (k === "t10") t10(); else if (a.chuveiro && k === "t220") continue; else if (k === "t20" || k === "t220") add("Tomadas e interruptores", `Tomada 2P+T 20 A${k === "t220" ? ", 220 V" : ""}`, P + "Tomada hexagonal (NBR 14136) 2P+T 20A", "un", 1); else if (k === "hdmi") add("Tomadas e interruptores", "Módulo HDMI", P + "Módulo HDMI", "un", 1); else { if (k === "fibra") fibra++; add("Dados", `Espera de ${k === "fibra" ? "fibra ótica" : "interfone"}, tubulação seca (8 m por ponto)`, EL_DUTO_INS[25], "m", 8); } } }
+      else if (a.tipo === "ar") add("Ar-condicionado", "Ponto de ar-condicionado (infra e instalação)", S + "Ponto de ar condicionado (infra + instalação)", "un", 1);
+      else if (a.tipo === "luz") { const q = EL_LUZ_INS[a.tipoLuz], L = a.x2 != null ? Math.hypot(a.x2 - a.x, a.y2 - a.y) : a.tipoLuz === "espelho" ? +a.comp || 0.8 : 0; if (q) add("Luminárias", q[0], q[1], "un", q[2] || 1); else if (L > 0) { metros += L; add("Luminárias", a.tipoLuz === "perfil" ? "Fita de LED do perfil" : a.tipoLuz === "espelho" ? "Fita de LED do espelho" : "Fita de LED", S + "Lâmpada - Fita Led - 7,2W/m", "m", L); if (a.tipoLuz === "perfil") add("Luminárias", "Perfil de alumínio de embutir, com difusor", S + "Perfil de alumínio embutir p/ fita LED", "m", L); } }
+    } }
+  if (metros) add("Luminárias", `Fonte de ${EL_FITA.fonte} W para fita de LED`, S + "Luminárias - Fonte Automática 96W", "un", Math.ceil(metros * EL_FITA.wm / (EL_FITA.fonte * EL_FITA.folga) - 1e-9));
+  if (fibra) add("Dados", "Quadro de dados de embutir", "Quadro de Dados 20x20 Embutir", "un", 1);
+  if (!R.circuitos.length) return l;
+  const pn = (p) => (p === 1 ? "Unipolar" : p === 2 ? "Bipolar" : "Tripolar"), dj = (p, A) => (p === 3 && [40, 50, 80, 125].includes(A) ? `${S}Disjuntor ${A}A Tripolar` : `${S}Disjuntor ${pn(p)} ${A}A - 10kA`), dr = (p, A, t = "") => `${S}Interruptor DR ${p === 2 ? "Bipolar" : "Tetrapolar"} ${A}A 30mA${t}`;
+  for (const c of [...R.circuitos].sort((a, b) => a.polos - b.polos || a.disj - b.disj)) if (c.disj) add("Quadro", `Disjuntor ${c.polos}P ${c.disj} A, curva ${c.curva || "a definir"}`, dj(c.polos, c.disj), "un", 1);
+  add("Quadro", `Disjuntor geral ${Q.F.length}P ${Q.geral} A`, dj(Q.F.length, Q.geral), "un", 1); if (Q.dr) add("Quadro", `DR ${Q.drPolos}P ${Q.dr} A, 30 mA`, dr(Q.drPolos, Q.dr), "un", 1); if (Q.drCarro) add("Quadro", `DR 2P ${Q.drCarro} A, 30 mA, tipo A`, dr(2, Q.drCarro, " tipo A"), "un", 1); add("Quadro", "DPS classe II, 275 V, 20 kA", S + "DPS Classe II 275V 20kA", "un", Q.dps);
+  const mod = EL_QUADROS_INS.find((n) => n >= Q.modulos); add("Quadro", Q.tam ? `Quadro de ${Q.tam} módulos (${Q.modulos} usados)` : `Quadros para ${Q.modulos} módulos`, mod ? `Quadro 100A Embutir ${mod} Disjuntores sem Barramento` : "Quadro 100A Embutir 46 Disjuntores sem Barramento", "un", mod ? 1 : Math.ceil(Q.modulos / 46));
+  return l;
+}
+// O que falta lançar para a lista valer no orçamento: [] = completa
+function elFaltaLancar(R) {
+  const f = []; if (R.quadro.semQuadro) f.push("quadro"); for (const p of R.pavs || []) { const ar = p.areas || []; if (!ar.some((a) => a.tipo === "ambiente" && !a.aberto && !tpAmbienteExterno(a))) continue; const n = (R.pavs.length > 1 ? ` no ${p.nome || "pavimento"}` : ""); if (!ar.some((a) => a.tipo === "tomada")) f.push("tomadas" + n); if (!ar.some((a) => a.tipo === "luz")) f.push("luz" + n); }
+  return f;
+}
+// Para o orçamento: soma por nome do catálogo. → { itens: [{ nome, unidade, qtd, de }], circuitos } ou null se ainda não há nada
+function elParaOrcamento(R) {
+  if (!R || !R.circuitos.length || elFaltaLancar(R).length) return null; const m = new Map();
+  for (const x of elListaMaterial(R)) { const k = x.nome + "|" + x.un; if (!m.has(k)) m.set(k, { nome: x.nome, unidade: x.un === "m" ? "Mts" : "Unidades", qtd: 0, de: [] }); const o = m.get(k); o.qtd += x.q; o.de.push([x.item, Math.round(x.q * 10) / 10]); }
+  return { circuitos: R.circuitos.length, itens: [...m.values()].map((o) => ({ ...o, qtd: o.unidade === "Mts" ? Math.ceil(o.qtd - 1e-6) : Math.round(o.qtd) })) };
 }
 
 // Eletrodutos do pavimento na planta. T: m → px; k: px por ponto de tela; esc: px por metro

@@ -5,7 +5,7 @@ import { dirname, join } from "path";
 import assert from "assert";
 
 const dir = dirname(fileURLToPath(import.meta.url)), ler = (f) => readFileSync(join(dir, "src", "modules", f), "utf-8");
-const M = new Function(`${ler("estrutural.jsx")}\n${ler("estrutural-prancha.jsx").split("// ---------- janela")[0]}\nreturn { esCalcularEstrutura, esResumoMateriais, esParaOrcamento, epDetalhar, epLb, epMa, epMesmoPilar, esLinhasDeTramos, epEscada };`)();
+const M = new Function(`${ler("estrutural.jsx")}\n${ler("estrutural-prancha.jsx").split("// ---------- janela")[0]}\nreturn { epParaOrcamento, esKgBarra, esCalcularEstrutura, esResumoMateriais, esParaOrcamento, epDetalhar, epLb, epMa, epMesmoPilar, esLinhasDeTramos, epEscada };`)();
 let ok = 0, falhou = 0;
 const t = (nome, fn) => { try { fn(); ok++; } catch (e) { falhou++; console.log("FALHOU:", nome, "\n ", e.message); } };
 const P = (x, y) => ({ x, y }), W = (a, b, c, d) => ({ a: P(a, b), b: P(c, d), t: 0.14, h: 2.8, ab: [] });
@@ -38,5 +38,12 @@ const mac = (n) => { const lm = [{ ...lj[0], esp: 0.12, carga: { tipo: "macica",
 t("laje maciça: negativa de borda em toda viga sem laje do outro lado, e só nelas", () => { const { c, d } = mac([]), dm = c.dim.pavimentos[0], g = d.grupos.find((x) => x.tipo === "lajes"); assert.equal(dm.bordas.length, 8); assert.equal(dm.negativas.length, 4); assert(dm.bordas.every((b) => !dm.negativas.some((n) => n.viga === b.viga) && b.extensao >= 0.15 * 3.9)); assert.equal(g.borda.length, 8); });
 t("escada em L: dois lances, com as barras cruzadas onde o lance chega no patamar", () => { const e = { contorno: [P(0.3, 0.6), P(3.2, 0.6), P(3.2, 3), P(2.3, 3), P(2.3, 1.5), P(0.3, 1.5)], chegada: [P(2.3, 3), P(3.2, 3)], esp: 0.17, piso: 0.28, comp: 2.9, largura: 0.9, forma: "L", lances: [{ sobe: 7, patB: 0.9 }, { sobe: 5, patA: 0.9 }] }, { d } = mac([e]), q = d.grupos.find((x) => x.tipo === "lajes").esc[0]; assert.equal(q.cortes.length, 2); assert.deepEqual(q.cortes[0].barras.map((b) => b.id), ["sobe", "patB", "neg", "dist"]); assert.deepEqual(q.cortes[1].barras.map((b) => b.id), ["corre", "neg", "dist"]); assert(q.cortes[0].barras.every((b) => b.n > 1 && b.comp > 0.3)); });
 t("nenhuma barra com comprimento negativo", () => { for (const x of [faz(1, "estaca").d, faz(2, "sapata").d, mac([]).d]) for (const g of x.grupos) for (const p of g.pos) assert(p.comp > 0.05, `${g.titulo} N${p.N} ${p.comp}`); });
+t("orçamento pela lista das pranchas: o aço por elemento fecha com o total, e a laje maciça e a escada entram", () => {
+  const kgB = { CA60_5MM: 5, CA50_6MM: 6.3, CA50_8MM: 8, CA50_10MM: 10, CA50_12MM: 12.5, CA50_16MM: 16, CA50_20MM: 20, CA50_25MM: 25 }, kg = (f) => Object.entries(f || {}).reduce((s, [k, m]) => s + m * M.esKgBarra(kgB[k]), 0);
+  const tot = (e) => kg(e.colunasTerreo.ferro) + kg((e.colunasPav1 || {}).ferro) + kg(e.vigaRespaldoTerreo.ferro) + kg((e.vigaRespaldoPav1 || {}).ferro) + kg(e.baldrames.ferro) + Object.values(e.fundacao.ferro).reduce((s, f) => s + kg(f), 0) + kg((e.lajeTerreo || {}).ferro) + kg((e.lajePav1 || {}).ferro) + kg(e.escadaFerro);
+  const esc = { contorno: [P(0.3, 0.6), P(3.2, 0.6), P(3.2, 3), P(2.3, 3), P(2.3, 1.5), P(0.3, 1.5)], chegada: [P(2.3, 3), P(3.2, 3)], esp: 0.17, piso: 0.28, comp: 2.9, largura: 0.9, forma: "L", lances: [{ sobe: 7, patB: 0.9 }, { sobe: 5, patA: 0.9 }] };
+  for (const { c, d } of [faz(1, "estaca"), faz(2, "estaca"), faz(2, "sapata"), mac([]), mac([esc])]) { const e = M.epParaOrcamento(M.esParaOrcamento(c.lista, c), c, { fundacao: { tipo: c.dim.fundacao[0].tipo, diam: 0.25, prof: 6, profMin: 3 } }); assert(Math.abs(tot(e) - d.kg) < 0.01 * d.kg, `${tot(e)} x ${d.kg}`); }
+  const { c } = mac([esc]), e = M.epParaOrcamento(M.esParaOrcamento(c.lista, c), c, { fundacao: { tipo: "estaca", diam: 0.25, prof: 6, profMin: 3 } }); assert(e.lajeTerreo.areaMacica > 60 && e.lajeTerreo.areaPre === 0 && Math.abs(e.lajeTerreo.concretoMacica / e.lajeTerreo.areaMacica - 0.12) < 1e-3); assert(kg(e.lajeTerreo.ferro) > 50 && kg(e.escadaFerro) > 5);
+});
 console.log(`${ok} ok, ${falhou} falhou`);
 process.exit(falhou ? 1 : 0);

@@ -409,6 +409,22 @@ function epQuadroAco(cn, pos, altMax) {
 }
 function epResumoAco(cn, titulo, pos) { const m = {}; for (const p of pos) m[p.d] = (m[p.d] || 0) + p.n * p.comp; const ds = Object.keys(m).map(Number).sort((a, b) => a - b), tot = ds.reduce((s, d) => s + m[d] * esKgBarra(d), 0), ls = ds.map((d) => [d <= 5 ? "CA-60" : "CA-50", epBit(d), epF(m[d], 1), epF(m[d] * esKgBarra(d), 1), epF(m[d] * esKgBarra(d) * ES_BARRA.perda, 1)]), t = ["Total", "", "", epF(tot, 1), epF(tot * ES_BARRA.perda, 1)]; t.negrito = 1; ls.push(t); return epTabela(cn, titulo, ["Aço", "Ø (mm)", "Total (m)", "Peso (kg)", "+10% (kg)"], ls, [16, 14, 20, 20, 20], { esq: [0] }); }
 
+// A lista de aço das pranchas nos campos do orçamento: mesmos grupos de esParaOrcamento (eo), com os metros reais de
+// cada posição, mais o que só o detalhamento tem: lajes por tipo (área e concreto), aço das lajes e das escadas
+function epParaOrcamento(eo, calc, params) {
+  const D = epDetalhar(calc, params), fora = new Set(), r2 = (x) => Math.round(x * 100) / 100, soma = (g, l) => { for (const p of l) { const k = ES_BITOLA_ORC[p.d]; if (!k) { fora.add(p.d); continue; } g[k] = (g[k] || 0) + p.n * (p.vezes || 1) * p.comp; } return g; }, arr = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, r2(v)]));
+  const doTipo = (tipo, f) => D.grupos.filter((g) => g.tipo === tipo && f(g)), aco = (tipo, f) => { const o = {}; for (const g of doTipo(tipo, f)) soma(o, g.pos); return arr(o); }, cima = (g) => g.k > 0, chao = (g) => g.k === 0;
+  const fu = { estacas: {}, sapatas: {}, arranques: {} }; for (const g of doTipo("fundacao", () => true)) for (const x of g.itens) for (const p of x.itens) soma(fu[/^estaca,/.test(p.rot) ? "estacas" : /^arranque/.test(p.rot) ? "arranques" : "sapatas"], [p]);
+  const esc = {}, laje = (f) => { const o = { areaPre: 0, concretoPre: 0, areaMacica: 0, concretoMacica: 0 }, tp = {}, a = {}; let tem = false;
+    calc.lanc.forEach((e, k) => { if (!f({ k })) return; for (const l of e.lajes || []) { const A = esAreaPoli(l.pts), pre = l.tipo === "trelicada" || l.tipo === "protendida"; tem = true; o[pre ? "areaPre" : "areaMacica"] += A; o[pre ? "concretoPre" : "concretoMacica"] += A * (l.concretoM2 != null ? l.concretoM2 : l.esp); if (pre) tp[l.tipo] = (tp[l.tipo] || 0) + A; } });
+    for (const g of doTipo("lajes", f)) { for (const x of g.itens) soma(a, x.itens); soma(a, [...g.neg, ...g.borda]); for (const q of g.esc) soma(esc, q.itens); }
+    return tem ? { ...Object.fromEntries(Object.entries(o).map(([k, v]) => [k, r2(v)])), tipo: (tp.protendida || 0) > (tp.trelicada || 0) ? "Protendida" : tp.trelicada ? "Treliça" : "", ferro: arr(a) } : null; };
+  const lT = laje(chao), lC = calc.lanc.length > 1 ? laje(cima) : null;
+  return { ...eo, detalhado: true, colunasTerreo: { ...eo.colunasTerreo, ferro: aco("pilares", chao) }, colunasPav1: eo.colunasPav1 ? { ...eo.colunasPav1, ferro: aco("pilares", cima) } : null,
+    vigaRespaldoTerreo: { ...eo.vigaRespaldoTerreo, ferro: aco("vigas", (g) => !g.baldrame && g.k === 0) }, vigaRespaldoPav1: eo.vigaRespaldoPav1 ? { ...eo.vigaRespaldoPav1, ferro: aco("vigas", (g) => !g.baldrame && g.k > 0) } : null,
+    baldrames: { ...eo.baldrames, ferro: aco("vigas", (g) => g.baldrame) }, fundacao: { ...eo.fundacao, ferro: Object.fromEntries(Object.entries(fu).map(([k, v]) => [k, arr(v)])) },
+    lajeTerreo: lT, lajePav1: lC, escadaFerro: Object.keys(esc).length ? arr(esc) : null, foraCatalogo: [...new Set([...(eo.foraCatalogo || []), ...fora])], kg: D.kg };
+}
 // folhas, encaixe dos blocos e carimbo: comum ao estrutural e ao elétrico. o: { disciplina, letra }
 function epFolhas(jsPDF, info, o) {
   const F = EP_FOLHAS[info.folha] || EP_FOLHAS.a2, doc = new jsPDF({ orientation: "landscape", unit: "mm", format: [F.w, F.h], compress: true }), cn = epCaneta(doc);

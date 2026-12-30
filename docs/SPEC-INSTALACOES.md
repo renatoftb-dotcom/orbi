@@ -24,6 +24,9 @@ o mesmo catálogo de Insumos:
   sai do orçamento. Se a lista existe e a disciplina não está marcada, a UI
   avisa "soma com o projeto".
 
+- **Listas do Projetar** (`itensDoDesenho`): `projeto.listasDesenho[DISCIPLINA].itens`, escritas pelos projetos
+  complementares feitos no Projetar (hoje, a elétrica). Substituem os kits da disciplina sem marcar nada.
+
 ## 2. Kits (composições)
 
 `src/modules/composicoes-seed.jsx`: `COMPOSICOES_SEED` (kits), `AMBIENTES_TIPOS`

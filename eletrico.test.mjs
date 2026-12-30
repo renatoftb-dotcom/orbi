@@ -3,7 +3,7 @@ import { readFileSync } from "fs";
 import assert from "assert";
 const ler = (f) => readFileSync(new URL("./src/modules/" + f, import.meta.url), "utf-8"), src = ler("teste-projeto.jsx");
 const corte = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); if (i < 0 || j < 0) throw new Error("Marcador não encontrado: " + (i < 0 ? a : b)); return src.slice(i, j); };
-const E = new Function("useState", "useRef", "useEffect", corte("const TP_AZUL", "let _tpThreePromise") + "\n" + corte("// Geometria de polígonos", "// Editor em tela cheia.").replace(/^/, "") + "\n" + ler("eletrico.jsx").split("// ---------- Janela dos circuitos")[0] + "\n" + ler("eletrico-prancha.jsx").split("// ---------- blocos")[0] + "\nreturn { elpTrechos, elpFios, elpQuadroCargas, elTextoTubos, elCargas, elCircuitos, elVaAr, elConfig, elNumerosDe, EL_LIM, EL_CABO, EL_FCA, elFatorDemanda, EL_CPFL, elTomadasCpfl, elDemandaMotores, elCategoriaCpfl };")();
+const E = new Function("useState", "useRef", "useEffect", corte("const TP_AZUL", "let _tpThreePromise") + "\n" + corte("// Geometria de polígonos", "// Editor em tela cheia.").replace(/^/, "") + "\n" + ler("eletrico.jsx").split("// ---------- Janela dos circuitos")[0] + "\n" + ler("eletrico-prancha.jsx").split("// ---------- blocos")[0] + "\nreturn { elListaMaterial, elParaOrcamento, elFaltaLancar, EL_LUZ_INS, elpTrechos, elpFios, elpQuadroCargas, elTextoTubos, elCargas, elCircuitos, elVaAr, elConfig, elNumerosDe, EL_LIM, EL_CABO, EL_FCA, elFatorDemanda, EL_CPFL, elTomadasCpfl, elDemandaMotores, elCategoriaCpfl };")();
 let ok = 0, falhou = 0; const t = (n, f) => { try { f(); ok++; } catch (e) { falhou++; console.log("FALHOU:", n, "\n ", e.message); } };
 const ret = (x0, y0, x1, y1) => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }], W = (ax, ay, bx, by, ab) => ({ a: { x: ax, y: ay }, b: { x: bx, y: by }, t: 0.14, h: 2.8, ab: ab || [] });
 const amb = (id, nome, x0, y0, x1, y1) => ({ tipo: "ambiente", id, nome, pts: ret(x0, y0, x1, y1) }), luz = (id, a, x, y, va = 10) => ({ tipo: "luz", tipoLuz: "spot", id, amb: a, x, y, va, cmd: "1" }), tom = (id, a, x, y, ang, itens, alt = "baixa", ex = {}) => ({ tipo: "tomada", id, amb: a, x, y, ang, itens, alt, ...ex });
@@ -109,5 +109,20 @@ t("curto-circuito: cai do medidor ao quadro, a capacidade cobre, e circuito comp
 t("prancha: quadro de cargas fecha com o total e os fios do trecho saem por circuito, com o terra no fim", () => {
   const { R, D } = DU(), l = E.elpQuadroCargas(R); assert.strictEqual(l.length, R.circuitos.length + 1); assert.ok(l.every((x) => x.length === 13)); assert.strictEqual(+l[l.length - 1][4].replace(/\./g, ""), Math.round(R.total));
   assert.strictEqual(E.elpFios({ fios: [{ c: 1, s: 1.5, t: "F", n: 1 }, { c: 1, s: 1.5, t: "N", n: 1 }, { c: 1, s: 1.5, t: "R", n: 2 }, { c: 9, s: 2.5, t: "F", n: 2 }, { s: 2.5, t: "T", n: 1 }] }), "C1: F+N+2R 1,5; C9: 2F 2,5; T 2,5"); assert.strictEqual(E.elTextoTubos({ tubos: [{ d: 25 }, { d: 20 }, { d: 25 }] })[0], "Ø20 + 2×Ø25");
+});
+t("lista de material: todo nome existe no catálogo de Insumos, do disjuntor menor ao maior", () => {
+  const seed = ler("insumos-seed.jsx") + ler("insumos-seed-cadastro.jsx"), tem = (n) => seed.includes(`nome:"${n.replace(/"/g, '\\"')}"`), falta = new Set(), luzes = Object.keys(E.EL_LUZ_INS).concat("fita", "perfil", "espelho").map((k, i) => ({ tipo: "luz", tipoLuz: k, id: "z" + i, amb: "q", x: 1 + i * 0.2, y: 1, va: 10, cmd: "1", ...(k === "fita" || k === "perfil" ? { x2: 3, y2: 1 } : {}) }));
+  const caixas = [sw("s1", "q", 0.07, 3, "1,2,3"), sw("s2", "q", 3.93, 3, "1,2"), sw("s3", "q", 2, 3.93, "1"), tom("tx", "q", 3, 0.07, S, { t10: 2, t20: 1, t220: 1, hdmi: 1, fibra: 1, interfone: 1 })];
+  for (const cfg of [{}, { carro: true, entrada: "tri" }, { chuveiroW: 5500, entrada: "bi" }, { chuveiro: "central" }, { agrup: 6 }, { distMed: 80, entrada: "tri" }]) for (const x of E.elListaMaterial(E.elCircuitos(P([...base, ...luzes, ...caixas]), cfg))) { assert.ok(x.q > 0 && Number.isFinite(x.q), x.item); if (!tem(x.nome)) falta.add(x.nome); }
+  assert.deepStrictEqual([...falta], []);
+});
+t("lista: disjuntores, tomadas e teclas batem com o desenho; o chuveiro não leva tomada", () => {
+  const R = E.elCircuitos(P([...base, sw("s1", "q", 0.07, 3, "1,7,8"), sw("s2", "q", 3.93, 3, "1")])), l = E.elListaMaterial(R), q = (re) => l.filter((x) => re.test(x.item)).reduce((s, x) => s + x.q, 0);
+  assert.strictEqual(q(/^Disjuntor \d/), R.circuitos.filter((c) => c.disj).length); assert.strictEqual(q(/^Tomada 2P\+T 10 A/), 4); assert.strictEqual(q(/^Interruptor 2 simples \+ 1 paralelo/), 1); assert.strictEqual(q(/^Interruptor 1 paralelo/), 1);
+  assert.strictEqual(q(/220 V/), base.filter((a) => a.itens && a.itens.t220 && !a.chuveiro).length);
+});
+t("orçamento: só vale com quadro, luz e tomada em todos os pavimentos; diz o que falta", () => {
+  assert.ok(E.elParaOrcamento(E.elCircuitos(P())).itens.length > 15); assert.strictEqual(E.elParaOrcamento(E.elCircuitos(P(base.filter((a) => a.tipo !== "quadro")))), null);
+  const R = E.elCircuitos([{ id: "t", nome: "Térreo", nivel: 0, paredes, areas: base }, { id: "s", nome: "Superior", nivel: 3, paredes, areas: base.filter((a) => a.tipo === "ambiente") }]); assert.strictEqual(E.elParaOrcamento(R), null); assert.deepStrictEqual(E.elFaltaLancar(R), ["tomadas no Superior", "luz no Superior"]);
 });
 console.log(`${ok} passou, ${falhou} falhou`); if (falhou) process.exit(1);

@@ -2213,5 +2213,18 @@ teste("oitão sobre laje: conta inteiro na alvenaria e só a face de fora no reb
   const v = (x) => +(x.area.resultado != null ? x.area.resultado : x.area.valor); assert.ok(Math.abs(v(b) - v(a) - 20 * 1.1) < 1e-6, `${v(a)} ${v(b)}`); assert.ok(Math.abs(v(c) - v(a) - 40 * 1.1) < 1e-6);
 });
 
+teste("listas do Projetar: a elétrica do projeto substitui os kits, e a lista digitada e marcada continua mandando", () => {
+  const it = [{ nome: "Elétrica - Cabo Flex Cobre 2.5mm", unidade: "Mts", qtd: 321, de: [["Cabo 750 V 2,5 mm², fase", 200], ["terra", 121]] }], p = { ...projetoReferencia, ambientes: { cozinha: 1, wc: 1, dormitorio: 2 }, listasDesenho: { ELETRICA: { itens: it } } };
+  const el = (x) => modulo.gerarOrcamentoObra(x, {}).itens.filter((i) => i.etapa === "Elétrica e iluminação"), a = el(p); assert.deepStrictEqual(a.map((i) => [i.item, i.qtd, i.subEtapa]), [[it[0].nome, 321, "Projeto do Projetar"]]);
+  assert.ok(el({ ...p, listasDesenho: null }).length > 5); assert.ok(modulo.gerarOrcamentoObra(p, {}).itens.some((i) => /Hidráulica/.test(i.etapa)), "só a elétrica sai da estimativa");
+  const d = el({ ...p, instalacoes: { doProjeto: { ELETRICA: true } }, itensProjeto: [{ etapa: "ELETRICA", nome: "Quadro", qtd: 1 }] }); assert.deepStrictEqual(d.map((i) => i.item), ["Quadro"]);
+  assert.strictEqual(el({ ...p, instalacoes: { doProjeto: { ELETRICA: true } } }).length, 1);
+});
+teste("laje do projeto estrutural: área por tipo, concreto real, aço da laje e da escada; sem projeto, tudo como antes", () => {
+  const b = { ...projetoReferencia, terreo: { ...projetoReferencia.terreo, areaLoje: 100, tipoLoje: "Treliça", concretoVigaRespaldo: 0 }, escadas: [{ degraus: 16, concreto: 1.5, formaM2: 10, fundoM2: 6, acoKg: 120 }] }, g = (x) => modulo.gerarOrcamentoObra(x, {}).itens, q = (l, sub, re) => l.filter((i) => i.subEtapa === sub && re.test(i.item)).reduce((s, i) => s + i.qtd, 0);
+  const a = g(b), c = g({ ...b, terreo: { ...b.terreo, lajeProjeto: { areaPre: 80, concretoPre: 5.6, areaMacica: 20, concretoMacica: 2.4, tipo: "Treliça", ferro: { CA50_8MM: 120 } } }, escadaFerro: { CA50_10MM: 60 } });
+  assert.strictEqual(q(a, "Laje Térreo", /Concreto - FCK/), 11); assert.strictEqual(q(c, "Laje Térreo", /Concreto - FCK/), Math.ceil(5.6 * 1.1)); assert.strictEqual(q(c, "Laje Maciça Térreo", /Concreto - FCK/), 3); assert.strictEqual(q(c, "Laje Térreo", /Pré Moldada/), 88);
+  assert.strictEqual(q(a, "Laje Térreo", /Barras/), 0); assert.strictEqual(q(c, "Laje Térreo", /8\.0mm/), 11); assert.ok(q(a, "Escada", /8\.0mm/) > 0 && q(c, "Escada", /8\.0mm/) === 0); assert.strictEqual(q(c, "Escada", /10\.0mm/), 6);
+});
 console.log(`\n${passou} passou, ${falhou} falhou`);
 if (falhou > 0) process.exit(1);

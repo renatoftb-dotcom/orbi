@@ -10,7 +10,7 @@ Normas: resumos em `Claude outputs/Normas NBRs/`.
    tabelas conferidas no texto oficial da NBR 5410.**
 3. **Eletrodutos na planta, fios, curto-circuito e lista de material — feita (30/12/2026).**
 4. **Pranchas em PDF — feita (30/12/2026).**
-5. Orçamento: a lista do projeto substitui a estimativa por cômodo.
+5. **Orçamento: a lista do projeto substitui a estimativa por cômodo — feita (30/12/2026).**
 
 ## Regras da etapa 1
 - **Luz:** por cômodo, o maior entre a soma das luminárias e o mínimo da NBR 5410 (100 VA até 6 m², mais 60 VA
@@ -69,6 +69,15 @@ Normas: resumos em `Claude outputs/Normas NBRs/`.
 PDF em A1, A2 ou A3: planta de cada pavimento (a da tela, na maior escala que couber), trechos numerados com tubo e fios,
 legenda, quadro de cargas, unifilar, entrada, material e notas. Folhas, carimbo e janela são os do estrutural (`epFolhas`,
 `EpJanelaPdf`). Antes de desenhar, passa por todos os pavimentos, porque abrir um deles aplica as regras de lançamento.
+
+## Lista de material e orçamento
+`elListaMaterial` é uma lista só, para a prancha e para o orçamento: eletrodutos, cabos, caixas, tomadas, interruptores,
+placas, luminárias, dados, ar, entrada do medidor ao quadro e proteções, cada item com o nome técnico e o do catálogo de
+Insumos. O Projetar grava em `obra.projeto.listasDesenho.ELETRICA` (`elParaOrcamento`), e o orçamento usa no lugar dos kits.
+- Só vale com quadro, e com luz e tomada em todos os pavimentos (`elFaltaLancar`); senão fica a estimativa e o Projetar
+  diz o que falta. Reforma segue pela estimativa. Lista digitada no orçamento e marcada continua mandando.
+- *(critérios nossos)* dados e interfone: 8 m de tubulação seca por ponto; fita de 7,2 W/m com fonte de 96 W a 80 %.
+- Fora da lista: poste, caixa e aterramento do padrão CPFL, barramento e fitas ou conectores. Mão de obra: quadro de prestadores.
 
 ## Dados gravados
 `projeto.eletrico` guarda só o que muda do padrão: `chuveiro` ("central"), `chuveiroW`, `carro`, `solar`, `avulsas`,

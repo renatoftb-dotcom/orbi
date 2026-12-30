@@ -162,6 +162,11 @@ de ancoragem e emendas da norma.
   Conferido com Timoshenko (placa quadrada: m = 0,0442 q a²).
 - Balanço (critério 9) e negativas de continuidade entre painéis: pendentes.
 
+**Lista das pranchas no orçamento** (`epParaOrcamento`, 30/12/2026): o aço de cada elemento vai pelos metros reais das
+posições detalhadas. Entram também, em `lajeProjeto` e `escadaFerro`, a área e o concreto das lajes por tipo (no lugar da
+capa de 10 cm e da maciça de 15 cm fixas), o aço das lajes e o da escada (no lugar de 80 kg/m³). Se o detalhamento
+falhar, vale a estimativa abaixo.
+
 **Orçamento de obra** (`esParaOrcamento` → `tpComEstrutura`): com a estrutura
 lançada, o Projetar grava nos campos que o orçamento já lê: pilares
 (`engenharia.colunasTerreo/colunasPav1`: quantidade por largura, concreto e
@@ -233,7 +238,7 @@ entre 0,8 do maior e a média; barras 0,25 do maior vão para cada lado.
 - Vigas 1:50 por linha de vãos: positivas emendadas nos apoios de dentro, negativas até cobrir o diagrama mais a ancoragem, 2 Ø6,3 de porta-estribo, estribos por vão, suspensão na viga que recebe outra (18.3.6), pele (18.3.5) e grampos no apoio onde a ancoragem reta não cabe.
 - Critérios próprios: ganchos do estribo somam 15 cm; suspensão com 100% da reação; armadura de cima do bloco de 2 estacas com 20% do tirante.
 - O pilar continua no pavimento de cima quando está na mesma posição (o número pode mudar); a folha dos pilares mostra a correspondência.
-- O concreto é o mesmo do cálculo. O aço usa os comprimentos reais e difere alguns % da estimativa que vai para o orçamento.
+- O concreto é o mesmo do cálculo. O aço usa os comprimentos reais, e é essa lista que vai para o orçamento.
 - O que não passa no cálculo aparece como "Resolver antes de usar as pranchas" na janela.
 - Responsável e ART ou RRT saem em branco; sem sondagem, a nota diz "FUNDAÇÃO ESTIMADA". Só valem assinadas.
 - **Lajes maciças:** planta da armação de baixo e outra da de cima, por pavimento; bitola e comprimento na tabela.

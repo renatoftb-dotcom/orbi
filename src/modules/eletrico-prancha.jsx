@@ -73,16 +73,8 @@ const elpNotas = (R) => { const Q = R.quadro; return [
   "Entrada conforme a GED 13 da CPFL. Potências de aparelhos são usuais: conferir na etiqueta do aparelho comprado.",
   "O caminho dos eletrodutos é esquemático: desviar de vigas e pilares. Furo em viga só como indicado no projeto estrutural.",
 ]; };
-// Lista de material: eletrodutos, cabos, proteções e caixas
-function elpMaterial(R) {
-  const Q = R.quadro, l = [], pr = new Map(), soma = (k) => pr.set(k, (pr.get(k) || 0) + 1);
-  if (Q.dutos) { for (const [d, m] of Object.entries(Q.dutos.tubos)) l.push([`Eletroduto ${+d === 40 ? "rígido" : "corrugado"} Ø${d} mm`, "m", tpFmt(Math.ceil(m * EL_FOLGA), 0)]);
-    const nomes = { F: "fase", N: "neutro", T: "terra", R: "retorno" }; for (const [s, o] of Object.entries(Q.dutos.cabos).sort((a, b) => a[0] - b[0])) for (const t of ["F", "N", "T", "R"]) if (o[t]) l.push([`Cabo 750 V ${elpMm(+s)}, ${nomes[t]}`, "m", tpFmt(Math.ceil(o[t] * EL_FOLGA), 0)]);
-    l.push(["Caixa de teto", "un", String(Q.dutos.caixasTeto)], ["Ponto de parede (caixa)", "un", String(Q.dutos.caixasParede)]); }
-  for (const c of R.circuitos) if (c.disj) soma(`Disjuntor ${c.polos}P ${c.disj} A, curva ${c.curva || "a definir"}`); for (const [k, n] of [...pr].sort()) l.push([k, "un", String(n)]);
-  l.push([`Disjuntor geral ${Q.F.length}P ${Q.geral} A`, "un", "1"]); if (Q.dr) l.push([`DR ${Q.drPolos}P ${Q.dr} A, 30 mA`, "un", "1"]); if (Q.drCarro) l.push([`DR 2P ${Q.drCarro} A, 30 mA, tipo A`, "un", "1"]); l.push(["DPS classe II, 275 V, 20 kA", "un", String(Q.dps)]); if (Q.tam) l.push([`Quadro de ${Q.tam} módulos`, "un", "1"]);
-  return l;
-}
+// Lista de material: a mesma que vai para o orçamento da obra
+const elpMaterial = (R) => elListaMaterial(R).map((x) => [x.item, x.un, tpFmt(Math.ceil(x.q - 1e-6), 0)]);
 // plantas: [{ pav, titulo, url, w, h, escala }]; pavs: [{ id, nome }] na ordem
 function elpPdf(jsPDF, R, plantas, pavs, info = {}) {
   const { doc, cn, A, folhas, grupo, fechar } = epFolhas(jsPDF, info, { disciplina: "PROJETO ELÉTRICO", letra: "EL" }), Q = R.quadro, tr = elpTrechos(Q.dutos, pavs), pend = elpPendencias(R);
@@ -100,7 +92,7 @@ function elpPdf(jsPDF, R, plantas, pavs, info = {}) {
   const mat = elpMaterial(R), notas = elpNotas(R), blN = (w) => { const ls = notas.flatMap((t, i) => epQuebra(cn, `${i + 1}. ${t}`, w, 7)); return { w, h: 8 + ls.length * 3.6, des(x, y) { cn.txt("Notas", x, y + 4, { s: 9.5, b: 1 }); ls.forEach((t, i) => cn.txt(t, x, y + 9 + i * 3.6, { s: 7 })); } }; };
   const lP = pend.length ? pend.flatMap((t) => epQuebra(cn, `• ${t}.`, 170, 7)) : [], blP = lP.length ? { w: 172, h: 9 + lP.length * 3.6, des(x, y) { cn.txt("Para conferir", x, y + 4, { s: 9.5, b: 1 }); lP.forEach((t, i) => cn.txt(t, x, y + 9 + i * 3.6, { s: 7 })); } } : null;
   grupo("Quadro de cargas e diagrama unifilar", [...partes("Quadro de cargas", ["Nº", "Circuito", "Tensão", "Pontos", "VA", "A", "Fase", "Fase e N", "Terra", "Disjuntor", "Curva", "m", "Queda"], cq, lar, { esq: [0, 1] }), elpBlocoUnifilar(cn, R, A.h - 9)]);
-  grupo("Entrada, material e notas", [ent, dem, ...partes("Material", ["Item", "Un.", "Quant."], mat, [68, 10, 16], { esq: [0, 1] }), blN(150), blP]);
+  grupo("Entrada, material e notas", [ent, dem, ...partes("Material (metros com 10% de sobra)", ["Item", "Un.", "Quant."], mat, [Math.max(60, ...mat.map((l) => cn.larg(l[0], 6.5) + 4)), 10, 16], { esq: [0, 1] }), blN(150), blP]);
   fechar(pend.length ? "Ver itens a conferir" : "Só vale assinada");
   return { blob: doc.output("blob"), folhas, doc, trechos: tr };
 }

@@ -7665,6 +7665,8 @@ if (typeof window !== "undefined") {
 // estrutural do Projetar (o 20 mm já existe: ACO-016). O gerador precisa incluí-lo.
 // Inclusão à mão (dez/2026): ELE-185 (DR tetrapolar 63 A 30 mA), exigido pela
 // NBR 5410 (5.1.3.2.2) no quadro da casa. O gerador precisa incluí-lo.
+// Inclusão à mão (30/12/2026): ELE-186 a ELE-197, da lista do projeto elétrico do
+// Projetar (DR, DPS, ventilador, perfil…). O gerador precisa incluí-los.
 // ═══════════════════════════════════════════════════════════════
 
 var INSUMOS_SEED_CADASTRO = [
@@ -8453,6 +8455,18 @@ var INSUMOS_SEED_CADASTRO = [
   { codigo:"TIN-034", nome:"tintas - Palha de aço", grupo:"Tintas", unidade:"Unidades", tipo:"material", precoReferencia:2.23, precoFonte:"compra_corrigida", precoData:"2025-09-10", precoNCompras:2, precoFatorInccAplicado:1.0769, aliases:["tintas - Palha de aço"] },
   { codigo:"TIN-035", nome:"tintas - Suporte para Rolo 23cm", grupo:"Tintas", unidade:"Unidades", tipo:"material", precoReferencia:14.65, precoFonte:"compra_corrigida", precoData:"2024-07-23", precoNCompras:6, precoFatorInccAplicado:1.1551, aliases:["tintas - Suporte para Rolo 23cm"] },
   { codigo:"ELE-185", nome:"Elétrica - Interruptor DR Tetrapolar 63A 30mA", grupo:"Elétrica e iluminação", unidade:"Unidades", tipo:"material", precoReferencia:198.65, precoFonte:"mercado", precoData:"2026-12-15", precoNCompras:0, precoFatorInccAplicado:1, aliases:["Elétrica - Interruptor DR Tetrapolar 63A 30mA", "Elétrica - DR Tetrapolar 63A 30mA"], observacao:"Nunca comprado: varejo, 15/12/2026, WEG RDWS-AC-30-63-4 — R$ 198,65 no PIX (Eletro FM); outras ofertas de R$ 182,20 (Elétrica AREA, WEG) a R$ 242,00 (Leroy Merlin, Soprano). Exigido pela NBR 5410, 5.1.3.2.2." },
+  { codigo:"ELE-186", nome:"Elétrica - Interruptor DR Bipolar 40A 30mA", grupo:"Elétrica e iluminação", unidade:"Unidades", tipo:"material", precoReferencia:112.28, precoFonte:"mercado", precoData:"2026-12-30", precoNCompras:0, precoFatorInccAplicado:1, aliases:["Elétrica - Interruptor DR Bipolar 40A 30mA"], observacao:"Nunca comprado: varejo, 30/12/2026, JNG na Infracom, à vista; outras ofertas de R$ 73,40 (Coopera, Chint) a R$ 115,90. Entrou para a lista do projeto elétrico do Projetar." },
+  { codigo:"ELE-187", nome:"Elétrica - Interruptor DR Bipolar 63A 30mA", grupo:"Elétrica e iluminação", unidade:"Unidades", tipo:"material", precoReferencia:134.9, precoFonte:"mercado", precoData:"2026-12-30", precoNCompras:0, precoFatorInccAplicado:1, aliases:["Elétrica - Interruptor DR Bipolar 63A 30mA"], observacao:"Nunca comprado: varejo, 30/12/2026, Steck na Leroy Merlin; outras ofertas de R$ 98,10 a R$ 183,00. Entrou para a lista do projeto elétrico do Projetar." },
+  { codigo:"ELE-188", nome:"Elétrica - Interruptor DR Bipolar 40A 30mA tipo A", grupo:"Elétrica e iluminação", unidade:"Unidades", tipo:"material", precoReferencia:171.38, precoFonte:"mercado", precoData:"2026-12-30", precoNCompras:0, precoFatorInccAplicado:1, aliases:["Elétrica - Interruptor DR Bipolar 40A 30mA tipo A"], observacao:"Nunca comprado: varejo, 30/12/2026, Chint NXL-63 classe A para carregador de carro, na Coopera. Entrou para a lista do projeto elétrico do Projetar." },
+  { codigo:"ELE-189", nome:"Elétrica - Interruptor DR Tetrapolar 40A 30mA", grupo:"Elétrica e iluminação", unidade:"Unidades", tipo:"material", precoReferencia:177.94, precoFonte:"mercado", precoData:"2026-12-30", precoNCompras:0, precoFatorInccAplicado:1, aliases:["Elétrica - Interruptor DR Tetrapolar 40A 30mA"], observacao:"Nunca comprado: varejo, 30/12/2026, JNG na Infracom. Entrou para a lista do projeto elétrico do Projetar." },
+  { codigo:"ELE-190", nome:"Elétrica - Interruptor DR Tetrapolar 80A 30mA", grupo:"Elétrica e iluminação", unidade:"Unidades", tipo:"material", precoReferencia:258.9, precoFonte:"mercado", precoData:"2026-12-30", precoNCompras:0, precoFatorInccAplicado:1, aliases:["Elétrica - Interruptor DR Tetrapolar 80A 30mA"], observacao:"Nunca comprado: varejo, 30/12/2026, Steck na Loja Elétrica; outras ofertas de R$ 155,90 (Sibratec) a R$ 298,17 (Viewtech, WEG). Entrou para a lista do projeto elétrico do Projetar." },
+  { codigo:"ELE-191", nome:"Elétrica - Interruptor DR Tetrapolar 100A 30mA", grupo:"Elétrica e iluminação", unidade:"Unidades", tipo:"material", precoReferencia:259.01, precoFonte:"mercado", precoData:"2026-12-30", precoNCompras:0, precoFatorInccAplicado:1, aliases:["Elétrica - Interruptor DR Tetrapolar 100A 30mA"], observacao:"Nunca comprado: varejo, 30/12/2026, WEG na Viewtech; outras ofertas de R$ 132,12 (Chint) a R$ 310,68 (Steck). Entrou para a lista do projeto elétrico do Projetar." },
+  { codigo:"ELE-192", nome:"Elétrica - DPS Classe II 275V 20kA", grupo:"Elétrica e iluminação", unidade:"Unidades", tipo:"material", precoReferencia:41.61, precoFonte:"mercado", precoData:"2026-12-30", precoNCompras:0, precoFatorInccAplicado:1, aliases:["Elétrica - DPS Classe II 275V 20kA"], observacao:"Nunca comprado: varejo, 30/12/2026, Viewtech; outras ofertas de R$ 24,70 (Sibratec) a R$ 92,38 (WEG). Entrou para a lista do projeto elétrico do Projetar." },
+  { codigo:"ELE-193", nome:"Elétrica - Disjuntor Bipolar 63A - 10kA", grupo:"Elétrica e iluminação", unidade:"Unidades", tipo:"material", precoReferencia:108.89, precoFonte:"mercado", precoData:"2026-12-30", precoNCompras:0, precoFatorInccAplicado:1, aliases:["Elétrica - Disjuntor Bipolar 63A - 10kA"], observacao:"Nunca comprado: varejo, 30/12/2026, Steck SDA62C63, 10 kA, na Dimensional. Entrou para a lista do projeto elétrico do Projetar." },
+  { codigo:"ELE-194", nome:"Elétrica - Cabo Flex Cobre 50mm", grupo:"Elétrica e iluminação", unidade:"Mts", tipo:"material", precoReferencia:62.75, precoFonte:"mercado", precoData:"2026-12-30", precoNCompras:0, precoFatorInccAplicado:1, aliases:["Elétrica - Cabo Flex Cobre 50mm"], observacao:"Nunca comprado: varejo, 30/12/2026, cabo flexível 750 V na Loja Elétrica, por metro. Entrou para a lista do projeto elétrico do Projetar." },
+  { codigo:"ELE-195", nome:"Elétrica - Ventilador de teto com luz", grupo:"Elétrica e iluminação", unidade:"Unidades", tipo:"material", precoReferencia:266.0, precoFonte:"mercado", precoData:"2026-12-30", precoNCompras:0, precoFatorInccAplicado:1, aliases:["Elétrica - Ventilador de teto com luz"], observacao:"Nunca comprado: varejo, 30/12/2026, Ventex Valen LED no Mercado Livre; ofertas de R$ 225 a R$ 303. Entrou para a lista do projeto elétrico do Projetar." },
+  { codigo:"ELE-196", nome:"Elétrica - Perfil de alumínio embutir p/ fita LED", grupo:"Elétrica e iluminação", unidade:"Mts", tipo:"material", precoReferencia:34.08, precoFonte:"mercado", precoData:"2026-12-30", precoNCompras:0, precoFatorInccAplicado:1, aliases:["Elétrica - Perfil de alumínio embutir p/ fita LED"], observacao:"Nunca comprado: varejo, 30/12/2026, barra de 2 m com difusor por R$ 68,15 na Leroy Merlin. Entrou para a lista do projeto elétrico do Projetar." },
+  { codigo:"ELE-197", nome:"Elétrica - Interruptores e placas - Módulo HDMI", grupo:"Elétrica e iluminação", unidade:"Unidades", tipo:"material", precoReferencia:42.9, precoFonte:"mercado", precoData:"2026-12-30", precoNCompras:0, precoFatorInccAplicado:1, aliases:["Elétrica - Interruptores e placas - Módulo HDMI"], observacao:"Nunca comprado: varejo, 30/12/2026, módulo com conector no Mercado Livre; ofertas de R$ 35,90 a R$ 44,50. Entrou para a lista do projeto elétrico do Projetar." },
   { codigo:"ACO-035", nome:"Aço - Barras de CA50 25mm 12mts", grupo:"Aço", unidade:"Unidades", tipo:"material", precoReferencia:244.92, precoFonte:"mercado", precoData:"2026-07-30", precoNCompras:0, precoFatorInccAplicado:1, aliases:["Aço - Barras de CA50 25mm 12mts", "Aço - Barras de CA50 25.0mm 12mts"], observacao:"Nunca comprado: R$ 5.30/kg da última compra de CA50 10 mm (jul/2026, ACO-001) × 46.24 kg da barra (NBR 7480). Entrou para o cálculo estrutural do Projetar (nov/2026); confirme com o fornecedor." },
 ];
 
@@ -30342,6 +30356,20 @@ function contrapisoInternoTerreo(cp, out) {
   ] });
 }
 
+// Laje calculada no Projetar (lajeProjeto): área por tipo e concreto do projeto estrutural no lugar da área única e das
+// espessuras fixas (capa de 10 cm e maciça de 15 cm), que continuam valendo quando não há projeto
+function lajeDoProjeto(t, lp) {
+  const n = numOrZero, A = n(lp && lp.areaPre), M = n(lp && lp.areaMacica);
+  if (!(A + M > 0)) return { ...t, lajeProjeto: null, capaM: 0.1, espMacica: 0.15 };
+  return { ...t, areaLoje: A, areaLojeMacica: M, tipoLoje: lp.tipo || t.tipoLoje, capaM: A > 0 ? n(lp.concretoPre) / A : 0.1, espMacica: M > 0 ? n(lp.concretoMacica) / M : 0.15, lajeProjeto: { ferro: normalizarFerro(lp.ferro) } };
+}
+// Aço das lajes (positivas, negativas, bordas e adicionais) pela lista das pranchas do estrutural
+function acoDaLaje(out, base, t) {
+  if (!t.lajeProjeto) return; const ferro = t.lajeProjeto.ferro, barras = barrasPorBitola(ferro), peso = pesoTotalFerro(barras); if (!(peso > 0)) return;
+  emitBarras(out, base, barras, (k) => [MEM.nota("Aço da laje pela lista das pranchas do projeto estrutural (Projetar)."), ...memoriaBitolaSimples(k, ferro[k], barras, "na laje")]);
+  const bruto = peso * 0.06 * PERDA; emitir(out, { ...base, item: "Aço - Arame Recozido", unidade: "KG", qtd: teto(bruto), memoria: MEMB.arameDoPeso(peso, bruto, teto(bruto)) });
+}
+
 // ═══════════════════════════════════════════════════════════════
 // G_VIGA_RESPALDO_LAJE_TERREO.bas
 // ═══════════════════════════════════════════════════════════════
@@ -30389,7 +30417,7 @@ function vigaRespaldoLajeTerreo(cp, out) {
   const pregoBruto = arame * 0.55;
   const prego = teto(pregoBruto);
 
-  const volumeConcretoLojeBruto = ((t.areaLoje * 0.1) + t.concretoVigaRespaldo) * PERDA;
+  const volumeConcretoLojeBruto = ((t.areaLoje * t.capaM) + t.concretoVigaRespaldo) * PERDA;
   const volumeConcretoLoje = teto(volumeConcretoLojeBruto);
   const malhaPopBruto = (t.areaLoje / (2.9 * 1.9)) * PERDA;
   const malhaPop = teto(malhaPopBruto);
@@ -30406,7 +30434,7 @@ function vigaRespaldoLajeTerreo(cp, out) {
   const qtdEscorasBruto = t.tipoLoje === "Protendida" ? t.areaLoje * 0.6 * mesesEscoras * PERDA : t.areaLoje * mesesEscoras * PERDA;
   const qtdEscoras = teto(qtdEscorasBruto);
 
-  const lojeMacicaBruto = t.areaLojeMacica * 0.15 * PERDA;
+  const lojeMacicaBruto = t.areaLojeMacica * t.espMacica * PERDA;
   const lojeMacica = teto(lojeMacicaBruto);
   const maderiteLojeMacicaBruto = t.areaLojeMacica / 2.42 * PERDA;
   const maderiteLojeMacica = teto(maderiteLojeMacicaBruto);
@@ -30454,10 +30482,10 @@ function vigaRespaldoLajeTerreo(cp, out) {
   emitir(out, { ordem: o, tipo: "Bruto", etapa, subEtapa: "Viga Respaldo Térreo", item: "Aço - Arame Recozido", unidade: "KG", qtd: arame, memoria: MEMB.arameDoPeso(peso, arameBruto, arame) });
   emitir(out, { ordem: o, tipo: "Bruto", etapa, subEtapa: "Viga Respaldo Térreo", item: "Aço - Pregos 18x27", unidade: "KG", qtd: prego, memoria: MEMB.pregoDoArame(arame, pregoBruto, prego) });
   emitir(out, { ordem: o, tipo: "Bruto", etapa, subEtapa: "Laje Térreo", item: nomeConcreto(t.resistenciaConcretoLoje), unidade: "m3", qtd: volumeConcretoLoje, memoria: [
-    MEM.nota("Capa de concreto da laje pré-moldada (10 cm) somada ao volume da viga de respaldo."),
+    MEM.nota(t.lajeProjeto ? "Concreto da laje pré-moldada pelo projeto estrutural do Projetar (capa e nervuras) somado ao volume da viga de respaldo." : "Capa de concreto da laje pré-moldada (10 cm) somada ao volume da viga de respaldo."),
     MEM.dado("Área da laje do térreo", t.areaLoje, "m²", "bloco Laje (forro)"),
     MEM.dado("Concreto da viga de respaldo", t.concretoVigaRespaldo, "m³", "bloco Laje (forro)"),
-    MEM.conta("Volume com 10% de perda", "(área × 0,10 + viga) × 1,10", [["área", t.areaLoje], ["viga", t.concretoVigaRespaldo]], volumeConcretoLojeBruto, "m³"),
+    MEM.conta("Volume com 10% de perda", `(área × ${t.lajeProjeto ? numMem(t.capaM) : "0,10"} + viga) × 1,10`, [["área", t.areaLoje], ["viga", t.concretoVigaRespaldo]], volumeConcretoLojeBruto, "m³"),
     MEM.teto(volumeConcretoLojeBruto, volumeConcretoLoje, "m³", "Arredonda para cima (a usina entrega em m³ inteiro)"),
   ] });
   emitir(out, { ordem: o, tipo: "Bruto", etapa, subEtapa: "Laje Térreo", item: "Aço - Malha pop EQ092 4.2mm 15x15", unidade: "Unidades", qtd: malhaPop, memoria: [
@@ -30484,10 +30512,11 @@ function vigaRespaldoLajeTerreo(cp, out) {
       MEM.conta("Bombeadas", "uma concretagem", [], 1, "bombeada"),
     ] });
   }
+  acoDaLaje(out, { ordem: o, tipo: "Bruto", etapa, subEtapa: "Laje Térreo" }, t);
   emitir(out, { ordem: o, tipo: "Bruto", etapa, subEtapa: "Laje Maciça Térreo", item: nomeConcreto(t.resistenciaConcretoLoje), unidade: "m3", qtd: lojeMacica, memoria: [
-    MEM.nota("Trecho de laje maciça (concretada no lugar), com 15 cm de espessura."),
+    MEM.nota(t.lajeProjeto ? "Laje maciça, com a espessura média do projeto estrutural do Projetar." : "Trecho de laje maciça (concretada no lugar), com 15 cm de espessura."),
     MEM.dado("Área de laje maciça no térreo", t.areaLojeMacica, "m²", "bloco Laje (forro)"),
-    MEM.conta("Volume com 10% de perda", "área × 0,15 × 1,10", [["área", t.areaLojeMacica]], lojeMacicaBruto, "m³"),
+    MEM.conta("Volume com 10% de perda", `área × ${t.lajeProjeto ? numMem(t.espMacica) : "0,15"} × 1,10`, [["área", t.areaLojeMacica]], lojeMacicaBruto, "m³"),
     MEM.teto(lojeMacicaBruto, lojeMacica, "m³", "Arredonda para cima (a usina entrega em m³ inteiro)"),
   ] });
   emitir(out, { ordem: o, tipo: "Bruto", etapa, subEtapa: "Laje Maciça Térreo", item: "Madeira Caixaria - Madeirite Plastif. Preto 2,10x1,10mts 18mm", unidade: "Unidade", qtd: maderiteLojeMacica, memoria: [
@@ -30535,7 +30564,9 @@ function escadasConcreto(cp, out) {
     MEM.conta("Chapas, com 10% de perda", "área ÷ 2,42 × 1,10", [["área", forma]], chapasBruto, "chapas"),
     MEM.teto(chapasBruto, chapas, "chapas", "Arredonda para cima (chapa inteira)"),
   ] });
-  const barrasBruto = aco * PERDA / PESOS_FERRO.CA50_8MM, barras = teto(barrasBruto);
+  const ferroEsc = cp.escadaFerro || {}, barrasEsc = barrasPorBitola(ferroEsc), temAco = pesoTotalFerro(barrasEsc) > 0;
+  if (temAco) emitBarras(out, { ordem: o, tipo: "Bruto", etapa, subEtapa: sub }, barrasEsc, (k) => [MEM.nota("Armadura da escada pela lista das pranchas do projeto estrutural (Projetar)."), ...memoriaBitolaSimples(k, ferroEsc[k], barrasEsc, "na escada")]);
+  const barrasBruto = aco * PERDA / PESOS_FERRO.CA50_8MM, barras = temAco ? 0 : teto(barrasBruto);
   emitir(out, { ordem: o, tipo: "Bruto", etapa, subEtapa: sub, item: LABEL_BARRA.CA50_8MM, unidade: "Unidade", qtd: barras, memoria: [
     MEM.nota("Armadura da escada pela taxa de 80 kg de aço por m³ de concreto, em barras de CA50 8,0 mm (" + numMem(PESOS_FERRO.CA50_8MM) + " kg por barra de 12 m, NBR 7480). Com projeto estrutural, ajuste no item."),
     MEM.dado("Aço estimado", aco, "kg", "Projetar: volume × 80 kg/m³"),
@@ -30703,7 +30734,7 @@ function vigaRespaldoLajePav1(cp, out) {
   const pregoBruto = arame * 0.55;
   const prego = teto(pregoBruto);
 
-  const volumeConcretoLojeBruto = ((p1.areaLoje * 0.1) + p1.concretoVigaRespaldo) * PERDA;
+  const volumeConcretoLojeBruto = ((p1.areaLoje * p1.capaM) + p1.concretoVigaRespaldo) * PERDA;
   const volumeConcretoLoje = teto(volumeConcretoLojeBruto);
   const malhaPopBruto = (p1.areaLoje / (2.9 * 1.9)) * PERDA;
   const malhaPop = teto(malhaPopBruto);
@@ -30726,7 +30757,7 @@ function vigaRespaldoLajePav1(cp, out) {
   const qtdEscorasBruto = p1.tipoLoje === "Protendida" ? p1.areaLoje * 0.6 * mesesEscP1 * PERDA : p1.areaLoje * mesesEscP1 * PERDA;
   const qtdEscoras = teto(qtdEscorasBruto);
 
-  const lojeMacicaBruto = p1.areaLojeMacica * 0.15 * PERDA;
+  const lojeMacicaBruto = p1.areaLojeMacica * p1.espMacica * PERDA;
   const lojeMacica = teto(lojeMacicaBruto);
   const maderiteLojeMacicaBruto = p1.areaLojeMacica / 2.42 * PERDA;
   const maderiteLojeMacica = teto(maderiteLojeMacicaBruto);
@@ -30780,10 +30811,10 @@ function vigaRespaldoLajePav1(cp, out) {
   emitir(out, { ordem: o, tipo: "Bruto", etapa, subEtapa: "Viga Respaldo Pav 1", item: "Aço - Arame Recozido", unidade: "KG", qtd: arame, memoria: MEMB.arameDoPeso(peso, arameBruto, arame) });
   emitir(out, { ordem: o, tipo: "Bruto", etapa, subEtapa: "Viga Respaldo Pav 1", item: "Aço - Pregos 18x27", unidade: "KG", qtd: prego, memoria: MEMB.pregoDoArame(arame, pregoBruto, prego) });
   emitir(out, { ordem: o, tipo: "Bruto", etapa, subEtapa: "Laje Pav 1", item: nomeConcreto(p1.resistenciaConcretoLoje), unidade: "m3", qtd: volumeConcretoLoje, memoria: [
-    MEM.nota("Capa de concreto da laje pré-moldada do pav. 1 (10 cm) somada ao volume da viga de respaldo."),
+    MEM.nota(p1.lajeProjeto ? "Concreto da laje pré-moldada pelo projeto estrutural do Projetar (capa e nervuras) somado ao volume da viga de respaldo." : "Capa de concreto da laje pré-moldada do pav. 1 (10 cm) somada ao volume da viga de respaldo."),
     MEM.dado("Área da laje do pav. 1", p1.areaLoje, "m²", "bloco Laje Pav. 1"),
     MEM.dado("Concreto da viga de respaldo", p1.concretoVigaRespaldo, "m³", "bloco Laje Pav. 1"),
-    MEM.conta("Volume com 10% de perda", "(área × 0,10 + viga) × 1,10", [["área", p1.areaLoje], ["viga", p1.concretoVigaRespaldo]], volumeConcretoLojeBruto, "m³"),
+    MEM.conta("Volume com 10% de perda", `(área × ${p1.lajeProjeto ? numMem(p1.capaM) : "0,10"} + viga) × 1,10`, [["área", p1.areaLoje], ["viga", p1.concretoVigaRespaldo]], volumeConcretoLojeBruto, "m³"),
     MEM.teto(volumeConcretoLojeBruto, volumeConcretoLoje, "m³", "Arredonda para cima (a usina entrega em m³ inteiro)"),
   ] });
   emitir(out, { ordem: o, tipo: "Bruto", etapa, subEtapa: "Laje Pav 1", item: "Aço - Malha pop EQ092 4.2mm 15x15", unidade: "Unidades", qtd: malhaPop, memoria: [
@@ -30812,10 +30843,11 @@ function vigaRespaldoLajePav1(cp, out) {
       MEM.conta("Bombeadas", "uma concretagem", [], 1, "bombeada"),
     ] });
   }
+  acoDaLaje(out, { ordem: o, tipo: "Bruto", etapa, subEtapa: "Laje Pav 1" }, p1);
   emitir(out, { ordem: o, tipo: "Bruto", etapa, subEtapa: "Laje Maciça Pav 1", item: nomeConcreto(p1.resistenciaConcretoLoje), unidade: "m3", qtd: lojeMacica, memoria: [
-    MEM.nota("Trecho de laje maciça do pav. 1, com 15 cm de espessura."),
+    MEM.nota(p1.lajeProjeto ? "Laje maciça, com a espessura média do projeto estrutural do Projetar." : "Trecho de laje maciça do pav. 1, com 15 cm de espessura."),
     MEM.dado("Área de laje maciça no pav. 1", p1.areaLojeMacica, "m²", "bloco Laje Pav. 1"),
-    MEM.conta("Volume com 10% de perda", "área × 0,15 × 1,10", [["área", p1.areaLojeMacica]], lojeMacicaBruto, "m³"),
+    MEM.conta("Volume com 10% de perda", `área × ${p1.lajeProjeto ? numMem(p1.espMacica) : "0,15"} × 1,10`, [["área", p1.areaLojeMacica]], lojeMacicaBruto, "m³"),
     MEM.teto(lojeMacicaBruto, lojeMacica, "m³", "Arredonda para cima (a usina entrega em m³ inteiro)"),
   ] });
   emitir(out, { ordem: o, tipo: "Bruto", etapa, subEtapa: "Laje Maciça Pav 1", item: "Madeira Caixaria - Madeirite Plastif. Preto 2,10x1,10mts 18mm", unidade: "Unidade", qtd: maderiteLojeMacica, memoria: [
@@ -33703,6 +33735,23 @@ function interpretarListaColada(texto) {
   return out;
 }
 
+// Listas dos projetos complementares feitos no Projetar (p.listasDesenho[disciplina] = { itens: [{ nome, unidade, qtd,
+// de: [[item técnico, qtd]] }] }). Valem no lugar da estimativa por kits da disciplina; a lista digitada pelo escritório
+// com a disciplina marcada em "do projeto de engenharia" continua mandando.
+function listasDoDesenho(p) {
+  const l = p.listasDesenho || {}, marcadas = (p.instalacoes || {}).doProjeto || {}, digitados = Array.isArray(p.itensProjeto) ? p.itensProjeto : [], r = {};
+  for (const e of ETAPAS_PROJETO) { const its = ((l[e.id] || {}).itens || []).filter((i) => i && i.nome && numOrZero(i.qtd) > 0); if (its.length && !(marcadas[e.id] && digitados.some((i) => i && i.etapa === e.id && i.nome && numOrZero(i.qtd) > 0))) r[e.id] = its; }
+  return r;
+}
+function itensDoDesenho(cp, out) {
+  for (const [id, its] of Object.entries(cp.listasDesenho || {})) {
+    const e = ETAPAS_PROJETO.find((x) => x.id === id);
+    for (const it of its) emitir(out, { ordem: e.ordem, item: it.nome, tipo: e.tipo, etapa: e.nome, subEtapa: "Projeto do Projetar", unidade: it.unidade || "Unidades", qtd: numOrZero(it.qtd), memoria: [
+      MEM.nota("Quantidade da lista de material do projeto feito no Projetar, a mesma da prancha. Metros já com 10% de sobra."),
+      ...(it.de || []).map(([n, q]) => MEM.dado(n, numOrZero(q), it.unidade === "Mts" ? "m" : "un", "lista do projeto")),
+    ] });
+  }
+}
 function itensProjeto(cp, out, data) {
   const lista = Array.isArray(cp.itensProjeto) ? cp.itensProjeto : [];
   for (const it of lista) {
@@ -33786,7 +33835,8 @@ function escolherKit(kits, id, padrao) {
 function instalacoesPorAmbiente(cp, out, data) {
   const amb = cp.ambientes || {};
   const inst = cp.instalacoes || {};
-  const doProjeto = inst.doProjeto || {};
+  const doProjeto = { ...(inst.doProjeto || {}) };
+  for (const id of Object.keys(cp.listasDesenho || {})) doProjeto[id] = true;   // o projeto do Projetar substitui a estimativa
   const kits = composicoesAtivas(data);
   const tipos = ambientesAtivos(data);
   const pontosDef = typeof PONTOS_ELETRICOS !== "undefined" ? PONTOS_ELETRICOS : [];
@@ -34056,7 +34106,7 @@ function normalizarProjeto(projeto) {
     contrapisoPelosAmbientes: numOrZero(terreoIn.areaContrapiso) > 0,
 
     // cp.terreo — usado por vigaRespaldoLajeTerreo() (Pav. Térreo)
-    terreo: {
+    terreo: lajeDoProjeto({
       perimetroLoje: numOrZero(terreoIn.perimetroLoje),
       areaLoje: numOrZero(terreoIn.areaLoje),
       areaLojeMacica: numOrZero(terreoIn.areaLojeMacica),
@@ -34064,10 +34114,14 @@ function normalizarProjeto(projeto) {
       resistenciaConcretoLoje: nomeConcreto(terreoIn.resistenciaConcretoLoje),
       concretoVigaRespaldo: numOrZero(terreoIn.concretoVigaRespaldo),
       vigaRespaldo: normalizarFerro(terreoIn.vigaRespaldo),
-    },
+    }, terreoIn.lajeProjeto),
+
+    // cp.escadaFerro e cp.listasDesenho — aço da escada e listas dos projetos complementares, escritos pelo Projetar
+    escadaFerro: p.escadaFerro ? normalizarFerro(p.escadaFerro) : null,
+    listasDesenho: listasDoDesenho(p),
 
     // cp.pav1 — usado por paredesPav1() e vigaRespaldoLajePav1()
-    pav1: {
+    pav1: lajeDoProjeto({
       m2Parede20: parede20Pav1,
       m2Parede25: numOrZero(pav1In.m2Parede25),
       m2Parede15: numOrZero(pav1In.m2Parede15),
@@ -34089,7 +34143,7 @@ function normalizarProjeto(projeto) {
       resistenciaConcretoLoje: nomeConcreto(pav1In.resistenciaConcretoLoje),
       concretoVigaRespaldo: numOrZero(pav1In.concretoVigaRespaldo),
       vigaRespaldo: normalizarFerro(pav1In.vigaRespaldo),
-    },
+    }, pav1In.lajeProjeto),
 
     // cp.escadas — escadas desenhadas no Projetar (concreto moldado no lugar);
     // usado por escadasConcreto()
@@ -35100,6 +35154,7 @@ function gerarOrcamentoObra(projeto, data) {
   pisosRevestimentos(cp, out, data);
   forros(cp, out);
   instalacoesPorAmbiente(cp, out, data);
+  itensDoDesenho(cp, out);
   itensProjeto(cp, out, data);
   locacaoCanteiro(cp, out);
   prestadores(cp, out, data);
@@ -36737,11 +36792,12 @@ function OrcamentoObraView({ obra, obras, data, save, onObraAtualizada, isMobile
             <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
               {ETAPAS_PROJETO.filter((e) => DISCIPLINAS_INSTALACOES.includes(e.id)).map((e) => {
                 const marcado = !!get(`instalacoes.doProjeto.${e.id}`);
-                const temItens = itensProjetoLista.some((it) => it.etapa === e.id && it.nome);
+                const temItens = itensProjetoLista.some((it) => it.etapa === e.id && it.nome), doProjetar = !!listasDoDesenho(projetoDraft || {})[e.id];
                 return (
                   <label key={e.id} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "#111827", padding: "6px 10px", border: "1px solid rgba(38,36,33,0.14)", borderRadius: 8, background: marcado ? "#eef2ff" : "#fff", cursor: "pointer" }}>
                     <input type="checkbox" checked={marcado} onChange={(ev) => set(`instalacoes.doProjeto.${e.id}`, ev.target.checked)} />
                     {e.nome}
+                    {doProjetar && <span data-vk-do-projetar={e.id} style={{ color: "#0474f4", fontSize: 11 }} title="A lista de material vem do projeto feito no Projetar e substitui a estimativa. Para usar outra lista, digite os itens e marque a disciplina.">· lista do Projetar</span>}
                     {temItens && !marcado && <span style={{ color: "#b45309", fontSize: 11 }} title="Há itens do projeto nesta disciplina e a estimativa por kits também está ligada: vai somar os dois.">· soma com o projeto</span>}
                   </label>
                 );
@@ -117169,6 +117225,22 @@ function epQuadroAco(cn, pos, altMax) {
 }
 function epResumoAco(cn, titulo, pos) { const m = {}; for (const p of pos) m[p.d] = (m[p.d] || 0) + p.n * p.comp; const ds = Object.keys(m).map(Number).sort((a, b) => a - b), tot = ds.reduce((s, d) => s + m[d] * esKgBarra(d), 0), ls = ds.map((d) => [d <= 5 ? "CA-60" : "CA-50", epBit(d), epF(m[d], 1), epF(m[d] * esKgBarra(d), 1), epF(m[d] * esKgBarra(d) * ES_BARRA.perda, 1)]), t = ["Total", "", "", epF(tot, 1), epF(tot * ES_BARRA.perda, 1)]; t.negrito = 1; ls.push(t); return epTabela(cn, titulo, ["Aço", "Ø (mm)", "Total (m)", "Peso (kg)", "+10% (kg)"], ls, [16, 14, 20, 20, 20], { esq: [0] }); }
 
+// A lista de aço das pranchas nos campos do orçamento: mesmos grupos de esParaOrcamento (eo), com os metros reais de
+// cada posição, mais o que só o detalhamento tem: lajes por tipo (área e concreto), aço das lajes e das escadas
+function epParaOrcamento(eo, calc, params) {
+  const D = epDetalhar(calc, params), fora = new Set(), r2 = (x) => Math.round(x * 100) / 100, soma = (g, l) => { for (const p of l) { const k = ES_BITOLA_ORC[p.d]; if (!k) { fora.add(p.d); continue; } g[k] = (g[k] || 0) + p.n * (p.vezes || 1) * p.comp; } return g; }, arr = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, r2(v)]));
+  const doTipo = (tipo, f) => D.grupos.filter((g) => g.tipo === tipo && f(g)), aco = (tipo, f) => { const o = {}; for (const g of doTipo(tipo, f)) soma(o, g.pos); return arr(o); }, cima = (g) => g.k > 0, chao = (g) => g.k === 0;
+  const fu = { estacas: {}, sapatas: {}, arranques: {} }; for (const g of doTipo("fundacao", () => true)) for (const x of g.itens) for (const p of x.itens) soma(fu[/^estaca,/.test(p.rot) ? "estacas" : /^arranque/.test(p.rot) ? "arranques" : "sapatas"], [p]);
+  const esc = {}, laje = (f) => { const o = { areaPre: 0, concretoPre: 0, areaMacica: 0, concretoMacica: 0 }, tp = {}, a = {}; let tem = false;
+    calc.lanc.forEach((e, k) => { if (!f({ k })) return; for (const l of e.lajes || []) { const A = esAreaPoli(l.pts), pre = l.tipo === "trelicada" || l.tipo === "protendida"; tem = true; o[pre ? "areaPre" : "areaMacica"] += A; o[pre ? "concretoPre" : "concretoMacica"] += A * (l.concretoM2 != null ? l.concretoM2 : l.esp); if (pre) tp[l.tipo] = (tp[l.tipo] || 0) + A; } });
+    for (const g of doTipo("lajes", f)) { for (const x of g.itens) soma(a, x.itens); soma(a, [...g.neg, ...g.borda]); for (const q of g.esc) soma(esc, q.itens); }
+    return tem ? { ...Object.fromEntries(Object.entries(o).map(([k, v]) => [k, r2(v)])), tipo: (tp.protendida || 0) > (tp.trelicada || 0) ? "Protendida" : tp.trelicada ? "Treliça" : "", ferro: arr(a) } : null; };
+  const lT = laje(chao), lC = calc.lanc.length > 1 ? laje(cima) : null;
+  return { ...eo, detalhado: true, colunasTerreo: { ...eo.colunasTerreo, ferro: aco("pilares", chao) }, colunasPav1: eo.colunasPav1 ? { ...eo.colunasPav1, ferro: aco("pilares", cima) } : null,
+    vigaRespaldoTerreo: { ...eo.vigaRespaldoTerreo, ferro: aco("vigas", (g) => !g.baldrame && g.k === 0) }, vigaRespaldoPav1: eo.vigaRespaldoPav1 ? { ...eo.vigaRespaldoPav1, ferro: aco("vigas", (g) => !g.baldrame && g.k > 0) } : null,
+    baldrames: { ...eo.baldrames, ferro: aco("vigas", (g) => g.baldrame) }, fundacao: { ...eo.fundacao, ferro: Object.fromEntries(Object.entries(fu).map(([k, v]) => [k, arr(v)])) },
+    lajeTerreo: lT, lajePav1: lC, escadaFerro: Object.keys(esc).length ? arr(esc) : null, foraCatalogo: [...new Set([...(eo.foraCatalogo || []), ...fora])], kg: D.kg };
+}
 // folhas, encaixe dos blocos e carimbo: comum ao estrutural e ao elétrico. o: { disciplina, letra }
 function epFolhas(jsPDF, info, o) {
   const F = EP_FOLHAS[info.folha] || EP_FOLHAS.a2, doc = new jsPDF({ orientation: "landscape", unit: "mm", format: [F.w, F.h], compress: true }), cn = epCaneta(doc);
@@ -121519,7 +121591,7 @@ function tpMesclarProjetoObra(ant, conv, projetoId, vars) {
   // ele não tem mais (pavimento de cima, laje, telhado, gabarito, piso externo)
   // sai — nada de número antigo ficando para trás.
   const cp = conv.projeto, temDes = ((cp.arquitetura || {}).m2ParedesTotal || 0) > 0 || ((cp.arquitetura || {}).areaConstruida || 0) > 0;
-  const semLaje = { areaLoje: 0, perimetroLoje: 0, areaContrapiso: 0 };
+  const semLaje = { areaLoje: 0, perimetroLoje: 0, areaContrapiso: 0, lajeProjeto: null };
   // a tipologia definida antes de projetar vale enquanto não há desenho
   const r = { ...ant, tipologia: temDes ? cp.tipologia : ((vars && vars.tipologia) || cp.tipologia),
     arquitetura: { ...(({ m2OitoesForro: _o, ...x }) => x)(ant.arquitetura || {}), gabarito: 0, ...cp.arquitetura },
@@ -121566,8 +121638,9 @@ function tpMesclarProjetoObra(ant, conv, projetoId, vars) {
       // retirou a estrutura: limpa só o que o cálculo tinha escrito
       const e0 = ant.engenharia || {}, f0 = e0.fundacao || {};
       return { engenharia: { ...e0, colunasTerreo: {}, colunasPav1: {}, fundacao: { ...f0, qtdEstacas: 0, profEstacas: 0, ferro: { ...(f0.ferro || {}), baldrames: {}, estacas: {}, sapatas: {}, arranques: {} }, concreto: { ...(f0.concreto || {}), baldrames: 0, estacas: 0, sapatas: 0, arranques: 0 } } },
-        terreo: { ...(ant.terreo || {}), ...conv.projeto.terreo, vigaRespaldo: {}, concretoVigaRespaldo: 0 }, ...(conv.projeto.pav1 ? { pav1: { ...(ant.pav1 || {}), ...conv.projeto.pav1, vigaRespaldo: {}, concretoVigaRespaldo: 0 } } : {}) };
+        terreo: { ...(ant.terreo || {}), ...conv.projeto.terreo, vigaRespaldo: {}, concretoVigaRespaldo: 0, lajeProjeto: null }, ...(conv.projeto.pav1 ? { pav1: { ...(ant.pav1 || {}), ...conv.projeto.pav1, vigaRespaldo: {}, concretoVigaRespaldo: 0, lajeProjeto: null } } : {}) };
     })() : {})),
+    escadaFerro: cp.escadaFerro || null, listasDesenho: cp.listasDesenho || null,   // aço da escada e listas dos complementares: só o desenho escreve
     ...(conv.projeto.madeiramentoDesenho ? { madeiramentoDesenho: conv.projeto.madeiramentoDesenho } : ((ant.origemDesenho || {}).madeiramento ? { madeiramentoDesenho: null } : {})),
     origemDesenho: { projetoId, estrutura: !!conv.projeto.engenharia, madeiramento: !!conv.projeto.madeiramentoDesenho, pisos: !!conv.projeto.ambientesDesenho, gabarito: !!(conv.projeto.arquitetura && conv.projeto.arquitetura.gabarito), esquadrias: !!conv.projeto.esquadrias, ambientes: !!conv.projeto.ambientes, portas: !!conv.projeto.portasDesenho, escadas: !!conv.projeto.escadas, molduras: !!conv.projeto.molduras, muro: !!(cp.externa && cp.externa.muroDivisa), ...(cp.existente ? { reforma: true } : {}) } };
   if (!cp.pav1) delete r.pav1; // térrea: o pavimento de cima de antes sai
@@ -121605,8 +121678,10 @@ function tpEscadasEstrutura(areas) {
 // que o orçamento de obra já lê: engenharia.colunasTerreo/colunasPav1 (nº por
 // largura, concreto, metros de barra por bitola), terreo/pav1.vigaRespaldo e
 // concretoVigaRespaldo (vigas do pavimento) e engenharia.fundacao baldrames.
-// Sapatas/estacas (fundação, etapa 6) e as lajes continuam como estavam.
-function tpComEstrutura(conv, eo, mad) {
+// Lajes e escadas: área por tipo, concreto e aço da lista das pranchas (epParaOrcamento).
+// el: lista do projeto elétrico ({ lista } ou { motivo }, eletrico.jsx) em listasDesenho.ELETRICA.
+function tpComEstrutura(conv, eo, mad, el) {
+  if (el) conv = { ...conv, projeto: { ...conv.projeto, ...(el.lista ? { listasDesenho: { ELETRICA: el.lista } } : {}) }, linhas: [...conv.linhas, ["Elétrica", el.lista ? `lista do projeto: ${el.lista.circuitos} circuitos, ${el.lista.itens.length} itens de material` : el.motivo]] };
   if (!eo) return conv;
   const m = (f) => Object.values(f || {}).reduce((t, v) => t + v, 0), pr = conv.projeto;
   const projeto = { ...pr,
@@ -121614,8 +121689,9 @@ function tpComEstrutura(conv, eo, mad) {
       qtdEstacas: eo.fundacao.qtdEstacas, profEstacas: eo.fundacao.profEstacas,
       ferro: { baldrames: eo.baldrames.ferro, estacas: eo.fundacao.ferro.estacas, sapatas: eo.fundacao.ferro.sapatas, arranques: eo.fundacao.ferro.arranques },
       concreto: { baldrames: eo.baldrames.concreto, estacas: eo.fundacao.concreto.estacas, sapatas: eo.fundacao.concreto.sapatas, arranques: 0 } } },
-    terreo: { ...(pr.terreo || {}), concretoVigaRespaldo: eo.vigaRespaldoTerreo.concreto, vigaRespaldo: eo.vigaRespaldoTerreo.ferro },
-    ...(pr.pav1 && eo.vigaRespaldoPav1 ? { pav1: { ...pr.pav1, concretoVigaRespaldo: eo.vigaRespaldoPav1.concreto, vigaRespaldo: eo.vigaRespaldoPav1.ferro } } : {}),
+    terreo: { ...(pr.terreo || {}), concretoVigaRespaldo: eo.vigaRespaldoTerreo.concreto, vigaRespaldo: eo.vigaRespaldoTerreo.ferro, ...(eo.lajeTerreo ? { lajeProjeto: eo.lajeTerreo } : {}) },
+    ...(pr.pav1 && eo.vigaRespaldoPav1 ? { pav1: { ...pr.pav1, concretoVigaRespaldo: eo.vigaRespaldoPav1.concreto, vigaRespaldo: eo.vigaRespaldoPav1.ferro, ...(eo.lajePav1 ? { lajeProjeto: eo.lajePav1 } : {}) } } : {}),
+    ...(eo.escadaFerro && pr.escadas ? { escadaFerro: eo.escadaFerro } : {}),
   };
   const col = (c) => [15, 20, 30].filter((k) => c[k]).map((k) => `${c[k]} de ${k}`).join(", ");
   const linhas = [...conv.linhas,
@@ -121625,6 +121701,8 @@ function tpComEstrutura(conv, eo, mad) {
     ...(eo.vigaRespaldoPav1 && pr.pav1 ? [["Estrutura — vigas de cima", `${tpFmt(eo.vigaRespaldoPav1.concreto)} m³ · ${tpFmt(m(eo.vigaRespaldoPav1.ferro), 0)} m de barra`]] : []),
     ["Estrutura — baldrames", `${tpFmt(eo.baldrames.concreto)} m³ · ${tpFmt(m(eo.baldrames.ferro), 0)} m de barra`],
     ...(eo.fundacao.tipo ? [["Estrutura — fundação", `${eo.fundacao.tipo === "sapata" ? "sapatas" : `${eo.fundacao.qtdEstacas} estacas Ø${Math.round(eo.fundacao.diametro * 100)} × ${tpFmt(eo.fundacao.profEstacas, 1)} m e blocos`} · ${tpFmt(eo.fundacao.concreto.estacas + eo.fundacao.concreto.sapatas)} m³ · ${tpFmt(m(eo.fundacao.ferro.estacas) + m(eo.fundacao.ferro.sapatas) + m(eo.fundacao.ferro.arranques), 0)} m de barra${eo.fundacao.estimado ? " (estimativa sem sondagem)" : ""}`]] : []),
+    ...[["Estrutura — lajes do térreo", eo.lajeTerreo], ["Estrutura — lajes de cima", pr.pav1 && eo.lajePav1]].filter(([, l]) => l).map(([n, l]) => [n, `${[l.areaPre ? `${l.tipo === "Protendida" ? "protendida" : "treliçada"} ${tpFmt(l.areaPre)} m²` : "", l.areaMacica ? `maciça ${tpFmt(l.areaMacica)} m²` : ""].filter(Boolean).join(" e ")} · ${tpFmt(l.concretoPre + l.concretoMacica)} m³ · ${tpFmt(m(l.ferro), 0)} m de barra`]),
+    ...(eo.escadaFerro ? [["Estrutura — escada", `${tpFmt(m(eo.escadaFerro), 0)} m de barra`]] : []),
     ...(eo.foraCatalogo.length ? [["Barras fora da lista do orçamento", eo.foraCatalogo.map((d) => `Ø${String(d).replace(".", ",")}`).join(", ") + " (lance na obra)"]] : []),
     ...(mad ? [["Estrutura do telhado", Object.entries(mad.itens).map(([k, v]) => `${k.replace(/^Telhado - (Estrutura( metálica)? - (Eucalipto (S\/ Tratar|Tratado) - |Perfil )?|Ancoragem - )/, "")} ${tpFmt(v, 0)} ${((mad.unidades || {})[k] || "m").replace("m2", "m²")}`).join(" · ")]] : []),
   ];
@@ -121641,7 +121719,7 @@ function tpAssinaturaDesenho(pr) {
     pr.ambientes ? Object.keys(pr.ambientes).sort().map((id) => { const c = (pr.comodosCfg || {})[id] || {}; return [id, c.L, c.W, c.peDireito]; }) : null, pr.escadas || null, pr.ambientesDesenho || null,
     (pr.engenharia || {}).colunasTerreo || null, (pr.engenharia || {}).colunasPav1 || null, (((pr.engenharia || {}).fundacao || {}).ferro || {}) || null, (((pr.engenharia || {}).fundacao || {}).concreto || {}) || null, ((pr.engenharia || {}).fundacao || {}).qtdEstacas || 0, ((pr.engenharia || {}).fundacao || {}).profEstacas || 0,
     t.vigaRespaldo || null, t.concretoVigaRespaldo || 0, p1.vigaRespaldo || null, p1.concretoVigaRespaldo || 0,
-    ["alvenaria", "esquadria", "contrapiso", "piso", "banheiro"].map((id) => ((pr.existente || {})[id] || null)), !!pr.pav1, pr.memorialReforma || null, pr.madeiramentoDesenho || null, ...(pr.molduras && pr.molduras.length ? [pr.molduras] : []), ...(a.m2OitoesForro ? [a.m2OitoesForro] : [])]);
+    ["alvenaria", "esquadria", "contrapiso", "piso", "banheiro"].map((id) => ((pr.existente || {})[id] || null)), !!pr.pav1, pr.memorialReforma || null, pr.madeiramentoDesenho || null, ...(pr.molduras && pr.molduras.length ? [pr.molduras] : []), ...(a.m2OitoesForro ? [a.m2OitoesForro] : []), ...[t.lajeProjeto, p1.lajeProjeto, pr.escadaFerro, pr.listasDesenho].map((x, i) => (x ? [i, x] : 0)).filter(Boolean)]);
 }
 
 // Arco por 3 pontos (início, fim e um ponto da curva), devolvido como
@@ -126161,6 +126239,17 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   // o cálculo com o nome de cada pavimento, para o título das folhas
   const estPranchas = useMemo(() => { const c = verPranchas && estPorPav._calc; return c ? { ...c, lista: c.lista.map((p, k) => ({ ...p, nome: (pavsOrd[k] || {}).nome || p.nome })), avisosLanc: estAvisos.filter((a) => a.tipo !== "atencao").map((a) => `${pavimentos.length > 1 ? `${a.pavNome}: ` : ""}${String(a.texto || a.msg || "").replace(/\.$/, "")}`) } : null; }, [verPranchas, estPorPav, estAvisos]); // eslint-disable-line react-hooks/exhaustive-deps
   const estOrc = useMemo(() => { const c = estPorPav._calc; if (!c) return null; try { return esParaOrcamento(c.lista, c); } catch (err) { return null; } }, [estPorPav]);
+  // a lista das pranchas (aço por posição) e a do elétrico: feitas só quando o orçamento pede, e guardadas até mudar algo
+  const listaEst = useRef({}), listaEl = useRef({});
+  const estOrcFinal = () => { const c = estPorPav._calc, g = listaEst.current; if (!estOrc || !c) return estOrc; if (g.c !== c || g.p !== estrutura.params) { let v = estOrc; try { v = epParaOrcamento(estOrc, c, estrutura.params); } catch (err) { /* fica a estimativa */ } listaEst.current = { c, p: estrutura.params, v }; } return listaEst.current.v; };
+  const elOrcFinal = () => {
+    const g = listaEl.current, d = [paredes, areas, dadosPav, pavimentos, eletrico, ehReforma]; if (g.d && g.d.every((x, i) => x === d[i])) return g.v;
+    let v = null; try {
+      const ps = pavsOrd.map((p) => ({ id: p.id, nome: p.nome, nivel: p.nivel || 0, ...(p.id === pavAtivo ? { paredes, areas } : dadosDe(p.id)) }));
+      if (ps.some((p) => (p.areas || []).some((a) => a.tipo === "tomada" || a.tipo === "quadro"))) { if (ehReforma) v = { motivo: "em reforma segue pela estimativa por cômodo" }; else { const R = elCircuitos(ps, eletrico), lista = elParaOrcamento(R); v = lista ? { lista } : { motivo: `pela estimativa por cômodo: falta lançar ${elFaltaLancar(R).join(", ")}` }; } }
+    } catch (err) { v = null; }
+    listaEl.current = { d, v }; return v;
+  };
   // madeiramento lançado → orçamento (metros de cada peça do cadastro; o orçamento soma a perda)
   const madOrc = useMemo(() => {
     const it = {}, un = {}; for (const m of Object.values(estMadeira)) for (const [k, v] of Object.entries(m.resumo)) { it[k] = (it[k] || 0) + v; un[k] = (m.unidades || {})[k] || "m"; }
@@ -126182,11 +126271,11 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   };
   const dadosFinal = (id) => { const d = id === pavAtivo ? tpJuntarFase({ paredes, areas }, ocultos) : dadosDe(id); return vistaEf ? tpSepararFase(d, "final") : d; };
   const convObra = () => {
-    if (!ehReforma) return tpComEstrutura(tpDesenhoParaObraPavs(pavsOrd.map((p) => ({ ...dadosFinal(p.id), nome: p.nome }))), estOrc, madOrc);
+    if (!ehReforma) return tpComEstrutura(tpDesenhoParaObraPavs(pavsOrd.map((p) => ({ ...dadosFinal(p.id), nome: p.nome }))), estOrcFinal(), madOrc, elOrcFinal());
     const cheios = pavsOrd.map((p) => ({ ...(p.id === pavAtivo ? tpJuntarFase({ paredes, areas }, ocultos) : dadosDe(p.id)), nome: p.nome }));
     const novos = cheios.map((d) => { const fim = tpSepararFase(d, "final"); return { ...tpSoNova(d), paredesRef: fim.paredes || [], refeitos: new Set(tpComodosDaReforma(d).filter((c) => c.pisoM2 > 0).map((c) => c.id)), cobertura: (fim.areas || []).filter((a) => (a.tipo === "laje" || a.tipo === "telhado") && a.pts && a.pts.length >= 3).map((a) => a.pts) }; })
       .filter((d, k) => k === 0 || d.paredes.length || d.areas.length);
-    const conv = tpComEstrutura(tpDesenhoParaObraPavs(novos), estOrc, madOrc), mx = tpMatrizReforma(cheios);
+    const conv = tpComEstrutura(tpDesenhoParaObraPavs(novos), estOrcFinal(), madOrc, elOrcFinal()), mx = tpMatrizReforma(cheios);
     return { ...conv, projeto: { ...conv.projeto, existente: mx, memorialReforma: tpMemorialReforma(cheios) }, linhas: [
       ["Reforma", "nos blocos do orçamento entra só o que é novo no desenho; o existente que fica não é orçado de novo"],
       ...conv.linhas,
@@ -126346,7 +126435,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     sincPendente.current = true;
     const t = setTimeout(() => { sincPendente.current = false; sincronizarAgora.current(); }, 1500);
     return () => clearTimeout(t);
-  }, [paredes, areas, obraId, sincronizar, orcParado, !!obraLigada, dadosPav, pavimentos, estOrc, madOrc]);
+  }, [paredes, areas, obraId, sincronizar, orcParado, !!obraLigada, dadosPav, pavimentos, estOrc, madOrc, eletrico]);
   useEffect(() => () => { if (sincPendente.current) sincronizarAgora.current(); }, []);
   // o desenho inteiro, com o pavimento aberto e o que a fase esconde
   const pavsDaConferencia = () => { const at = tpJuntarFase({ paredes, areas }, ocultos); return [...pavimentos].sort((a, b) => a.nivel - b.nivel).map((p) => ({ ...p, ...(p.id === pavAtivo ? at : (dadosPav[p.id] || { paredes: [], areas: [] })) })); };
@@ -133473,7 +133562,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                     ))}
                   </div>
                   <div style={{ fontSize: 12, color: "#6b7280", marginTop: 10, lineHeight: 1.45 }}>
-                    Parede em m² líquido (descontando portas e janelas), parede externa identificada pelo contorno da casa. Cômodos pelos ambientes desenhados e portas internas pelas portas desenhadas. Por enquanto só obra térrea.
+                    Parede em m² líquido (descontando portas e janelas), parede externa identificada pelo contorno da casa. Cômodos pelos ambientes desenhados e portas internas pelas portas desenhadas. Elétrica e estrutura pelas listas dos projetos complementares, quando lançados.
                   </div>
                   <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 16 }}>
                     <button style={btn} onClick={() => setPainelObra(null)}>Cancelar</button>
@@ -134680,7 +134769,7 @@ function elCircuitos(pavs, conf) {
   const ordem = (c) => [c.tipo === "luz" ? 0 : c.tipo === "tug" ? (c.V === 127 ? 1 : 2) : 3, ordPav.has(c.cargas[0].pav) ? ordPav.get(c.cargas[0].pav) : 99], vivos = circ.filter((c) => c.cargas.length).map((c, i) => ({ c, i, o: ordem(c) })).sort((a, b) => a.o[0] - b.o[0] || a.o[1] - b.o[1] || a.i - b.i).map(({ c }) => c), de = {};
   vivos.forEach((c, i) => { c.n = i + 1; c.va = vaDe(c); c.A = c.va / c.V; c.pts = ptsDe(c); c.dr = c.cargas.some((q) => q.dr); c.nome = elNomeCircuito(c); c.cargas.forEach((q) => { de[q.k] = c; }); });
   const N = vivos.length, reserva = !N ? 0 : N <= 6 ? 2 : N <= 12 ? 3 : N <= 30 ? 4 : Math.ceil(0.15 * N);   // NBR 5410, Tabela 59
-  const R = { cfg, cargas, circuitos: vivos, de, total: vivos.reduce((t, c) => t + c.va, 0), reserva };
+  const R = { cfg, cargas, pavs, circuitos: vivos, de, total: vivos.reduce((t, c) => t + c.va, 0), reserva };
   R.quadro = elDimensionar(R, pavs); R.avisos = [...elAvisos(vivos, pavs, cfg), ...R.quadro.avisos]; return R;
 }
 function elNomeCircuito(c) {
@@ -134871,6 +134960,50 @@ const elPolos = (p) => (p === 1 ? "monopolar" : p === 2 ? "bipolar" : "tripolar"
 function elResumoCircuito(c) {
   if (!c.s) return "Só a espera: eletroduto vazio até o quadro.";
   return `Cabo de ${elMm(c.s)}, disjuntor ${elPolos(c.polos)} de ${c.disj} A, fase ${c.fase}. Queda de ${tpFmt(c.queda, 1)}% em ${tpFmt(c.L, 0)} m${c.semPos ? " (distância estimada)" : ""}.${c.so ? " Eletroduto só dele." : ""}${c.porQueda ? " Cabo aumentado pela distância." : ""}`;
+}
+
+// ---------- Lista de material (vai para a prancha e para o orçamento da obra) ----------
+// → [{ g, item (nome técnico), nome (o do catálogo de Insumos), un: "m"|"un", q }]. Metros já com a sobra.
+const EL_DUTO_INS = { 20: "PVC – Elétrica - Corrugado amarelo 1/2”", 25: "PVC – Elétrica - Corrugado amarelo ¾”", 32: "PVC – Elétrica - Corrugado amarelo 1”", 40: "PVC – Elétrica - Corrugado Kanaflex 1.1/2''" };
+const EL_TECLAS_INS = { "1|0": "Interruptor simples 1 tecla", "2|0": "Interruptor simples 2 teclas", "3|0": "Interruptor simples 3 teclas", "0|1": "Interruptor paralela - 1 tecla", "0|2": "Interruptor paralelo 2 teclas", "0|3": "Interruptor paralelo - 3 teclas", "1|1": "Interruptor simples e paralelo 2 teclas", "2|1": "Interruptor 2 simples e paralela 3 teclas", "1|2": "Interruptor 2 paralelos e simples 3 teclas" };
+const EL_LUZ_INS = { spot: ["Spot de embutir no forro", "Elétrica - Spot Embutir Forro"], duplo: ["Spot duplo de embutir", "Elétrica - Spot Embutir Forro", 2], plafon: ["Plafon de teto", "Elétrica - Luminárias - Plafom Retangular"], painel: ["Plafon quadrado de embutir", "Elétrica - Luminárias - Led embutir - Ledvance Insert 18W"], solo: ["Spot de solo", "Elétrica - Spot Embutir Solo"], arandela: ["Arandela", "Elétrica - Luminárias ARANDELA"], ventilador: ["Ventilador de teto com luz", "Elétrica - Ventilador de teto com luz"] };
+const EL_QUADROS_INS = [18, 32, 34, 46], EL_FITA = { wm: 7.2, fonte: 96, folga: 0.8 };   // fita de 7,2 W/m; a fonte trabalha a 80 %
+function elListaMaterial(R) {
+  const Q = R.quadro, l = [], S = "Elétrica - ", P = S + "Interruptores e placas - ", cab = (s) => `${S}Cabo Flex Cobre ${String(s)}mm`, add = (g, item, nome, un, q) => { if (!(q > 1e-9)) return; const x = l.find((y) => y.item === item && y.nome === nome); if (x) x.q += q; else l.push({ g, item, nome, un, q }); };
+  if (Q.dutos) {
+    for (const [d] of [...EL_TUBO, [40]]) for (const piso of [false, true]) { const m = Q.dutos.tr.filter((e) => (e.tipo === "piso") === piso).reduce((t, e) => t + e.L * e.tubos.filter((x) => x.d === d).length, 0); if (m) add("Eletrodutos", piso ? `Eletroduto enterrado Ø${d} mm` : `Eletroduto ${d === 40 ? "rígido" : "corrugado"} Ø${d} mm`, piso ? `PVC – Elétrica - Corrugado Kanaflex ${d <= 25 ? "1''" : d === 32 ? "1.1/4''" : "1.1/2''"}` : EL_DUTO_INS[d], "m", m * EL_FOLGA); }
+    const nomes = { F: "fase", N: "neutro", T: "terra", R: "retorno" }; for (const [s, o] of Object.entries(Q.dutos.cabos).sort((a, b) => a[0] - b[0])) for (const t of ["F", "N", "T", "R"]) add("Cabos", `Cabo 750 V ${elMm(+s)}, ${nomes[t]}`, cab(s), "m", o[t] * EL_FOLGA);
+    add("Caixas", "Caixa octogonal no teto", "PVC – Elétrica - Caixa Octogonal 4x4” pvc embutir", "un", Q.dutos.caixasTeto);
+  }
+  if (R.circuitos.length) { const mE = Q.dist * EL_FOLGA; add("Entrada", `Cabo EPR 0,6/1 kV ${elMm(Q.s)}, medidor ao quadro`, cab(Q.s), "m", (Q.F.length + 1) * mE); add("Entrada", `Cabo EPR 0,6/1 kV ${elMm(Q.pe)}, terra do medidor ao quadro`, cab(Q.pe), "m", mE); add("Entrada", `Eletroduto enterrado Ø${Q.cat.duto} mm, medidor ao quadro`, `PVC – Elétrica - Corrugado Kanaflex ${Q.cat.duto <= 32 ? "1.1/4''" : Q.cat.duto <= 40 ? "1.1/2''" : Q.cat.duto <= 63 ? "2''" : "3''"}`, "m", mE); }
+  // caixas, tomadas e interruptores, pavimento por pavimento (o comando é do pavimento)
+  let fibra = 0, metros = 0; for (const pv of R.pavs || []) { const areas = pv.areas || [], tipo = tpTiposTecla(areas), caixa = (n, teclas) => { while (n > 0) { const m = Math.min(6, n), pq = m <= 3; add("Caixas", `Caixa de parede ${pq ? "4 × 2" : "4 × 4"}`, `PVC – Elétrica - Caixa ${pq ? "4x2" : "4x4"}” pvc embutir`, "un", 1); add("Tomadas e interruptores", `Placa ${pq ? "4 × 2" : "4 × 4"}`, P + (pq ? "Placa p/ 1 função" : 'Placa 4x4"'), "un", 1); n -= m; } }, t10 = () => add("Tomadas e interruptores", "Tomada 2P+T 10 A", P + "Tomada hexagonal (NBR 14136) 2P+T 10A", "un", 1);
+    for (const a of areas) {
+      if (a.tipo === "interruptor") { const ts = String(a.cmd || "").split(",").filter(Boolean), n = { simples: 0, paralelo: 0, intermediario: 0 }; ts.forEach((c) => { n[tipo(a, c)]++; }); caixa(ts.length + (a.tom === "media" ? 1 : 0)); if (a.tom === "baixa") caixa(1); if (a.tom) t10();
+        add("Tomadas e interruptores", "Interruptor intermediário, 1 tecla", P + "Interruptor intermediária 1 tecla", "un", n.intermediario); let s = n.simples, p = n.paralelo; while (s + p > 0) { const x = Math.min(3, s), y = Math.min(3 - x, p); add("Tomadas e interruptores", `Interruptor ${[x ? `${x} simples` : "", y ? `${y} paralelo${y > 1 ? "s" : ""}` : ""].filter(Boolean).join(" + ")}`, P + EL_TECLAS_INS[`${x}|${y}`], "un", 1); s -= x; p -= y; } }
+      else if (a.tipo === "tomada") { const it = tpItensDe(a); caixa(it.length); for (const k of it) { if (k === "t10") t10(); else if (a.chuveiro && k === "t220") continue; else if (k === "t20" || k === "t220") add("Tomadas e interruptores", `Tomada 2P+T 20 A${k === "t220" ? ", 220 V" : ""}`, P + "Tomada hexagonal (NBR 14136) 2P+T 20A", "un", 1); else if (k === "hdmi") add("Tomadas e interruptores", "Módulo HDMI", P + "Módulo HDMI", "un", 1); else { if (k === "fibra") fibra++; add("Dados", `Espera de ${k === "fibra" ? "fibra ótica" : "interfone"}, tubulação seca (8 m por ponto)`, EL_DUTO_INS[25], "m", 8); } } }
+      else if (a.tipo === "ar") add("Ar-condicionado", "Ponto de ar-condicionado (infra e instalação)", S + "Ponto de ar condicionado (infra + instalação)", "un", 1);
+      else if (a.tipo === "luz") { const q = EL_LUZ_INS[a.tipoLuz], L = a.x2 != null ? Math.hypot(a.x2 - a.x, a.y2 - a.y) : a.tipoLuz === "espelho" ? +a.comp || 0.8 : 0; if (q) add("Luminárias", q[0], q[1], "un", q[2] || 1); else if (L > 0) { metros += L; add("Luminárias", a.tipoLuz === "perfil" ? "Fita de LED do perfil" : a.tipoLuz === "espelho" ? "Fita de LED do espelho" : "Fita de LED", S + "Lâmpada - Fita Led - 7,2W/m", "m", L); if (a.tipoLuz === "perfil") add("Luminárias", "Perfil de alumínio de embutir, com difusor", S + "Perfil de alumínio embutir p/ fita LED", "m", L); } }
+    } }
+  if (metros) add("Luminárias", `Fonte de ${EL_FITA.fonte} W para fita de LED`, S + "Luminárias - Fonte Automática 96W", "un", Math.ceil(metros * EL_FITA.wm / (EL_FITA.fonte * EL_FITA.folga) - 1e-9));
+  if (fibra) add("Dados", "Quadro de dados de embutir", "Quadro de Dados 20x20 Embutir", "un", 1);
+  if (!R.circuitos.length) return l;
+  const pn = (p) => (p === 1 ? "Unipolar" : p === 2 ? "Bipolar" : "Tripolar"), dj = (p, A) => (p === 3 && [40, 50, 80, 125].includes(A) ? `${S}Disjuntor ${A}A Tripolar` : `${S}Disjuntor ${pn(p)} ${A}A - 10kA`), dr = (p, A, t = "") => `${S}Interruptor DR ${p === 2 ? "Bipolar" : "Tetrapolar"} ${A}A 30mA${t}`;
+  for (const c of [...R.circuitos].sort((a, b) => a.polos - b.polos || a.disj - b.disj)) if (c.disj) add("Quadro", `Disjuntor ${c.polos}P ${c.disj} A, curva ${c.curva || "a definir"}`, dj(c.polos, c.disj), "un", 1);
+  add("Quadro", `Disjuntor geral ${Q.F.length}P ${Q.geral} A`, dj(Q.F.length, Q.geral), "un", 1); if (Q.dr) add("Quadro", `DR ${Q.drPolos}P ${Q.dr} A, 30 mA`, dr(Q.drPolos, Q.dr), "un", 1); if (Q.drCarro) add("Quadro", `DR 2P ${Q.drCarro} A, 30 mA, tipo A`, dr(2, Q.drCarro, " tipo A"), "un", 1); add("Quadro", "DPS classe II, 275 V, 20 kA", S + "DPS Classe II 275V 20kA", "un", Q.dps);
+  const mod = EL_QUADROS_INS.find((n) => n >= Q.modulos); add("Quadro", Q.tam ? `Quadro de ${Q.tam} módulos (${Q.modulos} usados)` : `Quadros para ${Q.modulos} módulos`, mod ? `Quadro 100A Embutir ${mod} Disjuntores sem Barramento` : "Quadro 100A Embutir 46 Disjuntores sem Barramento", "un", mod ? 1 : Math.ceil(Q.modulos / 46));
+  return l;
+}
+// O que falta lançar para a lista valer no orçamento: [] = completa
+function elFaltaLancar(R) {
+  const f = []; if (R.quadro.semQuadro) f.push("quadro"); for (const p of R.pavs || []) { const ar = p.areas || []; if (!ar.some((a) => a.tipo === "ambiente" && !a.aberto && !tpAmbienteExterno(a))) continue; const n = (R.pavs.length > 1 ? ` no ${p.nome || "pavimento"}` : ""); if (!ar.some((a) => a.tipo === "tomada")) f.push("tomadas" + n); if (!ar.some((a) => a.tipo === "luz")) f.push("luz" + n); }
+  return f;
+}
+// Para o orçamento: soma por nome do catálogo. → { itens: [{ nome, unidade, qtd, de }], circuitos } ou null se ainda não há nada
+function elParaOrcamento(R) {
+  if (!R || !R.circuitos.length || elFaltaLancar(R).length) return null; const m = new Map();
+  for (const x of elListaMaterial(R)) { const k = x.nome + "|" + x.un; if (!m.has(k)) m.set(k, { nome: x.nome, unidade: x.un === "m" ? "Mts" : "Unidades", qtd: 0, de: [] }); const o = m.get(k); o.qtd += x.q; o.de.push([x.item, Math.round(x.q * 10) / 10]); }
+  return { circuitos: R.circuitos.length, itens: [...m.values()].map((o) => ({ ...o, qtd: o.unidade === "Mts" ? Math.ceil(o.qtd - 1e-6) : Math.round(o.qtd) })) };
 }
 
 // Eletrodutos do pavimento na planta. T: m → px; k: px por ponto de tela; esc: px por metro
@@ -135066,16 +135199,8 @@ const elpNotas = (R) => { const Q = R.quadro; return [
   "Entrada conforme a GED 13 da CPFL. Potências de aparelhos são usuais: conferir na etiqueta do aparelho comprado.",
   "O caminho dos eletrodutos é esquemático: desviar de vigas e pilares. Furo em viga só como indicado no projeto estrutural.",
 ]; };
-// Lista de material: eletrodutos, cabos, proteções e caixas
-function elpMaterial(R) {
-  const Q = R.quadro, l = [], pr = new Map(), soma = (k) => pr.set(k, (pr.get(k) || 0) + 1);
-  if (Q.dutos) { for (const [d, m] of Object.entries(Q.dutos.tubos)) l.push([`Eletroduto ${+d === 40 ? "rígido" : "corrugado"} Ø${d} mm`, "m", tpFmt(Math.ceil(m * EL_FOLGA), 0)]);
-    const nomes = { F: "fase", N: "neutro", T: "terra", R: "retorno" }; for (const [s, o] of Object.entries(Q.dutos.cabos).sort((a, b) => a[0] - b[0])) for (const t of ["F", "N", "T", "R"]) if (o[t]) l.push([`Cabo 750 V ${elpMm(+s)}, ${nomes[t]}`, "m", tpFmt(Math.ceil(o[t] * EL_FOLGA), 0)]);
-    l.push(["Caixa de teto", "un", String(Q.dutos.caixasTeto)], ["Ponto de parede (caixa)", "un", String(Q.dutos.caixasParede)]); }
-  for (const c of R.circuitos) if (c.disj) soma(`Disjuntor ${c.polos}P ${c.disj} A, curva ${c.curva || "a definir"}`); for (const [k, n] of [...pr].sort()) l.push([k, "un", String(n)]);
-  l.push([`Disjuntor geral ${Q.F.length}P ${Q.geral} A`, "un", "1"]); if (Q.dr) l.push([`DR ${Q.drPolos}P ${Q.dr} A, 30 mA`, "un", "1"]); if (Q.drCarro) l.push([`DR 2P ${Q.drCarro} A, 30 mA, tipo A`, "un", "1"]); l.push(["DPS classe II, 275 V, 20 kA", "un", String(Q.dps)]); if (Q.tam) l.push([`Quadro de ${Q.tam} módulos`, "un", "1"]);
-  return l;
-}
+// Lista de material: a mesma que vai para o orçamento da obra
+const elpMaterial = (R) => elListaMaterial(R).map((x) => [x.item, x.un, tpFmt(Math.ceil(x.q - 1e-6), 0)]);
 // plantas: [{ pav, titulo, url, w, h, escala }]; pavs: [{ id, nome }] na ordem
 function elpPdf(jsPDF, R, plantas, pavs, info = {}) {
   const { doc, cn, A, folhas, grupo, fechar } = epFolhas(jsPDF, info, { disciplina: "PROJETO ELÉTRICO", letra: "EL" }), Q = R.quadro, tr = elpTrechos(Q.dutos, pavs), pend = elpPendencias(R);
@@ -135093,7 +135218,7 @@ function elpPdf(jsPDF, R, plantas, pavs, info = {}) {
   const mat = elpMaterial(R), notas = elpNotas(R), blN = (w) => { const ls = notas.flatMap((t, i) => epQuebra(cn, `${i + 1}. ${t}`, w, 7)); return { w, h: 8 + ls.length * 3.6, des(x, y) { cn.txt("Notas", x, y + 4, { s: 9.5, b: 1 }); ls.forEach((t, i) => cn.txt(t, x, y + 9 + i * 3.6, { s: 7 })); } }; };
   const lP = pend.length ? pend.flatMap((t) => epQuebra(cn, `• ${t}.`, 170, 7)) : [], blP = lP.length ? { w: 172, h: 9 + lP.length * 3.6, des(x, y) { cn.txt("Para conferir", x, y + 4, { s: 9.5, b: 1 }); lP.forEach((t, i) => cn.txt(t, x, y + 9 + i * 3.6, { s: 7 })); } } : null;
   grupo("Quadro de cargas e diagrama unifilar", [...partes("Quadro de cargas", ["Nº", "Circuito", "Tensão", "Pontos", "VA", "A", "Fase", "Fase e N", "Terra", "Disjuntor", "Curva", "m", "Queda"], cq, lar, { esq: [0, 1] }), elpBlocoUnifilar(cn, R, A.h - 9)]);
-  grupo("Entrada, material e notas", [ent, dem, ...partes("Material", ["Item", "Un.", "Quant."], mat, [68, 10, 16], { esq: [0, 1] }), blN(150), blP]);
+  grupo("Entrada, material e notas", [ent, dem, ...partes("Material (metros com 10% de sobra)", ["Item", "Un.", "Quant."], mat, [Math.max(60, ...mat.map((l) => cn.larg(l[0], 6.5) + 4)), 10, 16], { esq: [0, 1] }), blN(150), blP]);
   fechar(pend.length ? "Ver itens a conferir" : "Só vale assinada");
   return { blob: doc.output("blob"), folhas, doc, trechos: tr };
 }
