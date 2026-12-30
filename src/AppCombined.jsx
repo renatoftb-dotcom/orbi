@@ -119635,12 +119635,13 @@ function ifCampo(fov, antes, depois) {
 
 // "auto" é a primeira de cada grupo: quem decide é o Claude, olhando o 3D
 const IF_OPCOES = [
-  { id: "hora", rotulo: "Horário", itens: [["auto", "Claude decide"], ["dia", "Dia de sol"], ["tarde", "Fim de tarde"], ["noite", "Noite"], ["nublado", "Dia nublado"]] },
+  { id: "hora", rotulo: "Horário", itens: [["auto", "Claude decide"], ["dia", "Dia de sol"], ["tarde", "Fim de tarde"], ["noite", "Noite"], ["nublado", "Nublado, sóbrio"]] },
   { id: "paredes", rotulo: "Cor das paredes", itens: [["auto", "Claude decide"], ["branco", "Branco"], ["areia", "Areia"], ["cinza", "Cinza claro"], ["grafite", "Grafite"], ["terracota", "Terracota"]] },
   { id: "detalhe", rotulo: "Detalhe na fachada", itens: [["auto", "Claude decide"], ["nenhum", "Só pintura"], ["madeira", "Madeira"], ["pedra", "Pedra"], ["concreto", "Concreto"]] },
   { id: "paisagismo", rotulo: "Paisagismo", itens: [["auto", "Claude decide"], ["projeto", "Do projeto (IFC)"], ["completo", "Tropical"], ["simples", "Só gramado"], ["nenhum", "Sem jardim"]] },
   { id: "externo", rotulo: "Móveis externos", itens: [["auto", "Claude decide"], ["com", "Com móveis"], ["sem", "Sem móveis"]] },
   { id: "entorno", rotulo: "Entorno", itens: [["auto", "Claude decide"], ["lote", "Sem vizinhos"], ["rua", "Rua de bairro"], ["condominio", "Condomínio"]] },
+  { id: "carros", rotulo: "Carros na garagem", itens: [["auto", "Sem carros"], ["europeus", "BMW e Mercedes"], ["bmw", "BMW"], ["mercedes", "Mercedes"], ["porsche", "Porsche"]] }, // "auto" aqui é não
 ];
 const ifOpcoesDe = (o) => Object.fromEntries(IF_OPCOES.map((g) => [g.id, g.itens.some(([id]) => id === (o || {})[g.id]) ? o[g.id] : g.itens[0][0]]));
 // só o que a pessoa escolheu
@@ -120265,7 +120266,7 @@ function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, fol
               <div style={{ fontSize: 13, color: "#4b5563", lineHeight: 1.5 }}>O Claude olha o 3D, define luz, jardim e materiais, e confere a imagem com o projeto. Escolha abaixo só o que quiser decidir você.</div>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
                 {IF_OPCOES.map((g) => (
-                  <div key={g.id} style={{ minWidth: 0 }}>
+                  <div key={g.id} style={{ minWidth: 0, ...(g.id === "carros" ? { gridColumn: "1 / -1" } : {}) }}>
                     <label htmlFor={"if-" + g.id} style={{ display: "block", fontSize: 12.5, color: "#4b5563", marginBottom: 4, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{g.rotulo}</label>
                     <select id={"if-" + g.id} value={opc[g.id]} disabled={!!etapa} onChange={(e) => { const v = e.target.value; setOpc((o) => ({ ...o, [g.id]: v })); }}
                       style={{ width: "100%", boxSizing: "border-box", padding: "9px 8px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 14, fontFamily: "inherit", background: "#fff", color: "#111827" }}>
