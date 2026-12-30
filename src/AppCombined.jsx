@@ -119623,6 +119623,9 @@ const ifRevest = (nome) => { const t = String(nome || "").toLowerCase().normaliz
 const ifCorDaPeca = (a) => { const v = a && a.uso === "revestimento" && ifRevestDe(a); return v ? v[2] : null; };
 const ifRevestDe = (a) => ifRevest([a && a.matIfc, a && a.nomeIfc].filter(Boolean).join(" ")); // o material diz mais que o nome da peça
 
+// em quantos panos o vidro marcado na parede é dividido
+const ifPanos = (larg) => Math.max(1, Math.round(larg / 1.6));
+
 // O que o projeto sabe. pavs: [{ id, paredes, areas }]; vistas: { "pav|id": { x, y } }
 // só com as aberturas que aparecem no ângulo (null = não deu para saber). pecas: as
 // áreas ("pav|a3") que aparecem. O que não aparece não vai para o pedido: dizer que a
@@ -119658,7 +119661,7 @@ function ifFatos(pavs, vistas, desc, pecas, curvas, obra, extra) {
   // o que o arquiteto definiu clicando na parede: vidro entra como janela fixa, o resto como acabamento
   for (const q of acab || []) {
     const c = pecas && pecas["|r" + q.i]; if (!c) continue;
-    if (q.mat === "vidro") { if (vistas) aberturas.push({ tipo: "fixo", mat: "aluminio", cor: "preto", folhas: q.larg > 1.6 ? 2 : 1, larg: q.larg, alt: q.alt, x: Math.round((c.x0 + c.x1) * 50) / 100, y: Math.round((c.y0 + c.y1) * 50) / 100, y0: Math.round(c.y0 * 100), y1: Math.round(c.y1 * 100), ...(q.apoia ? { apoia: q.apoia } : {}) }); }
+    if (q.mat === "vidro") { if (vistas) aberturas.push({ tipo: "fixo", mat: "aluminio", cor: "preto", folhas: ifPanos(q.larg), larg: q.larg, alt: q.alt, x: Math.round((c.x0 + c.x1) * 50) / 100, y: Math.round((c.y0 + c.y1) * 50) / 100, y0: Math.round(c.y0 * 100), y1: Math.round(c.y1 * 100), ...(q.apoia ? { apoia: q.apoia } : {}), ...(q.acima ? { acima: q.acima } : {}) }); }
     else { elementos.add("ac_" + q.mat); caixas.push({ que: "ac_" + q.mat, ...cem(c) }); }
   }
   aberturas.sort((a, b) => a.x - b.x);
@@ -119818,8 +119821,17 @@ function ifPintarAcab(THREE, T, lista) {
     achados.push({ i, mat: q.mat, larg: Math.round(Math.hypot(b.max.x - b.min.x, b.max.z - b.min.z) * 100) / 100, alt: Math.round((b.max.y - b.min.y) * 100) / 100 });
     if (h.object.userData.chave[0] === "a") cobertas.add(ifPavDe(h.object) + "|" + h.object.userData.chave);
   });
-  for (const v of vidros) { const l = ifEncostar(THREE, T, malhas.concat(postas), v); if (l.embaixo) achados.find((q) => q.i === v.i).apoia = l.embaixo; }
+  for (const v of vidros) { const l = ifEncostar(THREE, T, malhas.concat(postas), v), q = achados.find((x) => x.i === v.i); if (l.embaixo) q.apoia = l.embaixo; if (l.paredeEmCima) q.acima = "parede"; ifCaixilho(THREE, T, v, ifPanos(q.larg)); }
   return { achados, cobertas };
+}
+// O quadro preto e os montantes do vidro marcado na parede: liso e azul, a IA esquecia a divisória.
+function ifCaixilho(THREE, T, { f, n, i }, panos) {
+  if (Math.abs(n.y) > 0.1) return; const u = new THREE.Vector3(-n.z, 0, n.x).normalize(), d = new THREE.Vector3(n.x, 0, n.z).normalize(); let u0 = Infinity, u1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (let k = 0; k < f.length; k += 3) { const a = f[k] * u.x + f[k + 2] * u.z; u0 = Math.min(u0, a); u1 = Math.max(u1, a); y0 = Math.min(y0, f[k + 1]); y1 = Math.max(y1, f[k + 1]); }
+  const p = f[0] * d.x + f[2] * d.z + 0.02, e = 0.06, L = u1 - u0, A = y1 - y0; if (L < 0.3 || A < 0.3) return; const cor = new THREE.MeshLambertMaterial({ color: 0x1d2126 });
+  const barra = (a, y, l, h) => { const m = new THREE.Mesh(new THREE.BoxGeometry(l, h, 0.04), cor); m.position.set(u.x * a + d.x * p, y, u.z * a + d.z * p); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), d); m.userData.chave = "r" + i; m.userData.acab = "vidro"; m.userData.semSombra = true; T.group.add(m); };
+  for (const y of [y0 + e / 2, y1 - e / 2]) barra((u0 + u1) / 2, y, L, e);
+  for (let k = 0; k <= panos; k++) barra(k === 0 ? u0 + e / 2 : k === panos ? u1 - e / 2 : u0 + L * k / panos, (y0 + y1) / 2, e, A);
 }
 // Entre o vidro e o revestimento de baixo (ou de cima) o arquivo costuma deixar uma tira
 // de parede de poucos cm. Pintada de outra cor, a IA fez dela uma faixa de quase 1 m:
@@ -119836,6 +119848,7 @@ function ifEncostar(THREE, T, malhas, { f, n }) {
     const borda = s < 0 ? V.y0 : V.y1; let y = borda, h = null, que = "";
     for (let k = 0; k < 4; k++) {
       h = ver(0.5, y + s * 0.02); if (!h) break; que = deQue(h); if (que) break;
+      if (s > 0 && !h.object.userData.acab && /^[pa]/.test(h.object.userData.chave)) sai.paredeEmCima = true;
       if (h.object.userData.acab || !/^[pa]/.test(h.object.userData.chave)) { h = null; break; } // já escolhido à mão, ou não é parede
       const F = ifFaceDaPeca(THREE, h.object, h.faceIndex, n), r = F && faixa(F); if (!r || Math.min(r.u1, V.u1) - Math.max(r.u0, V.u0) < larg * 0.9) { h = null; break; }
       y = s < 0 ? r.y0 : r.y1; if (Math.abs(y - borda) > 0.25) { h = null; break; }

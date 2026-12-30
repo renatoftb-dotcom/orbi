@@ -369,10 +369,10 @@ const api = {
       excluir: (id) => del(`/api/ia/imagens/${encodeURIComponent(id)}`),
       // quatro folhas com 16 vistas numeradas → { opcoes: [{ vista: 1 a 8, altura: "olhos" | "alta", motivo }] }, da melhor para a pior
       melhorAngulo: async (folhas) => { const fd = new FormData(); folhas.forEach((f, i) => fd.append("folhas", f, `vistas-${i + 1}.jpg`)); return api.ia._ler("/api/ia/imagens/angulo", fd, "do ângulo"); },
-      ajustar: async (id, texto, aoProgresso) => { const fd = new FormData(); fd.append("texto", texto || ""); return api.ia._ler(`/api/ia/imagens/${encodeURIComponent(id)}/ajustar`, fd, "do ajuste", aoProgresso, { tempoMaxMs: 15 * 60 * 1000 }); },
-      gerar: async ({ captura, referencia, projeto, fatos, opcoes, proporcao }, aoProgresso) => {
+      ajustar: async (id, texto, aoProgresso, materiais) => { const fd = new FormData(); fd.append("texto", texto || ""); for (const m of materiais || []) { fd.append("materiais", m.blob, m.id + ".jpg"); fd.append("materiaisDe", m.id); } return api.ia._ler(`/api/ia/imagens/${encodeURIComponent(id)}/ajustar`, fd, "do ajuste", aoProgresso, { tempoMaxMs: 15 * 60 * 1000 }); },
+      gerar: async ({ captura, referencia, materiais, projeto, fatos, opcoes, proporcao }, aoProgresso) => {
         const fd = new FormData();
-        fd.append("captura", captura, "3d.jpg"); if (referencia) fd.append("referencia", referencia, "referencia.jpg");
+        fd.append("captura", captura, "3d.jpg"); if (referencia) fd.append("referencia", referencia, "referencia.jpg"); for (const m of materiais || []) { fd.append("materiais", m.blob, m.id + ".jpg"); fd.append("materiaisDe", m.id); }
         fd.append("projeto", projeto); fd.append("proporcao", proporcao);
         fd.append("fatos", JSON.stringify(fatos || {})); fd.append("opcoes", JSON.stringify(opcoes || {}));
         return api.ia._ler("/api/ia/imagens", fd, "da imagem", aoProgresso, { tempoMaxMs: 15 * 60 * 1000 }); // análise, geração, conferência e correção

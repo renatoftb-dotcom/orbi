@@ -47,12 +47,15 @@ const ifRevest = (nome) => { const t = String(nome || "").toLowerCase().normaliz
 const ifCorDaPeca = (a) => { const v = a && a.uso === "revestimento" && ifRevestDe(a); return v ? v[2] : null; };
 const ifRevestDe = (a) => ifRevest([a && a.matIfc, a && a.nomeIfc].filter(Boolean).join(" ")); // o material diz mais que o nome da peça
 
+// em quantos panos o vidro marcado na parede é dividido
+const ifPanos = (larg) => Math.max(1, Math.round(larg / 1.6));
+
 // O que o projeto sabe. pavs: [{ id, paredes, areas }]; vistas: { "pav|id": { x, y } }
 // só com as aberturas que aparecem no ângulo (null = não deu para saber). pecas: as
 // áreas ("pav|a3") que aparecem. O que não aparece não vai para o pedido: dizer que a
 // casa tem piscina, numa foto de frente, fez a IA desenhar uma no jardim.
 function ifFatos(pavs, vistas, desc, pecas, curvas, obra, extra) {
-  const { acab, cobertas, plantas, pintura, muros } = extra || {};
+  const { acab, cobertas, plantas, pintura, muros, marcas } = extra || {};
   let telhadoEscondido = false; const caixas = [], cem = (c) => ({ x0: Math.round(c.x0 * 100), y0: Math.round(c.y0 * 100), x1: Math.round(c.x1 * 100), y1: Math.round(c.y1 * 100) });
   if (obra) caixas.push({ que: "obra", ...cem(obra) });
   const telhas = new Set(), elementos = new Set(), aberturas = [];
@@ -82,11 +85,11 @@ function ifFatos(pavs, vistas, desc, pecas, curvas, obra, extra) {
   // o que o arquiteto definiu clicando na parede: vidro entra como janela fixa, o resto como acabamento
   for (const q of acab || []) {
     const c = pecas && pecas["|r" + q.i]; if (!c) continue;
-    if (q.mat === "vidro") { if (vistas) aberturas.push({ tipo: "fixo", mat: "aluminio", cor: "preto", folhas: q.larg > 1.6 ? 2 : 1, larg: q.larg, alt: q.alt, x: Math.round((c.x0 + c.x1) * 50) / 100, y: Math.round((c.y0 + c.y1) * 50) / 100, y0: Math.round(c.y0 * 100), y1: Math.round(c.y1 * 100), ...(q.apoia ? { apoia: q.apoia } : {}) }); }
+    if (q.mat === "vidro") { if (vistas) aberturas.push({ tipo: "fixo", mat: "aluminio", cor: "preto", folhas: ifPanos(q.larg), larg: q.larg, alt: q.alt, x: Math.round((c.x0 + c.x1) * 50) / 100, y: Math.round((c.y0 + c.y1) * 50) / 100, y0: Math.round(c.y0 * 100), y1: Math.round(c.y1 * 100), ...(q.apoia ? { apoia: q.apoia } : {}), ...(q.acima ? { acima: q.acima } : {}) }); }
     else { elementos.add("ac_" + q.mat); caixas.push({ que: "ac_" + q.mat, ...cem(c) }); }
   }
   aberturas.sort((a, b) => a.x - b.x);
-  return { ...(plantas && plantas.length ? { plantas } : {}), ...(pintura && pintura.cor ? { pintura: pintura.cor } : {}), ...(telhadoEscondido && !telhas.size ? { telhadoEscondido } : {}), telhas: [...telhas], elementos: [...elementos], ...(vistas ? { aberturas } : {}), ...(curvas && curvas.length ? { curvas } : {}), ...(muros && muros.length ? { muros } : {}), ...(caixas.length ? { caixas: caixas.slice(0, 24) } : {}) };
+  return { ...(plantas && plantas.length ? { plantas } : {}), ...(pintura && pintura.cor ? { pintura: pintura.cor } : {}), ...(telhadoEscondido && !telhas.size ? { telhadoEscondido } : {}), telhas: [...telhas], elementos: [...elementos], ...(vistas ? { aberturas } : {}), ...(curvas && curvas.length ? { curvas } : {}), ...(muros && muros.length ? { muros } : {}), ...(marcas && marcas.length ? { jardim: marcas.map((q) => ({ id: q.id, x: Math.round(q.u * 100), y: Math.round(q.v * 100) })) } : {}), ...(caixas.length ? { caixas: caixas.slice(0, 24) } : {}) };
 }
 
 // Quais portas e janelas aparecem da câmera, e onde na imagem (0 a 1, a partir
@@ -207,6 +210,11 @@ function ifFolhasDeVistas(THREE, T, montar) {
 // depois de editar o desenho ou importar o IFC de novo, enquanto a parede estiver ali.
 // { x, y, z: no desenho (metros), n: [x, y, z] para onde a face olha, mat }
 const IF_ACAB = [["pedra", "Pedra moledo", 0x8f8878], ["ripado", "Madeira ripada", 0x8a5230], ["madeira", "Madeira lisa", 0xb9824e], ["granito", "Granito escuro", 0x5f6468], ["concreto", "Concreto aparente", 0xa3a5a4], ["tijolo", "Tijolo aparente", 0xa4553a], ["ceramica", "Porcelanato claro", 0xc9c1b4], ["branco", "Pintura branca", 0xffffff], ["grafite", "Pintura grafite", 0x3f444a], ["vidro", "Vidro fixo", 0x8fc7ea]];
+// Plantas que a pessoa põe na foto, clicando no gramado: [id, nome, altura em metros]
+const IF_JARDIM = [["capim", "Capim", 0.7], ["agave", "Agave", 0.8], ["monstera", "Costela-de-adão", 1], ["filodendro", "Filodendro", 0.9], ["palmeira_baixa", "Palmeira baixa", 2.2], ["moreia", "Moreia", 0.6], ["alpinia", "Alpínia", 1.2], ["buxinho", "Buxinho", 0.6], ["lavanda", "Lavanda", 0.5], ["arbusto", "Arbusto", 1], ["arvore", "Árvore", 4], ["gramado", "Só gramado", 0.1]];
+const ifNomePlanta = (id) => (IF_JARDIM.find((x) => x[0] === id) || ["", ""])[1];
+// materiais que podem ter foto de referência, entre os que aparecem no ângulo
+const ifMateriaisDaFoto = (fatos) => [...new Set(((fatos && fatos.elementos) || []).map((e) => (/^(?:ac|rev)_(.+)$/.exec(e) || [])[1]).filter(Boolean))].filter((id) => !["branco", "grafite", "vidro"].includes(id));
 const ifNomeAcab = (id) => (IF_ACAB.find((x) => x[0] === id) || ["", ""])[1];
 // A face inteira da peça a partir de um triângulo dela: anda pelos vizinhos enquanto a
 // superfície não faz canto (até 25°), então parede curva vem inteira. Já no mundo, 6 mm à frente.
@@ -237,8 +245,17 @@ function ifPintarAcab(THREE, T, lista) {
     achados.push({ i, mat: q.mat, larg: Math.round(Math.hypot(b.max.x - b.min.x, b.max.z - b.min.z) * 100) / 100, alt: Math.round((b.max.y - b.min.y) * 100) / 100 });
     if (h.object.userData.chave[0] === "a") cobertas.add(ifPavDe(h.object) + "|" + h.object.userData.chave);
   });
-  for (const v of vidros) { const l = ifEncostar(THREE, T, malhas.concat(postas), v); if (l.embaixo) achados.find((q) => q.i === v.i).apoia = l.embaixo; }
+  for (const v of vidros) { const l = ifEncostar(THREE, T, malhas.concat(postas), v), q = achados.find((x) => x.i === v.i); if (l.embaixo) q.apoia = l.embaixo; if (l.paredeEmCima) q.acima = "parede"; ifCaixilho(THREE, T, v, ifPanos(q.larg)); }
   return { achados, cobertas };
+}
+// O quadro preto e os montantes do vidro marcado na parede: liso e azul, a IA esquecia a divisória.
+function ifCaixilho(THREE, T, { f, n, i }, panos) {
+  if (Math.abs(n.y) > 0.1) return; const u = new THREE.Vector3(-n.z, 0, n.x).normalize(), d = new THREE.Vector3(n.x, 0, n.z).normalize(); let u0 = Infinity, u1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (let k = 0; k < f.length; k += 3) { const a = f[k] * u.x + f[k + 2] * u.z; u0 = Math.min(u0, a); u1 = Math.max(u1, a); y0 = Math.min(y0, f[k + 1]); y1 = Math.max(y1, f[k + 1]); }
+  const p = f[0] * d.x + f[2] * d.z + 0.02, e = 0.06, L = u1 - u0, A = y1 - y0; if (L < 0.3 || A < 0.3) return; const cor = new THREE.MeshLambertMaterial({ color: 0x1d2126 });
+  const barra = (a, y, l, h) => { const m = new THREE.Mesh(new THREE.BoxGeometry(l, h, 0.04), cor); m.position.set(u.x * a + d.x * p, y, u.z * a + d.z * p); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), d); m.userData.chave = "r" + i; m.userData.acab = "vidro"; m.userData.semSombra = true; T.group.add(m); };
+  for (const y of [y0 + e / 2, y1 - e / 2]) barra((u0 + u1) / 2, y, L, e);
+  for (let k = 0; k <= panos; k++) barra(k === 0 ? u0 + e / 2 : k === panos ? u1 - e / 2 : u0 + L * k / panos, (y0 + y1) / 2, e, A);
 }
 // Entre o vidro e o revestimento de baixo (ou de cima) o arquivo costuma deixar uma tira
 // de parede de poucos cm. Pintada de outra cor, a IA fez dela uma faixa de quase 1 m:
@@ -255,6 +272,7 @@ function ifEncostar(THREE, T, malhas, { f, n }) {
     const borda = s < 0 ? V.y0 : V.y1; let y = borda, h = null, que = "";
     for (let k = 0; k < 4; k++) {
       h = ver(0.5, y + s * 0.02); if (!h) break; que = deQue(h); if (que) break;
+      if (s > 0 && !h.object.userData.acab && /^[pa]/.test(h.object.userData.chave)) sai.paredeEmCima = true;
       if (h.object.userData.acab || !/^[pa]/.test(h.object.userData.chave)) { h = null; break; } // já escolhido à mão, ou não é parede
       const F = ifFaceDaPeca(THREE, h.object, h.faceIndex, n), r = F && faixa(F); if (!r || Math.min(r.u1, V.u1) - Math.max(r.u0, V.u0) < larg * 0.9) { h = null; break; }
       y = s < 0 ? r.y0 : r.y1; if (Math.abs(y - borda) > 0.25) { h = null; break; }
@@ -289,6 +307,19 @@ function ifPlantasNaFoto(THREE, T, camera, plantas) {
   for (const q of vis) { const junto = grupos.filter((g) => g.id === q.id && g.l.some((w) => Math.hypot(w.x - q.x, w.y - q.y) < 2.5)); if (!junto.length) { grupos.push({ id: q.id, l: [q] }); continue; } junto[0].l.push(q); for (const g of junto.slice(1)) { junto[0].l.push(...g.l); grupos.splice(grupos.indexOf(g), 1); } }
   const cem = (v) => Math.round(Math.min(1, Math.max(0, v)) * 100);
   return grupos.map((g) => ({ id: g.id, n: g.l.length, alt: Math.round(Math.max(...g.l.map((q) => q.alt)) * 10) / 10, x0: cem(Math.min(...g.l.map((q) => q.u))), x1: cem(Math.max(...g.l.map((q) => q.u))), y: cem(Math.max(...g.l.map((q) => q.v))) })).sort((a, b) => b.alt - a.alt || b.n - a.n).slice(0, 24);
+}
+
+// Onde o pé de cada planta escolhida cai na foto (0 a 1), só as que aparecem → [{ i, id, u, v }]
+function ifMarcasDoJardim(THREE, T, camera, jardim) {
+  if (!jardim || !jardim.length) return []; const malhas = []; T.group.traverse((o) => { if (o.isMesh && o.visible !== false) malhas.push(o); });
+  const { cx, cz } = T.centro || { cx: 0, cz: 0 }, raio = new THREE.Raycaster(), de = camera.position.clone(), sai = [];
+  jardim.forEach((q, i) => {
+    const pe = new THREE.Vector3(q.x - cx, q.z || 0, q.y - cz), n = pe.clone().project(camera); if (Math.abs(n.x) > 1 || Math.abs(n.y) > 1 || n.z > 1) return;
+    const alt = (IF_JARDIM.find((x) => x[0] === q.id) || [0, 0, 0.5])[2];
+    if (![0.1, alt * 0.9].some((h) => { const p = pe.clone(); p.y += h; const d = p.sub(de), L = d.length(); raio.set(de, d.normalize()); raio.far = L - 0.1; return !raio.intersectObjects(malhas, false)[0]; })) return;
+    sai.push({ i, id: q.id, u: Math.round((n.x + 1) * 500) / 1000, v: Math.round((1 - n.y) * 500) / 1000 });
+  });
+  return sai.slice(0, 40);
 }
 
 // Quais áreas da obra (telhado, piscina, grama, deck…) aparecem na foto: até 60
@@ -360,13 +391,13 @@ function ifMurosNaFoto(THREE, T, camera, muros) {
 // A foto do 3D, em tamanho de impressão. montar() refaz a cena limpa. Quem chama
 // refaz a cena da tela depois.
 function ifFotografar(THREE, T, montar, angulo, curvas, inteiras, extra) {
-  const { acab, plantas, muros } = extra || {};
+  const { acab, plantas, muros, jardim } = extra || {};
   return ifCenaLimpa(THREE, T, montar, (obra, tela) => {
     const { cam, nome, prop } = ifCameraDaFoto(THREE, T, obra, tela, angulo), ac = ifPintarAcab(THREE, T, acab);
     ifSol(THREE, T, obra, cam);
     T.renderer.setSize(1600, Math.round(1600 / prop), false); T.renderer.render(T.scene, cam);
     const url = T.renderer.domElement.toDataURL("image/jpeg", 0.92), todas = new Set([...(inteiras || []), ...ac.achados.map((q) => "|r" + q.i)]);
-    return { url, proporcao: nome, vistas: ifAberturasVisiveis(THREE, T.group, cam), pecas: ifPecasVisiveis(THREE, T.group, cam, todas), obra: ifCaixaNaFoto(THREE, cam, obra.pts), curvas: ifCurvasNaFoto(THREE, T, cam, curvas), muros: ifMurosNaFoto(THREE, T, cam, muros), acab: ac.achados, cobertas: ac.cobertas, plantas: ifPlantasNaFoto(THREE, T, cam, plantas) };
+    return { url, proporcao: nome, vistas: ifAberturasVisiveis(THREE, T.group, cam), pecas: ifPecasVisiveis(THREE, T.group, cam, todas), obra: ifCaixaNaFoto(THREE, cam, obra.pts), curvas: ifCurvasNaFoto(THREE, T, cam, curvas), muros: ifMurosNaFoto(THREE, T, cam, muros), marcas: ifMarcasDoJardim(THREE, T, cam, jardim), acab: ac.achados, cobertas: ac.cobertas, plantas: ifPlantasNaFoto(THREE, T, cam, plantas) };
   });
 }
 // A câmera da foto, no ângulo pedido e na proporção que o gerador aceita.
@@ -380,15 +411,17 @@ function ifCameraDaFoto(THREE, T, obra, tela, angulo) {
 }
 // Que superfície está no ponto clicado da foto (0 a 1, a partir do canto de cima à esquerda).
 // → { i } se já tem acabamento definido; { x, y, z, n } se é parede; null se não é.
-function ifTocarFoto(THREE, T, montar, angulo, acab, fx, fy, ehParede) {
+// { chao: true, x, y, z } se é gramado ou terreno, onde dá para pôr planta.
+function ifTocarFoto(THREE, T, montar, angulo, acab, fx, fy, ehParede, ehChao) {
   return ifCenaLimpa(THREE, T, montar, (obra, tela) => {
     const { cam } = ifCameraDaFoto(THREE, T, obra, tela, angulo); ifPintarAcab(THREE, T, acab); T.group.updateMatrixWorld(true);
     const malhas = []; T.group.traverse((o) => { if (o.isMesh && o.visible !== false) malhas.push(o); });
     const raio = new THREE.Raycaster(); raio.setFromCamera(new THREE.Vector2(fx * 2 - 1, 1 - fy * 2), cam); const h = raio.intersectObjects(malhas, false)[0]; if (!h) return null;
     const ch = String(h.object.userData.chave || ""); if (/^r\d+$/.test(ch)) return { i: +ch.slice(1) };
-    if (!ehParede(ch, ifPavDe(h.object))) return null;
     const n = h.face.normal.clone().transformDirection(h.object.matrixWorld); if (n.dot(raio.ray.direction) > 0) n.negate();
     const r3 = (v) => Math.round(v * 1000) / 1000, { cx, cz } = T.centro || { cx: 0, cz: 0 };
+    if (ehChao && n.y > 0.5 && ehChao(ch, ifPavDe(h.object))) return { chao: true, x: r3(h.point.x + cx), y: r3(h.point.z + cz), z: r3(h.point.y) };
+    if (!ehParede(ch, ifPavDe(h.object))) return null;
     return { x: r3(h.point.x + cx), y: r3(h.point.z + cz), z: r3(h.point.y), n: [r3(n.x), r3(n.y), r3(n.z)] };
   });
 }
@@ -415,12 +448,14 @@ async function ifBaixar(url, nome) {
 
 // A janela. Fica montada enquanto uma imagem está sendo gerada, mesmo fechada:
 // fechar não perde a imagem. capturar() devolve { url, proporcao, fatos }.
-function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, folhasDeVistas, giroDaTela, tocar, acab, onAcab, temPlantas, onFechar, onGerando }) {
+function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, folhasDeVistas, giroDaTela, tocar, acab, onAcab, jardim, fotosMat, onMudar, temPlantas, onFechar, onGerando }) {
   const [st, setSt] = useState(null), [foto, setFoto] = useState(null), [opc, setOpc] = useState(ifOpcoesDe(null));
   const [lista, setLista] = useState(null), [links, setLinks] = useState({}), [ver, setVer] = useState(null);
   const [etapa, setEtapa] = useState(""), [erro, setErro] = useState(""), [seg, setSeg] = useState(0);
   const [angulo, setAngulo] = useState({ modo: "tela", giro: 0 }), [escolhendo, setEscolhendo] = useState(false), [porque, setPorque] = useState(""), [ranking, setRanking] = useState(null), [ajuste, setAjuste] = useState(""), [ref, setRef] = useState(null), arqRef = useRef(null);
   const [marcada, setMarcada] = useState(null); // superfície clicada: { i } já definida, ou o ponto da parede
+  const [plantar, setPlantar] = useState(null); // ponto do gramado clicado: { i } já com planta, ou { x, y, z, u, v }
+  const arqMat = useRef(null), matDe = useRef("");
   const vivo = useRef(true);
   useEffect(() => { vivo.current = true; return () => { vivo.current = false; }; }, []);
   const buscarLinks = async (l) => { const us = l.flatMap((i) => [i.url, i.original]).filter(Boolean); if (!us.length) return; try { const m = await linksDosPapeis(us); if (vivo.current) setLinks((x) => ({ ...x, ...m })); } catch (e) {} };
@@ -440,18 +475,31 @@ function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, fol
     try { const e = await api.ia.imagens.melhorAngulo(folhasDeVistas().map(ifBlob)); if (vivo.current) irParaOpcao({ opcoes: e.opcoes, i: 0 }); }
     catch (e) { if (vivo.current) setErro(e.message || "O Claude não conseguiu escolher o ângulo agora."); } finally { if (vivo.current) setEscolhendo(false); }
   };
-  const fotografar = (a, l, marca) => { setAngulo(a); setPorque(""); setErro(""); setMarcada(marca || null); try { setFoto(capturar(a, l || acab)); } catch (e) { setFoto(null); setErro(e.message || "Não foi possível fotografar o 3D."); } };
+  const fotografar = (a, l, marca, j) => { setAngulo(a); setPorque(""); setErro(""); setMarcada(marca || null); setPlantar(null); try { setFoto(capturar(a, l || acab, j || jardim)); } catch (e) { setFoto(null); setErro(e.message || "Não foi possível fotografar o 3D."); } };
   // clicar na parede da foto: ela acende, e a escolha do acabamento vale para todos os ângulos
   const clicarNaFoto = (e) => {
     if (travado || !podeEditar) return; const q = e.currentTarget.getBoundingClientRect(), fx = (e.clientX - q.left) / q.width, fy = (e.clientY - q.top) / q.height;
     let m = null; try { m = tocar(angulo, acab, fx, fy); } catch (x) { setErro(x.message || "Não consegui ler a parede clicada."); return; }
-    if (!m) { fotografar(angulo); setErro("Aí não tem parede. Clique no meio de uma parede, muro ou viga."); return; }
+    if (!m) { fotografar(angulo); setErro("Aí não dá. Clique no meio de uma parede para o acabamento, ou no gramado para pôr uma planta."); return; }
+    if (m.chao) { if (marcada) fotografar(angulo); setErro(""); setPlantar({ x: m.x, y: m.y, z: m.z, u: fx, v: fy }); return; }
     const l = m.i != null ? acab.map((x, k) => (k === m.i ? { ...x, mat: "sel" } : x)) : [...acab, { ...m, mat: "sel" }]; const p = porque; fotografar(angulo, l, m); setPorque(p);
   };
   const definir = (mat) => {
     const l = marcada.i != null ? (mat ? acab.map((x, k) => (k === marcada.i ? { ...x, mat } : x)) : acab.filter((_, k) => k !== marcada.i)) : mat ? [...acab, { ...marcada, mat }] : acab;
     if (l !== acab) onAcab(l); fotografar(angulo, l);
   };
+  // planta no ponto clicado (ou troca, ou tira, a que já está lá)
+  const porPlanta = (id) => {
+    const l = plantar.i != null ? (id ? jardim.map((x, k) => (k === plantar.i ? { ...x, id } : x)) : jardim.filter((_, k) => k !== plantar.i)) : [...jardim, { id, x: plantar.x, y: plantar.y, z: plantar.z }];
+    const p = porque; onMudar({ jardim: l }); fotografar(angulo, null, null, l); setPorque(p);
+  };
+  // foto do material de verdade: fica guardada no projeto, pequena
+  const fotoDoMaterial = async (f) => {
+    const id = matDe.current; setErro("");
+    try { const b = await ifReduzir(f, 640), url = await new Promise((z, x) => { const r = new FileReader(); r.onload = () => z(r.result); r.onerror = x; r.readAsDataURL(b); }); onMudar({ fotos: { ...(fotosMat || {}), [id]: url } }); }
+    catch (e) { setErro(e.message || "Não consegui abrir esta imagem."); }
+  };
+  const materiaisIr = () => ifMateriaisDaFoto(foto && foto.fatos).filter((id) => (fotosMat || {})[id]).slice(0, 3).map((id) => ({ id, blob: ifBlob(fotosMat[id]) }));
   // imagem que serve de modelo de jardim, materiais e luz: do projeto ou de um arquivo
   const usarReferencia = async (pegar) => { setErro(""); try { const b = await ifReduzir(await pegar()); setRef({ blob: b, url: await new Promise((z, x) => { const f = new FileReader(); f.onload = () => z(f.result); f.onerror = x; f.readAsDataURL(b); }) }); return true; } catch (e) { setErro(e.message || "Não consegui abrir esta imagem."); return false; } };
   // cada vez que abre: foto nova do ângulo da tela
@@ -467,7 +515,7 @@ function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, fol
     setErro(""); setEtapa("enviando"); onGerando(true);
     const antes = new Set((lista || []).map((i) => i.id)), andar = (p) => { if (vivo.current && p && p.etapa) setEtapa(p.etapa); };
     try {
-      const nova = ajustarId ? await api.ia.imagens.ajustar(ajustarId, ajuste, andar) : await api.ia.imagens.gerar({ captura: ifBlob(foto.url), projeto: projetoId, fatos: foto.fatos, opcoes: opc, proporcao: foto.proporcao, referencia: ref && ref.blob }, andar);
+      const nova = ajustarId ? await api.ia.imagens.ajustar(ajustarId, ajuste, andar, materiaisIr()) : await api.ia.imagens.gerar({ captura: ifBlob(foto.url), projeto: projetoId, fatos: foto.fatos, opcoes: opc, proporcao: foto.proporcao, referencia: ref && ref.blob, materiais: materiaisIr() }, andar);
       if (vivo.current) setAjuste("");
       const l = await carregar(); if (vivo.current) setVer(((l || []).find((i) => i.id === nova.id) || nova).id);
     } catch (e) {
@@ -488,7 +536,7 @@ function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, fol
   const im = ver && (lista || []).find((i) => i.id === ver), falta = !st ? "" : !st.configurada ? "Falta cadastrar a chave do Google no servidor. Depois disso o botão libera." : !st.podeGerar ? "Seu acesso permite ver as imagens, não gerar." : st.usadas >= st.limite ? `O limite de ${st.limite} imagens no mês foi atingido.` : "";
   const conf = im && im.conferencia, difs = conf && conf.diferencas ? conf.diferencas : [], aCorrigir = difs.filter((x) => x.gravidade !== "baixa" && x.correcao).length;
   const travado = !!etapa || escolhendo, podeEditar = !!st && st.podeGerar, btnAng = { ...btn, padding: "6px 4px", minHeight: 34, fontSize: 12.5, whiteSpace: "nowrap" }, btnGira = angulo.modo === "tela" ? { ...btnAng, color: "#9ca3af", cursor: "default" } : btnAng; // na vista da tela quem gira é o 3D
-  const pode = !!st && !falta && !!foto && !travado && !marcada, nAb = foto && foto.fatos && foto.fatos.aberturas ? foto.fatos.aberturas.length : null;
+  const pode = !!st && !falta && !!foto && !travado && !marcada && !plantar, nAb = foto && foto.fatos && foto.fatos.aberturas ? foto.fatos.aberturas.length : null;
   const passo = { enviando: "Enviando o 3D", analisando: "Claude analisando o projeto", gerando: "Gerando a imagem", conferindo: "Claude conferindo com o 3D", corrigindo: "Corrigindo a imagem", ajustando: "Ajustando a imagem", reconectando: "Reconectando ao servidor", sem_sinal: "Sem conexão, tentando de novo", guardando: "Guardando a imagem" }[etapa] || "Gerando a imagem";
   const duas = { display: "grid", gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "repeat(2, minmax(0, 1fr))", gap: 14, alignItems: "start" };
   const quando = (d) => new Date(d).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" });
@@ -541,8 +589,27 @@ function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, fol
         ) : (
           <div style={{ ...duas, gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "minmax(0, 1.25fr) minmax(0, 1fr)" }}>
             <div>
-              {foto ? <img src={foto.url} alt="3D no ângulo da foto. Clique numa parede para definir o acabamento" data-if-foto="1" onClick={clicarNaFoto} style={{ ...quadro, cursor: podeEditar && !travado ? "pointer" : "default" }} /> : <div style={{ ...quadro, aspectRatio: "4 / 3" }} />}
-              {marcada ? (
+              {foto ? (
+                <div style={{ position: "relative" }}>
+                  <img src={foto.url} alt="3D no ângulo da foto. Clique numa parede para definir o acabamento, ou no gramado para pôr uma planta" data-if-foto="1" onClick={clicarNaFoto} style={{ ...quadro, cursor: podeEditar && !travado ? "pointer" : "default" }} />
+                  {[...(foto.marcas || []).map((q) => ({ ...q, sel: !!plantar && plantar.i === q.i })), ...(plantar && plantar.i == null ? [{ i: -1, u: plantar.u, v: plantar.v, sel: true }] : [])].map((q) => (
+                    <button key={q.i} type="button" data-if-marca={q.i} title={q.i < 0 ? "Aqui" : ifNomePlanta(q.id)} aria-label={q.i < 0 ? "Ponto escolhido" : `${ifNomePlanta(q.id)}: trocar ou tirar`} disabled={q.i < 0 || travado || !podeEditar} onClick={() => { if (marcada) fotografar(angulo); setErro(""); setPlantar({ i: q.i }); }}
+                      style={{ position: "absolute", left: `${q.u * 100}%`, top: `${q.v * 100}%`, width: 24, height: 24, transform: "translate(-50%, -50%)", padding: 0, border: "none", background: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                      <span style={{ width: q.sel ? 14 : 10, height: q.sel ? 14 : 10, borderRadius: "50%", background: q.sel ? "#0474f4" : "#111827", border: "2px solid #fff", boxShadow: "0 0 0 1px rgba(0,0,0,0.35)", boxSizing: "content-box" }} />
+                    </button>))}
+                </div>) : <div style={{ ...quadro, aspectRatio: "4 / 3" }} />}
+              {plantar ? (
+                <div data-if-plantar="1" style={{ border: "1px solid #0474f4", borderRadius: 8, padding: 10, marginTop: 8 }}>
+                  <div style={{ fontSize: 13, fontWeight: 600, color: "#111827", marginBottom: 8 }}>{plantar.i != null ? `Hoje: ${ifNomePlanta((jardim[plantar.i] || {}).id)}. Trocar por:` : "O que plantar no ponto azul:"}</div>
+                  <div style={{ display: "grid", gridTemplateColumns: `repeat(${isMobile ? 2 : 3}, minmax(0, 1fr))`, gap: 6 }}>
+                    {IF_JARDIM.map(([id, n]) => <button key={id} data-if-planta={id} onClick={() => porPlanta(id)} style={{ ...btn, padding: "5px 8px", minHeight: 34, fontSize: 12.5, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{n}</button>)}
+                  </div>
+                  <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                    <button style={{ ...btn, minHeight: 32, padding: "4px 12px", fontSize: 13 }} onClick={() => setPlantar(null)}>Cancelar</button>
+                    {plantar.i != null && <button data-if-tirar-planta="1" style={{ ...btn, minHeight: 32, padding: "4px 12px", fontSize: 13, color: "#b91c1c" }} onClick={() => porPlanta(null)}>Tirar planta</button>}
+                  </div>
+                </div>
+              ) : marcada ? (
                 <div data-if-acab="1" style={{ border: "1px solid #0474f4", borderRadius: 8, padding: 10, marginTop: 8 }}>
                   <div style={{ fontSize: 13, fontWeight: 600, color: "#111827", marginBottom: 8 }}>{marcada.i != null ? `Hoje: ${ifNomeAcab((acab[marcada.i] || {}).mat)}. Trocar por:` : "Acabamento da parede em azul:"}</div>
                   <div style={{ display: "grid", gridTemplateColumns: `repeat(${isMobile ? 2 : 3}, minmax(0, 1fr))`, gap: 6 }}>
@@ -553,7 +620,7 @@ function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, fol
                     {marcada.i != null && <button data-if-tirar="1" style={{ ...btn, minHeight: 32, padding: "4px 12px", fontSize: 13, color: "#b91c1c" }} onClick={() => definir(null)}>Tirar acabamento</button>}
                   </div>
                 </div>
-              ) : podeEditar ? <div data-if-dica="1" style={leg}>Clique numa parede da foto para definir o acabamento dela.{acab.length ? ` ${acab.length} ${acab.length === 1 ? "definida" : "definidas"}, e ${acab.length === 1 ? "vale" : "valem"} para todos os ângulos.` : ""}</div> : null}
+              ) : podeEditar ? <div data-if-dica="1" style={leg}>Clique numa parede para definir o acabamento, ou no gramado para pôr uma planta.{acab.length || jardim.length ? ` Já definido, para todos os ângulos: ${[acab.length && `${acab.length} ${acab.length === 1 ? "parede" : "paredes"}`, jardim.length && `${jardim.length} ${jardim.length === 1 ? "planta" : "plantas"}`].filter(Boolean).join(" e ")}.` : ""}</div> : null}
               <div role="group" aria-label="Ângulo da foto" style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 6, marginTop: 8 }}>
                 {IF_MODOS.map(([id, n]) => <button key={id} data-if-angulo={id} aria-pressed={angulo.modo === id} disabled={travado} onClick={() => fotografar({ modo: id, giro: id === "tela" ? giroDaTela() : angulo.giro })} style={{ ...btnAng, background: angulo.modo === id ? "#eef5ff" : "#fff", borderColor: angulo.modo === id ? "#0474f4" : "#d1d5db", color: angulo.modo === id ? "#0474f4" : "#111827" }}>{n}</button>)}
                 <button data-if-gira="1" style={btnGira} disabled={travado || angulo.modo === "tela"} onClick={() => fotografar({ ...angulo, giro: (angulo.giro + 1) % 8 })}>◀ Girar</button>
@@ -577,6 +644,21 @@ function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, fol
                   </div>
                 ))}
               </div>
+              {podeEditar && ifMateriaisDaFoto(foto && foto.fatos).length > 0 && (
+                <div data-if-fotos="1">
+                  <div style={{ fontSize: 12.5, color: "#4b5563", marginBottom: 4 }}>Foto do material de verdade (opcional)</div>
+                  <input ref={arqMat} type="file" accept="image/*" style={{ display: "none" }} data-if-arquivo-mat="1" onChange={(e) => { const f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) fotoDoMaterial(f); }} />
+                  <div style={{ display: "grid", gap: 6 }}>
+                    {ifMateriaisDaFoto(foto && foto.fatos).slice(0, 3).map((id) => { const u = (fotosMat || {})[id]; return (
+                      <div key={id} data-if-material={id} style={{ display: "flex", alignItems: "center", gap: 10, border: "1px solid #d1d5db", borderRadius: 8, padding: "5px 6px 5px 8px", minHeight: 34 }}>
+                        {u && <img src={u} alt={`Foto de ${ifNomeAcab(id)}`} style={{ width: 34, height: 34, objectFit: "cover", borderRadius: 6, flex: "none" }} />}
+                        <div style={{ flex: 1, minWidth: 0, fontSize: 13, color: "#111827", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{ifNomeAcab(id)}</div>
+                        <button style={{ ...btn, minHeight: 30, padding: "3px 10px", fontSize: 12.5 }} disabled={!!etapa} onClick={() => { matDe.current = id; if (arqMat.current) arqMat.current.click(); }}>{u ? "Trocar" : "Enviar foto"}</button>
+                        {u && <button data-if-tirar-foto={id} style={{ ...btn, minHeight: 30, padding: "3px 10px", fontSize: 12.5 }} disabled={!!etapa} onClick={() => { const x = { ...fotosMat }; delete x[id]; onMudar({ fotos: x }); }}>Tirar</button>}
+                      </div>); })}
+                  </div>
+                </div>
+              )}
               <input ref={arqRef} type="file" accept="image/*" style={{ display: "none" }} data-if-arquivo="1" onChange={(e) => { const f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) usarReferencia(async () => f); }} />
               {ref ? (
                 <div data-if-referencia="1" style={{ display: "flex", alignItems: "center", gap: 10, border: "1px solid #d1d5db", borderRadius: 8, padding: 8 }}>
