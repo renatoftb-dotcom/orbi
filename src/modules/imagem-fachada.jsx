@@ -414,20 +414,13 @@ function ifMurosNaFoto(THREE, T, camera, muros) {
 
 // A foto do 3D, em tamanho de impressão. montar() refaz a cena limpa. Quem chama
 // refaz a cena da tela depois.
-// Chão aberto em volta do lote e céu: no fundo branco vazio, a IA inventava muro atrás do
-// que é baixo. É pintado antes de tudo e nunca cobre a obra. Devolve quem desfaz.
-function ifChaoECeu(THREE, T, cam) {
-  const g = new THREE.PlaneGeometry(1, 1), m = new THREE.MeshBasicMaterial({ color: 0xb9c8a8, side: THREE.DoubleSide, depthWrite: false, depthTest: false }), o = new THREE.Mesh(g, m), L = Math.max(200, (cam.far || 1000) * 1.2);
-  o.rotation.x = -Math.PI / 2; o.scale.set(L, L, 1); o.position.set(cam.position.x, -0.25, cam.position.z); o.renderOrder = -1000; o.frustumCulled = false; T.scene.add(o); T.scene.background = new THREE.Color(0xd9e6f2);
-  return () => { T.scene.remove(o); g.dispose(); m.dispose(); };
-}
 function ifFotografar(THREE, T, montar, angulo, curvas, inteiras, extra) {
   const { acab, plantas, muros, jardim } = extra || {};
   return ifCenaLimpa(THREE, T, montar, (obra, tela) => {
     const { cam, nome, prop } = ifCameraDaFoto(THREE, T, obra, tela, angulo), ac = ifPintarAcab(THREE, T, acab);
     ifSol(THREE, T, obra, cam);
-    T.renderer.setSize(1600, Math.round(1600 / prop), false); const tirar = ifChaoECeu(THREE, T, cam); let url; try { T.renderer.render(T.scene, cam); url = T.renderer.domElement.toDataURL("image/jpeg", 0.92); } finally { tirar(); }
-    const todas = new Set([...(inteiras || []), ...ac.achados.map((q) => "|r" + q.i)]);
+    T.renderer.setSize(1600, Math.round(1600 / prop), false); T.renderer.render(T.scene, cam);
+    const url = T.renderer.domElement.toDataURL("image/jpeg", 0.92), todas = new Set([...(inteiras || []), ...ac.achados.map((q) => "|r" + q.i)]);
     return { url, proporcao: nome, vistas: ifAberturasVisiveis(THREE, T.group, cam), pecas: ifPecasVisiveis(THREE, T.group, cam, todas), obra: ifCaixaNaFoto(THREE, cam, obra.pts), curvas: ifCurvasNaFoto(THREE, T, cam, curvas), muros: ifMurosNaFoto(THREE, T, cam, muros), chao: ifColunasDoChao(THREE, T, cam, ifCaixaNaFoto(THREE, cam, obra.pts)), marcas: ifMarcasDoJardim(THREE, T, cam, jardim), acab: ac.achados, cobertas: ac.cobertas, plantas: ifPlantasNaFoto(THREE, T, cam, plantas) };
   });
 }
