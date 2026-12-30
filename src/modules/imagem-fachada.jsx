@@ -26,7 +26,7 @@ const IF_OPCOES = [
   { id: "hora", rotulo: "Horário", itens: [["auto", "Claude decide"], ["dia", "Dia de sol"], ["tarde", "Fim de tarde"], ["noite", "Noite"], ["nublado", "Dia nublado"]] },
   { id: "paredes", rotulo: "Cor das paredes", itens: [["auto", "Claude decide"], ["branco", "Branco"], ["areia", "Areia"], ["cinza", "Cinza claro"], ["grafite", "Grafite"], ["terracota", "Terracota"]] },
   { id: "detalhe", rotulo: "Detalhe na fachada", itens: [["auto", "Claude decide"], ["nenhum", "Só pintura"], ["madeira", "Madeira"], ["pedra", "Pedra"], ["concreto", "Concreto"]] },
-  { id: "paisagismo", rotulo: "Paisagismo", itens: [["auto", "Claude decide"], ["completo", "Com jardim"], ["simples", "Só gramado"], ["nenhum", "Sem jardim"]] },
+  { id: "paisagismo", rotulo: "Paisagismo", itens: [["auto", "Claude decide"], ["projeto", "Do projeto (IFC)"], ["completo", "Tropical"], ["simples", "Só gramado"], ["nenhum", "Sem jardim"]] },
   { id: "externo", rotulo: "Móveis externos", itens: [["auto", "Claude decide"], ["com", "Com móveis"], ["sem", "Sem móveis"]] },
   { id: "entorno", rotulo: "Entorno", itens: [["auto", "Claude decide"], ["lote", "Sem vizinhos"], ["rua", "Rua de bairro"], ["condominio", "Condomínio"]] },
 ];
@@ -52,7 +52,7 @@ const ifRevestDe = (a) => ifRevest([a && a.matIfc, a && a.nomeIfc].filter(Boolea
 // áreas ("pav|a3") que aparecem. O que não aparece não vai para o pedido: dizer que a
 // casa tem piscina, numa foto de frente, fez a IA desenhar uma no jardim.
 function ifFatos(pavs, vistas, desc, pecas, curvas, obra, extra) {
-  const { acab, cobertas, plantas, pintura } = extra || {};
+  const { acab, cobertas, plantas, pintura, muros } = extra || {};
   let telhadoEscondido = false; const caixas = [], cem = (c) => ({ x0: Math.round(c.x0 * 100), y0: Math.round(c.y0 * 100), x1: Math.round(c.x1 * 100), y1: Math.round(c.y1 * 100) });
   if (obra) caixas.push({ que: "obra", ...cem(obra) });
   const telhas = new Set(), elementos = new Set(), aberturas = [];
@@ -86,7 +86,7 @@ function ifFatos(pavs, vistas, desc, pecas, curvas, obra, extra) {
     else { elementos.add("ac_" + q.mat); caixas.push({ que: "ac_" + q.mat, ...cem(c) }); }
   }
   aberturas.sort((a, b) => a.x - b.x);
-  return { ...(plantas && plantas.length ? { plantas } : {}), ...(pintura && pintura.cor ? { pintura: pintura.cor } : {}), ...(telhadoEscondido && !telhas.size ? { telhadoEscondido } : {}), telhas: [...telhas], elementos: [...elementos], ...(vistas ? { aberturas } : {}), ...(curvas && curvas.length ? { curvas } : {}), ...(caixas.length ? { caixas: caixas.slice(0, 24) } : {}) };
+  return { ...(plantas && plantas.length ? { plantas } : {}), ...(pintura && pintura.cor ? { pintura: pintura.cor } : {}), ...(telhadoEscondido && !telhas.size ? { telhadoEscondido } : {}), telhas: [...telhas], elementos: [...elementos], ...(vistas ? { aberturas } : {}), ...(curvas && curvas.length ? { curvas } : {}), ...(muros && muros.length ? { muros } : {}), ...(caixas.length ? { caixas: caixas.slice(0, 24) } : {}) };
 }
 
 // Quais portas e janelas aparecem da câmera, e onde na imagem (0 a 1, a partir
@@ -339,16 +339,34 @@ function ifCurvasNaFoto(THREE, T, camera, curvas) {
   return sai.sort((a, b) => a.de.x - b.de.x).slice(0, 8);
 }
 
+// Muros baixos e retos que aparecem na foto, com a altura de verdade e por onde a borda de
+// cima passa: sem isso a IA fez um muro de 2 m de uma mureta de 30 cm. muros: [{ a, b, t, h, nivel, vao }]
+function ifMurosNaFoto(THREE, T, camera, muros) {
+  const malhas = []; T.group.traverse((o) => { if (o.isMesh && o.visible !== false) malhas.push(o); });
+  const raio = new THREE.Raycaster(), de = camera.position.clone(), { cx, cz } = T.centro || { cx: 0, cz: 0 }, sai = [], r2 = (v) => Math.round(v * 100) / 100;
+  for (const m of muros || []) {
+    const comp = Math.hypot(m.b.x - m.a.x, m.b.y - m.a.y), vis = [];
+    for (let k = 0; k <= 12; k++) {
+      const f = 0.02 + 0.96 * k / 12, p = new THREE.Vector3(m.a.x + (m.b.x - m.a.x) * f - cx, (m.nivel || 0) + m.h, m.a.y + (m.b.y - m.a.y) * f - cz), n = p.clone().project(camera); if (Math.abs(n.x) > 1 || Math.abs(n.y) > 1 || n.z > 1) continue;
+      const dir = p.clone().sub(de), dist = dir.length(); raio.set(de, dir.normalize()); raio.far = dist; const h = raio.intersectObjects(malhas, false)[0];
+      if (!h || h.distance > dist - (m.t || 0.15) - 0.15) vis.push({ x: r2((n.x + 1) / 2), y: r2((1 - n.y) / 2) });
+    }
+    if (vis.length < 3) continue; if (vis[0].x > vis[vis.length - 1].x) vis.reverse();
+    const v = { h: r2(m.h), comp: r2(comp), de: vis[0], ate: vis[vis.length - 1], ...(m.vao ? { vao: m.vao } : {}) }; if (Math.hypot(v.ate.x - v.de.x, v.ate.y - v.de.y) >= 0.015) sai.push(v);
+  }
+  return sai.sort((a, b) => a.de.x - b.de.x).slice(0, 12);
+}
+
 // A foto do 3D, em tamanho de impressão. montar() refaz a cena limpa. Quem chama
 // refaz a cena da tela depois.
 function ifFotografar(THREE, T, montar, angulo, curvas, inteiras, extra) {
-  const { acab, plantas } = extra || {};
+  const { acab, plantas, muros } = extra || {};
   return ifCenaLimpa(THREE, T, montar, (obra, tela) => {
     const { cam, nome, prop } = ifCameraDaFoto(THREE, T, obra, tela, angulo), ac = ifPintarAcab(THREE, T, acab);
     ifSol(THREE, T, obra, cam);
     T.renderer.setSize(1600, Math.round(1600 / prop), false); T.renderer.render(T.scene, cam);
     const url = T.renderer.domElement.toDataURL("image/jpeg", 0.92), todas = new Set([...(inteiras || []), ...ac.achados.map((q) => "|r" + q.i)]);
-    return { url, proporcao: nome, vistas: ifAberturasVisiveis(THREE, T.group, cam), pecas: ifPecasVisiveis(THREE, T.group, cam, todas), obra: ifCaixaNaFoto(THREE, cam, obra.pts), curvas: ifCurvasNaFoto(THREE, T, cam, curvas), acab: ac.achados, cobertas: ac.cobertas, plantas: ifPlantasNaFoto(THREE, T, cam, plantas) };
+    return { url, proporcao: nome, vistas: ifAberturasVisiveis(THREE, T.group, cam), pecas: ifPecasVisiveis(THREE, T.group, cam, todas), obra: ifCaixaNaFoto(THREE, cam, obra.pts), curvas: ifCurvasNaFoto(THREE, T, cam, curvas), muros: ifMurosNaFoto(THREE, T, cam, muros), acab: ac.achados, cobertas: ac.cobertas, plantas: ifPlantasNaFoto(THREE, T, cam, plantas) };
   });
 }
 // A câmera da foto, no ângulo pedido e na proporção que o gerador aceita.
@@ -544,7 +562,7 @@ function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, fol
               </div>
               <div style={leg} data-if-porque={porque ? "1" : undefined}>{porque ? `Opção ${ranking ? ranking.i + 1 : 1} do Claude: ${porque}` : (angulo.modo === "tela" ? "É este ângulo que vira imagem: o mesmo giro que está no 3D." : "É este ângulo que vira imagem.")}</div>
               {nAb != null && <div data-if-aberturas={nAb} style={{ ...leg, marginTop: 2 }}>{nAb === 0 ? "Nenhuma porta ou janela aparece deste ângulo." : `${nAb} ${nAb === 1 ? "porta ou janela aparece" : "portas e janelas aparecem"} deste ângulo.`} A IA recebe ordem de não criar outras.</div>}
-              {temPlantas && <div data-if-plantas="1" style={{ ...leg, marginTop: 2 }}>O jardim segue o paisagismo do projeto.</div>}
+              {temPlantas && opc.paisagismo === "projeto" && <div data-if-plantas="1" style={{ ...leg, marginTop: 2 }}>O jardim segue as plantas do arquivo IFC.</div>}
             </div>
             <div style={{ display: "grid", gap: 10 }}>
               <div style={{ fontSize: 13, color: "#4b5563", lineHeight: 1.5 }}>O Claude olha o 3D, define luz, jardim e materiais, e confere a imagem com o projeto. Escolha abaixo só o que quiser decidir você.</div>
@@ -554,7 +572,7 @@ function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, fol
                     <label htmlFor={"if-" + g.id} style={{ display: "block", fontSize: 12.5, color: "#4b5563", marginBottom: 4, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{g.rotulo}</label>
                     <select id={"if-" + g.id} value={opc[g.id]} disabled={!!etapa} onChange={(e) => { const v = e.target.value; setOpc((o) => ({ ...o, [g.id]: v })); }}
                       style={{ width: "100%", boxSizing: "border-box", padding: "9px 8px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 14, fontFamily: "inherit", background: "#fff", color: "#111827" }}>
-                      {g.itens.map(([id, n]) => <option key={id} value={id}>{n}</option>)}
+                      {g.itens.filter(([id]) => id !== "projeto" || temPlantas).map(([id, n]) => <option key={id} value={id}>{n}</option>)}
                     </select>
                   </div>
                 ))}

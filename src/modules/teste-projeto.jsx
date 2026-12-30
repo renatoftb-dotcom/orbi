@@ -8688,13 +8688,15 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       return Object.values(l).map((ws) => { const pts = [ws[0].a, ws[0].b], perto = (u, v) => Math.hypot(u.x - v.x, u.y - v.y) < 0.05, sobra = ws.slice(1); let andou = true;
         while (andou && sobra.length) { andou = false; for (let k = 0; k < sobra.length; k++) { const w = sobra[k], fim = pts[pts.length - 1], ini = pts[0], q = perto(w.a, fim) ? [1, w.b] : perto(w.b, fim) ? [1, w.a] : perto(w.b, ini) ? [0, w.a] : perto(w.a, ini) ? [0, w.b] : null; if (!q) continue; if (q[0]) pts.push(q[1]); else pts.unshift(q[1]); sobra.splice(k, 1); andou = true; break; } }
         return { pts, h: ws[0].h || 2.8, nivel: p.nivel || 0 }; }); });
+    // muros baixos e retos (a curva vai à parte), com o vão que atravessa, quando tem
+    const muros = pavsOrd.flatMap((p) => { const ps = (visDe(dadosDe(p.id)) || {}).paredes || [], g = tpGruposCurva(ps); return ps.filter((w, i) => !(g[i] >= 0) && w.h > 0.05 && w.h <= 2.3 && tpLen(w) > 0.3).map((w) => { const v = (w.ab || []).find((o) => o.tipo === "vao" && o.larg < tpLen(w) * 0.7); return { a: w.a, b: w.b, t: w.t, h: w.h, nivel: p.nivel || 0, ...(v ? { vao: { larg: v.larg, alt: v.alt } } : {}) }; }); });
     let f;
-    try { f = ifFotografar(THREE, T, () => { exportando.current = "imagem"; desenhar3d(); }, angulo, curvas, new Set(pavsOrd.flatMap((p) => ((visDe(dadosDe(p.id)) || {}).areas || []).flatMap((a, i) => (a.tipo === "solido" && (a.uso === "piscina" || a.uso === "revestimento") ? [p.id + "|a" + i] : [])))), { acab: acab || [], plantas: fachada && fachada.plantas }); }
+    try { f = ifFotografar(THREE, T, () => { exportando.current = "imagem"; desenhar3d(); }, angulo, curvas, new Set(pavsOrd.flatMap((p) => ((visDe(dadosDe(p.id)) || {}).areas || []).flatMap((a, i) => (a.tipo === "solido" && (a.uso === "piscina" || a.uso === "revestimento") ? [p.id + "|a" + i] : [])))), { acab: acab || [], plantas: fachada && fachada.plantas, muros }); }
     finally { exportando.current = false; desenhar3d(); }
     return { url: f.url, proporcao: f.proporcao, fatos: ifFatos(pavsOrd.map((p) => { const d = visDe(dadosDe(p.id)) || {}; return { id: p.id, paredes: d.paredes || [], areas: d.areas || [] }; }), f.vistas, {
       telha: (a) => tpTelha(a.telha).id,
       abertura: (o) => { const t = tpEsq(o.tipo), mat = o.mat || t.mat || "", m = t.cat === "G" ? { id: o.modelo || "barras" } : tpModeloEsq(o); return { tipo: t.id, mat, cor: t.cat === "G" ? "" : e3CorDe(o, mat), modelo: m ? m.id : "", folhas: tpFolhas(o) }; },
-    }, f.pecas, f.curvas, f.obra, { acab: f.acab, cobertas: f.cobertas, plantas: f.plantas, pintura: fachada && fachada.pintura }) };
+    }, f.pecas, f.curvas, f.obra, { acab: f.acab, cobertas: f.cobertas, plantas: f.plantas, muros: f.muros, pintura: fachada && fachada.pintura }) };
   };
   // clique na foto: parede, muro, viga ou beiral (piso, telhado, piscina e esquadria não)
   const tocarFoto3d = (angulo, acab, fx, fy) => {
