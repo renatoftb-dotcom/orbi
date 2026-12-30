@@ -119437,7 +119437,7 @@ function ifFatos(pavs, vistas, desc, pecas, curvas, obra, extra) {
   // o que o arquiteto definiu clicando na parede: vidro entra como janela fixa, o resto como acabamento
   for (const q of acab || []) {
     const c = pecas && pecas["|r" + q.i]; if (!c) continue;
-    if (q.mat === "vidro") { if (vistas) aberturas.push({ tipo: "fixo", mat: "aluminio", cor: "preto", folhas: q.larg > 1.6 ? 2 : 1, larg: q.larg, alt: q.alt, x: Math.round((c.x0 + c.x1) * 50) / 100, y: Math.round((c.y0 + c.y1) * 50) / 100 }); }
+    if (q.mat === "vidro") { if (vistas) aberturas.push({ tipo: "fixo", mat: "aluminio", cor: "preto", folhas: q.larg > 1.6 ? 2 : 1, larg: q.larg, alt: q.alt, x: Math.round((c.x0 + c.x1) * 50) / 100, y: Math.round((c.y0 + c.y1) * 50) / 100, y0: Math.round(c.y0 * 100), y1: Math.round(c.y1 * 100), ...(q.apoia ? { apoia: q.apoia } : {}) }); }
     else { elementos.add("ac_" + q.mat); caixas.push({ que: "ac_" + q.mat, ...cem(c) }); }
   }
   aberturas.sort((a, b) => a.x - b.x);
@@ -119581,18 +119581,47 @@ const ifPavDe = (o) => { for (let q = o; q; q = q.parent) if (q.userData && q.us
 // Pinta na cena os acabamentos definidos. Devolve o que achou, com as medidas, e as peças cobertas.
 function ifPintarAcab(THREE, T, lista) {
   T.group.updateMatrixWorld(true); const malhas = []; T.group.traverse((o) => { if (o.isMesh && o.visible !== false && o.userData.chave) malhas.push(o); });
-  const { cx, cz } = T.centro || { cx: 0, cz: 0 }, raio = new THREE.Raycaster(), achados = [], cobertas = new Set();
+  const { cx, cz } = T.centro || { cx: 0, cz: 0 }, raio = new THREE.Raycaster(), achados = [], cobertas = new Set(), vidros = [], postas = [];
   (lista || []).forEach((q, i) => {
     const n = new THREE.Vector3(...q.n), p = new THREE.Vector3(q.x - cx, q.z, q.y - cz); raio.set(p.clone().addScaledVector(n, 0.12), n.clone().negate()); raio.far = 0.3;
     const h = raio.intersectObjects(malhas, false)[0]; if (!h || !/^[pa]/.test(h.object.userData.chave)) return;
     const f = ifFaceDaPeca(THREE, h.object, h.faceIndex, n); if (!f) return;
     const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(f, 3)); g.computeVertexNormals(); g.computeBoundingBox();
     const m = new THREE.Mesh(g, q.mat === "sel" ? new THREE.MeshBasicMaterial({ color: 0x0474f4, side: THREE.DoubleSide }) : new THREE.MeshLambertMaterial({ color: (IF_ACAB.find((x) => x[0] === q.mat) || IF_ACAB[0])[2], side: THREE.DoubleSide }));
-    m.userData.chave = "r" + i; m.userData.semSombra = true; T.group.add(m); const b = g.boundingBox;
+    m.userData.chave = "r" + i; m.userData.semSombra = true; m.userData.acab = q.mat; T.group.add(m); postas.push(m); const b = g.boundingBox; if (q.mat === "vidro") vidros.push({ f, n, i });
     achados.push({ i, mat: q.mat, larg: Math.round(Math.hypot(b.max.x - b.min.x, b.max.z - b.min.z) * 100) / 100, alt: Math.round((b.max.y - b.min.y) * 100) / 100 });
     if (h.object.userData.chave[0] === "a") cobertas.add(ifPavDe(h.object) + "|" + h.object.userData.chave);
   });
+  for (const v of vidros) { const l = ifEncostar(THREE, T, malhas.concat(postas), v); if (l.embaixo) achados.find((q) => q.i === v.i).apoia = l.embaixo; }
   return { achados, cobertas };
+}
+// Entre o vidro e o revestimento de baixo (ou de cima) o arquivo costuma deixar uma tira
+// de parede de poucos cm. Pintada de outra cor, a IA fez dela uma faixa de quase 1 m:
+// até 25 cm, a tira recebe o revestimento vizinho, no plano dele. → { embaixo, emcima }
+function ifEncostar(THREE, T, malhas, { f, n }) {
+  const sai = {}; if (Math.abs(n.y) > 0.1) return sai;
+  const u = new THREE.Vector3(-n.z, 0, n.x).normalize(), d = new THREE.Vector3(n.x, 0, n.z).normalize(), raio = new THREE.Raycaster();
+  const faixa = (F) => { const r = { u0: Infinity, u1: -Infinity, y0: Infinity, y1: -Infinity }; for (let k = 0; k < F.length; k += 3) { const a = F[k] * u.x + F[k + 2] * u.z; r.u0 = Math.min(r.u0, a); r.u1 = Math.max(r.u1, a); r.y0 = Math.min(r.y0, F[k + 1]); r.y1 = Math.max(r.y1, F[k + 1]); } return r; };
+  const V = faixa(f), larg = V.u1 - V.u0, prof = f[0] * d.x + f[2] * d.z; if (larg < 0.3) return sai;
+  const ponto = (a, y, p) => new THREE.Vector3(u.x * a + d.x * p, y, u.z * a + d.z * p);
+  const ver = (k, y) => { raio.set(ponto(V.u0 + larg * k, y, prof + 0.25), d.clone().negate()); raio.far = 0.5; return raio.intersectObjects(malhas, false)[0] || null; };
+  const deQue = (h) => { const o = h.object, c = o.material && o.material.color ? o.material.color.getHex() : -1; if (o.userData.acab) return o.userData.acab === "sel" || o.userData.acab === "vidro" ? "" : "ac_" + o.userData.acab; const r = /^a/.test(o.userData.chave) && IF_REVEST.find((x) => x[2] === c); return r ? "rev_" + r[0] : ""; };
+  for (const [lado, s] of [["embaixo", -1], ["emcima", 1]]) {
+    const borda = s < 0 ? V.y0 : V.y1; let y = borda, h = null, que = "";
+    for (let k = 0; k < 4; k++) {
+      h = ver(0.5, y + s * 0.02); if (!h) break; que = deQue(h); if (que) break;
+      if (h.object.userData.acab || !/^[pa]/.test(h.object.userData.chave)) { h = null; break; } // já escolhido à mão, ou não é parede
+      const F = ifFaceDaPeca(THREE, h.object, h.faceIndex, n), r = F && faixa(F); if (!r || Math.min(r.u1, V.u1) - Math.max(r.u0, V.u0) < larg * 0.9) { h = null; break; }
+      y = s < 0 ? r.y0 : r.y1; if (Math.abs(y - borda) > 0.25) { h = null; break; }
+    }
+    if (!h || !que || ![0.15, 0.85].every((k) => { const q = ver(k, y + s * 0.02); return q && deQue(q) === que; })) continue;
+    sai[lado] = que; if (Math.abs(y - borda) < 0.01) continue;
+    const p = Math.max(prof, h.point.x * d.x + h.point.z * d.z) + 0.008, a0 = s < 0 ? y - 0.02 : borda, a1 = s < 0 ? borda : y + 0.02, q = [ponto(V.u0, a0, p), ponto(V.u1, a0, p), ponto(V.u1, a1, p), ponto(V.u0, a1, p)];
+    const deFrente = new THREE.Vector3().subVectors(q[1], q[0]).cross(new THREE.Vector3().subVectors(q[2], q[0])).dot(d) > 0, ordem = deFrente ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]; // virada para fora: senão a luz escurece a tira
+    const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(ordem.flatMap((k) => [q[k].x, q[k].y, q[k].z]), 3)); g.computeVertexNormals();
+    const m = new THREE.Mesh(g, h.object.material.clone()); m.material.side = THREE.DoubleSide; m.userData.chave = h.object.userData.chave; m.userData.pav = ifPavDe(h.object); m.userData.semSombra = true; if (h.object.userData.acab) m.userData.acab = h.object.userData.acab; T.group.add(m);
+  }
+  return sai;
 }
 // ── Paisagismo do projeto ──────────────────────────────────────
 // [id, nome no arquivo, altura em metros quando o nome não diz]
