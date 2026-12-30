@@ -367,8 +367,8 @@ const api = {
       status: () => get("/api/ia/imagens/status"),
       lista: (projetoId) => get(`/api/ia/imagens?projeto=${encodeURIComponent(projetoId)}`),
       excluir: (id) => del(`/api/ia/imagens/${encodeURIComponent(id)}`),
-      // folha com as oito vistas numeradas → { vista: 1 a 8, altura: "olhos" | "alta", motivo }
-      melhorAngulo: async (folha) => { const fd = new FormData(); fd.append("captura", folha, "vistas.jpg"); return api.ia._ler("/api/ia/imagens/angulo", fd, "do ângulo"); },
+      // quatro folhas com 16 vistas numeradas → { opcoes: [{ vista: 1 a 8, altura: "olhos" | "alta", motivo }] }, da melhor para a pior
+      melhorAngulo: async (folhas) => { const fd = new FormData(); folhas.forEach((f, i) => fd.append("folhas", f, `vistas-${i + 1}.jpg`)); return api.ia._ler("/api/ia/imagens/angulo", fd, "do ângulo"); },
       gerar: async ({ captura, referencia, projeto, fatos, opcoes, proporcao }, aoProgresso) => {
         const fd = new FormData();
         fd.append("captura", captura, "3d.jpg"); if (referencia) fd.append("referencia", referencia, "referencia.jpg");

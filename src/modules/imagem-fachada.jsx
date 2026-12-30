@@ -122,7 +122,7 @@ function ifEnquadrar(THREE, cam, obra, ang, campoTela) {
   if (ang.modo === "tela") {
     const ja = cam.clone(); ja.fov = campoTela; const o = ifOcupa(THREE, ja, obra.pts); if (Math.max(o.x, o.y) >= cheio) return false;
     cam.getWorldDirection(dir).negate();
-  } else { const th = (ang.giro * Math.PI) / 4, i = ang.modo === "alta" ? 0.5 : 0; dir.set(Math.cos(th) * Math.cos(i), Math.sin(i), Math.sin(th) * Math.cos(i)); cam.fov = 36; }
+  } else { const th = (ang.giro * Math.PI) / 4, i = ang.modo === "alta" ? 0.4 : 0; dir.set(Math.cos(th) * Math.cos(i), Math.sin(i), Math.sin(th) * Math.cos(i)); cam.fov = 36; }
   const por = (d) => { cam.position.copy(c).addScaledVector(dir, d); if (ang.modo === "olhos") cam.position.y = 3; cam.lookAt(c); return ocupa(); };
   let a = 2, b = 400; for (let k = 0; k < 26; k++) { const m = (a + b) / 2; if (por(m) > cheio) a = m; else b = m; }
   por(b); return true;
@@ -149,17 +149,22 @@ function ifCenaLimpa(THREE, T, montar, fazer) {
     T.renderer.setSize(tela.x, tela.y, false);
   }
 }
-// As oito vistas da rua numa folha só, numeradas, para o Claude escolher.
-function ifOitoVistas(THREE, T, montar) {
+// Dezesseis vistas numeradas em quatro folhas, para o Claude escolher: de 1 a 8 da
+// rua, de 9 a 16 do alto, uma a cada 45 graus.
+function ifFolhasDeVistas(THREE, T, montar) {
   return ifCenaLimpa(THREE, T, montar, (obra) => {
     if (!obra.pts.length) throw new Error("O desenho ainda não tem nada em 3D.");
-    const W = 480, H = 320, c = document.createElement("canvas"); c.width = W * 4; c.height = H * 2; const x = c.getContext("2d"); T.renderer.setSize(W, H, false);
-    for (let k = 0; k < 8; k++) {
-      const cam = T.camera.clone(); cam.aspect = W / H; ifEnquadrar(THREE, cam, obra, { modo: "olhos", giro: k }); cam.updateProjectionMatrix(); ifSol(THREE, T, obra, cam); T.renderer.render(T.scene, cam);
-      const px = (k % 4) * W, py = Math.floor(k / 4) * H; x.drawImage(T.renderer.domElement, px, py, W, H);
-      x.strokeStyle = "#111827"; x.lineWidth = 2; x.strokeRect(px, py, W, H); x.fillStyle = "#111827"; x.fillRect(px, py, 44, 40); x.fillStyle = "#ffffff"; x.font = "700 26px system-ui, sans-serif"; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText(String(k + 1), px + 22, py + 21);
+    const W = 760, H = 460, folhas = []; T.renderer.setSize(W, H, false);
+    for (let f = 0; f < 4; f++) {
+      const c = document.createElement("canvas"); c.width = W * 2; c.height = H * 2; const x = c.getContext("2d");
+      for (let q = 0; q < 4; q++) {
+        const k = f * 4 + q, cam = T.camera.clone(), px = (q % 2) * W, py = Math.floor(q / 2) * H; cam.aspect = W / H;
+        ifEnquadrar(THREE, cam, obra, { modo: k < 8 ? "olhos" : "alta", giro: k % 8 }); cam.updateProjectionMatrix(); ifSol(THREE, T, obra, cam); T.renderer.render(T.scene, cam); x.drawImage(T.renderer.domElement, px, py, W, H);
+        x.strokeStyle = "#111827"; x.lineWidth = 2; x.strokeRect(px, py, W, H); x.fillStyle = "#111827"; x.fillRect(px, py, 58, 46); x.fillStyle = "#ffffff"; x.font = "700 30px system-ui, sans-serif"; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText(String(k + 1), px + 29, py + 24);
+      }
+      folhas.push(c.toDataURL("image/jpeg", 0.88));
     }
-    return c.toDataURL("image/jpeg", 0.9);
+    return folhas;
   });
 }
 
@@ -203,11 +208,11 @@ async function ifBaixar(url, nome) {
 
 // A janela. Fica montada enquanto uma imagem está sendo gerada, mesmo fechada:
 // fechar não perde a imagem. capturar() devolve { url, proporcao, fatos }.
-function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, oitoVistas, giroDaTela, onFechar, onGerando }) {
+function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, folhasDeVistas, giroDaTela, onFechar, onGerando }) {
   const [st, setSt] = useState(null), [foto, setFoto] = useState(null), [opc, setOpc] = useState(ifOpcoesDe(null));
   const [lista, setLista] = useState(null), [links, setLinks] = useState({}), [ver, setVer] = useState(null);
   const [etapa, setEtapa] = useState(""), [erro, setErro] = useState(""), [seg, setSeg] = useState(0);
-  const [angulo, setAngulo] = useState({ modo: "tela", giro: 0 }), [escolhendo, setEscolhendo] = useState(false), [porque, setPorque] = useState(""), [ref, setRef] = useState(null), arqRef = useRef(null);
+  const [angulo, setAngulo] = useState({ modo: "tela", giro: 0 }), [escolhendo, setEscolhendo] = useState(false), [porque, setPorque] = useState(""), [ranking, setRanking] = useState(null), [ref, setRef] = useState(null), arqRef = useRef(null);
   const vivo = useRef(true);
   useEffect(() => { vivo.current = true; return () => { vivo.current = false; }; }, []);
   const buscarLinks = async (l) => { const us = l.flatMap((i) => [i.url, i.original]).filter(Boolean); if (!us.length) return; try { const m = await linksDosPapeis(us); if (vivo.current) setLinks((x) => ({ ...x, ...m })); } catch (e) {} };
@@ -218,9 +223,13 @@ function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, oit
       return l || [];
     } catch (e) { if (vivo.current) { setLista((x) => x || []); setErro(e.message || "Não foi possível abrir as imagens deste projeto."); } }
   };
+  // ranking: { opcoes, i } — as melhores vistas, pela nota do Claude
+  const irParaOpcao = (r) => { const e = r.opcoes[r.i]; fotografar({ modo: e.altura === "alta" ? "alta" : "olhos", giro: e.vista - 1 }); setPorque(e.motivo || ""); setRanking(r); };
   const melhorAngulo = async () => {
+    // já deu as notas nesta abertura: o próximo clique mostra a seguinte, sem perguntar de novo
+    if (ranking) return irParaOpcao({ ...ranking, i: (ranking.i + 1) % ranking.opcoes.length });
     setErro(""); setPorque(""); setEscolhendo(true);
-    try { const e = await api.ia.imagens.melhorAngulo(ifBlob(oitoVistas())); if (!vivo.current) return; fotografar({ modo: e.altura === "alta" ? "alta" : "olhos", giro: e.vista - 1 }); setPorque(e.motivo || ""); }
+    try { const e = await api.ia.imagens.melhorAngulo(folhasDeVistas().map(ifBlob)); if (vivo.current) irParaOpcao({ opcoes: e.opcoes, i: 0 }); }
     catch (e) { if (vivo.current) setErro(e.message || "O Claude não conseguiu escolher o ângulo agora."); } finally { if (vivo.current) setEscolhendo(false); }
   };
   const fotografar = (a) => { setAngulo(a); setPorque(""); setErro(""); try { setFoto(capturar(a)); } catch (e) { setFoto(null); setErro(e.message || "Não foi possível fotografar o 3D."); } };
@@ -229,7 +238,7 @@ function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, oit
   // cada vez que abre: foto nova do ângulo da tela
   useEffect(() => {
     if (!aberta || etapa) return;
-    setErro(""); setVer(null); carregar();
+    setErro(""); setVer(null); setRanking(null); carregar();
     fotografar({ modo: "tela", giro: giroDaTela() });
   }, [aberta]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!etapa) return undefined; const t0 = Date.now(); setSeg(0); const t = setInterval(() => setSeg(Math.round((Date.now() - t0) / 1000)), 1000); return () => clearInterval(t); }, [!!etapa]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -270,6 +279,12 @@ function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, oit
           <div style={{ fontSize: 17, fontWeight: 700, color: "#111827" }}>Imagem da fachada</div>
           <button style={btn} onClick={onFechar}>Fechar</button>
         </div>
+        {im && etapa && (
+          <div role="status" data-if-andamento="1" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, border: "1px solid #0474f4", background: "#eef5ff", borderRadius: 8, padding: "8px 10px 8px 12px", marginBottom: 12 }}>
+            <div style={{ fontSize: 13.5, color: "#111827", minWidth: 0 }}>{passo}… {seg}s</div>
+            <button style={{ ...btn, minHeight: 32, padding: "4px 12px", fontSize: 13, whiteSpace: "nowrap" }} onClick={() => setVer(null)}>Ver a que está gerando</button>
+          </div>
+        )}
         {im ? (
           <div>
             <div style={duas}>
@@ -286,8 +301,8 @@ function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, oit
             ) : <div style={{ fontSize: 13, color: "#4b5563", marginTop: 10, lineHeight: 1.5 }}>Esta imagem não foi conferida pelo Claude. Compare com o 3D antes de mostrar ao cliente.</div>}
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
               <button style={azul(!!links[im.url])} disabled={!links[im.url]} onClick={() => ifBaixar(im.url, `Fachada - ${projetoNome || "projeto"}`).catch((e) => setErro(e.message))}>Baixar</button>
-              <button style={btn} onClick={() => setVer(null)}>Gerar outra</button>
-              <button style={btn} data-if-mesmo="1" disabled={!links[im.url]} onClick={async () => { if (await usarReferencia(async () => { const q = await buscarPapel(im.url); if (!q.ok) throw new Error("Não consegui abrir esta imagem agora."); return q.blob(); })) setVer(null); }}>Outro ângulo com este visual</button>
+              {!etapa && <button style={btn} onClick={() => setVer(null)}>Gerar outra</button>}
+              <button style={{ ...btn, display: etapa ? "none" : undefined }} data-if-mesmo="1" disabled={!links[im.url] || !!etapa} onClick={async () => { if (await usarReferencia(async () => { const q = await buscarPapel(im.url); if (!q.ok) throw new Error("Não consegui abrir esta imagem agora."); return q.blob(); })) setVer(null); }}>Outro ângulo com este visual</button>
               <button style={{ ...btn, color: "#b91c1c" }} onClick={() => excluir(im)}>Excluir</button>
             </div>
           </div>
@@ -298,10 +313,10 @@ function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, oit
               <div role="group" aria-label="Ângulo da foto" style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 6, marginTop: 8 }}>
                 {IF_MODOS.map(([id, n]) => <button key={id} data-if-angulo={id} aria-pressed={angulo.modo === id} disabled={travado} onClick={() => fotografar({ modo: id, giro: id === "tela" ? giroDaTela() : angulo.giro })} style={{ ...btnAng, background: angulo.modo === id ? "#eef5ff" : "#fff", borderColor: angulo.modo === id ? "#0474f4" : "#d1d5db", color: angulo.modo === id ? "#0474f4" : "#111827" }}>{n}</button>)}
                 <button data-if-gira="1" style={btnGira} disabled={travado || angulo.modo === "tela"} onClick={() => fotografar({ ...angulo, giro: (angulo.giro + 1) % 8 })}>◀ Girar</button>
-                <button data-if-melhor="1" style={{ ...btnAng, color: "#0474f4", fontWeight: 600 }} disabled={travado} onClick={melhorAngulo}>{escolhendo ? "Escolhendo…" : "Claude escolhe"}</button>
+                <button data-if-melhor="1" style={{ ...btnAng, color: "#0474f4", fontWeight: 600 }} disabled={travado} onClick={melhorAngulo}>{escolhendo ? "Escolhendo…" : ranking && ranking.opcoes.length > 1 ? "Outra opção" : "Claude escolhe"}</button>
                 <button data-if-gira="-1" style={btnGira} disabled={travado || angulo.modo === "tela"} onClick={() => fotografar({ ...angulo, giro: (angulo.giro + 7) % 8 })}>Girar ▶</button>
               </div>
-              <div style={leg} data-if-porque={porque ? "1" : undefined}>{porque || (angulo.modo === "tela" ? "É este ângulo que vira imagem: o mesmo giro que está no 3D." : "É este ângulo que vira imagem.")}</div>
+              <div style={leg} data-if-porque={porque ? "1" : undefined}>{porque ? `Opção ${ranking ? ranking.i + 1 : 1} do Claude: ${porque}` : (angulo.modo === "tela" ? "É este ângulo que vira imagem: o mesmo giro que está no 3D." : "É este ângulo que vira imagem.")}</div>
               {nAb != null && <div data-if-aberturas={nAb} style={{ ...leg, marginTop: 2 }}>{nAb === 0 ? "Nenhuma porta ou janela aparece deste ângulo." : `${nAb} ${nAb === 1 ? "porta ou janela aparece" : "portas e janelas aparecem"} deste ângulo.`} A IA recebe ordem de não criar outras.</div>}
             </div>
             <div style={{ display: "grid", gap: 10 }}>
