@@ -46,7 +46,7 @@ function ifFatos(pavs, vistas, desc) {
     }
     if (vistas) for (const w of p.paredes || []) for (const o of w.ab || []) {
       const v = vistas[p.id + "|" + o.id]; if (!v) continue;
-      aberturas.push({ ...desc.abertura(o), larg: o.larg, alt: o.alt, x: Math.round(v.x * 100) / 100, y: Math.round(v.y * 100) / 100 });
+      aberturas.push({ ...desc.abertura(o), larg: o.larg, alt: o.alt, x: Math.round(v.x * 100) / 100, y: Math.round(v.y * 100) / 100, ...(v.parcial ? { parcial: true } : {}) });
     }
   }
   aberturas.sort((a, b) => a.x - b.x);
@@ -54,8 +54,9 @@ function ifFatos(pavs, vistas, desc) {
 }
 
 // Quais portas e janelas aparecem da câmera, e onde na imagem (0 a 1, a partir
-// do canto de cima à esquerda). Um raio da câmera até cinco pontos de cada uma:
-// a que está atrás de parede, telhado ou de outra esquadria não conta.
+// do canto de cima à esquerda). Um raio da câmera até 35 pontos de cada uma: a que
+// está toda atrás de parede, telhado ou de outra esquadria não conta; a que aparece
+// só em parte conta, marcada como parcial (senão a IA teria ordem de apagá-la).
 function ifAberturasVisiveis(THREE, grupo, camera) {
   grupo.updateMatrixWorld(true); camera.updateMatrixWorld(true);
   const malhas = [], porChave = new Map(), tam = new THREE.Vector3();
@@ -73,16 +74,16 @@ function ifAberturasVisiveis(THREE, grupo, camera) {
   const raio = new THREE.Raycaster(), saida = {}, de = camera.position.clone();
   for (const [id, { o }] of porChave) {
     const b = o.geometry.boundingBox, P = (fx, fy) => o.localToWorld(new THREE.Vector3(b.min.x + (b.max.x - b.min.x) * fx, b.min.y + (b.max.y - b.min.y) * fy, (b.min.z + b.max.z) / 2));
-    let vistos = 0;
-    for (const [fx, fy] of [[0.5, 0.5], [0.15, 0.5], [0.85, 0.5], [0.5, 0.15], [0.5, 0.85]]) {
+    let vistos = 0, sx = 0, sy = 0;
+    for (let q = 0; q < 35; q++) {
+      const fx = 0.04 + 0.92 * ((q % 7) / 6), fy = 0.04 + 0.92 * (Math.floor(q / 7) / 4);
       const p = P(fx, fy), n = p.clone().project(camera); if (Math.abs(n.x) > 1 || Math.abs(n.y) > 1 || n.z > 1) continue;
       const dir = p.clone().sub(de), dist = dir.length(); raio.set(de, dir.normalize()); raio.far = dist + 0.01;
       const h = raio.intersectObjects(malhas, false).find((q) => q.object.userData.ifId !== id);
-      if (!h || h.distance > dist - 0.03) vistos++;
+      if (!h || h.distance > dist - 0.03) { vistos++; sx += n.x; sy += n.y; }
     }
     if (vistos < 2) continue;
-    const c = P(0.5, 0.5).project(camera);
-    saida[id] = { x: Math.min(1, Math.max(0, (c.x + 1) / 2)), y: Math.min(1, Math.max(0, (1 - c.y) / 2)) };
+    saida[id] = { x: (sx / vistos + 1) / 2, y: (1 - sy / vistos) / 2, ...(vistos < 21 ? { parcial: true } : {}) }; // o meio do que aparece
   }
   return saida;
 }
