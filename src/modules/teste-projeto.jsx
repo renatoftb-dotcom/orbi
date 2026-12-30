@@ -5125,6 +5125,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   // estrutura (estrutural.jsx, etapa 1): refeita da arquitetura; aqui só os parâmetros
   const [estrutura, setEstrutura] = useState(() => (projeto.estrutura && typeof projeto.estrutura === "object" ? { params: {}, mostrar: true, so3d: false, ...projeto.estrutura } : { ativa: false, params: {}, mostrar: true, so3d: false }));
   const [estAberta, setEstAberta] = useState(false);
+  const [verPranchas, setVerPranchas] = useState(false); // janela das pranchas do Estrutural (estrutural-prancha.jsx)
   const [estMover, setEstMover] = useState(null); // pilar sendo movido (ferramenta "estMover")
   const [focoEst, setFocoEst] = useState(null);
   const [mostrarGrade, setMostrarGrade] = useState(() => { try { return localStorage.getItem("vicke-projetar-grade") !== "0"; } catch (err) { return true; } });
@@ -6046,6 +6047,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     return { porPav, dimPav, fundacao: fund, total: fund.reduce((t, f) => t + f.Nk, 0), avisos: d.pavimentos.flatMap((p) => p.avisos || []), falhas, lajes, fundacao: dm ? dm.fundacao || [] : [], negativas: dm ? (estPorPav._ids || []).flatMap((id, k) => (dm.pavimentos[k].negativas || []).map((n) => ({ ...n, pav: id }))) : [], escadas: dm ? (estPorPav._ids || []).flatMap((id, k) => (dm.pavimentos[k].escadas || []).map((e) => ({ ...e, pav: id }))) : [], ajustes: ((estPorPav._calc || {}).ajustes || []).map((a) => ({ ...a, pav: (estPorPav._ids || [])[a.k], pavNome: (pavimentos.find((p) => p.id === (estPorPav._ids || [])[a.k]) || {}).nome })), nV, nP, aco: dm ? dm.aco : {}, ca50: dm ? dm.ca50 : 0, ca60: dm ? dm.ca60 : 0, vento: dm ? dm.vento : null };
   }, [estPorPav]);
   // estrutura calculada → campos do orçamento de obra (colunas, vigas de respaldo, baldrames)
+  // o cálculo com o nome de cada pavimento, para o título das folhas
+  const estPranchas = useMemo(() => { const c = verPranchas && estPorPav._calc; return c ? { ...c, lista: c.lista.map((p, k) => ({ ...p, nome: (pavsOrd[k] || {}).nome || p.nome })), avisosLanc: estAvisos.filter((a) => a.tipo !== "atencao").map((a) => `${pavimentos.length > 1 ? `${a.pavNome}: ` : ""}${String(a.texto || a.msg || "").replace(/\.$/, "")}`) } : null; }, [verPranchas, estPorPav, estAvisos]); // eslint-disable-line react-hooks/exhaustive-deps
   const estOrc = useMemo(() => { const c = estPorPav._calc; if (!c) return null; try { return esParaOrcamento(c.lista, c); } catch (err) { return null; } }, [estPorPav]);
   // madeiramento lançado → orçamento (metros de cada peça do cadastro; o orçamento soma a perda)
   const madOrc = useMemo(() => {
@@ -13005,6 +13008,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                   <button data-tp-est-viga="1" aria-pressed={ferramenta === "estViga"} style={bt(ferramenta === "estViga")} title="Inserir viga (G)" onClick={() => trocarFerramenta(ferramenta === "estViga" ? "selecionar" : "estViga")}>+ Viga</button>
                   <button data-tp-est-verif="1" style={bt()} title="O que não atende a norma ou bate com a arquitetura" onClick={() => painel(["est-av", "est-d"])}>{nRes ? `A resolver (${nRes})` : "Verificações"}</button>
                   <button data-tp-est-calc="1" style={bt()} title="Cargas, dimensionamento, fundação, vento e parâmetros" onClick={() => painel()}>Cálculo</button>
+                  <button data-tp-est-pranchas="1" style={bt()} title="Planta de forma e armação em PDF, com a lista de aço" onClick={() => setVerPranchas(true)}>Pranchas</button>
                   <button data-tp-est-so3d="1" aria-pressed={!!estrutura.so3d} style={bt(!!estrutura.so3d)} title="No 3D, mostrar só a estrutura" onClick={() => setEstrutura((x) => ({ ...x, so3d: !x.so3d }))}>3D só estrutura</button>
                 </>}
                 <button data-tp-sair-est="1" style={bt()} title="Voltar à arquitetura" onClick={() => trocarSubfase("arquitetura")}>{isMobile ? "Arquitetura" : "Voltar à arquitetura"}</button>
@@ -13387,6 +13391,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         );
       })()}
 
+      {verPranchas && emEst && estrutura.ativa && <EpJanela calc={estPranchas} params={estrutura.params} isMobile={isMobile} fechar={() => setVerPranchas(false)} info={{ obra: projeto.nome || nomeCliente || "", cliente: nomeCliente || "", escritorio: ((data || {}).escritorio || {}).nome || "" }} />}
       {verCirc && emEl && circEl && <ElJanelaCircuitos R={circEl} isMobile={isMobile} mudar={mudarEl} fechar={() => setVerCirc(false)} ver={(c) => { const q = c.cargas.filter((x) => x.pav === pavAtivo && x.i.length); if (!q.length) { avisar("Os pontos deste circuito estão em outro pavimento ou não têm símbolo na planta."); return; } setVerCirc(false); trocarFerramenta("selecionar"); setSel(q.flatMap((x) => x.i.map((i) => "a" + i))); }} />}
       {quantLuz && emLum && plantaLum !== "forro" && (() => {
         const Q = tpQuantEletrica(pavsOrd.map((p) => dadosDe(p.id).areas || [])), th = { textAlign: "left", fontSize: 12, fontWeight: 600, color: "#4b5563", padding: "10px 8px 6px", borderBottom: "1px solid #d1d5db" }, td = { fontSize: 13.5, color: "#111827", padding: "6px 8px", borderBottom: "1px solid #f0f2f5" }, num = { textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" };

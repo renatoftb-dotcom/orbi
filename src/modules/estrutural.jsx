@@ -1574,7 +1574,7 @@ function esDescidaCargas(pavs, lanc, params) {
       } else if ((grupo === vigas ? vigas : bald).length) res[k].avisos.push(`${grupo === bald ? "Baldrames" : "Vigas"}: a grelha ficou instável (alguma viga sem apoio suficiente) — esforços pela viga contínua isolada.`);
       ts.forEach((t, i) => {
         const w = t.pecas.reduce((s, v) => { const c = carga.get(v.id) || { g: 0, q: 0 }; return { g: s.g + c.g, q: s.q + c.q }; }, { g: 0, q: 0 });
-        res[k].tramos.push({ ids: t.ids, L: t.L, apoioA: t.apoioA, apoioB: t.apoioB, g: w.g / (t.L || 1), q: w.q / (t.L || 1), RA: R[i].A, RB: R[i].B, Ma: R[i].Ma, Mb: R[i].Mb, continua: R[i].continua, pontos: pontos[i], pontosTodos: [...pontos[i], ...extra[i]], livre: t.livreA ? "A" : t.livreB ? "B" : null, lBack: R[i].lBack, grelha: !!R[i].grelha, b_: t.pecas[0].b_, h: t.pecas[0].h, baldrame: grupo === bald, comParede: false });
+        res[k].tramos.push({ ids: t.ids, a: t.a, b: t.b, noA: t.noA, noB: t.noB, L: t.L, apoioA: t.apoioA, apoioB: t.apoioB, g: w.g / (t.L || 1), q: w.q / (t.L || 1), RA: R[i].A, RB: R[i].B, Ma: R[i].Ma, Mb: R[i].Mb, continua: R[i].continua, pontos: pontos[i], pontosTodos: [...pontos[i], ...extra[i]], livre: t.livreA ? "A" : t.livreB ? "B" : null, lBack: R[i].lBack, grelha: !!R[i].grelha, b_: t.pecas[0].b_, h: t.pecas[0].h, baldrame: grupo === bald, comParede: false });
         res[k].tramos[res[k].tramos.length - 1].comParede = t.ids.some((id) => comParede.has(id));
         res[k].tramos[res[k].tramos.length - 1].comLaje = t.ids.some((id) => comLaje.has(id));
         res[k].tramos[res[k].tramos.length - 1].apoiaOutra = R[i].apoiaOutra != null ? R[i].apoiaOutra : extra[i].length > 0 || pontos[i].length > 0;
@@ -1865,7 +1865,7 @@ function esDimViga(t, params, hTeste) {
   };
   const r = verificar(hTeste || t.h || P.viga.h);
   let hMin = null; for (let h = 0.25; h <= 0.801; h += 0.05) { const v = verificar(Math.round(h * 100) / 100); if (v.ok) { hMin = v.h; break; } }
-  r.hMin = hMin; r.b = b; r.L = L; r.vento = !!ed.vento; r.Mw = t.Mw || null;
+  r.hMin = hMin; r.b = b; r.L = L; r.MnegA = ed.MnegA; r.MnegB = ed.MnegB; r.x0A = ed.x0A; r.x0B = ed.x0B; /* detalhamento */ r.vento = !!ed.vento; r.Mw = t.Mw || null;
   // aço (kg, estimativa): positivas com 10φ de gancho em cada ponta e 8 cm
   // dentro do apoio; 2φ6,3 porta-estribos; estribos fechados com ganchos
   if (r.barras) {
@@ -3642,7 +3642,7 @@ function esParaOrcamento(pavs, calc) {
         somaM(g.blocos, Object.fromEntries(Object.entries(a).filter(([, kg]) => kg > 1e-6)));
       }
       const nEst = est.reduce((t, f) => t + (f.n || 0), 0), mEst = est.reduce((t, f) => t + (f.n || 0) * (f.L || 0), 0);
-      return { tipo: fs.find((f) => !f.soBroca) ? fs.find((f) => !f.soBroca).tipo : fs[0] ? fs[0].tipo : null, qtdEstacas: nEst, profEstacas: nEst ? Math.round(mEst / nEst * 100) / 100 : 0, // comprimento médio: estacas × médio = metros perfurados diametro: est[0] ? est[0].D : 0,
+      return { tipo: fs.find((f) => !f.soBroca) ? fs.find((f) => !f.soBroca).tipo : fs[0] ? fs[0].tipo : null, qtdEstacas: nEst, profEstacas: nEst ? Math.round(mEst / nEst * 100) / 100 : 0, diametro: est[0] ? est[0].D : 0,
         estimado: fs.some((f) => f.estimado),
         concreto: { estacas: r2(fs.reduce((t, f) => t + f.concreto.estacas, 0)), sapatas: r2(fs.reduce((t, f) => t + f.concreto.blocos + f.concreto.sapatas, 0)) },
         ferro: { estacas: arred(g.estacas), sapatas: arred(g.blocos), arranques: arred(arr) } };

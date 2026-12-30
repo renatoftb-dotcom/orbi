@@ -226,3 +226,14 @@ entre 0,8 do maior e a média; barras 0,25 do maior vão para cada lado.
 - Faixa no topo: lançar, + Pilar (P), + Viga (G), A resolver (avisos + peças que não passam), Cálculo (o painel de sempre), 3D só estrutura.
 - O lançamento é por botão, não automático: a estrutura lançada substitui a estimativa no orçamento da obra ligada.
 - Reforma: entrar nele troca a vista para Construção se ela estiver em Existente ou Demolição.
+
+## Pranchas (30/12/2026): planta de forma e armação em PDF
+- `src/modules/estrutural-prancha.jsx` (prefixo `ep`). `epDetalhar(calc, params)` devolve só dados; `epPdf` desenha com o jsPDF; `EpJanela` é a janela do botão "Pranchas" da faixa do Estrutural.
+- Folhas A1, A2 (padrão) ou A3: locação e cargas, fundação, formas dos baldrames e de cada teto, vigas, pilares, lajes e resumo. Grupo pequeno entra na folha anterior quando cabe.
+- Vigas 1:50 por linha de vãos: positivas emendadas nos apoios de dentro, negativas até cobrir o diagrama mais a ancoragem, 2 Ø6,3 de porta-estribo, estribos por vão, suspensão na viga que recebe outra (18.3.6), pele (18.3.5) e grampos no apoio onde a ancoragem reta não cabe.
+- Critérios próprios: ganchos do estribo somam 15 cm; suspensão com 100% da reação; armadura de cima do bloco de 2 estacas com 20% do tirante.
+- O pilar continua no pavimento de cima quando está na mesma posição (o número pode mudar); a folha dos pilares mostra a correspondência.
+- O concreto é o mesmo do cálculo. O aço usa os comprimentos reais e difere alguns % da estimativa que vai para o orçamento.
+- O que não passa no cálculo aparece como "Resolver antes de usar as pranchas" na janela.
+- Responsável e ART ou RRT saem em branco; sem sondagem, a nota diz "FUNDAÇÃO ESTIMADA". Só valem assinadas.
+- Fora por ora: aberturas em vigas (13.2.5 e 21.3), escada detalhada em desenho próprio, planta de armação das lajes maciças (vai em tabela).
