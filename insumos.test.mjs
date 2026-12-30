@@ -30,7 +30,7 @@ const api = new Function(
            mesesEntre, fatorIncc, precoInsumo, atualizarPrecoReferencia, comprasDoInsumo,
            previaDePrecosPorCompra, aplicarComprasNoCatalogo, contasRecemPagas,
            contasQueDeixaramDeSerPagas,
-           chaveUnidade, unidadeCanonica, mesmaUnidade, unidadeDoPreco, divergenciaDeUnidade, fatorEntreUnidades, converterParaUnidadeDoCatalogo,
+           chaveUnidade, unidadeCanonica, mesmaUnidade, unidadeDoPreco, divergenciaDeUnidade, fatorEntreUnidades, tuboDoCatalogo, precoDoTuboNaUnidade, converterParaUnidadeDoCatalogo,
            migrarMateriaisParaInsumos, semearInsumos, linhasDoCatalogoParaExportar };`
 )();
 
@@ -1067,6 +1067,14 @@ t("preço unitário com 4 casas: 5000 pregos por R$ 20 = R$ 0,004 (bug 8)", () =
   const ins = { codigo: "X", nome: "Prego", unidade: "Unidades", precoReferencia: null };
   eq(atualizarPrecoReferencia(ins, { tipo: "custo", quantidade: 5000, total: 20, data: "2026-10-01", unidade: "un" }).precoReferencia, 0.004);
   eq(atualizarPrecoReferencia(ins, { tipo: "custo", quantidade: 1000, total: 35, data: "2026-10-01", unidade: "un" }).precoReferencia, 0.035);
+});
+
+t("tubo: linha em metro usa o preço do metro, linha em unidade usa o da barra", () => {
+  const seed = readFileSync(join(MODULES, "insumos-seed-cadastro.jsx"), "utf8"), cad = new Function(seed + "; return INSUMOS_SEED_CADASTRO;")(), i = (c) => cad.find((x) => x.codigo === c), p = (c, u) => { const r = api.precoDoTuboNaUnidade(i(c).precoReferencia, i(c), u); return r ? r.preco : i(c).precoReferencia; };
+  eq([p("HID-009", "Mts"), p("HID-009", "Unidades"), p("HID-009", "Barras 6mts")], [4.75, 28.49, 28.49]); eq([p("HID-031", "m"), p("HID-031", "un")], [12.66, 75.94]); eq([p("HID-186", "Mts"), p("HID-186", "Unidades")], [26.05, 78.14]);
+  eq([p("HID-012", "Mts"), p("HID-012", "Unidades")], [18.68, 112.08]);   // 50 mm: cadastrado pelo metro
+  for (const c of ["HID-013", "HID-035", "HID-036", "HID-191", "LOU-084", "FER-053", "ELE-009", "ACO-016"]) eq(api.tuboDoCatalogo(i(c)), null, c);
+  const t50 = i("HID-012"); eq(api.tuboDoCatalogo({ ...t50, precoReferencia: 112 }), { barra: 6, porMetro: false }); eq(api.tuboDoCatalogo({ ...t50, precoReferencia: 112, unidade: "Mts" }), { barra: 6, porMetro: true }); eq(api.precoDoTuboNaUnidade(28.49, i("HID-009"), ""), null);
 });
 
 console.log("\n" + ok + " testes passaram" + (falhas.length ? ", " + falhas.length + " falharam" : ""));

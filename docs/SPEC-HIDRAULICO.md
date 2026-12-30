@@ -23,12 +23,20 @@ Etapa Complementares, subfase Hidráulico. Código em `src/modules/hidraulico.js
 
 ## Lista e orçamento
 - `hiListaMaterial` dá a lista resumida, com os nomes do cadastro de insumos. Metros com 10% de sobra.
-- `hiParaOrcamento` escreve `listasDesenho.HIDRAULICA` e `.ESGOTO`. Tubo vai em barras (6 m; CPVC 3 m), porque o preço do cadastro é por barra.
+- `hiParaOrcamento` escreve `listasDesenho.HIDRAULICA` e `.ESGOTO`. Tubo vai em metros. O preço do cadastro é por barra, e o orçamento divide por 6 (CPVC, por 3): `precoDoTuboNaUnidade`, em `insumos.jsx`. Vale para toda linha de tubo: em metros usa o preço do metro; em unidades, o da barra. O marrom de 20 e o de 50 mm já estão cadastrados por metro.
 - Em reforma, ou se falta louça em cômodo molhado, fica a estimativa por cômodo.
 - Registros dos cômodos, válvulas, louças e metais continuam na etapa de louças.
 
 ## Referências do escritório
 Três projetos feitos para o escritório (2023, 2025 e 2026) deram: rede de 50 mm só para válvulas, água quente no lavatório, alturas (válvula 1,10; lavatório e pia 0,60; ducha 0,50; tanque 1,00; máquina 0,80), base da caixa a 70 cm da laje, cores, seta e caimento nos tubos, ventilação na pia, respiro na saída da caixa.
 
+## Pranchas e 3D
+- `hidraulico-prancha.jsx` segue o padrão gráfico dos projetos 237 e 307: arquitetura clara, balão dividido (nome e diâmetro) em cada coluna, azul, vermelho, marrom e laranja por rede, número e escala embaixo de cada desenho, faixa azul nas tabelas.
+- Folhas: água (plantas e vista 3D), cortes de água com o detalhe da caixa e o material, esgoto (plantas e vista 3D), cortes de esgoto, dimensionamento e notas.
+- Um corte por parede com pontos (`hiVistas`), com alturas e distâncias cotadas em vermelho. O número do corte aparece na planta.
+- Ramal corre pela parede sem cruzar porta (`hiCaminho`); se não dá, desce ao piso.
+- Tubo sai no diâmetro real, com contorno e brilho, e as conexões em branco com a bolsa marcada: `hiNos` acha joelho, tê, luva e ponta, e `hiMalha` desenha em qualquer projeção (planta, corte, vista 3D). O barrilete tem planta própria. Desvio de esgoto a 45° (`hiRota45`).
+- `hiTubos` dá os tubos em 3D. A vista 3D do editor mostra a casa transparente com eles, e os botões Água e Esgoto valem ali também.
+
 ## Fica para depois
-Água pluvial e drenagem, piscina, cortes por parede de cada cômodo, vista 3D da tubulação, retorno de água quente, ajuste do caminho à mão.
+Água pluvial e drenagem, piscina, retorno de água quente, ajuste do caminho à mão.

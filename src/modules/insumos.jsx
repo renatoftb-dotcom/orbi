@@ -260,6 +260,29 @@ function fatorEntreUnidades(insumo, unidadeDaLoja) {
   return null;
 }
 
+// Tubo de água e de esgoto: a barra tem 6 m (no CPVC, 3 m). Devolve
+// { barra, porMetro }: porMetro diz se o preço do cadastro é do metro ou da
+// barra; null quando o item não é tubo. O marrom de 20 e o de 50 mm estão
+// cadastrados pelo preço do metro: só um preço bem mais alto é de barra.
+function tuboDoCatalogo(insumo) {
+  if (!insumo) return null;
+  var nome = normalizarTexto(insumo.nome || "");
+  var m = /\btubo (\d+) ?mm/.exec(nome);
+  if (!m || /canhao/.test(nome) || !/\bcpvc\b|\bpvc\b.*(alimentacao|esgoto)/.test(nome)) return null;
+  var emMetro = unidadeCanonica(insumo.precoUnidade || insumo.unidade || "") === "Mts";
+  var doCatalogo = Number((insumo.conversoes || {}).Mts), barra = !emMetro && doCatalogo > 0 ? doCatalogo : /\bcpvc\b/.test(nome) ? 3 : 6;
+  var porMetroAte = /marrom/.test(nome) ? { 20: 10, 50: 45 }[m[1]] : 0;
+  var preco = Number(insumo.precoManual != null ? insumo.precoManual : insumo.precoReferencia != null ? insumo.precoReferencia : insumo.ultimoPreco) || 0;
+  return { barra: barra, porMetro: emMetro || !!(porMetroAte && preco > 0 && preco < porMetroAte) };
+}
+// Preço do tubo na unidade da linha: metro usa o preço do metro; unidade usa o
+// da barra. Devolve { preco, barra, de } ou null quando o preço já serve.
+function precoDoTuboNaUnidade(preco, insumo, unidade) {
+  var t = preco == null ? null : tuboDoCatalogo(insumo), emMetro = unidadeCanonica(unidade) === "Mts";
+  if (!t || emMetro === t.porMetro || !unidade) return null;
+  return { preco: Math.round((emMetro ? preco / t.barra : preco * t.barra) * 100) / 100, barra: t.barra, de: preco, emMetro: emMetro };
+}
+
 // A conversão em si: a quantidade vai para a unidade do catálogo e o preço
 // acompanha, de modo que o total do item fica o mesmo.
 function converterParaUnidadeDoCatalogo(quantidade, unitario, fator) {

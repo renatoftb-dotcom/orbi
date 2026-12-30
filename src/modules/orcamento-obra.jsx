@@ -109,6 +109,15 @@ function precoDoInsumo(nomeItem, data, opts) {
   return { preco: p.preco, confianca: p.confianca, codigo: r.insumo.codigo, meses: p.meses, corrigido: p.corrigido, insumo: r.insumo };
 }
 
+// Tubo: linha em metro usa o preço do metro, linha em unidade usa o da barra
+// (insumos.jsx). → { preco, nota } ou null quando não há o que converter.
+function precoTuboDaLinha(preco, insumo, unidade) {
+  const t = typeof precoDoTuboNaUnidade === "function" ? precoDoTuboNaUnidade(preco, insumo, unidade) : null;
+  if (!t) return null;
+  const br = (v) => v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return { preco: t.preco, nota: t.emMetro ? `Preço por metro: barra de ${t.barra} m a R$ ${br(preco)} ÷ ${t.barra} = R$ ${br(t.preco)}.` : `Preço por barra: metro a R$ ${br(preco)} × ${t.barra} = R$ ${br(t.preco)}.` };
+}
+
 // ── Resistência do concreto ─────────────────────────────────────
 // O nome do item TEM que carregar o FCK, senão não existe insumo com esse
 // nome no catálogo e a linha sai sem preço. Um "Concreto" pelado nunca é
@@ -4514,7 +4523,7 @@ function itensProjeto(cp, out, data) {
     let preco = null, confianca;
     if (insumo && typeof precoInsumo === "function") {
       const p = precoInsumo(insumo);
-      if (p && p.preco != null) { preco = p.preco; confianca = p.confianca; }
+      if (p && p.preco != null) { const linear = precoTuboDaLinha(p.preco, insumo, unidade); preco = linear ? linear.preco : p.preco; confianca = p.confianca; }
     }
     emitir(out, {
       ordem: etapa.ordem, item: nome, tipo: etapa.tipo, etapa: etapa.nome, subEtapa: "Projeto de engenharia",
@@ -5144,7 +5153,9 @@ function precificarETotalizar(out, data) {
       return { ...linha, total: Math.round(linha.qtd * linha.preco * 100) / 100, confianca: linha.confianca || "modulo" };
     }
     const r = precoDoInsumo(linha.item, data);
-    const preco = r.preco != null ? r.preco : 0;
+    const linear = precoTuboDaLinha(r.preco, r.insumo, linha.unidade);
+    const preco = linear ? linear.preco : r.preco != null ? r.preco : 0;
+    if (linear && Array.isArray(linha.memoria)) linha = { ...linha, memoria: linha.memoria.concat([MEM.nota(linear.nota)]) };
     return { ...linha, preco, total: Math.round(linha.qtd * preco * 100) / 100, confianca: r.confianca, insumoCodigo: r.codigo, semPreco: r.preco == null };
   });
   // A etapa da linha é a do catálogo (fonte única). Quando ele leva a linha

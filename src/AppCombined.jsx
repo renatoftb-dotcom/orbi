@@ -9732,6 +9732,29 @@ function fatorEntreUnidades(insumo, unidadeDaLoja) {
   return null;
 }
 
+// Tubo de água e de esgoto: a barra tem 6 m (no CPVC, 3 m). Devolve
+// { barra, porMetro }: porMetro diz se o preço do cadastro é do metro ou da
+// barra; null quando o item não é tubo. O marrom de 20 e o de 50 mm estão
+// cadastrados pelo preço do metro: só um preço bem mais alto é de barra.
+function tuboDoCatalogo(insumo) {
+  if (!insumo) return null;
+  var nome = normalizarTexto(insumo.nome || "");
+  var m = /\btubo (\d+) ?mm/.exec(nome);
+  if (!m || /canhao/.test(nome) || !/\bcpvc\b|\bpvc\b.*(alimentacao|esgoto)/.test(nome)) return null;
+  var emMetro = unidadeCanonica(insumo.precoUnidade || insumo.unidade || "") === "Mts";
+  var doCatalogo = Number((insumo.conversoes || {}).Mts), barra = !emMetro && doCatalogo > 0 ? doCatalogo : /\bcpvc\b/.test(nome) ? 3 : 6;
+  var porMetroAte = /marrom/.test(nome) ? { 20: 10, 50: 45 }[m[1]] : 0;
+  var preco = Number(insumo.precoManual != null ? insumo.precoManual : insumo.precoReferencia != null ? insumo.precoReferencia : insumo.ultimoPreco) || 0;
+  return { barra: barra, porMetro: emMetro || !!(porMetroAte && preco > 0 && preco < porMetroAte) };
+}
+// Preço do tubo na unidade da linha: metro usa o preço do metro; unidade usa o
+// da barra. Devolve { preco, barra, de } ou null quando o preço já serve.
+function precoDoTuboNaUnidade(preco, insumo, unidade) {
+  var t = preco == null ? null : tuboDoCatalogo(insumo), emMetro = unidadeCanonica(unidade) === "Mts";
+  if (!t || emMetro === t.porMetro || !unidade) return null;
+  return { preco: Math.round((emMetro ? preco / t.barra : preco * t.barra) * 100) / 100, barra: t.barra, de: preco, emMetro: emMetro };
+}
+
 // A conversão em si: a quantidade vai para a unidade do catálogo e o preço
 // acompanha, de modo que o total do item fica o mesmo.
 function converterParaUnidadeDoCatalogo(quantidade, unitario, fator) {
@@ -29358,6 +29381,15 @@ function precoDoInsumo(nomeItem, data, opts) {
   return { preco: p.preco, confianca: p.confianca, codigo: r.insumo.codigo, meses: p.meses, corrigido: p.corrigido, insumo: r.insumo };
 }
 
+// Tubo: linha em metro usa o preço do metro, linha em unidade usa o da barra
+// (insumos.jsx). → { preco, nota } ou null quando não há o que converter.
+function precoTuboDaLinha(preco, insumo, unidade) {
+  const t = typeof precoDoTuboNaUnidade === "function" ? precoDoTuboNaUnidade(preco, insumo, unidade) : null;
+  if (!t) return null;
+  const br = (v) => v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return { preco: t.preco, nota: t.emMetro ? `Preço por metro: barra de ${t.barra} m a R$ ${br(preco)} ÷ ${t.barra} = R$ ${br(t.preco)}.` : `Preço por barra: metro a R$ ${br(preco)} × ${t.barra} = R$ ${br(t.preco)}.` };
+}
+
 // ── Resistência do concreto ─────────────────────────────────────
 // O nome do item TEM que carregar o FCK, senão não existe insumo com esse
 // nome no catálogo e a linha sai sem preço. Um "Concreto" pelado nunca é
@@ -33763,7 +33795,7 @@ function itensProjeto(cp, out, data) {
     let preco = null, confianca;
     if (insumo && typeof precoInsumo === "function") {
       const p = precoInsumo(insumo);
-      if (p && p.preco != null) { preco = p.preco; confianca = p.confianca; }
+      if (p && p.preco != null) { const linear = precoTuboDaLinha(p.preco, insumo, unidade); preco = linear ? linear.preco : p.preco; confianca = p.confianca; }
     }
     emitir(out, {
       ordem: etapa.ordem, item: nome, tipo: etapa.tipo, etapa: etapa.nome, subEtapa: "Projeto de engenharia",
@@ -34393,7 +34425,9 @@ function precificarETotalizar(out, data) {
       return { ...linha, total: Math.round(linha.qtd * linha.preco * 100) / 100, confianca: linha.confianca || "modulo" };
     }
     const r = precoDoInsumo(linha.item, data);
-    const preco = r.preco != null ? r.preco : 0;
+    const linear = precoTuboDaLinha(r.preco, r.insumo, linha.unidade);
+    const preco = linear ? linear.preco : r.preco != null ? r.preco : 0;
+    if (linear && Array.isArray(linha.memoria)) linha = { ...linha, memoria: linha.memoria.concat([MEM.nota(linear.nota)]) };
     return { ...linha, preco, total: Math.round(linha.qtd * preco * 100) / 100, confianca: r.confianca, insumoCodigo: r.codigo, semPreco: r.preco == null };
   });
   // A etapa da linha é a do catálogo (fonte única). Quando ele leva a linha
@@ -42857,7 +42891,9 @@ function orcadoXRealizadoPorItem(obra, insumos, opcoes) {
       r = pegar("linha:" + n.toLowerCase(), etapaId, { nome: n, unidade: l.unidade || "", grupo: l.grupoMaterial || "" });
     }
     r.orcado = red(r.orcado + valorDaLinha(l));
-    if (!contaMO) r.qtdOrcada = redQ(r.qtdOrcada + (Number(l.qtd) || 0));
+    // tubo orçado em metro e comprado em barra: compara em barras
+    const barra = ins && typeof tuboDoCatalogo === "function" && unidadeCanonica(l.unidade) === "Mts" && unidadeCanonica(ins.unidade) !== "Mts" ? (tuboDoCatalogo(ins) || { barra: 1 }).barra : 1;
+    if (!contaMO) r.qtdOrcada = redQ(r.qtdOrcada + (Number(l.qtd) || 0) / barra);
     r.linhasOrcamento++;
   }
 
@@ -128006,7 +128042,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     // estrutura (estrutural.jsx): vigas tracejadas nas duas faces (estão acima
     // do plano de corte), pilares cheios, nomes pequenos; foco do aviso clicado
     if (emEst || emHi) {   // arquitetura clara por baixo; nomes e cotas dela não se clicam aqui
-      ctx.fillStyle = "rgba(255,255,255,0.62)"; ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = expEl.current && expEl.current.hi ? "rgba(255,255,255,0.72)" : "rgba(255,255,255,0.62)"; ctx.fillRect(0, 0, W, H);
       rotulosEsq.current = []; rotulosParede.current = []; rotulosClic.current = []; cotasClic.current = []; alcasEsq.current = [];
     }
     if (emHi && hidR) hiDesenhar(ctx, hidR, pavAtivo, T, dpr, vista.current.s / dpr, (expEl.current && expEl.current.hi) || verHi);
@@ -128977,6 +129013,19 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         estP && estrutura.so3d && !exp ? "soEst" : vis === "so" ? "semTel" : vis === "cob" ? "soTel" : null, estP);
       if (modoQtd && !exp) pintarQtd(THREE, G, tpClassificarQtd(d.paredes || [], d.areas || [], { reforma: ehReforma }).cls, qtdOcultas);
     }
+    // Hidráulico: a casa transparente e os tubos em 3D (hiTubos, hidraulico.jsx)
+    if (emHi && hidR && !hidR.vazio && !exp) {
+      T.group.traverse((o) => { if (o.material && !o.isLineSegments) { const m = o.material; m.transparent = true; m.opacity = Math.min(m.opacity, 0.16); m.depthWrite = false; } else if (o.material) { o.material.transparent = true; o.material.opacity = 0.35; } });
+      const H = new THREE.Group(), cor = { af: 0x0474f4, sn: 0x0474f4, aq: 0xdc2626, es: 0x7c3f00, ve: 0xf97316 }, mat = Object.fromEntries(Object.entries(cor).map(([k, c]) => [k, new THREE.MeshLambertMaterial({ color: c })])), pt = (p) => new THREE.Vector3(p.x - cx, p.z, p.y - cz), verPav = (id) => vis !== "so" || id === pavAtivo;
+      for (const t of hiTubos(hidR)) { if (!verPav(t.pav) || !(["es", "ve"].includes(t.rede) ? verHi.esgoto : verHi.agua)) continue; const r = Math.max(0.018, t.d / 2000); t.pts.forEach((p, i) => { const b = pt(p), q = i; if (!q) return; const a = pt(t.pts[i - 1]), d = b.clone().sub(a), L = d.length(); if (L < 1e-3) return; const c = new THREE.Mesh(new THREE.CylinderGeometry(r, r, L, 10), mat[t.rede]); c.position.copy(a).add(d.clone().multiplyScalar(0.5)); c.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()); H.add(c); }); }
+      // conexões: corpo branco e bolsa em cada saída
+      const matC = new THREE.MeshLambertMaterial({ color: 0xf8fafc }), matB = new THREE.MeshLambertMaterial({ color: 0xd1d5db }), cil = (a, d, L, r, m) => { const c = new THREE.Mesh(new THREE.CylinderGeometry(r, r, L, 12), m); c.position.copy(a).add(d.clone().multiplyScalar(L / 2)); c.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d); H.add(c); };
+      for (const n of hiNos(hiTubos(hidR).filter((t) => verPav(t.pav) && (["es", "ve"].includes(t.rede) ? verHi.esgoto : verHi.agua)))) { const o = pt(n.p), R0 = (d) => Math.max(0.018, d / 2000); if (n.tipo !== "luva" && n.tipo !== "ponta") { const e = new THREE.Mesh(new THREE.SphereGeometry(Math.max(...n.pernas.map((g) => R0(g.d))) * 1.2, 12, 8), matC); e.position.copy(o); H.add(e); }
+        for (const g of n.pernas) { const r = R0(g.d), L = Math.min(g.L * 0.45, r * (n.tipo === "luva" || n.tipo === "ponta" ? 1.6 : 2.8)), d = new THREE.Vector3(g.v.x, g.v.z, g.v.y).normalize(); cil(o, d, L, r * 1.2, matC); cil(o.clone().add(d.clone().multiplyScalar(L * 0.68)), d, L * 0.32, r * 1.4, matB); } }
+      const q = hidR.caixa; if (verHi.agua && verPav(q.pav)) { const h = q.L >= 2500 ? 1.4 : q.L >= 1000 ? 0.75 : 0.6, r = Math.sqrt(q.L / 1000 / h / Math.PI); for (let i = 0; i < q.n; i++) { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.86, h, 28), new THREE.MeshLambertMaterial({ color: 0x4f9cf5, transparent: true, opacity: 0.55 })); m.position.set(q.x + (i - (q.n - 1) / 2) * r * 2.3 - cx, q.base + h / 2, q.y - cz); H.add(m); } }
+      if (verHi.esgoto) { const nv = pavsOrd[0].nivel || 0; for (const c of hidR.es.pecas) if ((c.tipo === "ci" || c.tipo === "cg") && verPav(c.pav)) { const l = c.tipo === "ci" ? 0.6 : 0.32, m = new THREE.Mesh(new THREE.BoxGeometry(l, 0.45, l), new THREE.MeshLambertMaterial({ color: 0xc8a98a, transparent: true, opacity: 0.8 })); m.position.set(c.x - cx, nv - 0.22, c.y - cz); H.add(m); } }
+      T.group.add(H);
+    }
     if (exp) return;
     e3Sombras(THREE, T.group, T.renderer, T.luz);
     marcarLados3d();
@@ -129429,8 +129478,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   // planta elétrica do pavimento ativo para a prancha: a maior escala que cabe em wmm × hmm de papel, a 200 dpi
   const plantaEletrica = (wmm, hmm, num, hi) => {
     const c = planRef.current; if (!c) return null;
-    const antes = { w: c.width, h: c.height, v: vista.current }, b = limites(), mg = 0.9, lx = b.x1 - b.x0 + 2 * mg, ly = b.y1 - b.y0 + 2 * mg, esc = [50, 75, 100, 125, 150, 200, 250, 500].find((e) => lx * 1000 / e <= wmm && ly * 1000 / e <= hmm) || 500, s = 200 / 25.4 * 1000 / esc;
-    exportando.current = true; expEl.current = { dpr: 1.8, num, hi };
+    const antes = { w: c.width, h: c.height, v: vista.current }, b = limites(), mg = 0.9, lx = b.x1 - b.x0 + 2 * mg, ly = b.y1 - b.y0 + 2 * mg, esc = [50, 75, 100, 125, 150, 200, 250, 500].find((e) => lx * 1000 / e <= wmm && ly * 1000 / e <= hmm) || 500, dpi = hi ? 300 : 200, s = dpi / 25.4 * 1000 / esc;
+    exportando.current = true; expEl.current = { dpr: 0.009 * dpi, num, hi };
     try {
       c.width = Math.round(lx * s); c.height = Math.round(ly * s); vista.current = { s, ox: (mg - b.x0) * s, oy: (mg - b.y0) * s }; desenharPlanta();
       return { url: c.toDataURL("image/jpeg", 0.9), w: lx * 1000 / esc, h: ly * 1000 / esc, escala: esc };
@@ -129450,7 +129499,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     const F = EP_FOLHAS[folha] || EP_FOLHAS.a2, volta = pavAtivo, r = [], espera = () => new Promise((ok) => setTimeout(ok, 450));
     try { if (pavsOrd.length > 1) for (const p of pavsOrd) { atual.current.irParaPav(p.id); await espera(); }
       const R = atual.current.hidR; for (const p of pavsOrd) { const tem = R.pts.some((q) => q.pav === p.id) || p.nivel === Math.min(...pavsOrd.map((x) => x.nivel || 0)); if (!tem) continue; atual.current.irParaPav(p.id); await espera();
-        const nome = pavsOrd.length > 1 ? `, ${p.nome || (p.nivel ? "pavimento" : "térreo")}` : ""; for (const [hi, t, sub] of [[{ agua: true }, "Planta de água", R.aq ? "Água fria e água quente" : "Água fria"], [{ esgoto: true }, "Planta de esgoto", "Esgoto e ventilação"]]) { const im = atual.current.plantaEletrica(F.w - 40, F.h - 82, null, hi); if (im) r.push({ ...im, hi, titulo: t + nome, sub }); } }
+        const nome = p.nome || (p.nivel ? "Pavimento" : "Térreo"); for (const hi of [{ agua: true, vistas: true, parte: "ramais" }, ...(p.id === R.caixa.pav ? [{ agua: true, parte: "barrilete" }] : []), { esgoto: true, vistas: true }]) { const im = atual.current.plantaEletrica((F.w - 40) * 0.56, F.h - 86, null, hi); if (im) r.push({ ...im, hi, titulo: nome }); } }
       return { R, plantas: r }; } finally { atual.current.irParaPav(volta); }
   };
   const corteParaImagem = (Wc, Hc) => {
@@ -129649,7 +129698,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       return;
     }
     clearTimeout(tempo3d.current); tempo3d.current = null; desenhar3d();
-  }, [paredes, areas, sel, selOutros, pavAtivo, dadosPav, pavimentos, vis3d, modo, estPorPav, estrutura, modoQtd, qtdOcultas, vistaEf, estMadeira]);
+  }, [paredes, areas, sel, selOutros, pavAtivo, dadosPav, pavimentos, vis3d, modo, estPorPav, estrutura, modoQtd, qtdOcultas, vistaEf, estMadeira, emHi, hidR, verHi]);
 
   useEffect(() => {
     const k = (e) => {
@@ -135452,7 +135501,7 @@ function hiPontos(pavs, aq, valvula) {
     const areas = pv.areas || [], ambs = areas.map((a, i) => ({ a, i })).filter(({ a }) => a.tipo === "ambiente" && a.pts && a.pts.length >= 3), sufixo = pavs.length > 1 ? `, ${pv.nome || "pavimento"}` : "", com = new Set();
     areas.forEach((a, i) => {
       if (a.tipo !== "peca") return; const t0 = HI_DE[a.peca] || (tpPecaDef(a.peca).tampo && a.cuba && tpEmbutidos(a).cubas.length ? (a.peca === "ilha" ? "pia" : "lavatorio") : null); if (!t0) return;
-      const c = tpCentro(tpPecaContorno(a)), o = ambs.find((q) => tpDentroPoli(c, q.a.pts)) || null, k = o ? o.a.id || "amb" + o.i : "p" + i, base = { pav: pv.id, amb: pv.id + "|" + k, nomeAmb: (o ? o.a.nome || "Ambiente" : "Fora de cômodo") + sufixo, i, centro: c }; com.add(k);
+      const c = tpCentro(tpPecaContorno(a)), o = ambs.find((q) => tpDentroPoli(c, q.a.pts)) || null, k = o ? o.a.id || "amb" + o.i : "p" + i, base = { pav: pv.id, amb: pv.id + "|" + k, nomeAmb: (o ? o.a.nome || "Ambiente" : "Fora de cômodo") + sufixo, poly: o ? o.a.pts : null, portas: pv.portas || [], i, centro: c }; com.add(k);
       const p0 = tpPecaPonto(a, 0, 0);
       if (t0 === "chuveiro") { let q = p0; try { const v = areas.find((z) => z.tipo === "peca" && z.peca === "vaso" && o && tpDentroPoli(tpCentro(tpPecaContorno(z)), o.a.pts)), D = tpDuchaBox(a, v || null, pv.paredes || []); if (D && D.lado !== "fundo") { const { L, P } = tpPecaDims(a); q = tpPecaPonto(a, (D.lado === "E" ? -1 : 1) * L / 2, P / 2); } } catch (err) { q = p0; } pts.push({ ...base, tipo: t0, d: aq ? HI_PECA.chuveiro : HI_PECA.chuveiroEl, x: q.x, y: q.y, aq: !!aq }); return; }
       const cb = t0 === "lavatorio" || t0 === "pia" || a.peca === "banc_lav" ? tpEmbutidos(a).cubas : []; for (const la of cb.length ? cb.map((z) => z.x) : [0]) { const q = tpPecaPonto(a, la, 0); pts.push({ ...base, tipo: t0, d: t0 === "vaso" && valvula ? HI_PECA.vasoVal : HI_PECA[t0], x: q.x, y: q.y, aq: !!aq && (t0 === "pia" || t0 === "lavatorio"), sn: t0 === "vaso" && !!valvula }); }
@@ -135461,6 +135510,17 @@ function hiPontos(pavs, aq, valvula) {
     for (const { a, i } of ambs) if (HI_MOLHADOS.includes(tpComodoDoNome(a.nome || "")) && !com.has(a.id || "amb" + i)) falta.push((a.nome || "Ambiente") + sufixo);
   }
   return { pts, falta };
+}
+// Caminho de um ramal: pela parede, no sentido mais curto que não cruza porta; se cruza, desce ao piso e vai reto.
+// → { pts: [{x,y}], chao, L }. Onde fica um ponto no contorno do cômodo: hiNoContorno → { k (lado), s, d }
+function hiNoContorno(poly, p) { let m = null, ac = 0; for (let k = 0; k < poly.length; k++) { const a = poly[k], b = poly[(k + 1) % poly.length], L = Math.hypot(b.x - a.x, b.y - a.y) || 1e-9, t = Math.max(0, Math.min(1, ((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / L / L)), q = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }, d = Math.hypot(p.x - q.x, p.y - q.y); if (!m || d < m.d - 1e-6) m = { k, s: ac + t * L, d, q }; ac += L; } m.per = ac; return m; }
+function hiCaminho(a, b, poly, portas) {
+  const reto = () => { const v = Math.abs(b.x - a.x) > Math.abs(b.y - a.y); return { pts: [{ x: a.x, y: a.y }, v ? { x: b.x, y: a.y } : { x: a.x, y: b.y }, { x: b.x, y: b.y }], chao: true, L: hiMan(a, b) + 0.8 }; }; if (hiMan(a, b) < 0.05) return { pts: [{ x: a.x, y: a.y }, { x: b.x, y: b.y }], chao: false, L: hiMan(a, b) };
+  if (!poly || poly.length < 3) return reto(); const A = hiNoContorno(poly, a), B = hiNoContorno(poly, b); if (A.d > 0.35 || B.d > 0.35) return reto();
+  const vert = []; let ac = 0; for (let k = 0; k < poly.length; k++) { vert.push(ac); const q = poly[(k + 1) % poly.length]; ac += Math.hypot(q.x - poly[k].x, q.y - poly[k].y); } const per = ac;
+  const op = [1, -1].map((dir) => { const L = (((B.s - A.s) * dir) % per + per) % per, meio = vert.map((s, k) => [(((s - A.s) * dir) % per + per) % per, poly[k]]).filter(([d]) => d > 0.01 && d < L - 0.01).sort((x, y) => x[0] - y[0]).map(([, q]) => ({ x: q.x, y: q.y })), pts = [{ x: a.x, y: a.y }, ...meio, { x: b.x, y: b.y }];
+    const cruza = portas.some((d) => { for (let i = 1; i < pts.length; i++) { const p = pts[i - 1], q = pts[i], l = Math.hypot(q.x - p.x, q.y - p.y); if (l < 0.02) continue; const ux = (q.x - p.x) / l, uy = (q.y - p.y) / l, t = (d.x - p.x) * ux + (d.y - p.y) * uy, h = Math.abs((d.x - p.x) * uy - (d.y - p.y) * ux); if (h < 0.35 && Math.abs(d.ux * ux + d.uy * uy) > 0.7 && t > -d.larg / 2 && t < l + d.larg / 2) return true; } return false; }); return { pts, L, cruza }; }).filter((o) => !o.cruza).sort((x, y) => x.L - y.L)[0];
+  return op && op.L <= hiMan(a, b) * 1.6 + 2.5 ? { pts: op.pts, chao: false, L: op.L } : reto();
 }
 // Rede de água (fria ou quente) a partir de uma fonte { x, y, z }. → { nos, tr }; cada trecho: { de, para, tipo, L, jo, te, rg, rp, pai, pts }
 function hiRede(pts, pavs, fonte, zBarr, sn) {
@@ -135473,7 +135533,10 @@ function hiRede(pts, pavs, fonte, zBarr, sn) {
   for (const { p, l, d, c } of comodos) {
     const zT = p.nivel + p.alt - 0.1; let base = c.no; const nv = c.ult; if (p !== topo[0]) { const a = nv || c.no; base = a.z > zT + 0.05 ? liga(a, no({ tipo: "coluna", pav: p.id, x: c.x, y: c.y, z: zT, desce: true }), "coluna", { jo: 0 }) : a; c.ult = base; }
     let at = liga(base, no({ tipo: "registro", pav: p.id, x: d.x, y: d.y, z: p.nivel + zr }), "coluna", { rg: sn ? 0 : 1, te: base === c.no && !nv ? 0 : 1, jo: hiMan(c, d) > 0.05 ? 3 : 1 });
-    const rest = l.slice(); while (rest.length) { rest.sort((a, b) => hiMan(a, at) - hiMan(b, at)); const q = rest.shift(), m = hiMan(q, at) < 0.05 ? at : liga(at, no({ tipo: "ramal", pav: p.id, x: q.x, y: q.y, z: p.nivel + zr }), "ramal", { jo: 2 }), z = p.nivel + q.d.h, f = no({ tipo: "ponto", pav: p.id, x: q.x, y: q.y, z, q }); liga(m, f, "sub", { te: rest.length ? 1 : 0, rp: q.tipo === "chuveiro" ? 1 : 0 }); q.no = f; for (let e = f.via; e != null; e = tr[e].pai) tr[e].pts.push(q); at = m; }
+// cada ponto sai do nó mais perto já feito no cômodo: a linha deriva num tê, sem voltar pela mesma parede
+    const rest = l.slice(), feitos = [at]; while (rest.length) { let o = null; for (const n of feitos) for (const q of rest) { const v = hiMan(q, n) < 0.05 ? 0 : hiCaminho(n, q, q.poly, q.portas).L; if (!o || v < o.v - 1e-6) o = { v, n, q }; } const q = o.q; at = o.n; rest.splice(rest.indexOf(q), 1);
+      const m = hiMan(q, at) < 0.05 ? at : liga(at, no({ tipo: "ramal", pav: p.id, x: q.x, y: q.y, z: p.nivel + zr }), "ramal", (() => { const cam = hiCaminho(at, q, q.poly, q.portas), n = cam.pts.length - 2; return { cam: cam.pts, chao: cam.chao, L: cam.L, jo: 2 + (cam.chao ? 3 : n) }; })()), z = p.nivel + q.d.h, f = no({ tipo: "ponto", pav: p.id, x: q.x, y: q.y, z, q }); if (m !== at) feitos.push(m); liga(m, f, "sub", { rp: q.tipo === "chuveiro" ? 1 : 0 }); q.no = f; for (let e = f.via; e != null; e = tr[e].pai) tr[e].pts.push(q); }
+    for (const n of feitos) { const sai = tr.filter((e) => e.de === n.id), r = sai.filter((e) => e.tipo === "ramal"); for (const e of sai) if (e.tipo === "sub" && (r.length || sai.length > 1)) e.te = 1; r.slice(1).forEach((e) => { e.te = 1; }); }
   }
   colunas.forEach((c, i) => { c.n = i + 1; c.no.n = i + 1; }); return { nos, tr, colunas };
 }
@@ -135490,9 +135553,12 @@ function hiDimensionar(N, tipo, zAgua, extra) {
   for (const e of N.tr) { e.D = T[e.k][0]; e.v = hiV(e.q, T[e.k][1]); e.perda = perda(e); } for (const n of pontos) { n.P = P(n); n.est = 9.81 * (zAgua + 0.6 - n.z) + extra; n.q.P = n.P; }
   const m = pior(); return { min: m ? { q: m.n.q, P: m.P } : null, falta: !!m && m.P < pMin - 0.01, pMin, estMax: Math.max(0, ...pontos.map((n) => n.est)) };
 }
+// Desvio do esgoto: reto e depois a 45°, como se monta. → pontos e comprimento
+function hiRota45(a, b) { const dx = b.x - a.x, dy = b.y - a.y, m = Math.min(Math.abs(dx), Math.abs(dy)); if (m < 0.04) return [{ x: a.x, y: a.y }, { x: b.x, y: b.y }]; const v = Math.abs(dx) > Math.abs(dy); return Math.abs(Math.abs(dx) - Math.abs(dy)) < 0.04 ? [{ x: a.x, y: a.y }, { x: b.x, y: b.y }] : [{ x: a.x, y: a.y }, v ? { x: b.x - Math.sign(dx) * m, y: a.y } : { x: a.x, y: b.y - Math.sign(dy) * m }, { x: b.x, y: b.y }]; }
+const hiComp = (p) => p.slice(1).reduce((s, q, i) => s + Math.hypot(q.x - p[i].x, q.y - p[i].y), 0);
 // Esgoto: dentro da casa até a saída de cada grupo, e as caixas de inspeção num anel em volta, no sentido mais curto até a rua
 function hiEsgoto(pts, pavs, cfg) {
-  const terreo = [...pavs].sort((a, b) => a.nivel - b.nivel)[0], alto = Math.max(...pavs.map((p) => p.nivel + p.alt)), tr = [], pecas = [], av = [], saidas = [], quedas = [], pt = (o) => ({ x: o.x, y: o.y }), add = (pav, a, b, dn, uhc, tipo, ex = {}) => { const e = { pav, a: pt(a), b: pt(b), dn, uhc, tipo, L: ex.L != null ? ex.L : hiMan(a, b), ...ex }; tr.push(e); return e; };
+  const terreo = [...pavs].sort((a, b) => a.nivel - b.nivel)[0], alto = Math.max(...pavs.map((p) => p.nivel + p.alt)), tr = [], pecas = [], av = [], saidas = [], quedas = [], pt = (o) => ({ x: o.x, y: o.y }), add = (pav, a, b, dn, uhc, tipo, ex = {}) => { const e = { pav, a: pt(a), b: pt(b), dn, uhc, tipo, L: ex.L != null ? ex.L : hiComp(hiRota45(a, b)), ...ex }; tr.push(e); return e; };
   const g = new Map(); for (const q of pts) if (q.d.dn) { if (!g.has(q.amb)) g.set(q.amb, []); g.get(q.amb).push(q); }
   for (const l of g.values()) {
     const pav = l[0].pav, p = pavs.find((x) => x.id === pav), noChao = p === terreo, vasos = l.filter((q) => q.tipo === "vaso"), gord = l.filter((q) => q.d.gordura), sif = l.filter((q) => !q.d.gordura && q.tipo !== "vaso"), U = (x) => x.reduce((s, q) => s + q.d.uhc, 0), sai = (o, dn, uhc, ex = {}) => { if (noChao) { saidas.push({ ...pt(o), dn, uhc, nome: l[0].nomeAmb, ...ex }); return; }
@@ -135501,7 +135567,7 @@ function hiEsgoto(pts, pavs, cfg) {
     let cs = null; if (sif.length) {
       const ch = sif.find((q) => q.tipo === "chuveiro"), out = sif.filter((q) => q !== ch), alvo = vasos[0] || out[0]; let c = ch ? ch.centro : { x: sif.reduce((s, q) => s + q.centro.x, 0) / sif.length, y: sif.reduce((s, q) => s + q.centro.y, 0) / sif.length };
       if (ch && alvo) { const d = Math.hypot(alvo.centro.x - c.x, alvo.centro.y - c.y) || 1, t = Math.min(0.5, 0.75 / d); c = { x: c.x + (alvo.centro.x - c.x) * t, y: c.y + (alvo.centro.y - c.y) * t }; }
-      cs = { ...c, tipo: "cs", pav }; pecas.push(cs); for (const q of sif) { add(pav, q.tipo === "chuveiro" ? q.centro : q, cs, q.d.dn, q.d.uhc, "descarga"); if (q.tipo === "chuveiro") pecas.push({ ...pt(q.centro), tipo: "ralo", pav }); }
+      cs = { ...c, tipo: "cs", pav }; pecas.push(cs); for (const q of sif) { add(pav, q.tipo === "chuveiro" ? q.centro : q, cs, q.d.dn, q.d.uhc, "descarga", { sobe: q.tipo === "chuveiro" ? 0 : 0.5 }); if (q.tipo === "chuveiro") pecas.push({ ...pt(q.centro), tipo: "ralo", pav }); }
     }
     const uS = U(sif), dS = Math.max(50, hiDnRamal(uS));
     if (vasos.length) { const v0 = vasos[0]; if (cs) add(pav, cs, v0.centro, dS, uS, "ramal", { junta: 1 }); for (const v of vasos.slice(1)) add(pav, v.centro, v0.centro, 100, 6, "ramal", { junta: 1 }); const u = uS + U(vasos); sai(v0, 100, u, { vaso: true });
@@ -135536,12 +135602,12 @@ function hiEsgoto(pts, pavs, cfg) {
   const ult = E, rua = frente === "cima" ? { x: ult.x, y: lote.y0 } : frente === "baixo" ? { x: ult.x, y: lote.y1 } : frente === "esq" ? { x: lote.x0, y: ult.y } : { x: lote.x1, y: ult.y }, Lr = Math.max(1, hiMan(ult, rua)) + 1; tr.push({ pav: terreo.id, a: pt(ult), b: rua, dn: ac <= 180 ? 100 : 150, uhc: ac, tipo: "coletor", L: Lr }); if (Lr > 15) av.push(`Da última caixa de inspeção à rua são ${tpFmt(Lr, 0)} m: a NBR 8160 aceita até 15 m`);
   for (const s of saidas) { const c = s.ci; let o = s; if (s.gordura) { const m = { x: s.x + (c.x - s.x) * 0.99, y: s.y + (c.y - s.y) * 0.99 }, d = hiMan(s, c), f = d > 1 ? (d - 0.6) / d : 0.5; const cg = { x: s.x + (m.x - s.x) * f, y: s.y + (m.y - s.y) * f }; pecas.push({ ...cg, tipo: "cg", pav: terreo.id }); add(terreo.id, s, cg, Math.max(50, s.dn), s.uhc, "ramal"); o = cg; } const L = hiMan(o, c); add(terreo.id, o, c, s.gordura ? 75 : s.dn, s.uhc, "ramal"); if ((s.vaso || s.gordura) && L > 10) av.push(`${s.nome}: ${tpFmt(L, 0)} m até a caixa de inspeção, e a NBR 8160 aceita até 10 m`); }
   const fundo = Math.max(...cis.map((c) => c.prof)); if (fundo > 1) av.push(`Caixa de inspeção com ${tpFmt(fundo, 2)} m de profundidade: acima de 1 m a NBR 8160 pede poço de visita`); if (quedas.length) av.push(`Tubo${quedas.length > 1 ? "s" : ""} de queda do pavimento de cima: preveja um shaft ou engrossamento de parede no térreo`);
-  return { tr, pecas, avisos: av, uhc: ac, cis, quedas, frente, fundo };
+  let nv = 0; for (const p of pecas) if (p.tipo === "ve") p.n = ++nv; return { tr, pecas, avisos: av, uhc: ac, cis, quedas, frente, fundo, alto };
 }
 // Tudo junto. ex: { aquecimento, pressurizador, padrao (variáveis do orçamento), chuveiroEletrico (do Elétrico) }
 function hiProjeto(pavs0, conf, ex = {}) {
   const cfg = hiConfig(conf), aqT = ["gas", "solar"].includes(ex.aquecimento) ? ex.aquecimento : "nenhum", aq = aqT !== "nenhum", av = [], extra = ex.pressurizador ? HI_LIM.recalque : 0;
-  const pavs = (pavs0 || []).map((p) => { const hs = (p.paredes || []).map((w) => +w.h || 0).filter((h) => h >= 2.4 && h <= 6), c = {}; hs.forEach((h) => { c[h] = (c[h] || 0) + 1; }); const alt = +Object.keys(c).sort((a, b) => c[b] - c[a])[0] || 2.8; return { ...p, nivel: +p.nivel || 0, alt }; });
+  const pavs = (pavs0 || []).map((p) => { const hs = (p.paredes || []).map((w) => +w.h || 0).filter((h) => h >= 2.4 && h <= 6), c = {}; hs.forEach((h) => { c[h] = (c[h] || 0) + 1; }); const alt = +Object.keys(c).sort((a, b) => c[b] - c[a])[0] || 2.8; const portas = (p.paredes || []).flatMap((w) => { const L = tpLen(w) || 1, ux = (w.b.x - w.a.x) / L, uy = (w.b.y - w.a.y) / L; return (w.ab || []).filter((o) => tpEsq(o.tipo).cat !== "J").map((o) => ({ x: w.a.x + ux * o.x, y: w.a.y + uy * o.x, ux, uy, larg: o.larg || 0.8 })); }); return { ...p, nivel: +p.nivel || 0, alt, portas }; });
   const { pts, falta } = hiPontos(pavs, aq, cfg.vaso !== "caixa"), R = { cfg, aqT, press: !!ex.pressurizador, torneiras: cfg.torneiras != null ? Math.max(0, Math.round(cfg.torneiras)) : pavs.reduce((t, p) => t + (p.areas || []).filter((a) => a.tipo === "ambiente" && tpComodoDoNome(a.nome || "") === "jardim").length, 0), pts, falta, avisos: av, pavs, vazio: !pts.length }; if (!pts.length) return R;
   // reservatório: 24 h de consumo (NBR 5626, 6.5.6), 2 pessoas por dormitório
   const dorm = pavs.reduce((t, p) => t + (p.areas || []).filter((a) => a.tipo === "ambiente" && ["dormitorio", "suite", "suiteMaster"].includes(tpComodoDoNome(a.nome || ""))).length, 0), pessoas = cfg.pessoas > 0 ? Math.round(cfg.pessoas) : Math.max(2, 2 * dorm), porPessoa = +cfg.litrosPessoa > 0 ? +cfg.litrosPessoa : ["Alto", "Altíssimo"].includes(ex.padrao) ? 200 : 150, litros = pessoas * porPessoa;
@@ -135562,6 +135628,49 @@ function hiProjeto(pavs0, conf, ex = {}) {
   if (Math.max(...dim.map(([, d]) => d.estMax)) > HI_LIM.pMax) av.push("Pressão parada acima de 40 mca: precisa de válvula redutora"); if (falta.length) av.push(`Sem louça ou aparelho no desenho: ${falta.join(", ")}`);
   if (aq && ex.chuveiroEletrico) av.push("A obra tem aquecimento central, e o Elétrico ainda conta chuveiro elétrico. Mude em Elétrico, Circuitos, Opções desta obra"); if (aqT === "gas" && !extra) av.push("Aquecedor a gás de passagem: confira a pressão mínima do aparelho; por gravidade costuma precisar de pressurizador");
   av.push(...R.es.avisos); return R;
+}
+
+// Os tubos em 3D, em metros: [{ rede: "af"|"aq"|"sn"|"es"|"ve", d (mm), pav, pts: [{ x, y, z }] }]
+function hiTubos(R) {
+  const l = [], nv = Object.fromEntries(R.pavs.map((p) => [p.id, p.nivel])), terreo = Math.min(...R.pavs.map((p) => p.nivel)), poe = (rede, d, pav, pts, parte) => { const q = pts.filter((p, i) => !i || Math.abs(p.x - pts[i - 1].x) + Math.abs(p.y - pts[i - 1].y) + Math.abs(p.z - pts[i - 1].z) > 0.005); if (q.length > 1) l.push({ rede, d, pav, pts: q, parte }); }, canto = (a, b) => (Math.abs(b.x - a.x) > Math.abs(b.y - a.y) ? { x: b.x, y: a.y } : { x: a.x, y: b.y });
+  for (const [N, rede, o, dz] of [[R.sn, "sn", -0.07, 0], [R.af, "af", 0, 0], [R.aq, "aq", 0.07, -0.08]]) if (N) for (const e of N.tr) { const s = (p, z) => ({ x: p.x + o, y: p.y + o, z }), a = N.nos[e.de], b = N.nos[e.para], za = a.tipo === "ramal" || a.tipo === "registro" ? a.z + dz : a.z, zb = b.tipo === "ramal" || b.tipo === "registro" ? b.z + dz : b.z;
+    if (e.tipo === "barrilete") { const z = b.z + (rede === "aq" ? 0.07 : 0); poe(rede, e.D, e.pav, [s(a, a.tipo === "fonte" ? a.z : z), s(a, z), s(canto(a, b), z), s(b, z), s(b, b.z)], "barrilete"); }
+    else if (e.tipo === "coluna") poe(rede, e.D, e.pav, [s(a, a.z), s(canto(a, b), a.z), s(b, a.z), s(b, zb)], "coluna");
+    else if (e.tipo === "ramal") { const f = nv[e.pav] - 0.1; poe(rede, e.D, e.pav, e.chao ? [s(a, za), ...e.cam.map((p) => s(p, f)), s(b, zb)] : e.cam.map((p) => s(p, za))); }
+    else poe(rede, e.D, e.pav, [s(a, za), s(b, b.z)]); }
+  for (const e of R.es.tr) { const z = nv[e.pav] - 0.2, em = (p, h) => ({ x: p.x, y: p.y, z: h }); if (e.tipo === "queda") poe("es", e.dn, e.pav, [em(e.a, z), em(e.a, terreo - 0.35)]); else if (e.tipo === "ventilacao") poe("ve", e.dn, e.pav, [em(e.a, z), em(e.b, z), em(e.b, R.es.alto + 1)]); else if (e.tipo === "coletor") { const c = R.es.cis.find((q) => hiMan(q, e.a) < 0.01), z0 = terreo - (c ? c.prof : 0.4), p = e.pts || hiRota45(e.a, e.b); poe("es", e.dn, e.pav, p.map((q, i) => em(q, z0 - 0.01 * e.L * i / Math.max(1, p.length - 1)))); } else { const s = e.sobe != null ? nv[e.pav] + e.sobe : z; poe("es", e.dn, e.pav, [em(e.a, s), ...hiRota45(e.a, e.b).map((q) => em(q, z))]); } }
+  return l;
+}
+// Número da coluna que alimenta um trecho
+function hiColunaDe(N, e) { for (let i = e.i; i != null; i = N.tr[i].pai) { const n = N.nos[N.tr[i].de]; if (n.tipo === "coluna" && n.n) return n.n; } return 1; }
+// Conexões: onde tubos da mesma rede se encontram ou viram. → [{ rede, p: {x,y,z}, pernas: [{ d (mm), v: {x,y,z} (direção), L }] , tipo }]
+function hiNos(tubos) {
+  const m = [], l = [], g = (t) => (t.rede === "ve" ? "es" : t.rede), no = (t, p) => { let n = m.find((o) => o.g === g(t) && Math.abs(o.p.x - p.x) < 0.03 && Math.abs(o.p.y - p.y) < 0.03 && Math.abs((o.p.z || 0) - (p.z || 0)) < 0.05); if (!n) { n = { g: g(t), rede: t.rede, p, pernas: [] }; m.push(n); } return n; };
+  for (const t of tubos) for (let i = 1; i < t.pts.length; i++) { const a = t.pts[i - 1], b = t.pts[i], L = Math.hypot(b.x - a.x, b.y - a.y, (b.z || 0) - (a.z || 0)); if (L < 0.01) continue; for (const [p, q] of [[a, b], [b, a]]) { const v = { x: (q.x - p.x) / L, y: (q.y - p.y) / L, z: ((q.z || 0) - (p.z || 0)) / L }; const n = no(t, p), j = n.pernas.find((o) => o.v.x * v.x + o.v.y * v.y + o.v.z * v.z > 0.98); if (j) { j.d = Math.max(j.d, t.d); j.L = Math.max(j.L, L); } else n.pernas.push({ d: t.d, v, L }); }
+    const barra = t.rede === "aq" ? 3 : 6; for (let s = barra; s < L - 0.3; s += barra) l.push({ rede: t.rede, tipo: "luva", p: { x: a.x + (b.x - a.x) * s / L, y: a.y + (b.y - a.y) * s / L, z: (a.z || 0) + ((b.z || 0) - (a.z || 0)) * s / L }, pernas: [1, -1].map((g) => ({ d: t.d, L: 1, v: { x: g * (b.x - a.x) / L, y: g * (b.y - a.y) / L, z: g * ((b.z || 0) - (a.z || 0)) / L } })) }); }
+  for (const n of m) { const [a, b] = n.pernas, reto = n.pernas.length === 2 && a.v.x * b.v.x + a.v.y * b.v.y + a.v.z * b.v.z < -0.98; if (n.pernas.length < 2 || (reto && a.d === b.d)) { if (n.pernas.length === 1) l.push({ ...n, tipo: "ponta" }); continue; } l.push({ ...n, tipo: reto ? "luva" : n.pernas.length > 2 ? "te" : "joelho" }); }
+  return l;
+}
+// Desenho dos tubos com volume e das conexões brancas, em qualquer projeção. pr(p) → [x, y]; k: unidades de desenho por metro;
+// caneta.poli(pontos, preenchimento, contorno, espessura); caneta.disco(x, y, r, preenchimento, contorno, espessura); fundo(p): ordem
+const HI_TOM = { af: ["#0474f4", "#6db1ff"], sn: ["#0474f4", "#6db1ff"], aq: ["#dc2626", "#fb8b8b"], es: ["#7c3f00", "#b97a3f"], ve: ["#f97316", "#fdc08a"] };
+function hiMalha(caneta, tubos, pr, k, { rMin = 0.3, linha = 0.1, fundo = (p) => p.z || 0, ponta } = {}) {
+  const raio = (d) => Math.max(rMin * (d >= 75 ? 1.7 : d >= 50 ? 1.35 : d >= 32 ? 1.1 : 1), d / 2000 * k), l = [], faixa = (x0, y0, x1, y1, r0, r1 = -r0) => { const L = Math.hypot(x1 - x0, y1 - y0) || 1, nx = -(y1 - y0) / L, ny = (x1 - x0) / L; return [[x0 + nx * r0, y0 + ny * r0], [x1 + nx * r0, y1 + ny * r0], [x1 + nx * r1, y1 + ny * r1], [x0 + nx * r1, y0 + ny * r1]]; };
+  for (const t of tubos) for (let i = 1; i < t.pts.length; i++) { const a = t.pts[i - 1], b = t.pts[i], A = pr(a), B = pr(b); if (Math.hypot(A[0] - B[0], A[1] - B[1]) < 0.02) continue; const r = raio(t.d), [c, luz] = HI_TOM[t.rede]; l.push({ f: Math.max(fundo(a), fundo(b)) - 0.02 + (t.ord || 0), des() { caneta.poli(faixa(...A, ...B, r), c, "#111827", linha); if (r > rMin * 0.9) caneta.poli(faixa(...A, ...B, r * 0.55, r * 0.05), luz, null, 0); } }); }
+  for (const n of hiNos(tubos)) { const P = pr(n.p), rs = n.pernas.map((q) => raio(q.d)), rM = Math.max(...rs), ord = (tubos.find((t) => t.rede === n.rede) || {}).ord || 0;
+    if (n.tipo === "ponta" && ponta && !ponta(n.p)) continue; l.push({ f: Math.max(fundo(n.p), ...n.pernas.map((q) => fundo({ x: n.p.x + q.v.x * q.L, y: n.p.y + q.v.y * q.L, z: (n.p.z || 0) + q.v.z * q.L }))) + ord + 0.001, des() {
+      const legs = n.pernas.map((q, i) => { const e = Math.min(q.L * 0.45, (n.tipo === "luva" ? 1.5 : 2.6) * rs[i] / k), F = pr({ x: n.p.x + q.v.x * e, y: n.p.y + q.v.y * e, z: (n.p.z || 0) + q.v.z * e }); return { r: rs[i], F, L: Math.hypot(F[0] - P[0], F[1] - P[1]), cheio: Math.hypot(...((g) => [g[0] - P[0], g[1] - P[1]])(pr({ x: n.p.x + q.v.x, y: n.p.y + q.v.y, z: (n.p.z || 0) + q.v.z }))) > k * 0.15 }; });
+      if (n.tipo === "ponta") { if (!legs[0].cheio) { caneta.disco(P[0], P[1], rs[0] * 1.3, "#ffffff", "#111827", linha); caneta.disco(P[0], P[1], rs[0] * 0.8, HI_TOM[n.rede][0], null, 0); } else { const g = legs[0], q = 0.9 * g.r / (g.L || 1), X = P[0] + (g.F[0] - P[0]) * q, Y = P[1] + (g.F[1] - P[1]) * q; caneta.poli(faixa(P[0], P[1], X, Y, g.r * 1.3), "#ffffff", "#111827", linha); } return; }
+      const vis = legs.filter((g) => g.cheio && g.L > 0.01); for (const g of vis) caneta.poli(faixa(P[0], P[1], g.F[0], g.F[1], g.r * 1.15), "#ffffff", "#111827", linha); if (n.tipo !== "luva") caneta.disco(P[0], P[1], rM * 1.15, "#ffffff", "#111827", linha); for (const g of vis) { const q = Math.min(1, 1.1 * g.r / g.L); caneta.poli(faixa(P[0], P[1], P[0] + (g.F[0] - P[0]) * Math.max(q, 0.7), P[1] + (g.F[1] - P[1]) * Math.max(q, 0.7), g.r * 1.13 - linha), "#ffffff", null, 0); const c0 = n.tipo === "luva" ? 0.45 : 0.66; caneta.poli(faixa(P[0] + (g.F[0] - P[0]) * c0, P[1] + (g.F[1] - P[1]) * c0, g.F[0], g.F[1], g.r * 1.34), "#f3f4f6", "#111827", linha); }
+      if (legs.some((g) => !g.cheio)) { const v = Math.max(...legs.filter((g) => !g.cheio).map((g) => g.r)); caneta.disco(P[0], P[1], v * 1.3, "#ffffff", "#111827", linha); caneta.disco(P[0], P[1], v * 0.8, HI_TOM[n.rede][0], null, 0); }
+    } }); }
+  l.sort((a, b) => a.f - b.f).forEach((q) => q.des());
+}
+// Paredes com pontos, uma por corte: [{ n, pav, amb, nome, a, b (cantos), nx, ny (para dentro), ux, uy (para a direita de quem olha), W, pts }]
+function hiVistas(R) {
+  const l = [], g = new Map(); for (const q of R.pts) if (q.poly) { const c = hiNoContorno(q.poly, q), k = q.amb + "|" + c.k; if (c.d > 0.4) continue; if (!g.has(k)) g.set(k, { q, k: c.k, pts: [] }); g.get(k).pts.push(q); }
+  for (const { q, k, pts } of g.values()) { const P = q.poly, a = P[k], b = P[(k + 1) % P.length], W = Math.hypot(b.x - a.x, b.y - a.y), m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; let nx = -(b.y - a.y) / W, ny = (b.x - a.x) / W; if (!tpDentroPoli({ x: m.x + nx * 0.05, y: m.y + ny * 0.05 }, P)) { nx = -nx; ny = -ny; } const ux = ny, uy = -nx, o = (a.x * ux + a.y * uy) < (b.x * ux + b.y * uy) ? a : b; l.push({ n: l.length + 1, pav: q.pav, amb: q.amb, nome: q.nomeAmb, a, b, o, nx, ny, ux, uy, W, pts }); }
+  return l;
 }
 
 // ---------- Lista de material ----------
@@ -135587,7 +135696,7 @@ function hiListaMaterial(R) {
   // esgoto
   const m = {}; for (const e of R.es.tr) m[e.dn] = (m[e.dn] || 0) + e.L; for (const D of Object.keys(m)) { add(E, "Tubos de esgoto", `Tubo de esgoto ${D} mm`, `PVC -  Esgoto ${+D === 50 ? "-" : "–"} Tubo ${D}mm`, "m", m[D] * HI_LIM.folga); add(E, "Conexões de esgoto", `Luva de esgoto ${D} mm`, `${S}Luva ${D}mm`, "un", Math.floor(m[D] / 6)); }
   const jq = (D, n) => add(E, "Conexões de esgoto", `Joelho 90° de esgoto ${D} mm`, `${S}Joelho 90° ${D}mm`, "un", n), j45 = (D, n) => add(E, "Conexões de esgoto", `Joelho 45° de esgoto ${D} mm`, `${S}Joelho 45° ${D}mm`, "un", n);
-  for (const e of R.es.tr) { if (e.tipo === "descarga") jq(e.dn, 2); else if (e.tipo === "ramal") { j45(e.dn, 1); if (e.junta) add(E, "Conexões de esgoto", e.dn === 100 ? "Junção de esgoto 100 mm" : e.dn === 75 ? "Junção de esgoto 100 × 75 mm" : "Junção de esgoto 100 × 50 mm", `${S}Junção ${e.dn === 100 ? "100mm" : `100x${e.dn}mm`}`, "un", 1); } else if (e.tipo === "ventilacao") { jq(e.dn, 2); add(E, "Conexões de esgoto", `Terminal de ventilação ${e.dn} mm`, `PVC -  Esgoto - Terminal de ventilação ${e.dn}mm`, "un", 1); if (!e.seca) add(E, "Conexões de esgoto", e.dn === 50 ? "Junção de esgoto 100 × 50 mm" : "Junção de esgoto 100 × 75 mm", `${S}Junção 100x${e.dn}mm`, "un", 1); else add(E, "Conexões de esgoto", "Junção de esgoto 50 mm", `${S}Junção 50mm`, "un", 1); } else if (e.tipo === "queda") add(E, "Conexões de esgoto", e.dn >= 100 ? "Curva longa 90° de esgoto 100 mm" : `Joelho 90° de esgoto ${e.dn} mm`, e.dn >= 100 ? `${S}Curva 90° Longa 100mm` : `${S}Joelho 90° ${e.dn}mm`, "un", 1); }
+  for (const e of R.es.tr) { if (e.tipo === "descarga") { jq(e.dn, e.sobe ? 2 : 1); if (hiRota45(e.a, e.b).length > 2) j45(e.dn, 1); } else if (e.tipo === "ramal") { j45(e.dn, 1); if (e.junta) add(E, "Conexões de esgoto", e.dn === 100 ? "Junção de esgoto 100 mm" : e.dn === 75 ? "Junção de esgoto 100 × 75 mm" : "Junção de esgoto 100 × 50 mm", `${S}Junção ${e.dn === 100 ? "100mm" : `100x${e.dn}mm`}`, "un", 1); } else if (e.tipo === "ventilacao") { jq(e.dn, 2); add(E, "Conexões de esgoto", `Terminal de ventilação ${e.dn} mm`, `PVC -  Esgoto - Terminal de ventilação ${e.dn}mm`, "un", 1); if (!e.seca) add(E, "Conexões de esgoto", e.dn === 50 ? "Junção de esgoto 100 × 50 mm" : "Junção de esgoto 100 × 75 mm", `${S}Junção 100x${e.dn}mm`, "un", 1); else add(E, "Conexões de esgoto", "Junção de esgoto 50 mm", `${S}Junção 50mm`, "un", 1); } else if (e.tipo === "queda") add(E, "Conexões de esgoto", e.dn >= 100 ? "Curva longa 90° de esgoto 100 mm" : `Joelho 90° de esgoto ${e.dn} mm`, e.dn >= 100 ? `${S}Curva 90° Longa 100mm` : `${S}Joelho 90° ${e.dn}mm`, "un", 1); }
   add(E, "Conexões de esgoto", "Curva curta 90° de esgoto 100 mm, nos vasos", `${S}Curva 90° Curta 100mm`, "un", R.pts.filter((q) => q.tipo === "vaso").length);
   const n = (t) => R.es.pecas.filter((p) => p.tipo === t).length; add(E, "Caixas e ralos", "Caixa sifonada 150 × 150 × 50 mm", `${S}Caixas Sifonada 150x150x50mm`, "un", n("cs")); add(E, "Caixas e ralos", "Ralo com grelha 10 cm, no box", "PVC -  Esgoto - Ralo Click Inox 10cm", "un", n("ralo")); add(E, "Caixas e ralos", "Caixa de gordura pequena, 30 cm", `${S}Caixas Gordura 30cm`, "un", n("cg")); add(E, "Caixas e ralos", "Caixa de inspeção 60 × 60 cm", `${S}Caixas Inspeção 60x60cm`, "un", n("ci"));
   // cola, solução e fita: um frasco a cada 60 conexões e um rolo a cada 15 pontos (prática de obra)
@@ -135595,30 +135704,43 @@ function hiListaMaterial(R) {
   add(H, "Acessórios", "Cola para PVC, 175 g", "PVC - Cola Fria 175G", "un", Math.ceil(nF / 60)); add(H, "Acessórios", "Solução preparadora, 200 cm³", "PVC - Diversos - Solução Preparadora Frasco 200cc", "un", Math.ceil(nF / 60)); if (nQ) add(H, "Acessórios", "Cola para CPVC, 175 g", "PVC - Cola Quente 175G", "un", Math.ceil(nQ / 60)); add(H, "Acessórios", "Fita veda-rosca, 50 m", "PVC - Diversos - Veda Rosca 50m", "un", Math.ceil(R.pts.length / 15));
   const mm = (x) => +(/(\d+) mm/.exec(x.item) || [0, 0])[1]; return l.sort((a, b) => HI_GRUPOS.indexOf(a.g) - HI_GRUPOS.indexOf(b.g) || (/^Tubos/.test(a.g) ? mm(a) - mm(b) : 0)).map((x) => ({ ...x, q: Math.ceil(x.q - 1e-6) }));
 }
-// Tubo é comprado em barra: 6 m, e 3 m no CPVC. O preço do cadastro é por barra
+// Tubo é comprado em barra: 6 m, e 3 m no CPVC. O orçamento conta em metro, com o preço da barra dividido (insumos.jsx, precoDoTuboNaUnidade)
 const hiBarra = (x) => (/CPVC/.test(x.item) ? 3 : 6), hiBarras = (x) => Math.ceil(x.q / hiBarra(x));
 // Para o orçamento: { HIDRAULICA: { itens }, ESGOTO: { itens } } ou null se falta louça em cômodo molhado
 function hiParaOrcamento(R) {
-  if (!R || R.vazio || R.falta.length) return null; const o = {}; for (const x of hiListaMaterial(R)) { const q = x.un === "m" ? hiBarras(x) : x.q; (o[x.disc] = o[x.disc] || { itens: [] }).itens.push({ nome: x.nome, unidade: "Unidades", qtd: q, de: [[x.un === "m" ? `${x.item}: ${tpFmt(x.q, 0)} m em barras de ${hiBarra(x)} m` : x.item, q]] }); } return o;
+  if (!R || R.vazio || R.falta.length) return null; const o = {}; for (const x of hiListaMaterial(R)) { (o[x.disc] = o[x.disc] || { itens: [] }).itens.push({ nome: x.nome, unidade: x.un === "m" ? "Mts" : "Unidades", qtd: x.q, de: [[x.un === "m" ? `${x.item} (${hiBarras(x)} barra${hiBarras(x) > 1 ? "s" : ""} de ${hiBarra(x)} m)` : x.item, x.q]] }); } return o;
 }
 
 // ---------- Desenho na planta ----------
 const HI_COR = { af: "#0474f4", aq: "#b91c1c", es: "#7c3f00", ve: "#f97316" };
 // ver: { agua, esgoto }. T: m → px; k: px por ponto de tela; esc: px por metro
 function hiDesenhar(ctx, R, pav, T, k, esc, ver) {
-  if (!R || R.vazio) return; ctx.save(); ctx.lineJoin = "round"; ctx.lineCap = "round"; const rot = [], nomes = [], fs = Math.max(8.5, Math.min(12, esc * 0.085)) * k;
+  if (!R || R.vazio) return; ctx.save(); ctx.lineJoin = "round"; ctx.lineCap = "round"; const rot = [], nomes = [], segs = [], setas = [], baloes = [], fs = Math.max(8.5, Math.min(12, esc * 0.085)) * k;
   const traco = (pts, cor, lw, dash) => { ctx.strokeStyle = cor; ctx.lineWidth = lw * k; ctx.setLineDash((dash || []).map((v) => v * k)); ctx.beginPath(); pts.forEach((p, i) => { const [x, y] = T(p); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }); ctx.stroke(); ctx.setLineDash([]); };
-  const ele = (a, b, d) => { const v = Math.abs(b.x - a.x) > Math.abs(b.y - a.y); return [{ x: a.x + d, y: a.y + d }, v ? { x: b.x + d, y: a.y + d } : { x: a.x + d, y: b.y + d }, { x: b.x + d, y: b.y + d }]; }, rotulo = (pts, t, cor, curto) => { let m = null; for (let i = 1; i < pts.length; i++) { const L = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y); if (!m || L > m.L) m = { L, a: pts[i - 1], b: pts[i] }; } if (m) rot.push({ ...m, t, cor, curto }); };
-  const seta = (pts, cor) => { let m = null; for (let i = 1; i < pts.length; i++) { const L = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y); if (!m || L > m.L) m = { L, a: pts[i - 1], b: pts[i] }; } if (!m || m.L * esc < 40) return; const [x0, y0] = T(m.a), [x1, y1] = T(m.b), g = Math.atan2(y1 - y0, x1 - x0), x = x0 + (x1 - x0) * 0.8, y = y0 + (y1 - y0) * 0.8, z = 5 * k; ctx.fillStyle = cor; ctx.beginPath(); ctx.moveTo(x + z * Math.cos(g), y + z * Math.sin(g)); ctx.lineTo(x - z * Math.cos(g - 0.5), y - z * Math.sin(g - 0.5)); ctx.lineTo(x - z * Math.cos(g + 0.5), y - z * Math.sin(g + 0.5)); ctx.fill(); };
+  const ele = (a, b, d) => { const v = Math.abs(b.x - a.x) > Math.abs(b.y - a.y); return [{ x: a.x + d, y: a.y + d }, v ? { x: b.x + d, y: a.y + d } : { x: a.x + d, y: b.y + d }, { x: b.x + d, y: b.y + d }]; }, rotulo = (pts, t, cor, curto, dn) => { let m = null; for (let i = 1; i < pts.length; i++) { const L = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y); if (!m || L > m.L) m = { L, a: pts[i - 1], b: pts[i] }; } if (m) rot.push({ ...m, t, cor, dn }); };
+  const seta = (pts, t, dn) => { let m = null; for (let i = 1; i < pts.length; i++) { const L = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y); if (!m || L > m.L) m = { L, a: pts[i - 1], b: pts[i] }; } if (m && m.L * esc > 62) setas.push({ ...m, t, dn }); };
   const bola = (p, r, cor, cheio, t) => { const [x, y] = T(p); ctx.beginPath(); ctx.arc(x, y, r * k, 0, 2 * Math.PI); ctx.fillStyle = cheio ? cor : "#fff"; ctx.fill(); ctx.strokeStyle = cor; ctx.lineWidth = 1.2 * k; ctx.stroke(); if (t) { ctx.font = `700 ${fs}px system-ui, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; const w = ctx.measureText(t).width + 5 * k; ctx.fillStyle = "rgba(255,255,255,0.92)"; ctx.fillRect(x - w / 2, y + r * k + 1 * k, w, fs * 1.25); ctx.fillStyle = cor; ctx.fillText(t, x, y + r * k + 1 * k + fs * 0.65); nomes.push([x, y + r * k + fs * 0.65, w / 2, fs * 0.65]); } }, quad = (p, r, cor, t) => { const [x, y] = T(p), q = r * k; ctx.fillStyle = "#fff"; ctx.strokeStyle = cor; ctx.lineWidth = 1.3 * k; ctx.beginPath(); ctx.rect(x - q, y - q, 2 * q, 2 * q); ctx.fill(); ctx.stroke(); if (t) { ctx.font = `700 ${fs}px system-ui, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; const w = ctx.measureText(t).width + 5 * k; ctx.fillStyle = "rgba(255,255,255,0.92)"; const yt = t === "CG" ? y - q - k - fs * 1.25 : y + q + k; ctx.fillRect(x - w / 2, yt, w, fs * 1.25); ctx.fillStyle = cor; ctx.fillText(t, x, yt + fs * 0.65); nomes.push([x, yt + fs * 0.65, w / 2, fs * 0.65], [x, y, q, q]); } };
-  if (ver.esgoto) for (const e of R.es.tr) { if (e.pav !== pav || e.tipo === "queda") continue; const p = e.pts || ele(e.a, e.b, 0); traco(p, e.tipo === "ventilacao" ? HI_COR.ve : HI_COR.es, e.tipo === "ventilacao" ? 1 : e.dn >= 100 ? 2.6 : e.dn >= 75 ? 2.1 : 1.6, e.tipo === "ventilacao" ? [2, 3] : null); if (e.tipo !== "ventilacao") { rotulo(p, `DN${e.dn} ${e.dn >= 100 ? 1 : 2}%`, HI_COR.es, `DN${e.dn}`); seta(p, HI_COR.es); } }
-  if (ver.agua) for (const [N, cor, d] of [[R.sn, HI_COR.af, -0.09], [R.af, HI_COR.af, 0], [R.aq, HI_COR.aq, 0.09]]) if (N) for (const e of N.tr) { if (e.pav !== pav || e.tipo === "sub") continue; const a = N.nos[e.de], b = N.nos[e.para]; if (hiMan(a, b) < 0.03) continue; const p = ele(a, b, d); traco(p, cor, N === R.sn ? 2.6 : e.tipo === "barrilete" ? 1.9 : 1.4, e.tipo === "barrilete" ? [7, 3] : null); rotulo(p, `Ø${e.D}`, cor); }
-  if (ver.esgoto) for (const p of R.es.pecas) if (p.pav === pav) { if (p.tipo === "cs") bola(p, 4.5, HI_COR.es, false, "CS"); else if (p.tipo === "ralo") bola(p, 3, HI_COR.es, false); else if (p.tipo === "ci") quad(p, 6, HI_COR.es, "CI" + p.n); else if (p.tipo === "cg") quad(p, 5, HI_COR.es, "CG"); else if (p.tipo === "tq") bola(p, 5, HI_COR.es, true, "TQ" + p.n); else bola(p.junto ? { x: p.x + 0.16, y: p.y } : p, 3, HI_COR.ve, true, p.junto ? null : "VE"); }
-  if (ver.agua) { for (const [N, cor, s, d] of [[R.sn, HI_COR.af, "SN", -0.09], [R.af, HI_COR.af, "AF", 0], [R.aq, HI_COR.aq, "AQ", 0.09]]) if (N) { for (const n of N.nos) { if (n.pav !== pav) continue; const p = { x: n.x + d, y: n.y + d }; if (n.tipo === "ponto") bola(p, 2.4, cor, true); else if (n.tipo === "coluna" && n.n) bola(p, 4.2, cor, false, s + n.n); } }
-    if (R.caixa.pav === pav) { const [x, y] = T(R.caixa), q = Math.max(10 * k, 0.55 * esc * k); ctx.strokeStyle = HI_COR.af; ctx.lineWidth = 1.5 * k; ctx.setLineDash([5 * k, 3 * k]); ctx.beginPath(); ctx.arc(x, y, q, 0, 2 * Math.PI); ctx.stroke(); ctx.setLineDash([]); ctx.fillStyle = HI_COR.af; ctx.font = `700 ${fs}px system-ui, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; const t = `Caixa ${R.caixa.n > 1 ? R.caixa.n + "× " : ""}${tpFmt(R.caixa.L, 0)} L`, w = ctx.measureText(t).width + 5 * k, yt = y - q - fs * 0.75; ctx.fillStyle = "rgba(255,255,255,0.92)"; ctx.fillRect(x - w / 2, yt - fs * 0.65, w, fs * 1.25); ctx.fillStyle = HI_COR.af; ctx.fillText(t, x, yt); nomes.push([x, yt, w / 2, fs * 0.65]); }
-    if (R.aqFonte && R.aqFonte.pav === pav && R.aqT === "gas") quad(R.aqFonte, 6, HI_COR.aq, "Aquecedor"); }
+  // tubos no diâmetro real e conexões; o barrilete, que passa sobre a laje, vai mais claro quando sai junto com os ramais
+  const T3 = R.tubos || (R.tubos = hiTubos(R)), caneta = { poli(p, c, b, lw) { ctx.beginPath(); p.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); if (c) { ctx.fillStyle = c; ctx.fill(); } if (b) { ctx.strokeStyle = b; ctx.lineWidth = lw; ctx.stroke(); } }, disco(x, y, r, c, b, lw) { ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.fillStyle = c; ctx.fill(); if (b) { ctx.strokeStyle = b; ctx.lineWidth = lw; ctx.stroke(); } } }, op = { rMin: 1.15 * k, linha: 0.55 * k }, malha = (l) => hiMalha(caneta, l, T, esc * k, op), parte = ver.parte;
+  if (ver.esgoto) { malha(T3.filter((t) => t.pav === pav && (t.rede === "es" || t.rede === "ve"))); for (const e of R.es.tr) if (e.pav === pav && e.tipo !== "queda" && e.tipo !== "ventilacao") { const p = e.pts || hiRota45(e.a, e.b); segs.push(p); rotulo(p, `Ø${e.dn}`, HI_COR.es, null, e.dn); seta(p, e.dn >= 100 ? "1%" : "2%", e.dn); } }
+  if (ver.agua) { const daqui = T3.filter((t) => t.pav === pav && ["sn", "af", "aq"].includes(t.rede)); if (parte !== "barrilete") malha(daqui.filter((t) => t.parte !== "barrilete")); if (parte !== "ramais") { ctx.globalAlpha = parte ? 1 : 0.5; malha(daqui.filter((t) => t.parte === "barrilete")); ctx.globalAlpha = 1; }
+    for (const [N, cor, d] of [[R.sn, HI_COR.af, -0.07], [R.af, HI_COR.af, 0], [R.aq, HI_COR.aq, 0.07]]) if (N) for (const e of N.tr) { if (e.pav !== pav || e.tipo === "sub" || (parte === "ramais" && e.tipo === "barrilete") || (parte === "barrilete" && e.tipo !== "barrilete")) continue; const a = N.nos[e.de], b = N.nos[e.para]; if (hiMan(a, b) < 0.03) continue; const p = e.cam ? e.cam.map((q) => ({ x: q.x + d, y: q.y + d })) : ele(a, b, d); segs.push(p); rotulo(p, `Ø${e.D}`, cor, null, e.D); } }
+  if (ver.esgoto) for (const p of R.es.pecas) if (p.pav === pav) { if (p.tipo === "cs") bola(p, 4.5, HI_COR.es, false, "CS"); else if (p.tipo === "ralo") quad(p, 3, HI_COR.es); else if (p.tipo === "ci") quad(p, 6, HI_COR.es, "CI" + p.n); else if (p.tipo === "cg") quad(p, 5, HI_COR.es, "CG"); else { const q = p.junto ? { x: p.x + 0.16, y: p.y } : p, tq = p.tipo === "tq"; baloes.push({ p: q, a: `${tq ? "TQ" : "VE"} ${String(p.n).padStart(2, "0")}`, b: `Ø${p.dn}`, cor: tq ? HI_COR.es : HI_COR.ve }); } }
+  if (ver.agua) { const topo = R.caixa.pav === pav; for (const [N, cor, s, d] of [[R.sn, HI_COR.af, "SN", -0.07], [R.af, HI_COR.af, "AF", 0], [R.aq, HI_COR.aq, "AQ", 0.07]]) if (N) { const vistos = new Set(); for (const n of N.nos) { if (n.pav !== pav) continue; const p = { x: n.x + d, y: n.y + d }, porCima = topo && parte !== "ramais"; if (porCima ? n.tipo === "coluna" && n.n : n.tipo === "registro") { const e = porCima ? N.tr.find((q) => q.de === n.id && q.tipo === "coluna") : N.tr[n.via], nc = porCima ? n.n : hiColunaDe(N, e); if (!e || vistos.has(nc + "|" + Math.round(n.x * 2) + "|" + Math.round(n.y * 2))) continue; vistos.add(nc + "|" + Math.round(n.x * 2) + "|" + Math.round(n.y * 2)); baloes.push({ p, a: `${s} ${String(nc).padStart(2, "0")}`, b: `Ø${e.D}`, cor }); } } }
+    if (topo && parte !== "ramais") { const [x, y] = T(R.caixa), q = Math.max(10 * k, 0.55 * esc * k); ctx.strokeStyle = HI_COR.af; ctx.lineWidth = 1.5 * k; ctx.setLineDash([5 * k, 3 * k]); ctx.beginPath(); ctx.arc(x, y, q, 0, 2 * Math.PI); ctx.stroke(); ctx.setLineDash([]); ctx.fillStyle = HI_COR.af; ctx.font = `700 ${fs}px system-ui, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; const t = `Caixa ${R.caixa.n > 1 ? R.caixa.n + "× " : ""}${tpFmt(R.caixa.L, 0)} L`, w = ctx.measureText(t).width + 5 * k, yt = y - q - fs * 0.75; ctx.fillStyle = "rgba(255,255,255,0.92)"; ctx.fillRect(x - w / 2, yt - fs * 0.65, w, fs * 1.25); ctx.fillStyle = HI_COR.af; ctx.fillText(t, x, yt); nomes.push([x, yt, w / 2, fs * 0.65]); }
+    if (R.aqFonte && R.aqFonte.pav === pav && R.aqT === "gas" && parte !== "barrilete") quad(R.aqFonte, 6, HI_COR.aq, "Aquecedor"); }
+  // número de cada parede que tem corte na prancha
+  if (ver.vistas && parte !== "barrilete") for (const v of hiVistas(R)) if (v.pav === pav) { const m = { x: (v.a.x + v.b.x) / 2 + v.nx * 0.3, y: (v.a.y + v.b.y) / 2 + v.ny * 0.3 }, [x, y] = T(m), q = 7.5 * k, g = Math.atan2(-v.ny, -v.nx); ctx.fillStyle = "#dc2626"; ctx.beginPath(); ctx.moveTo(x + Math.cos(g) * q * 1.7, y + Math.sin(g) * q * 1.7); ctx.lineTo(x + Math.cos(g + 0.9) * q, y + Math.sin(g + 0.9) * q); ctx.lineTo(x + Math.cos(g - 0.9) * q, y + Math.sin(g - 0.9) * q); ctx.fill(); ctx.beginPath(); ctx.arc(x, y, q, 0, 2 * Math.PI); ctx.fillStyle = "#fff"; ctx.fill(); ctx.strokeStyle = "#dc2626"; ctx.lineWidth = k; ctx.stroke(); ctx.fillStyle = "#dc2626"; ctx.font = `700 ${7.5 * k}px system-ui, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(String(v.n), x, y + 0.5 * k); nomes.push([x, y, q, q]); }
+  // balões das colunas, como nas pranchas do escritório: nome em cima, diâmetro embaixo, no lugar mais livre em volta
+  if (esc >= 38) { const rb = Math.max(12, Math.min(17, esc * 0.16)) * k, linhas = segs.flatMap((p) => p.slice(1).map((q, i) => [T(p[i]), T(q)])), dSeg = (x, y, [[ax, ay], [bx, by]]) => { const L2 = (bx - ax) ** 2 + (by - ay) ** 2 || 1, t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / L2)); return Math.hypot(x - ax - (bx - ax) * t, y - ay - (by - ay) * t); }, postos = [];
+    for (const b of baloes) { const [x, y] = T(b.p); let m = null; for (const dist of [2.1, 3, 4.2]) for (let g = 0; g < 16; g++) { const cx = x + Math.cos(g * Math.PI / 8 + 0.39) * rb * dist, cy = y + Math.sin(g * Math.PI / 8 + 0.39) * rb * dist; let c = dist * 0.8; for (const l of linhas) { const d = dSeg(cx, cy, l); if (d < rb * 1.1) c += 2.5; } for (const q of postos) if (Math.hypot(q[0] - cx, q[1] - cy) < rb * 2.1) c += 20; for (const q of baloes) { const [ex, ey] = T(q.p); if (Math.hypot(ex - cx, ey - cy) < rb * 1.25) c += 6; } for (const q of nomes) if (Math.abs(q[0] - cx) < q[2] + rb && Math.abs(q[1] - cy) < q[3] + rb) c += 6; if (!m || c < m.c) m = { c, cx, cy }; }
+      postos.push([m.cx, m.cy]); nomes.push([m.cx, m.cy, rb, rb]); const g = Math.atan2(m.cy - y, m.cx - x); ctx.strokeStyle = "#111827"; ctx.lineWidth = 0.8 * k; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(m.cx - Math.cos(g) * rb, m.cy - Math.sin(g) * rb); ctx.stroke(); ctx.beginPath(); ctx.arc(m.cx, m.cy, rb, 0, 2 * Math.PI); ctx.fillStyle = "#fff"; ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.moveTo(m.cx - rb, m.cy); ctx.lineTo(m.cx + rb, m.cy); ctx.stroke(); ctx.fillStyle = b.cor; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.font = `700 ${rb * 0.56}px system-ui, sans-serif`; ctx.fillText(b.a, m.cx, m.cy - rb * 0.38); ctx.fillStyle = "#111827"; ctx.font = `600 ${rb * 0.56}px system-ui, sans-serif`; ctx.fillText(b.b, m.cx, m.cy + rb * 0.4); }
+  } else for (const b of baloes) { const [x, y] = T(b.p), t = b.a.replace(/ 0?/, ""), w = (ctx.font = `700 ${fs}px system-ui, sans-serif`, ctx.measureText(t).width + 5 * k); if (nomes.some((q) => Math.abs(q[0] - x) < q[2] + w / 2 && Math.abs(q[1] - y - 5 * k - fs * 0.65) < q[3] + fs * 0.6)) continue; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = "rgba(255,255,255,0.92)"; ctx.fillRect(x - w / 2, y + 5 * k, w, fs * 1.25); ctx.fillStyle = b.cor; ctx.fillText(t, x, y + 5 * k + fs * 0.65); nomes.push([x, y + 5 * k + fs * 0.65, w / 2, fs * 0.65]); }
   // medidas dos tubos, onde couberem sem encostar uma na outra
-  if (esc >= 45) { const postos = [...nomes]; ctx.font = `600 ${fs}px system-ui, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; for (const q of rot.sort((a, b) => b.L - a.L)) { const [x0, y0] = T(q.a), [x1, y1] = T(q.b), L = Math.hypot(x1 - x0, y1 - y0); let w = ctx.measureText(q.t).width + 5 * k; if (w > L * 0.6 && q.curto) { q.t = q.curto; w = ctx.measureText(q.t).width + 5 * k; } const h = fs * 1.25; if (w > L * 0.8) continue; const v = Math.abs(y1 - y0) > Math.abs(x1 - x0), x = (x0 + x1) / 2, y = (y0 + y1) / 2, hw = (v ? h : w) / 2, hh = (v ? w : h) / 2; if (postos.some((p) => Math.abs(p[0] - x) < p[2] + hw && Math.abs(p[1] - y) < p[3] + hh)) continue; postos.push([x, y, hw, hh]); ctx.save(); ctx.translate(x, y); if (v) ctx.rotate(-Math.PI / 2); ctx.fillStyle = "rgba(255,255,255,0.9)"; ctx.fillRect(-w / 2, -h / 2, w, h); ctx.fillStyle = q.cor; ctx.fillText(q.t, 0, 0); ctx.restore(); } }
+  if (esc >= 45) { const postos = [...nomes], linhas = segs.flatMap((p) => p.slice(1).map((q, i) => [T(p[i]), T(q)])), livre = (x, y, hw, hh) => !postos.some((p) => Math.abs(p[0] - x) < p[2] + hw && Math.abs(p[1] - y) < p[3] + hh) && !linhas.some(([a, b]) => Math.min(a[0], b[0]) < x + hw * 0.9 && Math.max(a[0], b[0]) > x - hw * 0.9 && Math.min(a[1], b[1]) < y + hh * 0.8 && Math.max(a[1], b[1]) > y - hh * 0.8), rt = (d) => Math.max(1.15 * k * (d >= 75 ? 1.7 : d >= 50 ? 1.35 : 1.1), d / 2000 * esc * k); ctx.font = `600 ${fs}px system-ui, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    const aoLado = (q, frac, w, h, des) => { const [x0, y0] = T(q.a), [x1, y1] = T(q.b), L = Math.hypot(x1 - x0, y1 - y0); if (w > L * 0.9) return; const ux = (x1 - x0) / L, uy = (y1 - y0) / L, af = rt(q.dn || 25) + h / 2 + 1.5 * k, incl = Math.abs(ux) > 0.1 && Math.abs(uy) > 0.1, vert = !incl && Math.abs(uy) > Math.abs(ux), hw = incl ? w * 0.45 : (vert ? h : w) / 2, hh = incl ? w * 0.45 : (vert ? w : h) / 2; for (const f of [frac, 0.5, 0.3, 0.7]) for (const g of [1, -1]) { const x = x0 + (x1 - x0) * f + uy * af * g, y = y0 + (y1 - y0) * f - ux * af * g; if (!livre(x, y, hw, hh)) continue; postos.push([x, y, hw, hh]); let an = Math.atan2(uy, ux); if (an > Math.PI / 2 - 0.01) an -= Math.PI; if (an < -Math.PI / 2 - 0.01) an += Math.PI; if (vert) an = -Math.PI / 2; ctx.save(); ctx.translate(x, y); ctx.rotate(an); des(Math.cos(an) * ux + Math.sin(an) * uy > 0 ? 1 : -1); ctx.restore(); return; } };
+    for (const q of setas) aoLado(q, 0.62, 34 * k, fs, (g) => { ctx.fillStyle = "#111827"; ctx.beginPath(); ctx.moveTo((g > 0 ? 17 : -17) * k, 0); ctx.lineTo((g > 0 ? 3 : -3) * k, -2.6 * k); ctx.lineTo((g > 0 ? 3 : -3) * k, 2.6 * k); ctx.fill(); ctx.fillText(q.t, (g > 0 ? -8 : 8) * k, 0); });
+    for (const q of rot.sort((a, b) => b.L - a.L)) { const w = ctx.measureText(q.t).width + 3 * k; aoLado(q, 0.4, w, fs * 1.15, () => { ctx.fillStyle = q.cor; ctx.fillText(q.t, 0, 0); }); } }
   ctx.restore();
 }
 
@@ -135685,28 +135807,135 @@ function HiQuantitativo({ R, isMobile, fechar }) {
   );
 }
 
-// ---------- Pranchas em PDF (folha, carimbo e tabelas de estrutural-prancha.jsx) ----------
-const HI_NOTAS = ["Água pela NBR 5626: vazão provável pela soma dos pesos, velocidade de até 3 m/s e pressão dinâmica de no mínimo 1 mca em cada ponto e 1,5 mca na válvula de descarga, uma acionada por vez.", "Esgoto pela NBR 8160: caimento de 2% até DN75 e de 1% a partir de DN100. Caixas de inspeção a até 25 m uma da outra.", "Ventilação no mínimo 30 cm acima da cobertura, com terminal. Não ligar água de chuva na rede de esgoto.", "Respiro em cada saída da caixa d'água, depois do registro, com o mesmo diâmetro da saída.", "Água quente entre a laje e o telhado com isolamento térmico. Tubo que atravessa parede, piso ou laje passa em camisa.", "Tubo suspenso em suporte ou braçadeira, nunca em arame. Fechar as pontas do esgoto com CAP durante a obra.", "O caminho dos tubos é esquemático. Conferir em obra a passagem por vigas, pilares e lajes; não cortar elemento estrutural sem o responsável pela estrutura.", "Testar a rede de água sob pressão e a de esgoto com água antes de fechar paredes e pisos."];
+
+// ════════════════════════════════════════════════════════════
+// hidraulico-prancha.jsx
+// ════════════════════════════════════════════════════════════
+
+// hidraulico-prancha.jsx: as pranchas do hidráulico em PDF, no padrão gráfico dos projetos já feitos para o escritório:
+// plantas com balões nas colunas, vista 3D dos tubos, um corte por parede com as descidas e as alturas, e as tabelas.
+// Folha, carimbo e texto vêm de estrutural-prancha.jsx; R, hiTubos e hiVistas de hidraulico.jsx. Medidas em mm de papel.
+const HI_PDF = { af: "#0474f4", sn: "#0474f4", aq: "#dc2626", es: "#7c3f00", ve: "#f97316", cota: "#dc2626", arq: "#c3c8cf", peca: "#8b929c" };
+const HI_NOTAS = ["Água pela NBR 5626: vazão provável pela soma dos pesos, velocidade de até 3 m/s e pressão dinâmica de no mínimo 1 mca em cada ponto e 1,5 mca na válvula de descarga, uma acionada por vez.", "Esgoto pela NBR 8160: caimento de 2% até DN75 e de 1% a partir de DN100. Caixas de inspeção a até 25 m uma da outra.", "Ventilação no mínimo 30 cm acima da cobertura, com terminal. Não ligar água de chuva na rede de esgoto.", "Respiro em cada saída da caixa d'água, depois do registro, com o mesmo diâmetro da saída.", "Água quente entre a laje e o telhado com isolamento térmico. Tubo que atravessa parede, piso ou laje passa em camisa.", "Tubo suspenso em suporte ou braçadeira, nunca em arame. Fechar as pontas do esgoto com CAP durante a obra.", "O caminho dos tubos é automático. Conferir a passagem por vigas, pilares e lajes; não cortar elemento estrutural sem o responsável pela estrutura.", "Testar a rede de água sob pressão e a de esgoto com água antes de fechar paredes e pisos."];
+const hiDois = (n) => String(n).padStart(2, "0"), hiEsp = (d) => (d >= 100 ? 1.5 : d >= 75 ? 1.2 : d >= 50 ? 0.95 : d >= 32 ? 0.65 : d >= 28 ? 0.6 : 0.5);
 function hiNomeTrecho(N, e) { const b = N.nos[e.para], q = e.pts[0]; return e.tipo === "barrilete" ? `Barrilete até a coluna ${b.n}` : e.tipo === "coluna" ? `Coluna, ${b.desce ? "entre pavimentos" : q.nomeAmb}` : e.tipo === "ramal" ? `Ramal, ${q.nomeAmb}` : `${q.d.nome}, ${q.nomeAmb}`; }
-// plantas: [{ url, w, h, escala, titulo, sub }]
+// caneta do PDF para hiMalha
+const hiCaneta = (cn) => ({ poli(p, c, b, l) { cn.poli(p, b ? l : 0.01, b || c, null, c); }, disco(x, y, r, c, b, l) { cn.circ(x, y, r, b ? l : 0.01, b || c, null, c); } });
+// balão dividido: nome em cima, diâmetro embaixo
+function hiBalao(cn, x, y, a, b, r = 4.3) { cn.circ(x, y, r, 0.18, "#111827", null, "#ffffff"); cn.lin(x - r, y, x + r, y, 0.18); cn.txt(a, x, y - 1, { s: 5.5, b: 1, a: "c" }); cn.txt(b, x, y + 2.2, { s: 5.2, b: 1, a: "c" }); }
+// desenho com o número, o nome e a escala embaixo
+function hiQuadro(cn, n, titulo, escala, w, h, des) { const lt = cn.larg(titulo, 9.5) * 1.06 + 14; return { w: Math.max(w, lt), h: h + 12, des(x, y) { des(x, y); const yy = y + h + 6; cn.circ(x + 4, yy, 3.6, 0.2); cn.txt(String(n), x + 4, yy + 1.1, { s: 8, a: "c" }); cn.txt(titulo, x + 10, yy, { s: 9.5, b: 1 }); cn.txt(escala, x + 10, yy + 3.6, { s: 7, c: "#4b5563" }); } }; }
+// tabela com a faixa do título em azul
+function hiTabela(cn, titulo, cab, linhas, larg, o = {}) { const t = epTabela(cn, "", cab, linhas, larg, o), w = t.w; return { w, h: t.h + 5.4, des(x, y) { cn.ret(x, y, w, 5.4, 0.18, "#0474f4", null, "#0474f4"); cn.txt(titulo, x + w / 2, y + 3.7, { s: 7.5, b: 1, a: "c", c: "#ffffff" }); t.des(x, y + 5.4); } }; }
+function hiLegenda(cn, itens) { return { w: 62, h: 9 + itens.length * 6, des(x, y) { cn.txt("Legenda", x, y + 4, { s: 9.5, b: 1 }); itens.forEach(([c, t], i) => { cn.circ(x + 2.6, y + 10 + i * 6, 2, 0.15, "#111827", null, c); cn.txt(t, x + 7.5, y + 11 + i * 6, { s: 7 }); }); } }; }
+
+// ---------- Vista 3D (isométrica) ----------
+// redes: ["af","sn","aq"] ou ["es","ve"]. A casa sai em linha clara e os tubos por cima, como em raio X
+function hiVista3d(cn, R, redes, n, titulo, wMax, hMax) {
+  const giro = { baixo: 0, dir: 1, cima: 2, esq: 3 }[R.es.frente] || 0, vira = (p) => { let { x, y } = p; for (let i = 0; i < giro; i++) [x, y] = [y, -x]; return { x, y }; }, c30 = Math.cos(Math.PI / 6), pj = (x, y, z) => { const q = vira({ x, y }); return [(q.x - q.y) * c30, (q.x + q.y) * 0.5 - z]; }, fundo = (x, y) => { const q = vira({ x, y }); return q.x + q.y; };
+  const tubos = hiTubos(R).filter((t) => redes.includes(t.rede)), faces = [], agua = redes.includes("af");
+  const caixa = (P, z0, z1, tom, nivel, meio) => { const D = (i) => fundo(P[i].x, P[i].y), l = P.length; for (let i = 0; i < l; i++) { if (meio && ((i === 1 && meio[1]) || (i === 3 && meio[0]))) continue; const a = P[i], b = P[(i + 1) % l]; faces.push({ i, meio, p: [pj(a.x, a.y, z0), pj(b.x, b.y, z0), pj(b.x, b.y, z1), pj(a.x, a.y, z1)], d: (D(i) + D((i + 1) % l)) / 2, nivel, tom }); } faces.push({ i: 4, meio, p: P.map((q) => pj(q.x, q.y, z1)), d: Math.max(...P.map((_, i) => D(i))) + 0.001, nivel, tom }); };
+  for (const pv of R.pavs) { for (const w of pv.paredes || []) { const L = tpLen(w); if (!(L > 0.05)) continue; const ux = (w.b.x - w.a.x) / L, uy = (w.b.y - w.a.y) / L, t = (w.t || 0.14) / 2, c = (q, s) => ({ x: q.x - uy * t * s, y: q.y + ux * t * s }), h = w.h > 0 ? w.h : pv.alt; const corta = Math.ceil(L / 2.5); for (let i = 0; i < corta; i++) { const A = { x: w.a.x + ux * L * i / corta, y: w.a.y + uy * L * i / corta }, B = { x: w.a.x + ux * L * (i + 1) / corta, y: w.a.y + uy * L * (i + 1) / corta }; const P = [c(A, 1), c(B, 1), c(B, -1), c(A, -1)]; caixa(P, pv.nivel, pv.nivel + h, "p", pv.nivel, [i > 0, i < corta - 1]); } }
+    const us = new Set(R.pts.filter((q) => q.pav === pv.id).map((q) => q.i)); for (const i of us) for (const [a0, b0, a1, b1, z0, z1, , op] of tpPecaBlocos(pv.areas[i])) if (op >= 1) caixa([[a0, b0], [a1, b0], [a1, b1], [a0, b1]].map(([a, b]) => tpPecaPonto(pv.areas[i], a, b)), pv.nivel + z0, pv.nivel + z1, "m", pv.nivel); }
+  const todos = [...faces.flatMap((f) => f.p), ...tubos.flatMap((t) => t.pts.map((q) => pj(q.x, q.y, q.z)))]; if (agua) { const c = R.caixa; todos.push(pj(c.x - 1, c.y - 1, c.base + 0.9), pj(c.x + 1, c.y + 1, c.base + 0.9)); }
+  const x0 = Math.min(...todos.map((p) => p[0])), x1 = Math.max(...todos.map((p) => p[0])), y0 = Math.min(...todos.map((p) => p[1])), y1 = Math.max(...todos.map((p) => p[1])), esc = [50, 75, 100, 125, 150, 200, 250, 500].find((e) => (x1 - x0) * 1000 / e <= wMax && (y1 - y0) * 1000 / e <= hMax) || 500, k = 1000 / esc, W = (x1 - x0) * k, H = (y1 - y0) * k;
+  return hiQuadro(cn, n, titulo, `1:${esc}`, W, H, (X, Y) => {
+    const t = ([x, y]) => [X + (x - x0) * k, Y + (y - y0) * k]; faces.sort((a, b) => a.nivel - b.nivel || (a.tom === "m") - (b.tom === "m") || a.d - b.d);   // as louças por cima das paredes, como em raio X
+    for (const f of faces) { const p = f.p.map(t); cn.poli(p, f.tom === "m" ? 0.08 : 0.02, f.tom === "m" ? "#a5abb4" : "#ffffff", null, f.tom === "m" ? "#e3e6ea" : "#ffffff"); if (f.tom === "p") for (let j = 0; j < 4; j++) { const iniB = f.i === 2, corte = f.i === 4 ? (j === 1 && f.meio[1]) || (j === 3 && f.meio[0]) : f.i === 0 || iniB ? (j === 1 && f.meio[iniB ? 0 : 1]) || (j === 3 && f.meio[iniB ? 1 : 0]) : false; if (!corte) cn.lin(p[j][0], p[j][1], p[(j + 1) % 4][0], p[(j + 1) % 4][1], 0.1, HI_PDF.arq); } }
+    const c = R.caixa, tanque = () => { const h = c.L >= 2500 ? 1.4 : c.L >= 1000 ? 0.75 : 0.6, r0 = Math.sqrt(c.L / 1000 / h / Math.PI); for (let i = 0; i < c.n; i++) { const dx = (i - (c.n - 1) / 2) * r0 * 2.3, el = (z, r) => Array.from({ length: 28 }, (_, g) => t(pj(c.x + dx + r * Math.cos(g * Math.PI / 14), c.y + r * Math.sin(g * Math.PI / 14), z))); const b = el(c.base, r0 * 0.86), a = el(c.base + h, r0), esq = a.reduce((m, q, g) => (q[0] < a[m][0] ? g : m), 0), dir = a.reduce((m, q, g) => (q[0] > a[m][0] ? g : m), 0); cn.poli([a[esq], b[esq], b[dir], a[dir]], 0.1, "#0474f4", null, "#7fb8fb"); cn.poli(b, 0.1, "#0474f4", null, "#7fb8fb"); cn.poli(a, 0.2, "#1d4ed8", null, "#b7d7fd"); } };
+    hiMalha(hiCaneta(cn), tubos, (p) => t(pj(p.x, p.y, p.z)), k, { rMin: 0.27, linha: 0.06, fundo: (p) => fundo(p.x, p.y) + p.z * 0.4 });
+    if (agua) tanque(); else { const nv = Math.min(...R.pavs.map((p) => p.nivel)); for (const q of R.es.pecas) if (q.tipo === "ci" || q.tipo === "cg") { const m = q.tipo === "ci" ? 0.3 : 0.18, a = [[-m, -m], [m, -m], [m, m], [-m, m]].map(([dx, dy]) => t(pj(q.x + dx, q.y + dy, nv))); cn.poli(a, 0.2, HI_PDF.es, null, "#f1e4d8"); cn.txt(q.tipo === "ci" ? `CI${q.n}` : "CG", a[2][0], a[2][1] + 2.6, { s: 5, b: 1, a: "c", c: HI_PDF.es }); } }
+    if (R.aqFonte && redes.includes("aq")) { const f = R.aqFonte, a = [[-0.2, -0.2], [0.2, -0.2], [0.2, 0.2], [-0.2, 0.2]]; const z = f.z; cn.poli(a.map(([dx, dy]) => t(pj(f.x + dx, f.y + dy, z + 0.3))), 0.15, HI_PDF.aq, null, "#fecaca"); const q = t(pj(f.x, f.y, z + 0.3)); cn.txt(R.aqT === "solar" ? "Boiler" : "Aquecedor", q[0], q[1] - 2.5, { s: 5.5, b: 1, a: "c", c: HI_PDF.aq, f: 1 }); }
+  });
+}
+
+// ---------- Cortes ----------
+// Um corte de parede. modo: "agua" | "esgoto"
+function hiCorte(cn, R, v, modo, esc) {
+  const pv = R.pavs.find((p) => p.id === v.pav), k = 1000 / esc, alt = pv.alt, topo = 0.45, baixo = modo === "agua" ? 0.35 : 0.55, mE = 9, U = (p) => (p.x - v.o.x) * v.ux + (p.y - v.o.y) * v.uy, naPar = (p) => (p.x - v.o.x) * v.nx + (p.y - v.o.y) * v.ny > -0.06 && (p.x - v.o.x) * v.nx + (p.y - v.o.y) * v.ny < 0.35 && U(p) > -0.1 && U(p) < v.W + 0.1;
+  const w = v.W * k + 2 * mE, h = (alt + topo + baixo) * k + 6;
+  return hiQuadro(cn, v.n, `${v.nome.toUpperCase()} - ${modo === "agua" ? (R.aq ? "AF/AQ" : "AF") : "ESG"}`, `Corte 1:${esc}`, w, h, (X0, Y0) => {
+    const X = (u) => X0 + mE + u * k, Y = (z) => Y0 + (alt + topo - z) * k, L = (u0, z0, u1, z1, l, c, tr) => cn.lin(X(u0), Y(z0), X(u1), Y(z1), l, c, tr), feixe = [], depois = [], tubo = (pts, d, rede) => feixe.push({ rede, d, ord: { sn: 0, es: 0, af: 100, ve: 100, aq: 200 }[rede], pts: pts.map(([u, z]) => ({ x: u, y: 0, z })) }), solta = () => { hiMalha(hiCaneta(cn), feixe, (p) => [X(p.x), Y(p.z)], k, { rMin: 0.34, linha: 0.1, fundo: () => 0, ponta: (p) => p.z < alt && p.z > -0.2 }); depois.forEach((f) => f()); };
+    // parede, piso, laje
+    for (const u of [0, v.W]) L(u, -0.12, u, alt + 0.12, 0.25, HI_PDF.arq); L(-0.12, 0, v.W + 0.12, 0, 0.3, "#9ca3af"); L(-0.12, -0.12, v.W + 0.12, -0.12, 0.13, HI_PDF.arq); cn.ret(X(-0.12), Y(alt + 0.12), (v.W + 0.24) * k, 0.12 * k, 0.2, "#9ca3af", null, "#eef0f3");
+    // portas e janelas desta parede
+    for (const pw of pv.paredes || []) { const l = tpLen(pw); if (!l) continue; const wx = (pw.b.x - pw.a.x) / l, wy = (pw.b.y - pw.a.y) / l; if (Math.abs(wx * v.nx + wy * v.ny) > 0.05 || Math.abs((pw.a.x - v.o.x) * v.nx + (pw.a.y - v.o.y) * v.ny) > 0.3) continue; for (const o of pw.ab || []) { const u = U({ x: pw.a.x + wx * o.x, y: pw.a.y + wy * o.x }), z0 = o.peit != null ? +o.peit : tpEsq(o.tipo).peit || 0, z1 = z0 + (+o.alt || tpEsq(o.tipo).alt || 2.1); if (u + o.larg / 2 < 0 || u - o.larg / 2 > v.W) continue; const a = Math.max(0, u - o.larg / 2), b = Math.min(v.W, u + o.larg / 2); cn.ret(X(a), Y(z1), (b - a) * k, (z1 - z0) * k, 0.15, HI_PDF.arq); if (tpEsq(o.tipo).cat === "J") { L(a, z0, (a + b) / 2, z1, 0.08, HI_PDF.arq); L((a + b) / 2, z1, b, z0, 0.08, HI_PDF.arq); } } }
+    // louças e aparelhos encostados nela
+    for (const i of new Set(v.pts.map((q) => q.i))) { const a = pv.areas[i]; for (const [a0, , a1, , z0, z1, , op] of tpPecaBlocos(a)) { const us = [U(tpPecaPonto(a, a0, 0)), U(tpPecaPonto(a, a1, 0))], u0 = Math.min(...us), u1 = Math.max(...us); if (u1 - u0 < 0.02) continue; cn.ret(X(u0), Y(z1), (u1 - u0) * k, Math.max(0.3, (z1 - z0) * k), 0.18, HI_PDF.peca, null, op >= 1 ? "#f1f3f5" : null); } }
+    const usados = [], balao = (u, z, a, b) => { const r = 4.3, dir0 = u > v.W / 2 ? 1 : -1; let m = null; for (const dz of [0, -0.34, 0.3, -0.68, -1.02]) for (const dir of [dir0, -dir0]) for (const dist of [8, 13, 19]) { const x = X(u) + dir * dist, y = Y(z + dz); if (x < X0 + 0.5 + r - 4 || x > X0 + w - r + 4 || y < Y0 + r) continue; const c = dist * 0.1 + Math.abs(dz) * 2 + (dir === dir0 ? 0 : 0.4) + usados.reduce((t, q) => t + (Math.abs(q[0] - x) < q[2] + r + 0.4 && Math.abs(q[1] - y) < q[3] + r + 0.4 ? 10 : 0), 0) + desc.reduce((t, q) => t + (Math.abs(X(q) - x) < r + 0.6 ? 3 : 0), 0); if (!m || c < m.c) m = { c, x, y, z: z + dz }; } if (!m) return; cn.lin(X(u), Y(m.z), m.x, m.y, 0.15); hiBalao(cn, m.x, m.y, a, b, r); usados.push([m.x, m.y, r, r]); };
+    // cota de altura em vermelho, do piso ao ponto
+    const cotaZ = (u, z, uP) => { let x = X(u); for (let i = 0; i < 12 && usados.some((q) => Math.abs(q[0] - x) < q[2] + 1.6 && Math.abs(q[1] - Y(z / 2)) < q[3] + z * k / 2); i++) x += (i % 2 ? 1 : -1) * (i + 1) * 1.7; cn.lin(x, Y(0) + 1, x, Y(z) - 1, 0.13, HI_PDF.cota); cn.lin(x - 1.2, Y(z), X(uP), Y(z), 0.1, HI_PDF.cota); for (const y of [Y(0), Y(z)]) cn.lin(x - 1, y - 1, x + 1, y + 1, 0.3, HI_PDF.cota); const t = tpFmt(z), l = cn.larg(t, 6); if (l < z * k - 1) cn.txt(t, x - 0.8, (Y(0) + Y(z)) / 2, { s: 6, a: "c", g: 90, c: HI_PDF.cota, f: 1 }); else cn.txt(t, x + 1.4, Y(z / 2) + 0.8, { s: 6, c: HI_PDF.cota, f: 1 }); usados.push([x - 0.8, Y(z / 2), 1.6, z * k / 2]); };
+    const desc = v.pts.map(U), rotT = (u0, u1, z, t, c, cima = 1) => { if ((u1 - u0) * k > cn.larg(t, 6) + 5) { const x = X((u0 + u1) / 2), y = Y(z) + (cima ? -1.9 : 3.8); depois.push(() => cn.txt(t, x, y, { s: 6, b: 1, a: "c", c, f: 1 })); } };
+    if (modo === "agua") {
+      const zReg = 1.1, d = { af: 0.05, aq: -0.05, sn: 0 }, dz = { af: 0, aq: -0.08, sn: 0 }, desl = (rede, q) => (q && q.tipo === "chuveiro" && R.aq ? (rede === "aq" ? -0.12 : 0.12) : R.aq ? d[rede] : 0), cols = [], alts = [];
+      for (const [N, rede, S] of [[R.sn, "sn", "SN"], [R.af, "af", "AF"], [R.aq, "aq", "AQ"]]) if (N) { const c = rede, cor = HI_PDF[rede];
+        for (const e of N.tr) { if (e.pav !== v.pav) continue; const a = N.nos[e.de], b = N.nos[e.para], pPrimeiro = (nd) => { const f = N.tr.find((x) => x.de === nd.id && x.tipo === "sub"); return f ? f.pts[0] : null; }, zr = (nd) => nd.z - pv.nivel + dz[rede];
+          if (e.tipo === "ramal") { const seg = e.cam, sA = desl(rede, pPrimeiro(a)), sB = desl(rede, pPrimeiro(b)); if (e.chao) { for (const [nd, s] of [[a, sA], [b, sB]]) if (naPar(nd)) { const u = U(nd) + s; tubo([[u, zr(nd)], [u, -0.08]], e.D, c); } if (naPar(a) && naPar(b)) tubo([[U(a) + sA, -0.08], [U(b) + sB, -0.08]], e.D, c); else for (const [nd, s, o] of [[a, sA, b], [b, sB, a]]) if (naPar(nd)) { const u = U(nd) + s, u2 = Math.max(0, Math.min(v.W, U(o))); if (Math.abs(u2 - u) > 0.1) tubo([[u, -0.08], [u2, -0.08]], e.D, c); rotT(Math.min(u, u2), Math.max(u, u2), -0.08, `Ø${e.D}, no piso`, cor, 0); } }
+            else for (let i = 1; i < seg.length; i++) if (naPar(seg[i - 1]) && naPar(seg[i]) && Math.abs(U(seg[i]) - U(seg[i - 1])) > 0.03) { const u0 = U(seg[i - 1]) + (i === 1 ? sA : 0), u1 = U(seg[i]) + (i === seg.length - 1 ? sB : 0), z = zr(a); tubo([[u0, z], [u1, z]], e.D, c); rotT(Math.min(u0, u1), Math.max(u0, u1), z, `Ø${e.D}`, cor, rede !== "aq"); alts.push(z); } }
+          if (e.tipo === "sub" && naPar(b)) { const q = e.pts[0], u = U(b), s = desl(rede, q), z1 = b.z - pv.nivel, z0 = zr(a); if (q.tipo === "chuveiro") { const cc = R.aq ? "aq" : c; tubo([[u + s, z0], [u + s, zReg], [u, zReg]], e.D, c); if (rede === "af") { tubo([[u, zReg], [u, z1]], 25, cc); depois.push(() => { cn.poli([[X(u - 0.12), Y(z1 - 0.06)], [X(u + 0.12), Y(z1 - 0.06)], [X(u + 0.03), Y(z1 + 0.02)], [X(u - 0.03), Y(z1 + 0.02)]], 0.18, "#4b5563", null, "#9ca3af"); cn.ret(X(u) - 1.3, Y(zReg) - 1.3, 2.6, 2.6, 0.2, "#111827", null, "#e5c07b"); }); } }
+            else if (rede === "sn") { tubo([[u, z1], [u, 0.33]], e.D, c); depois.push(() => cn.ret(X(u) - 2.2, Y(z1) - 1.9, 4.4, 3.8, 0.2, "#111827", null, "#ffffff")); }
+            else { tubo([[u + s, z0], [u + s, z1]], e.D, c); } }
+          if (e.tipo === "coluna" && b.tipo === "registro" && naPar(b)) { const u = U(b) + desl(rede, pPrimeiro(b)), z = rede === "sn" ? 1.1 : zr(b), topoU = U(N.nos[e.de]); tubo([[u, alt + topo - 0.1], [u, z]], e.D, c); cols.push([u, S, e, N, rede]); usados.push([X(u), Y(0.65), 0.5, 0.6 * k]); if (rede !== "sn") { const zg = 1.8, x = X(u), y = Y(zg); depois.push(() => { cn.ret(x - 1.1, y - 1.3, 2.2, 2.6, 0.15, "#111827", null, "#e5c07b"); cn.ret(x + 1.1, y - 0.5, 1.6, 1, 0.15, "#111827", null, "#d1d5db"); cn.ret(x + 2.7, y - 1, 0.5, 2, 0.15, "#111827", null, "#d1d5db"); }); } } }
+      }
+      solta();
+      const zs = []; for (const q of [...v.pts].sort((a, b) => U(a) - U(b))) { const l = q.tipo === "chuveiro" ? [zReg, q.d.h] : q.sn ? [q.d.h] : [q.d.h]; l.forEach((z, i) => { const u = U(q); if (zs.some((o) => Math.abs(o[0] - u) < 0.5 && Math.abs(o[1] - z) < 0.01)) return; zs.push([u, z]); cotaZ(u + (u > v.W / 2 ? 1 : -1) * (0.26 + 0.14 * i), z, u); }); }
+      if (alts.length) cotaZ(0.1, Math.max(...alts), 0.3);
+      for (const [u, S, e, N] of cols) balao(u, 2.42, `${S} ${hiDois(hiColunaDe(N, e))}`, `Ø${e.D}`);
+    } else {
+      const c = HI_PDF.es, atras = [], E = R.es, meus = E.tr.filter((e) => e.pav === v.pav), prende = (u) => Math.max(0, Math.min(v.W, u));
+      for (const e of meus) { if (e.tipo === "descarga" && e.sobe > 0 && naPar(e.a)) { const u = U(e.a), u2 = prende(U(e.b)), z2 = -0.12 - 0.02 * Math.abs(u2 - u); tubo([[u, 0.5], [u, -0.12], [u2, z2]], e.dn, "es"); rotT(Math.min(u, u2), Math.max(u, u2), -0.14, `Ø${e.dn}  2%`, c, 0); } }
+      for (const q of v.pts) if (q.tipo === "vaso") { const u = U(q); tubo([[u, 0], [u, -0.3]], 100, "es"); depois.push(() => cn.txt("Ø100  1%", X(u) + 4.5, Y(-0.36) + 1, { s: 6, b: 1, c, f: 1 })); } else if (q.d.gordura) { const u = U(q); tubo([[u, 0.5], [u, -0.16]], 50, "es"); depois.push(() => cn.txt("Ø50  2%, à caixa de gordura", X(u) + (u > v.W * 0.6 ? -3 : 3), Y(-0.2) + 2.4, { s: 6, b: 1, c, f: 1, a: u > v.W * 0.6 ? "d" : "e" })); }
+      for (const p of E.pecas) if (p.pav === v.pav) { const u = U(p), dn = Math.abs((p.x - v.o.x) * v.nx + (p.y - v.o.y) * v.ny); if (p.tipo === "cs" && u > -0.05 && u < v.W + 0.05 && dn < 1.3 && meus.some((e) => e.tipo === "descarga" && e.sobe > 0 && naPar(e.a) && hiMan(e.b, p) < 0.01)) { depois.push(() => { cn.ret(X(prende(u) - 0.075), Y(-0.02), 0.15 * k, 0.2 * k, 0.2, "#111827", null, "#d1d5db"); cn.txt("CS", X(prende(u)), Y(-0.13) + 0.9, { s: 5, b: 1, a: "c" }); }); }
+        if (p.tipo === "ve" && (naPar(p) || (dn < 1.3 && u > 0 && u < v.W && v.pts.some((q) => ["tanque", "maquina"].includes(q.tipo))))) { const uu = prende(u) + (v.pts.some((q) => q.tipo === "vaso" && Math.abs(U(q) - u) < 0.05) ? 0.16 : 0.1); tubo([[u, -0.16], [uu, -0.16], [uu, alt + topo - 0.1]], p.dn, "ve"); atras.push([uu, 2.3, `VE ${hiDois(p.n)}`, `Ø${p.dn}`]); }
+        if (p.tipo === "tq" && naPar(p)) { const t = E.quedas.find((q) => q.n === p.n), cima = t && Math.abs(t.z - pv.nivel) < 0.01; tubo(cima ? [[u, -0.12], [u, -baixo + 0.05]] : [[u, alt + topo - 0.1], [u, -baixo + 0.12]], p.dn, "es"); atras.push([u, cima ? 0.9 : 1.9, `TQ ${hiDois(p.n)}`, `Ø${p.dn}`]); } }
+      solta(); for (const b of atras) balao(...b);
+      const zs = []; for (const e of [...meus.filter((x) => x.tipo === "descarga" && x.sobe > 0).map((x) => x.a), ...v.pts.filter((q) => q.d.gordura)]) if (naPar(e)) { const u = U(e); if (zs.some((o) => Math.abs(o - u) < 0.4)) continue; zs.push(u); cotaZ(u + (u > v.W / 2 ? 0.25 : -0.25), 0.5, u); }
+    }
+    // posição dos pontos na parede
+    const us = [0, ...[...new Set(v.pts.map((q) => Math.round(U(q) * 100) / 100))].sort((a, b) => a - b).filter((u) => u > 0.03 && u < v.W - 0.03), v.W], yc = Y(-baixo) + 3; cn.lin(X(0) - 1.5, yc, X(v.W) + 1.5, yc, 0.13, HI_PDF.cota); us.forEach((u, i) => { cn.lin(X(u) - 1, yc + 1, X(u) + 1, yc - 1, 0.3, HI_PDF.cota); if (i && (u - us[i - 1]) * k > 5.5) cn.txt(tpFmt(u - us[i - 1]), X((u + us[i - 1]) / 2), yc - 0.7, { s: 6, a: "c", c: HI_PDF.cota }); });
+  });
+}
+// Caixa d'água: saídas, respiro, ladrão e limpeza, sem escala
+function hiDetalheCaixa(cn, R, n) {
+  const c = R.caixa, w = 118, h = 74, dA = R.af ? Math.max(...R.af.tr.filter((e) => e.saida).map((e) => e.D)) : 0;
+  return hiQuadro(cn, n, "INSTALAÇÃO DA CAIXA D'ÁGUA", "Sem escala", w, h, (x, y) => {
+    const az = HI_PDF.af, T = (pts, l, cor = az) => { for (let i = 1; i < pts.length; i++) cn.lin(x + pts[i - 1][0], y + pts[i - 1][1], x + pts[i][0], y + pts[i][1], l, cor); }, t = (s, a, b, o = {}) => cn.txt(s, x + a, y + b, { s: 6.5, ...o }), reg = (a, b) => cn.poli([[x + a - 1.8, y + b - 1.5], [x + a + 1.8, y + b + 1.5], [x + a + 1.8, y + b - 1.5], [x + a - 1.8, y + b + 1.5]], 0.25, "#111827", null, "#ffffff");
+    cn.ret(x + 6, y + 64, 106, 5, 0.25, "#9ca3af", null, "#eef0f3"); cn.ret(x + 40, y + 48, 38, 16, 0.2, "#9ca3af", null, "#f8fafc"); cn.poli([[x + 34, y + 16], [x + 84, y + 16], [x + 80, y + 48], [x + 38, y + 48]], 0.35, "#1d4ed8", null, "#ffffff"); cn.poli([[x + 34.8, y + 22], [x + 83.2, y + 22], [x + 80, y + 48], [x + 38, y + 48]], 0.1, "#93c5fd", null, "#dbeafe"); cn.lin(x + 32, y + 16, x + 86, y + 16, 0.7, "#1d4ed8"); t(`${tpFmt(c.L, 0)} L${c.n > 1 ? ` (${c.n} caixas)` : ""}`, 59, 36, { s: 9, b: 1, a: "c", c: "#1d4ed8" });
+    T([[14, 64], [14, 19.5], [38, 19.5]], 0.6); cn.circ(x + 45, y + 22, 1.8, 0.2, "#111827", null, "#ffffff"); cn.lin(x + 38, y + 19.5, x + 43.5, y + 21.5, 0.2); t(`Entrada Ø${c.alim} e boia`, 1, 16.5);
+    if (dA) { T([[46, 48], [46, 57], [26, 57], [26, 74]], hiEsp(dA)); reg(38, 57); T([[31, 57], [31, 13], [31, 11]], hiEsp(dA) * 0.8); t(`AF Ø${dA}`, 24, 73, { a: "d", b: 1, c: az }); t("Respiro", 32, 10, {}); }
+    if (R.sn) { T([[62, 48], [62, 60], [62, 74]], hiEsp(50)); reg(62, 56); t("SN Ø50, só válvulas", 64, 73.5, { b: 1, c: az }); }
+    T([[83, 24], [96, 24], [96, 60], [112, 60]], 0.65); T([[76, 48], [76, 53], [96, 53]], 0.65); reg(88, 53); t("Ladrão Ø32", 97.5, 23); t("Limpeza Ø32", 79.5, 59.5); if (!dA) t("Respiro", 32, 10);
+    const xc = 106; cn.lin(x + xc, y + 48, x + xc, y + 64, 0.13, HI_PDF.cota); for (const b of [48, 64]) cn.lin(x + xc - 1, y + b + 1, x + xc + 1, y + b - 1, 0.3, HI_PDF.cota); cn.lin(x + 80, y + 48, x + xc + 1.5, y + 48, 0.1, HI_PDF.cota); t(tpFmt(c.altBase), xc + 1.5, 57, { c: HI_PDF.cota });
+  });
+}
+
+// plantas: [{ url, w, h, escala, titulo, hi }], feitas pelo editor
 function hiPdf(jsPDF, R, plantas, info = {}) {
-  const { doc, cn, A, folhas, grupo, fechar } = epFolhas(jsPDF, info, { disciplina: "PROJETO HIDRÁULICO", letra: "HI" }); cn.img = (u, x, y, w, h) => doc.addImage(u, "JPEG", x, y, w, h, undefined, "FAST");
-  const lg = (l, i, min = 14) => Math.min(100, Math.max(min, ...l.map((q) => cn.larg(q[i], 6.5) + 4))), partes = (tit, cab, lin, larg, o) => { const por = Math.max(6, Math.floor((A.h - 16) / 4.6) - 1), r = []; for (let i = 0; i < lin.length; i += por) r.push(epTabela(cn, tit + (i ? " (continua)" : ""), cab, lin.slice(i, i + por), larg, o)); return r; };
-  const leg = (l) => ({ w: 74, h: 8 + l.length * 5.4, des(x, y) { cn.txt("Legenda", x, y + 4, { s: 9.5, b: 1 }); l.forEach(([d, t], i) => { d(x + 6, y + 9 + i * 5.4); cn.txt(t, x + 14, y + 9.9 + i * 5.4, { s: 7 }); }); } }), tr = (c, l, t) => (x, y) => cn.lin(x - 5, y, x + 5, y, l, c, t), ci = (c, f, t) => (x, y) => { cn.circ(x, y, 1.6, 0.25, c, null, f ? c : "#ffffff"); if (t) cn.txt(t, x + 2.2, y + 0.9, { s: 5.5, c }); }, qd = (t) => (x, y) => { cn.ret(x - 3.4, y - 1.8, 6.8, 3.6, 0.25); cn.txt(t, x, y + 0.9, { s: 6, b: 1, a: "c" }); };
-  const lA = [[tr(HI_COR.af, 0.5, [2.2, 1]), "Água fria: barrilete, sobre a laje"], [tr(HI_COR.af, 0.4), "Água fria: ramal na parede, a 30 cm do piso"], ...(R.sn ? [[tr(HI_COR.af, 0.9), "SN: rede dos vasos, Ø50 mm"]] : []), ...(R.aq ? [[tr(HI_COR.aq, 0.4), "Água quente (CPVC)"]] : []), [ci(HI_COR.af, 0), "AF, AQ, SN: descida da coluna"], [ci(HI_COR.af, 1), "Ponto de uso"]], lE = [[tr(HI_COR.es, 0.7), "Esgoto DN100"], [tr(HI_COR.es, 0.4), "Esgoto DN40 a DN75"], [tr(HI_COR.ve, 0.35, [0.6, 0.9]), "Ventilação"], [ci(HI_COR.es, 0), "CS: caixa sifonada 150 mm"], [ci(HI_COR.ve, 1), "VE: ventilação, sobe à cobertura"], [ci(HI_COR.es, 1), "TQ: tubo de queda"], [qd("CG"), "Caixa de gordura"], [qd("CI1"), "Caixa de inspeção 60 × 60 cm"]];
-  plantas.forEach((im) => grupo(im.titulo, [elpBlocoPlanta(cn, { ...im, titulo: im.sub }), leg(im.hi.agua ? lA : lE)]));
-  const rede = (N) => N.tr.filter((e) => e.L > 0.05).map((e) => [hiNomeTrecho(N, e), `Ø${e.D}`, tpFmt(e.q, 2), tpFmt(e.v, 2), tpFmt(e.L, 1), tpFmt(e.perda / 9.81, 2)]), cab = ["Trecho", "Tubo", "L/s", "m/s", "m", "Perda (mca)"], f1 = R.af ? rede(R.af) : [], f3 = R.sn ? rede(R.sn) : [], f2 = R.aq ? rede(R.aq) : [], larA = (l) => [lg(l, 0, 40), 12, 12, 12, 12, 20];
-  const pr = R.pts.map((q) => [q.nomeAmb, q.d.nome, tpFmt(Math.max(0, q.P) / 9.81, 1)]);
-  const res = epTabela(cn, "Reservatório", ["Item", "Valor"], [["Volume", `${R.caixa.n > 1 ? R.caixa.n + " × " : ""}${tpFmt(R.caixa.L, 0)} L`], ["Consumo de um dia", `${R.caixa.pessoas} × ${tpFmt(R.caixa.porPessoa, 0)} L = ${tpFmt(R.caixa.litros, 0)} L`], ["Base da caixa", `${tpFmt(R.caixa.altBase, 2)} m acima da laje`], ["Alimentação", `Ø${R.caixa.alim} mm`], ["Extravasor e limpeza", "Ø32 mm"], ["Pressurizador", R.press ? "sim" : "não"]], [34, 42], { esq: [0, 1] });
-  grupo("Água: dimensionamento", [res, ...(f1.length ? partes("Água fria", cab, f1, larA(f1)) : []), ...(f3.length ? partes("Vasos com válvula", cab, f3, larA(f3)) : []), ...(f2.length ? partes("Água quente", cab, f2, larA(f2)) : []), ...partes("Pressão da água fria nos pontos", ["Cômodo", "Aparelho", "mca"], pr, [lg(pr, 0, 30), lg(pr, 1, 30), 12], { esq: [0, 1] })]);
+  const { F, doc, cn, A, folhas, grupo, fechar } = epFolhas(jsPDF, info, { disciplina: "PROJETO HIDROSSANITÁRIO", letra: "HI" }); cn.img = (u, x, y, w, h) => doc.addImage(u, "JPEG", x, y, w, h, undefined, "FAST");
+  const lg = (l, i, min = 14) => Math.min(100, Math.max(min, ...l.map((q) => cn.larg(q[i], 6.5) + 4))), partes = (tit, cab, lin, larg, o) => { const por = Math.max(6, Math.floor((A.h - 16) / 4.6) - 2), r = []; for (let i = 0; i < lin.length; i += por) r.push(hiTabela(cn, tit + (i ? " (continua)" : ""), cab, lin.slice(i, i + por), larg, o)); return r; };
+  const vistas = hiVistas(R), esc = F.w >= 590 ? 30 : 40, lista = hiListaMaterial(R), eAgua = (x) => x.disc === "HIDRAULICA", tubosT = (f) => lista.filter((x) => x.un === "m" && f(x)).map((x) => [x.item, `${tpFmt(x.q, 0)} m`, String(hiBarras(x))]), pecasT = (f) => lista.filter((x) => x.un !== "m" && f(x)).map((x) => [tpFmt(x.q, 0), x.item]);
+  const cores = [[HI_PDF.af, "Água fria"], [HI_PDF.aq, "Água quente"], [HI_PDF.es, "Esgoto"], [HI_PDF.ve, "Ventilação"]], AFQ = R.aq ? "AF/AQ" : "AF", planta = (im, n, suf) => hiQuadro(cn, n, `${(im.titulo || "PLANTA").toUpperCase()}${im.hi.parte === "barrilete" ? ", BARRILETE" : ""} - ${suf}`, `1:${im.escala}`, im.w, im.h, (x, y) => cn.img(im.url, x, y, im.w, im.h));
+  const mais = (agua) => { const t = tubosT((x) => eAgua(x) === agua), p = pecasT((x) => eAgua(x) === agua); return [hiTabela(cn, "Tubos", ["Tubo", "Metros", "Barras"], t, [lg(t, 0, 40), 16, 14]), ...partes("Conexões e acessórios", ["Quant.", "Descrição"], p, [14, lg(p, 1, 60)], { esq: [1] })]; };
+  const nota = (tit, l, w) => { const ls = l.flatMap((t) => epQuebra(cn, t, w, 7)); return { w, h: 8 + ls.length * 3.6, des(x, y) { cn.txt(tit, x, y + 4, { s: 9.5, b: 1 }); ls.forEach((t, i) => cn.txt(t, x, y + 9 + i * 3.6, { s: 7 })); } }; }, notas = nota("Notas gerais", HI_NOTAS.map((t, i) => `${i + 1}. ${t}`), 130), pend = R.avisos.length ? nota("Para conferir", R.avisos.map((t) => `• ${t}.`), 130) : null;
+  const pa = plantas.filter((p) => p.hi.agua), pe = plantas.filter((p) => p.hi.esgoto), m3 = [Math.min(A.w * 0.46, 330), A.h * 0.72];
+  // água
+  const ram = pa.filter((p) => p.hi.parte !== "barrilete"), bar = pa.filter((p) => p.hi.parte === "barrilete"), nr = ram.length;
+  grupo(R.aq ? "Água fria e água quente" : "Água fria", [...ram.map((im, i) => planta(im, i + 1, AFQ)), hiVista3d(cn, R, ["af", "sn", "aq"], nr + 1, `VISTA 3D - ${AFQ}`, m3[0], m3[1]), hiLegenda(cn, cores), ...bar.map((im, i) => planta(im, nr + 2 + i, AFQ)), hiDetalheCaixa(cn, R, nr + 2 + bar.length)]);
+  grupo("Cortes, água", [...vistas.map((v) => hiCorte(cn, R, v, "agua", esc)), ...mais(true)]);
+  // esgoto
+  grupo("Esgoto e ventilação", [...pe.map((im, i) => planta(im, i + 1, "ESGOTO")), hiVista3d(cn, R, ["es", "ve"], pe.length + 1, "VISTA 3D - ESGOTO", m3[0], m3[1]), hiLegenda(cn, cores)]);
+  grupo("Cortes, esgoto", [...vistas.filter((v) => v.pts.some((q) => q.d.dn && q.tipo !== "chuveiro")).map((v) => hiCorte(cn, R, v, "esgoto", esc)), ...mais(false)]);
+  // dimensionamento
+  const rede = (N) => N.tr.filter((e) => e.L > 0.05).map((e) => [hiNomeTrecho(N, e), `Ø${e.D}`, tpFmt(e.q, 2), tpFmt(e.v, 2), tpFmt(e.L, 1), tpFmt(e.perda / 9.81, 2)]), cab = ["Trecho", "Tubo", "L/s", "m/s", "m", "Perda (mca)"], larA = (l) => [lg(l, 0, 40), 12, 12, 12, 12, 20], tab = (t, N) => { if (!N) return []; const l = rede(N); return partes(t, cab, l, larA(l)); }, pr = R.pts.map((q) => [q.nomeAmb, q.d.nome, tpFmt(Math.max(0, q.P) / 9.81, 1)]);
+  const res = hiTabela(cn, "Reservatório", ["Item", "Valor"], [["Volume", `${R.caixa.n > 1 ? R.caixa.n + " × " : ""}${tpFmt(R.caixa.L, 0)} L`], ["Consumo de um dia", `${R.caixa.pessoas} × ${tpFmt(R.caixa.porPessoa, 0)} L = ${tpFmt(R.caixa.litros, 0)} L`], ["Base da caixa", `${tpFmt(R.caixa.altBase, 2)} m acima da laje`], ["Alimentação", `Ø${R.caixa.alim} mm`], ["Ladrão e limpeza", "Ø32 mm"], ["Pressurizador", R.press ? "sim" : "não"]], [34, 42], { esq: [0, 1] });
   const cx = R.es.cis.map((c) => [`CI${c.n}`, tpFmt(c.tot, 0), tpFmt(c.prof, 2)]), N = { descarga: "Ramal de descarga", ramal: "Ramal de esgoto", queda: "Tubo de queda", coletor: "Subcoletor e coletor", ventilacao: "Ventilação" }, m = {}; for (const e of R.es.tr) { const k = e.tipo + "|" + e.dn; m[k] = (m[k] || 0) + e.L; } const te = Object.entries(m).sort().map(([k, v]) => { const [t, d] = k.split("|"); return [N[t], `DN${d}`, t === "ventilacao" || t === "queda" ? "vertical" : +d >= 100 ? "1%" : "2%", tpFmt(v, 1)]; });
-  const mat = hiListaMaterial(R).map((x) => [x.item, x.un, tpFmt(x.q, 0)]), nota = (tit, l, w) => { const ls = l.flatMap((t) => epQuebra(cn, t, w, 7)); return { w, h: 8 + ls.length * 3.6, des(x, y) { cn.txt(tit, x, y + 4, { s: 9.5, b: 1 }); ls.forEach((t, i) => cn.txt(t, x, y + 9 + i * 3.6, { s: 7 })); } }; };
-  grupo("Esgoto, material e notas", [epTabela(cn, "Tubulação de esgoto", ["Trecho", "Tubo", "Caimento", "m"], te, [36, 14, 18, 12]), epTabela(cn, "Caixas de inspeção", ["Caixa", "UHC", "Profundidade (m)"], cx, [16, 14, 28]), ...partes("Material (metros com 10% de sobra)", ["Item", "Un.", "Quant."], mat, [lg(mat, 0, 60), 10, 16], { esq: [0, 1] }), nota("Notas", HI_NOTAS.map((t, i) => `${i + 1}. ${t}`), 150), R.avisos.length ? nota("Para conferir", R.avisos.map((t) => `• ${t}.`), 150) : null]);
+  grupo("Dimensionamento e notas", [res, ...tab("Água fria", R.af), ...tab("Vasos com válvula", R.sn), ...tab("Água quente", R.aq), ...partes("Pressão da água fria nos pontos", ["Cômodo", "Aparelho", "mca"], pr, [lg(pr, 0, 30), lg(pr, 1, 30), 12], { esq: [0, 1] }), hiTabela(cn, "Tubulação de esgoto", ["Trecho", "Tubo", "Caimento", "m"], te, [36, 14, 18, 12]), hiTabela(cn, "Caixas de inspeção", ["Caixa", "UHC", "Profundidade (m)"], cx, [16, 14, 28]), notas, pend]);
   fechar(R.avisos.length ? "Ver itens a conferir" : "Só vale assinada"); return { blob: doc.output("blob"), folhas, doc };
 }
+// ---------- Janela ----------
 function HiPranchas({ R, imagens, info, isMobile, fechar }) {
-  return <EpJanelaPdf titulo="Pranchas do hidráulico" texto="Plantas de água e de esgoto de cada pavimento, dimensionamento, pressão nos pontos, caixas e lista de material." arquivo={`Hidraulico - ${info.obra || "projeto"}`} isMobile={isMobile} fechar={fechar} espera={R.vazio ? "Nenhuma louça no desenho ainda." : null}
-    linhas={R.vazio ? [] : [["Caixa d'água", `${R.caixa.n > 1 ? R.caixa.n + " × " : ""}${tpFmt(R.caixa.L, 0)} L`], ["Pontos de água", String(R.pts.length)], ["Caixas de inspeção", String(R.es.cis.length)]]} avisos={R.avisos || []} tituloAvisos="Conferir antes de usar as pranchas" rodape="Seguem as opções da janela Cálculo."
+  return <EpJanelaPdf titulo="Pranchas do hidráulico" texto="Plantas de água e de esgoto, vista 3D dos tubos, um corte por parede com as descidas e as alturas, tabelas de tubos e conexões, dimensionamento e notas." arquivo={`Hidraulico - ${info.obra || "projeto"}`} isMobile={isMobile} fechar={fechar} espera={R.vazio ? "Nenhuma louça no desenho ainda." : null}
+    linhas={R.vazio ? [] : [["Caixa d'água", `${R.caixa.n > 1 ? R.caixa.n + " × " : ""}${tpFmt(R.caixa.L, 0)} L`], ["Pontos de água", String(R.pts.length)], ["Cortes", String(hiVistas(R).length)], ["Caixas de inspeção", String(R.es.cis.length)]]} avisos={R.avisos || []} tituloAvisos="Conferir antes de usar as pranchas" rodape="Seguem as opções da janela Cálculo."
     gerar={async (JsPDF, folha) => { const im = await imagens(folha); return hiPdf(JsPDF, im.R, im.plantas, { ...info, folha, data: new Date().toLocaleDateString("pt-BR") }); }} />;
 }
 

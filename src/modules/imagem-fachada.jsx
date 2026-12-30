@@ -55,7 +55,7 @@ const ifPanos = (larg) => Math.max(1, Math.round(larg / 1.6));
 // áreas ("pav|a3") que aparecem. O que não aparece não vai para o pedido: dizer que a
 // casa tem piscina, numa foto de frente, fez a IA desenhar uma no jardim.
 function ifFatos(pavs, vistas, desc, pecas, curvas, obra, extra) {
-  const { acab, cobertas, plantas, pintura, muros, marcas } = extra || {};
+  const { acab, cobertas, plantas, pintura, muros, marcas, chao } = extra || {}, pisos = ifPisosAoPe(chao, pavs);
   let telhadoEscondido = false; const caixas = [], cem = (c) => ({ x0: Math.round(c.x0 * 100), y0: Math.round(c.y0 * 100), x1: Math.round(c.x1 * 100), y1: Math.round(c.y1 * 100) });
   if (obra) caixas.push({ que: "obra", ...cem(obra) });
   const telhas = new Set(), elementos = new Set(), aberturas = [];
@@ -89,7 +89,22 @@ function ifFatos(pavs, vistas, desc, pecas, curvas, obra, extra) {
     else { elementos.add("ac_" + q.mat); caixas.push({ que: "ac_" + q.mat, ...cem(c) }); }
   }
   aberturas.sort((a, b) => a.x - b.x);
-  return { ...(plantas && plantas.length ? { plantas } : {}), ...(pintura && pintura.cor ? { pintura: pintura.cor } : {}), ...(telhadoEscondido && !telhas.size ? { telhadoEscondido } : {}), telhas: [...telhas], elementos: [...elementos], ...(vistas ? { aberturas } : {}), ...(curvas && curvas.length ? { curvas } : {}), ...(muros && muros.length ? { muros } : {}), ...(marcas && marcas.length ? { jardim: marcas.map((q) => ({ id: q.id, x: Math.round(q.u * 100), y: Math.round(q.v * 100) })) } : {}), ...(caixas.length ? { caixas: caixas.slice(0, 24) } : {}) };
+  return { ...(plantas && plantas.length ? { plantas } : {}), ...(pintura && pintura.cor ? { pintura: pintura.cor } : {}), ...(telhadoEscondido && !telhas.size ? { telhadoEscondido } : {}), telhas: [...telhas], elementos: [...elementos], ...(vistas ? { aberturas } : {}), ...(curvas && curvas.length ? { curvas } : {}), ...(muros && muros.length ? { muros } : {}), ...(pisos.length ? { pisos } : {}), ...(marcas && marcas.length ? { jardim: marcas.map((q) => ({ id: q.id, x: Math.round(q.u * 100), y: Math.round(q.v * 100) })) } : {}), ...(caixas.length ? { caixas: caixas.slice(0, 24) } : {}) };
+}
+
+// Piso ao pé da parede, antes do gramado: a IA plantava em cima dele. colunas: o que a câmera
+// vê de cima para baixo em cada coluna da foto, [{ u, l: [{ v, k: "pav|chave", x, z }] }] → [{ x0, x1, y0, y1, larg }]
+function ifPisosAoPe(colunas, pavs) {
+  const tipos = new Map(); for (const p of pavs || []) (p.areas || []).forEach((a, i) => a && tipos.set(p.id + "|a" + i, a.tipo === "contrapiso" ? "piso" : a.tipo === "terreno" || (a.tipo === "solido" && a.uso === "grama") ? "verde" : a.tipo === "solido" && !["rua", "entorno", "piscina"].includes(a.uso) ? "parede" : ""));
+  const que = (k) => (/\|[pr]\d*/.test(k) ? "parede" : tipos.get(k) || ""), faixas = [];
+  for (const c of colunas || []) {
+    const t = c.l.map((q) => que(q.k)); let f = null;
+    for (let i = t.length - 1; i > 0 && !f; i--) { if (t[i] !== "verde" || t[i - 1] !== "piso") continue; let a = i - 1; while (a > 0 && t[a - 1] === "piso") a--; if (a > 0 && t[a - 1] === "parede") f = { u: c.u, y0: c.l[a].v, y1: c.l[i - 1].v, larg: Math.hypot(c.l[i].x - c.l[a].x, c.l[i].z - c.l[a].z) }; }
+    if (!f || f.larg < 0.3) continue; const g = faixas[faixas.length - 1], u = g && g[g.length - 1];
+    if (u && f.u - u.u < 0.045 && Math.abs(f.y0 - u.y0) < 0.035 && Math.abs(f.y1 - u.y1) < 0.035) g.push(f); else faixas.push([f]);
+  }
+  const med = (l) => l.slice().sort((a, b) => a - b)[Math.floor(l.length / 2)], c = (v) => Math.round(v * 100);
+  return faixas.filter((g) => g.length > 1).map((g) => ({ x0: c(g[0].u), x1: c(g[g.length - 1].u), y0: c(Math.min(...g.map((q) => q.y0))), y1: c(Math.max(...g.map((q) => q.y1))), larg: Math.round(med(g.map((q) => q.larg)) * 10) / 10 })).slice(0, 8);
 }
 
 // Quais portas e janelas aparecem da câmera, e onde na imagem (0 a 1, a partir
@@ -370,6 +385,14 @@ function ifCurvasNaFoto(THREE, T, camera, curvas) {
   return sai.sort((a, b) => a.de.x - b.de.x).slice(0, 8);
 }
 
+// o que a câmera vê na metade de baixo da obra, coluna por coluna (para ifPisosAoPe)
+function ifColunasDoChao(THREE, T, camera, caixa) {
+  const malhas = []; T.group.traverse((o) => { if (o.isMesh && o.visible !== false && o.userData.chave) malhas.push(o); }); if (!caixa) return [];
+  const raio = new THREE.Raycaster(), sai = [], y0 = (caixa.y0 + caixa.y1) / 2, y1 = Math.min(0.99, caixa.y1 + 0.06);
+  for (let u = Math.max(0.02, caixa.x0); u <= Math.min(0.98, caixa.x1); u += 0.02) { const l = []; for (let v = y0; v <= y1; v += 0.0075) { raio.setFromCamera(new THREE.Vector2(u * 2 - 1, 1 - v * 2), camera); const h = raio.intersectObjects(malhas, false)[0]; if (h) l.push({ v, k: ifPavDe(h.object) + "|" + h.object.userData.chave, x: h.point.x, z: h.point.z }); } sai.push({ u, l }); }
+  return sai;
+}
+
 // Muros baixos e retos que aparecem na foto, com a altura de verdade e por onde a borda de
 // cima passa: sem isso a IA fez um muro de 2 m de uma mureta de 30 cm. muros: [{ a, b, t, h, nivel, vao }]
 function ifMurosNaFoto(THREE, T, camera, muros) {
@@ -397,7 +420,7 @@ function ifFotografar(THREE, T, montar, angulo, curvas, inteiras, extra) {
     ifSol(THREE, T, obra, cam);
     T.renderer.setSize(1600, Math.round(1600 / prop), false); T.renderer.render(T.scene, cam);
     const url = T.renderer.domElement.toDataURL("image/jpeg", 0.92), todas = new Set([...(inteiras || []), ...ac.achados.map((q) => "|r" + q.i)]);
-    return { url, proporcao: nome, vistas: ifAberturasVisiveis(THREE, T.group, cam), pecas: ifPecasVisiveis(THREE, T.group, cam, todas), obra: ifCaixaNaFoto(THREE, cam, obra.pts), curvas: ifCurvasNaFoto(THREE, T, cam, curvas), muros: ifMurosNaFoto(THREE, T, cam, muros), marcas: ifMarcasDoJardim(THREE, T, cam, jardim), acab: ac.achados, cobertas: ac.cobertas, plantas: ifPlantasNaFoto(THREE, T, cam, plantas) };
+    return { url, proporcao: nome, vistas: ifAberturasVisiveis(THREE, T.group, cam), pecas: ifPecasVisiveis(THREE, T.group, cam, todas), obra: ifCaixaNaFoto(THREE, cam, obra.pts), curvas: ifCurvasNaFoto(THREE, T, cam, curvas), muros: ifMurosNaFoto(THREE, T, cam, muros), chao: ifColunasDoChao(THREE, T, cam, ifCaixaNaFoto(THREE, cam, obra.pts)), marcas: ifMarcasDoJardim(THREE, T, cam, jardim), acab: ac.achados, cobertas: ac.cobertas, plantas: ifPlantasNaFoto(THREE, T, cam, plantas) };
   });
 }
 // A câmera da foto, no ângulo pedido e na proporção que o gerador aceita.
@@ -434,16 +457,11 @@ async function ifReduzir(blob, lado = 1600) {
 }
 const ifBlob = (dataUrl) => { const [cab, b64] = String(dataUrl).split(","), bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new Blob([u], { type: (cab.match(/data:([^;]+)/) || [])[1] || "image/jpeg" }); };
 
-// baixa com "Imagem ilustrativa" escrito no canto
+// baixa a imagem como ela foi gerada, em tamanho cheio
 async function ifBaixar(url, nome) {
   const r = await buscarPapel(url, nome); if (!r.ok) throw new Error("Não foi possível baixar a imagem agora.");
-  const bmp = await createImageBitmap(await r.blob()), c = document.createElement("canvas"); c.width = bmp.width; c.height = bmp.height;
-  const x = c.getContext("2d"); x.drawImage(bmp, 0, 0);
-  const t = Math.max(14, Math.round(bmp.width / 90)); x.font = `500 ${t}px system-ui, sans-serif`; x.textAlign = "right"; x.textBaseline = "bottom";
-  x.lineWidth = Math.max(2, t / 6); x.strokeStyle = "rgba(0,0,0,0.55)"; x.fillStyle = "#ffffff";
-  x.strokeText("Imagem ilustrativa", c.width - t, c.height - t * 0.8); x.fillText("Imagem ilustrativa", c.width - t, c.height - t * 0.8);
-  const blob = await new Promise((z) => c.toBlob(z, "image/jpeg", 0.95)), u = URL.createObjectURL(blob), a = document.createElement("a");
-  a.href = u; a.download = `${String(nome || "fachada").replace(/[\\/:*?"<>|]/g, " ")}.jpg`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000);
+  const b = await r.blob(), u = URL.createObjectURL(b), a = document.createElement("a"), ext = b.type === "image/png" ? "png" : b.type === "image/webp" ? "webp" : "jpg";
+  a.href = u; a.download = `${String(nome || "fachada").replace(/[\\/:*?"<>|]/g, " ")}.${ext}`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000);
 }
 
 // A janela. Fica montada enquanto uma imagem está sendo gerada, mesmo fechada:
@@ -558,7 +576,7 @@ function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, fol
           <div>
             <div style={duas}>
               <div>{im.original ? img(im.original, "3D do VICKE") : null}<div style={leg}>3D do VICKE</div></div>
-              <div>{img(im.url, "Imagem ilustrativa da fachada")}<div style={leg}>Imagem ilustrativa · {quando(im.criadoEm)}</div></div>
+              <div>{img(im.url, "Imagem da fachada")}<div style={leg}>Imagem gerada · {quando(im.criadoEm)}</div></div>
             </div>
             {(im.ideia || ifTextoOpcoes(im.opcoes)) && <div data-if-ideia="1" style={{ fontSize: 13.5, color: "#111827", marginTop: 10, lineHeight: 1.5 }}>{[im.ideia, ifTextoOpcoes(im.opcoes)].filter(Boolean).join(" ")}</div>}
             {conf && conf.feita ? (

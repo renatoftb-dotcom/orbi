@@ -2633,7 +2633,9 @@ function orcadoXRealizadoPorItem(obra, insumos, opcoes) {
       r = pegar("linha:" + n.toLowerCase(), etapaId, { nome: n, unidade: l.unidade || "", grupo: l.grupoMaterial || "" });
     }
     r.orcado = red(r.orcado + valorDaLinha(l));
-    if (!contaMO) r.qtdOrcada = redQ(r.qtdOrcada + (Number(l.qtd) || 0));
+    // tubo orçado em metro e comprado em barra: compara em barras
+    const barra = ins && typeof tuboDoCatalogo === "function" && unidadeCanonica(l.unidade) === "Mts" && unidadeCanonica(ins.unidade) !== "Mts" ? (tuboDoCatalogo(ins) || { barra: 1 }).barra : 1;
+    if (!contaMO) r.qtdOrcada = redQ(r.qtdOrcada + (Number(l.qtd) || 0) / barra);
     r.linhasOrcamento++;
   }
 

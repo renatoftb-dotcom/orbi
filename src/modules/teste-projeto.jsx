@@ -7730,7 +7730,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     // estrutura (estrutural.jsx): vigas tracejadas nas duas faces (estão acima
     // do plano de corte), pilares cheios, nomes pequenos; foco do aviso clicado
     if (emEst || emHi) {   // arquitetura clara por baixo; nomes e cotas dela não se clicam aqui
-      ctx.fillStyle = "rgba(255,255,255,0.62)"; ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = expEl.current && expEl.current.hi ? "rgba(255,255,255,0.72)" : "rgba(255,255,255,0.62)"; ctx.fillRect(0, 0, W, H);
       rotulosEsq.current = []; rotulosParede.current = []; rotulosClic.current = []; cotasClic.current = []; alcasEsq.current = [];
     }
     if (emHi && hidR) hiDesenhar(ctx, hidR, pavAtivo, T, dpr, vista.current.s / dpr, (expEl.current && expEl.current.hi) || verHi);
@@ -8701,6 +8701,19 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         estP && estrutura.so3d && !exp ? "soEst" : vis === "so" ? "semTel" : vis === "cob" ? "soTel" : null, estP);
       if (modoQtd && !exp) pintarQtd(THREE, G, tpClassificarQtd(d.paredes || [], d.areas || [], { reforma: ehReforma }).cls, qtdOcultas);
     }
+    // Hidráulico: a casa transparente e os tubos em 3D (hiTubos, hidraulico.jsx)
+    if (emHi && hidR && !hidR.vazio && !exp) {
+      T.group.traverse((o) => { if (o.material && !o.isLineSegments) { const m = o.material; m.transparent = true; m.opacity = Math.min(m.opacity, 0.16); m.depthWrite = false; } else if (o.material) { o.material.transparent = true; o.material.opacity = 0.35; } });
+      const H = new THREE.Group(), cor = { af: 0x0474f4, sn: 0x0474f4, aq: 0xdc2626, es: 0x7c3f00, ve: 0xf97316 }, mat = Object.fromEntries(Object.entries(cor).map(([k, c]) => [k, new THREE.MeshLambertMaterial({ color: c })])), pt = (p) => new THREE.Vector3(p.x - cx, p.z, p.y - cz), verPav = (id) => vis !== "so" || id === pavAtivo;
+      for (const t of hiTubos(hidR)) { if (!verPav(t.pav) || !(["es", "ve"].includes(t.rede) ? verHi.esgoto : verHi.agua)) continue; const r = Math.max(0.018, t.d / 2000); t.pts.forEach((p, i) => { const b = pt(p), q = i; if (!q) return; const a = pt(t.pts[i - 1]), d = b.clone().sub(a), L = d.length(); if (L < 1e-3) return; const c = new THREE.Mesh(new THREE.CylinderGeometry(r, r, L, 10), mat[t.rede]); c.position.copy(a).add(d.clone().multiplyScalar(0.5)); c.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()); H.add(c); }); }
+      // conexões: corpo branco e bolsa em cada saída
+      const matC = new THREE.MeshLambertMaterial({ color: 0xf8fafc }), matB = new THREE.MeshLambertMaterial({ color: 0xd1d5db }), cil = (a, d, L, r, m) => { const c = new THREE.Mesh(new THREE.CylinderGeometry(r, r, L, 12), m); c.position.copy(a).add(d.clone().multiplyScalar(L / 2)); c.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d); H.add(c); };
+      for (const n of hiNos(hiTubos(hidR).filter((t) => verPav(t.pav) && (["es", "ve"].includes(t.rede) ? verHi.esgoto : verHi.agua)))) { const o = pt(n.p), R0 = (d) => Math.max(0.018, d / 2000); if (n.tipo !== "luva" && n.tipo !== "ponta") { const e = new THREE.Mesh(new THREE.SphereGeometry(Math.max(...n.pernas.map((g) => R0(g.d))) * 1.2, 12, 8), matC); e.position.copy(o); H.add(e); }
+        for (const g of n.pernas) { const r = R0(g.d), L = Math.min(g.L * 0.45, r * (n.tipo === "luva" || n.tipo === "ponta" ? 1.6 : 2.8)), d = new THREE.Vector3(g.v.x, g.v.z, g.v.y).normalize(); cil(o, d, L, r * 1.2, matC); cil(o.clone().add(d.clone().multiplyScalar(L * 0.68)), d, L * 0.32, r * 1.4, matB); } }
+      const q = hidR.caixa; if (verHi.agua && verPav(q.pav)) { const h = q.L >= 2500 ? 1.4 : q.L >= 1000 ? 0.75 : 0.6, r = Math.sqrt(q.L / 1000 / h / Math.PI); for (let i = 0; i < q.n; i++) { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.86, h, 28), new THREE.MeshLambertMaterial({ color: 0x4f9cf5, transparent: true, opacity: 0.55 })); m.position.set(q.x + (i - (q.n - 1) / 2) * r * 2.3 - cx, q.base + h / 2, q.y - cz); H.add(m); } }
+      if (verHi.esgoto) { const nv = pavsOrd[0].nivel || 0; for (const c of hidR.es.pecas) if ((c.tipo === "ci" || c.tipo === "cg") && verPav(c.pav)) { const l = c.tipo === "ci" ? 0.6 : 0.32, m = new THREE.Mesh(new THREE.BoxGeometry(l, 0.45, l), new THREE.MeshLambertMaterial({ color: 0xc8a98a, transparent: true, opacity: 0.8 })); m.position.set(c.x - cx, nv - 0.22, c.y - cz); H.add(m); } }
+      T.group.add(H);
+    }
     if (exp) return;
     e3Sombras(THREE, T.group, T.renderer, T.luz);
     marcarLados3d();
@@ -8724,7 +8737,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     return { url: f.url, proporcao: f.proporcao, marcas: f.marcas, fatos: ifFatos(pavsOrd.map((p) => { const d = visDe(dadosDe(p.id)) || {}; return { id: p.id, paredes: d.paredes || [], areas: d.areas || [] }; }), f.vistas, {
       telha: (a) => tpTelha(a.telha).id,
       abertura: (o) => { const t = tpEsq(o.tipo), mat = o.mat || t.mat || "", m = t.cat === "G" ? { id: o.modelo || "barras" } : tpModeloEsq(o); return { tipo: t.id, mat, cor: t.cat === "G" ? "" : e3CorDe(o, mat), modelo: m ? m.id : "", folhas: tpFolhas(o) }; },
-    }, f.pecas, f.curvas, f.obra, { acab: f.acab, cobertas: f.cobertas, plantas: f.plantas, muros: f.muros, marcas: f.marcas, pintura: fachada && fachada.pintura }) };
+    }, f.pecas, f.curvas, f.obra, { acab: f.acab, cobertas: f.cobertas, plantas: f.plantas, muros: f.muros, marcas: f.marcas, chao: f.chao, pintura: fachada && fachada.pintura }) };
   };
   // clique na foto: parede, muro, viga ou beiral (piso, telhado, piscina e esquadria não)
   const tocarFoto3d = (angulo, acab, fx, fy) => {
@@ -9153,8 +9166,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   // planta elétrica do pavimento ativo para a prancha: a maior escala que cabe em wmm × hmm de papel, a 200 dpi
   const plantaEletrica = (wmm, hmm, num, hi) => {
     const c = planRef.current; if (!c) return null;
-    const antes = { w: c.width, h: c.height, v: vista.current }, b = limites(), mg = 0.9, lx = b.x1 - b.x0 + 2 * mg, ly = b.y1 - b.y0 + 2 * mg, esc = [50, 75, 100, 125, 150, 200, 250, 500].find((e) => lx * 1000 / e <= wmm && ly * 1000 / e <= hmm) || 500, s = 200 / 25.4 * 1000 / esc;
-    exportando.current = true; expEl.current = { dpr: 1.8, num, hi };
+    const antes = { w: c.width, h: c.height, v: vista.current }, b = limites(), mg = 0.9, lx = b.x1 - b.x0 + 2 * mg, ly = b.y1 - b.y0 + 2 * mg, esc = [50, 75, 100, 125, 150, 200, 250, 500].find((e) => lx * 1000 / e <= wmm && ly * 1000 / e <= hmm) || 500, dpi = hi ? 300 : 200, s = dpi / 25.4 * 1000 / esc;
+    exportando.current = true; expEl.current = { dpr: 0.009 * dpi, num, hi };
     try {
       c.width = Math.round(lx * s); c.height = Math.round(ly * s); vista.current = { s, ox: (mg - b.x0) * s, oy: (mg - b.y0) * s }; desenharPlanta();
       return { url: c.toDataURL("image/jpeg", 0.9), w: lx * 1000 / esc, h: ly * 1000 / esc, escala: esc };
@@ -9174,7 +9187,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     const F = EP_FOLHAS[folha] || EP_FOLHAS.a2, volta = pavAtivo, r = [], espera = () => new Promise((ok) => setTimeout(ok, 450));
     try { if (pavsOrd.length > 1) for (const p of pavsOrd) { atual.current.irParaPav(p.id); await espera(); }
       const R = atual.current.hidR; for (const p of pavsOrd) { const tem = R.pts.some((q) => q.pav === p.id) || p.nivel === Math.min(...pavsOrd.map((x) => x.nivel || 0)); if (!tem) continue; atual.current.irParaPav(p.id); await espera();
-        const nome = pavsOrd.length > 1 ? `, ${p.nome || (p.nivel ? "pavimento" : "térreo")}` : ""; for (const [hi, t, sub] of [[{ agua: true }, "Planta de água", R.aq ? "Água fria e água quente" : "Água fria"], [{ esgoto: true }, "Planta de esgoto", "Esgoto e ventilação"]]) { const im = atual.current.plantaEletrica(F.w - 40, F.h - 82, null, hi); if (im) r.push({ ...im, hi, titulo: t + nome, sub }); } }
+        const nome = p.nome || (p.nivel ? "Pavimento" : "Térreo"); for (const hi of [{ agua: true, vistas: true, parte: "ramais" }, ...(p.id === R.caixa.pav ? [{ agua: true, parte: "barrilete" }] : []), { esgoto: true, vistas: true }]) { const im = atual.current.plantaEletrica((F.w - 40) * 0.56, F.h - 86, null, hi); if (im) r.push({ ...im, hi, titulo: nome }); } }
       return { R, plantas: r }; } finally { atual.current.irParaPav(volta); }
   };
   const corteParaImagem = (Wc, Hc) => {
@@ -9373,7 +9386,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       return;
     }
     clearTimeout(tempo3d.current); tempo3d.current = null; desenhar3d();
-  }, [paredes, areas, sel, selOutros, pavAtivo, dadosPav, pavimentos, vis3d, modo, estPorPav, estrutura, modoQtd, qtdOcultas, vistaEf, estMadeira]);
+  }, [paredes, areas, sel, selOutros, pavAtivo, dadosPav, pavimentos, vis3d, modo, estPorPav, estrutura, modoQtd, qtdOcultas, vistaEf, estMadeira, emHi, hidR, verHi]);
 
   useEffect(() => {
     const k = (e) => {
