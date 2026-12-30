@@ -148,6 +148,9 @@ const ORDER = [
   // ifc-conferencia.jsx: a segunda leitura do IFC (web-ifc, em public/web-ifc) e a
   // comparação com o que entrou no desenho.
   "ifc-conferencia.jsx",
+  // imagem-fachada.jsx: a imagem realista gerada do 3D do Projetar. Usa a luz de
+  // esquadria-3d.jsx; vem antes de teste-projeto.jsx, que abre a janela.
+  "imagem-fachada.jsx",
   // teste-projeto.jsx: protótipo isolado de traço de parede (planta + 3D +
   // quantitativo). Só no menu da Padovan. Antes de app.jsx, que monta a aba.
   "teste-projeto.jsx",

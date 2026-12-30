@@ -5224,6 +5224,9 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   const [vis3d, setVis3d] = useState("todos");
   // 3D: modo "Quantitativo da obra" (cor da etapa do orçamento; o que não entra fica fantasma)
   const [modoQtd, setModoQtd] = useState(false);
+  // imagem da fachada: "" (fechada) | "aberta"; imgOk: o servidor diz se este escritório tem
+  const [imgOk, setImgOk] = useState(false), [imgAberta, setImgAberta] = useState(false), [imgGerando, setImgGerando] = useState(false);
+  useEffect(() => { let v = true; if (typeof api !== "undefined" && api.ia && api.ia.imagens) api.ia.imagens.status().then((s) => { if (v && s && s.liberada) setImgOk(true); }).catch(() => {}); return () => { v = false; }; }, []);
   const [qtdOcultas, setQtdOcultas] = useState([]);
   const [qtdLegAberta, setQtdLegAberta] = useState(() => typeof window === "undefined" || window.innerWidth >= 768);
   const [cortes, setCortes] = useState(() => (Array.isArray(projeto.cortes) ? projeto.cortes : [])); // cortes AA, BB… (linha na planta)
@@ -8421,7 +8424,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     // janelas) extrudada na espessura. Porta e vão recortam a base; janela é furo.
     const pD3 = tpParedesDesenho(paredes); // pontas pela face levadas ao eixo (igual à planta)
     // fases da reforma: demolição em vermelho, o novo da construção em laranja claro
-    const cor3dFase = (w) => (!vistaEf || !w ? 0xf0ede6 : vistaEf === "demolicao" && w.demolir ? 0xf87171 : vistaEf === "construcao" && tpFaseEl(w) === "nova" ? 0xf6c77f : 0xf0ede6);
+    const cor3dFase = (w) => (!vistaEf || !w || exp === "imagem" ? 0xf0ede6 : vistaEf === "demolicao" && w.demolir ? 0xf87171 : vistaEf === "construcao" && tpFaseEl(w) === "nova" ? 0xf6c77f : 0xf0ede6);
     const cantos3 = tpCantosMitra(pD3), juncoes3 = tpJuncoes(pD3);
     // curva lisa: uma peça só, a faixa da planta levantada na altura da parede
     const lisas3 = tpCurvasLisas(pD3, cantos3, tpGruposCurva(paredes)), naCurva3 = new Set(lisas3.flatMap((c) => c.membros));
@@ -8590,7 +8593,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       const G = new THREE.Group(); G.position.y = p.nivel || 0; G.userData.pav = p.id; T.group.add(G);
       const ativo = p.id === pavAtivo, d = ativo ? dadosDe(p.id) : visDe(dadosDe(p.id));
       if (ativo) T.grupoAtivo = G;
-      const estP = estrutura.ativa && estrutura.mostrar !== false && estNaFase ? estPorPav[p.id] : null;
+      const estP = estrutura.ativa && estrutura.mostrar !== false && estNaFase && exp !== "imagem" ? estPorPav[p.id] : null; // na imagem da fachada, a obra pronta: sem estacas, pilares e madeiramento
       camada(d.paredes || [], d.areas || [], G, ativo || exp ? marcadas0 : new Set(selOutros[p.id] || []), ativo ? analise : tpAnaliseAreas(d.areas || [], d.paredes || []),
         estP && estrutura.so3d && !exp ? "soEst" : vis === "so" ? "semTel" : vis === "cob" ? "soTel" : null, estP);
       if (modoQtd && !exp) pintarQtd(THREE, G, tpClassificarQtd(d.paredes || [], d.areas || [], { reforma: ehReforma }).cls, qtdOcultas);
@@ -8599,6 +8602,19 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     e3Sombras(THREE, T.group, T.renderer, T.luz);
     marcarLados3d();
     girar3d();
+  };
+  // A foto do 3D para a imagem da fachada: cena limpa, no ângulo da tela, e as
+  // portas e janelas que aparecem dali (imagem-fachada.jsx).
+  const fotografar3d = () => {
+    const T = three.current, THREE = window.THREE; if (!T || !THREE) throw new Error("O 3D ainda não carregou. Feche e tente de novo.");
+    if (vistaEf === "demolicao") throw new Error("Na fase Demolição o 3D mostra o que sai. Troque para a fase Final e tente de novo.");
+    let f;
+    try { f = ifFotografar(THREE, T, () => { exportando.current = "imagem"; desenhar3d(); }); }
+    finally { exportando.current = false; desenhar3d(); }
+    return { url: f.url, proporcao: f.proporcao, fatos: ifFatos(pavsOrd.map((p) => { const d = visDe(dadosDe(p.id)) || {}; return { id: p.id, paredes: d.paredes || [], areas: d.areas || [] }; }), f.vistas, {
+      telha: (a) => tpTelha(a.telha).id,
+      abertura: (o) => { const t = tpEsq(o.tipo), mat = o.mat || t.mat || "", m = t.cat === "G" ? { id: o.modelo || "barras" } : tpModeloEsq(o); return { tipo: t.id, mat, cor: t.cat === "G" ? "" : e3CorDe(o, mat), modelo: m ? m.id : "", folhas: tpFolhas(o) }; },
+    }) };
   };
   // Telhado selecionado no 3D: o número e a inclinação de cada lado, sempre à
   // frente, e a água do lado em edição acesa. Fica num grupo à parte: trocar de
@@ -12987,6 +13003,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
             <div style={{ position: "absolute", right: 8, bottom: sel.length && (isMobile || vistaPrinc === "3d" || docaEf === "baixo") ? 62 : 8, zIndex: 2, ...barraVidro, flexWrap: "wrap", justifyContent: "flex-end", maxWidth: "calc(100% - 16px)" }}>
               <button data-tp-qtd-botao="1" onClick={() => setModoQtd((x) => !x)} aria-pressed={modoQtd} title="Quantitativo da obra: cada peça na cor da etapa do orçamento; o que não entra fica apagado"
                 style={{ height: 28, padding: "0 10px", border: "none", borderRadius: 7, background: modoQtd ? "#111827" : "transparent", color: modoQtd ? "#fff" : "#4b5563", fontSize: 12, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>Quantitativo</button>
+              {imgOk && <button data-if-botao="1" onClick={() => setImgAberta(true)} title="Gera uma imagem realista da fachada, no ângulo da tela"
+                style={{ height: 28, padding: "0 10px", border: "none", borderRadius: 7, background: "transparent", color: TP_AZUL, fontSize: 12, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>{imgGerando ? "Gerando imagem…" : "Gerar imagem"}</button>}
               {VISTAS_3D.map((v) => (
                 <button key={v.id} onClick={() => irVista3d(v)} title={v.id === "persp" ? "Perspectiva" : `Vista ${v.rot.replace(".", "")}`.replace("Esq", "esquerda").replace("Dir", "direita")}
                   style={{ height: 28, padding: "0 8px", border: "none", borderRadius: 7, background: "transparent", color: "#4b5563", fontSize: 12, fontWeight: 500, cursor: "pointer", fontFamily: "inherit" }}>{v.rot}</button>
@@ -13385,6 +13403,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
           </div>
         </div>
       )}
+
+      {imgOk && (imgAberta || imgGerando) && <ImagemFachada aberta={imgAberta} projetoId={projeto.id} projetoNome={projeto.nome} isMobile={isMobile} capturar={fotografar3d} onFechar={() => setImgAberta(false)} onGerando={setImgGerando} />}
 
       {verAtalhos && (
         <div style={{ position: "fixed", inset: 0, zIndex: 20, background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>

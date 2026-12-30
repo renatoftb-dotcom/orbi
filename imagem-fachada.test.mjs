@@ -1,0 +1,19 @@
+// Imagem da fachada (src/modules/imagem-fachada.jsx): proporção, enquadramento e o que o projeto conta para o pedido.
+//   node imagem-fachada.test.mjs
+import { readFileSync } from "fs";
+import assert from "assert";
+const src = readFileSync(new URL("./src/modules/imagem-fachada.jsx", import.meta.url), "utf-8");
+const F = new Function(src.slice(0, src.indexOf("// Quais portas e janelas aparecem")) + "\nreturn { ifProporcao, ifCampo, ifOpcoesDe, ifTextoOpcoes, ifFatos, IF_OPCOES };")();
+let ok = 0, falhou = 0; const t = (n, f) => { try { f(); ok++; } catch (e) { falhou++; console.log("FALHOU:", n, "\n ", e.message); } };
+t("proporção aceita mais perto da janela, deitada e em pé", () => { assert.strictEqual(F.ifProporcao(1920, 1080)[0], "16:9"); assert.strictEqual(F.ifProporcao(1400, 900)[0], "3:2"); assert.strictEqual(F.ifProporcao(390, 844)[0], "1:1"); assert.strictEqual(F.ifProporcao(800, 800)[0], "1:1"); assert.strictEqual(F.ifProporcao(0, 0)[0], "4:3"); });
+t("proporção mais estreita abre a câmera e não corta os lados; mais larga não mexe", () => { assert.strictEqual(F.ifCampo(40, 1.4, 1.5), 40); const v = F.ifCampo(40, 1.6, 1.5), tan = (g) => Math.tan((g * Math.PI) / 360); assert.ok(v > 40 && Math.abs(tan(v) * 1.5 - tan(40) * 1.6) < 1e-9); const c = F.ifCampo(40, 0.5, 1); assert.ok(c < 40 && Math.abs(tan(c) - tan(40) * 0.5) < 1e-9); });
+t("opção desconhecida volta para a primeira", () => { const o = F.ifOpcoesDe({ hora: "noite", paredes: "xyz" }); assert.strictEqual(o.hora, "noite"); assert.strictEqual(o.paredes, "branco"); assert.ok(F.ifTextoOpcoes(o).startsWith("Noite")); });
+t("fatos: só as aberturas que aparecem, da esquerda para a direita; telha e piso do projeto", () => {
+  const P = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }], d = { telha: (a) => a.telha, abertura: (o) => ({ tipo: o.tipo }) };
+  const pavs = [{ id: "t", areas: [{ tipo: "telhado", pts: P, telha: "X" }, { tipo: "telhado", pts: P, telha: "X" }, { tipo: "solido", uso: "piscina", pts: P }, { tipo: "contrapiso", acab: "deck", pts: P }, { tipo: "ambiente", pts: P }], paredes: [{ ab: [{ id: "a", tipo: "fixo", larg: 1, alt: 1 }, { id: "b", tipo: "vao", larg: 1, alt: 1 }, { id: "c", tipo: "porta_giro", larg: 0.9, alt: 2.1 }] }] }];
+  const f = F.ifFatos(pavs, { "t|a": { x: 0.808, y: 0.5 }, "t|c": { x: 0.2, y: 0.5 }, "outro|b": { x: 0.1, y: 0.1 } }, d);
+  assert.deepStrictEqual(f.telhas, ["X"]); assert.deepStrictEqual(f.elementos, ["piscina", "piso_deck"]); assert.deepStrictEqual(f.aberturas.map((a) => [a.tipo, a.x]), [["porta_giro", 0.2], ["fixo", 0.81]]);
+  assert.ok(!("aberturas" in F.ifFatos(pavs, null, d)));
+});
+console.log(`${ok} passou, ${falhou} falhou`);
+if (falhou) process.exitCode = 1;

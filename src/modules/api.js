@@ -362,6 +362,20 @@ const api = {
       return api.ia._ler("/api/ia/revisar-ifc", fd, "da importação", aoProgresso);
     },
 
+    // Imagem realista da fachada, a partir do 3D do Projetar
+    imagens: {
+      status: () => get("/api/ia/imagens/status"),
+      lista: (projetoId) => get(`/api/ia/imagens?projeto=${encodeURIComponent(projetoId)}`),
+      excluir: (id) => del(`/api/ia/imagens/${encodeURIComponent(id)}`),
+      gerar: async ({ captura, projeto, fatos, opcoes, proporcao }, aoProgresso) => {
+        const fd = new FormData();
+        fd.append("captura", captura, "3d.jpg");
+        fd.append("projeto", projeto); fd.append("proporcao", proporcao);
+        fd.append("fatos", JSON.stringify(fatos || {})); fd.append("opcoes", JSON.stringify(opcoes || {}));
+        return api.ia._ler("/api/ia/imagens", fd, "da imagem", aoProgresso);
+      },
+    },
+
     // O pedido pode vir como texto colado, como arquivo, ou os dois.
     lerPedido: async ({ arquivo, texto }, aoProgresso) => {
       const fd = new FormData();
