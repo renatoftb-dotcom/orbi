@@ -807,7 +807,7 @@ function tpLerIfc(txt, opcoes = {}) {
       }
       for (const pc of pecas) for (const [a, b] of pc.cheio) {
         const q = (s, n) => ({ x: r3(h.a.x + h.ux * s - h.uy * n), y: r3(h.a.y + h.uy * s + h.ux * n) }), m2 = h.t / 2;
-        if (pc.x1 - pc.x0 >= 0.02) solido(h.uso, [q(pc.x0, -m2), q(pc.x1, -m2), q(pc.x1, m2), q(pc.x0, m2)], a, b, nm, h.w.id);
+        if (pc.x1 - pc.x0 >= 0.02) solido(h.uso, [q(pc.x0, -m2), q(pc.x1, -m2), q(pc.x1, m2), q(pc.x0, m2)], a, b, nm, h.w.id, h.uso === "revestimento" && materiaisDe(h.w.id) ? { matIfc: materiaisDe(h.w.id).slice(0, 80) } : null);
       }
     }
     // o lote: a divisa do arquivo e a superfície do terreno
@@ -984,7 +984,9 @@ function tpLerIfc(txt, opcoes = {}) {
   const tiposLista = [...tipos.values()].map(({ atuais, ...g }) => ({ ...g, m2: Math.round(g.m2 * 100) / 100, atual: Object.entries(atuais).sort((a, b) => b[1] - a[1])[0][0], ...(Object.keys(atuais).length > 1 ? { misto: true } : {}), ...(regras[g.chave] ? { corrigido: true } : {}) }));
   // o projeto do arquivo (IfcProject): fases da mesma obra exportadas do mesmo modelo têm o mesmo
   const prj = m.porTipo("IFCPROJECT")[0], projetoIfc = prj && prj.a[0] ? String(prj.a[0]) : "";
-  return { pavimentos, resumo, avisos, escala: m.esc, quantidades, conferencia, tipos: tiposLista, deFora, cortinasVazias: soltas.vazias, ...(opcoes.reforma ? { reforma: true } : {}), ...(molduras.length ? { molduras: molduras.map((q) => { const c = P(q.c); return { nome: q.nome, esp: q.esp, ...(q.espArquivo ? { espArquivo: q.espArquivo } : {}), larg: r3(q.larg), alt: r3(q.alt), x: c.x, y: c.y, z: r3(q.z - z00) }; }) } : {}), ...(repostas.length ? { repostas: repostas.map((r) => { const c = P(r.c); return { paredes: r.paredes, porta: r.porta, larg: r3(r.larg), alt: r3(r.z1 - r.z0), x: c.x, y: c.y, z: r3((r.z0 + r.z1) / 2 - z00), ...(r.idRevit ? { idRevit: r.idRevit } : {}) }; }) } : {}), z00, transf: { giro, cx, cy }, ...(faseEx ? { faseExistente: faseEx } : {}), ...(projetoIfc ? { projetoIfc } : {}) };
+  // para a imagem da fachada: as plantas do paisagismo e a tinta das paredes de fora
+  const plantas = ifcPlantas(m).map((q) => ({ nome: q.nome, ...P(q.c), z: r3(q.c[2] - z00) })), pintura = ifcPinturaDeFora(m, paredesIfc, materiaisDe);
+  return { pavimentos, ...(plantas.length ? { plantas } : {}), ...(pintura ? { pintura } : {}), resumo, avisos, escala: m.esc, quantidades, conferencia, tipos: tiposLista, deFora, cortinasVazias: soltas.vazias, ...(opcoes.reforma ? { reforma: true } : {}), ...(molduras.length ? { molduras: molduras.map((q) => { const c = P(q.c); return { nome: q.nome, esp: q.esp, ...(q.espArquivo ? { espArquivo: q.espArquivo } : {}), larg: r3(q.larg), alt: r3(q.alt), x: c.x, y: c.y, z: r3(q.z - z00) }; }) } : {}), ...(repostas.length ? { repostas: repostas.map((r) => { const c = P(r.c); return { paredes: r.paredes, porta: r.porta, larg: r3(r.larg), alt: r3(r.z1 - r.z0), x: c.x, y: c.y, z: r3((r.z0 + r.z1) / 2 - z00), ...(r.idRevit ? { idRevit: r.idRevit } : {}) }; }) } : {}), z00, transf: { giro, cx, cy }, ...(faseEx ? { faseExistente: faseEx } : {}), ...(projetoIfc ? { projetoIfc } : {}) };
 }
 // Peça em anel (caixaria aberta, moldura, requadro) que contorna uma janela por fora
 // da parede → ab.moldura = { esp, sai (do eixo da parede até a ponta), c } e a lista delas.
@@ -1087,6 +1089,27 @@ function ifcEsquadriasSoltas(m, { E, tipoDe, aberturas, comPele }) {
   const temFilho = new Set(); for (const r of m.porTipo("IFCRELAGGREGATES")) if (r.a[4] && r.a[4].r != null) temFilho.add(r.a[4].r);
   const vazias = m.porTipo("IFCCURTAINWALL").filter((c) => !ifcForma(m, c).body && !temFilho.has(c.id)).length;
   return { grupos, usados, vazias };
+}
+// Plantas do paisagismo (RPC do Revit, blocos de vegetação): o nome e onde cada uma está.
+function ifcPlantas(m) {
+  const out = [];
+  for (const e of m.porTipo("IFCBUILDINGELEMENTPROXY", "IFCFURNISHINGELEMENT", "IFCGEOGRAPHICELEMENT")) {
+    const nome = ifcDecodificar(String(e.a[2] || "")).replace(/(:\d+)+$/, "").trim(), n = ifcSemAcento(nome);
+    if (!/\brpc\b|_rpc|palmeira|\bcoco (da|anao)|coqueiro|arvore|arbusto|\bplanta (?!baixa)|vegeta|\bipe\b|buxinho|alpinia|moreia|agave|filodendro|monstera|strelitzia|clusia|helicon/.test(n) || /manequim|pessoa|people|homem|mulher|carro|\bcar\b|veiculo|vaso|cachepot|quadro/.test(n)) continue;
+    const M = m.placement(e.a[5]); if (!M) continue; const c = ifcAplicar(M, [0, 0, 0]); if (!c.every(Number.isFinite)) continue;
+    out.push({ nome: nome.split(":").slice(0, 2).join(":").slice(0, 80), c }); if (out.length >= 400) break;
+  }
+  return out;
+}
+// A tinta das paredes de fora: o acabamento (1ª ou última camada) que mais aparece nas
+// paredes, sem as internas, com a cor que o arquivo dá a ele → { nome, cor: "#rrggbb" }.
+function ifcPinturaDeFora(m, paredes, materiaisDe) {
+  const conta = new Map();
+  for (const w of paredes || []) { const n = ifcSemAcento(ifcDecodificar(w.nome || "")); if (/intern[ao]?_intern|int_int|piscina|revest|drywall|gesso/.test(n)) continue; const l = (materiaisDe(w.id) || "").split(" | "); if (l[0] && /tinta|pintura|acrilic/.test(ifcSemAcento(l[0]))) conta.set(l[0], (conta.get(l[0]) || 0) + 1); }
+  const nome = [...conta.entries()].sort((a, b) => b[1] - a[1]).map((x) => x[0])[0]; if (!nome) return null;
+  const st = m.porTipo("IFCSURFACESTYLE").find((x) => ifcDecodificar(String(x.a[0] || "")).trim() === nome); if (!st) return { nome: nome.slice(0, 90) };
+  for (const x of st.a[2] || []) { const q = m.get(x), c = q && /^IFCSURFACESTYLE(RENDERING|SHADING)$/.test(q.t) && m.get(q.a[0]); if (c && c.t === "IFCCOLOURRGB") { const h = (v) => Math.round(Math.min(1, Math.max(0, +v || 0)) * 255).toString(16).padStart(2, "0"); return { nome: nome.slice(0, 90), cor: "#" + h(c.a[1]) + h(c.a[2]) + h(c.a[3]) }; } }
+  return { nome: nome.slice(0, 90) };
 }
 // O que existe no arquivo e o desenho não usa, por tipo: { nome, classe, n, larg, alt, prof, z0, materiais?, obra? }.
 // "obra": tem cara de construção (e não de móvel, planta ou aparelho). A lista vai para a IA na conferência.

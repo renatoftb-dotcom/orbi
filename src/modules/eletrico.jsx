@@ -1,11 +1,12 @@
-// eletrico.jsx — projeto elétrico do Projetar, etapa 1: a carga de cada ponto e a
-// divisão dos circuitos (NBR 5410:2004; resumo em Claude outputs/Normas NBRs).
-// JS puro: usa as funções tp* de teste-projeto.jsx. Cabo, disjuntor, DR/DPS e
-// eletroduto são a etapa seguinte. Testes: node eletrico.test.mjs
+// eletrico.jsx — projeto elétrico do Projetar (fase Complementares). Etapa 1: a carga de
+// cada ponto e a divisão dos circuitos. Etapa 2: cabo, disjuntor, DR, DPS, queda de
+// tensão, fases e entrada (NBR 5410:2004; resumo em Claude outputs/Normas NBRs).
+// JS puro: usa as funções tp* de teste-projeto.jsx. Eletrodutos são a etapa seguinte.
+// Testes: node eletrico.test.mjs
 //
 // pavs = [{ id, nome, paredes, areas }]; cfg = projeto.eletrico (só o que mudou do padrão).
 
-const EL_PADRAO = { chuveiro: "eletrico", chuveiroW: 7500, carro: false, carroW: 7400, solar: false, avulsas: [], circ: {}, pot: {} };
+const EL_PADRAO = { chuveiro: "eletrico", chuveiroW: 7500, carro: false, carroW: 7400, solar: false, avulsas: [], circ: {}, pot: {}, agrup: 3, distMed: 15, entrada: "auto" };
 const elConfig = (c) => ({ ...EL_PADRAO, ...(c || {}), avulsas: (c && c.avulsas) || [], circ: (c && c.circ) || {}, pot: (c && c.pot) || {} });
 // limites da divisão: luz e tomadas em 127 V; 2.000 VA dá 15,7 A (cabo de 2,5 mm²)
 const EL_LIM = { luz: { va: 1200, pts: Infinity }, tug: { va: 2000, pts: 10 }, tug2: { va: 3000, pts: 10 } };
@@ -78,7 +79,7 @@ function elCargas(pavs, conf) {
     }
     for (const [i, a] of areas.entries()) if (a.tipo === "ar") { const o = noAmb(a); soma({ k: `ar|${pv.id}|${a.id || "i" + i}`, tipo: "tue", V: 220, va: elVaAr(a.btu), nome: `Ar-condicionado${a.btu ? ` ${tpFmt(+a.btu, 0)} BTU/h` : ""}`, onde: o ? o.a.nome || "Ambiente" : "", i: [i] }); }
     // portão automatizado: ponto de força próprio
-    paredes.forEach((w) => (w.ab || []).forEach((o) => { if (o.motor && tpEsq(o.tipo).cat === "G" && o.tipo !== "grade_fixa") soma({ k: `portao|${pv.id}|${o.id}`, tipo: "tue", V: 220, va: 600, nome: "Motor do portão", onde: "", dr: true }); }));
+    paredes.forEach((w) => (w.ab || []).forEach((o) => { if (o.motor && tpEsq(o.tipo).cat === "G" && o.tipo !== "grade_fixa") soma({ k: `portao|${pv.id}|${o.id}`, tipo: "tue", V: 220, va: 600, nome: "Motor do portão", onde: "", dr: true, pos: [elNaParede(w, o, pv)] }); }));
   }
   if (cfg.carro) out.push({ k: "carro", tipo: "tue", V: 220, va: cfg.pot.carro > 0 ? cfg.pot.carro : cfg.carroW, nome: "Carregador de carro elétrico", onde: "", i: [], pts: 1, dr: true });
   if (cfg.solar) out.push({ k: "solar", tipo: "tue", V: 220, va: 0, nome: "Espera para energia solar", onde: "", i: [], pts: 1, gera: true });
@@ -108,7 +109,8 @@ function elCircuitos(pavs, conf) {
   const ordem = (c) => [c.tipo === "luz" ? 0 : c.tipo === "tug" ? (c.V === 127 ? 1 : 2) : 3, ordPav.has(c.cargas[0].pav) ? ordPav.get(c.cargas[0].pav) : 99], vivos = circ.filter((c) => c.cargas.length).map((c, i) => ({ c, i, o: ordem(c) })).sort((a, b) => a.o[0] - b.o[0] || a.o[1] - b.o[1] || a.i - b.i).map(({ c }) => c), de = {};
   vivos.forEach((c, i) => { c.n = i + 1; c.va = vaDe(c); c.A = c.va / c.V; c.pts = ptsDe(c); c.dr = c.cargas.some((q) => q.dr); c.nome = elNomeCircuito(c); c.cargas.forEach((q) => { de[q.k] = c; }); });
   const N = vivos.length, reserva = !N ? 0 : N <= 6 ? 2 : N <= 12 ? 3 : N <= 30 ? 4 : Math.ceil(0.15 * N);   // NBR 5410, Tabela 59
-  return { cfg, cargas, circuitos: vivos, de, total: vivos.reduce((t, c) => t + c.va, 0), reserva, avisos: elAvisos(vivos, pavs, cfg) };
+  const R = { cfg, cargas, circuitos: vivos, de, total: vivos.reduce((t, c) => t + c.va, 0), reserva };
+  R.quadro = elDimensionar(R, pavs); R.avisos = [...elAvisos(vivos, pavs, cfg), ...R.quadro.avisos]; return R;
 }
 function elNomeCircuito(c) {
   const lug = [...new Set(c.cargas.map((q) => q.onde).filter(Boolean))], l = lug.length > 3 ? `${lug.slice(0, 2).join(", ")} e mais ${lug.length - 2}` : lug.length > 1 ? `${lug.slice(0, -1).join(", ")} e ${lug[lug.length - 1]}` : lug[0] || "";
@@ -128,6 +130,72 @@ function elAvisos(circ, pavs, cfg) {
   if (!tem("luz")) av.push("Nenhuma luz lançada: abra a planta do forro no Luminotécnico"); if (!tem("tomada")) av.push("Nenhuma tomada lançada: use Lançar"); if (!tem("quadro")) av.push("Falta o quadro de energia: use Lançar");
   return av;
 }
+// ---------- Etapa 2: cabo, disjuntor, DR, DPS, queda de tensão, fases e entrada ----------
+// Tabelas do guia de dimensionamento da Prysmian (Rev. 9), que reproduz as da NBR 5410:
+// A CONFERIR no texto oficial (36, 37, 42, 58 e 6.2.7). s em mm²; b1 = PVC 70 °C, eletroduto
+// embutido, 2 condutores carregados; d3 = EPR 90 °C, eletroduto enterrado, 3 condutores
+// carregados; dv = V/(A·km), 2 condutores, FP 0,95.
+const EL_CABO = [[1.5, 17.5, null, 23.93], [2.5, 24, null, 14.68], [4, 32, null, 9.17], [6, 41, 46, 6.16], [10, 57, 61, 3.69], [16, 76, 79, 2.36], [25, 101, 101, 1.52], [35, 125, 122, 1.12], [50, 151, 144, 0.85], [70, 192, 178, 0.61]].map(([s, b1, d3, dv]) => ({ s, b1, d3, dv }));
+const EL_FCA = [1, 0.8, 0.7, 0.65, 0.6, 0.57];   // 1 a 6 circuitos no mesmo eletroduto
+const EL_DISJ = [10, 16, 20, 25, 32, 40, 50, 63], EL_GERAL = [40, 50, 63, 80, 100, 125, 160, 200], EL_DR = [40, 63, 80, 100, 125], EL_QUADROS = [12, 18, 24, 36, 48, 54, 72];
+const EL_QUEDA = { terminal: 4, total: 5, alimentador: 1.5 }, EL_DIST = 15;   // %, e distância da carga sem posição no desenho (m)
+const elPe = (s) => (s <= 16 ? s : s <= 35 ? 16 : s / 2), elMm = (s) => `${tpFmt(s, s % 1 ? 1 : 0)}\u00a0mm²`;
+function elNaParede(w, o, pv) { const L = tpLen(w) || 1; return { x: w.a.x + (w.b.x - w.a.x) * o.x / L, y: w.a.y + (w.b.y - w.a.y) * o.x / L, h: 0.5, nivel: +pv.nivel || 0 }; }
+// demanda provável de um tipo de carga (fatores que reproduzem os projetos de referência; conferir na GED 13)
+function elFatorDemanda(tipo, va, n) {
+  if (tipo === "geral") { const f = [0.86, 0.75, 0.66, 0.59, 0.52, 0.45, 0.4, 0.35, 0.31, 0.27]; return va <= 0 ? 1 : f[Math.ceil(va / 1000 - 1e-9) - 1] || 0.24; }
+  if (tipo === "aquec") { const f = [1, 0.92, 0.84, 0.76, 0.7, 0.65, 0.6, 0.57, 0.54, 0.52]; return n < 1 ? 1 : f[n - 1] || 0.49; }
+  return 1;
+}
+// Dimensiona cada circuito (grava nele Ib, L, disj, s, iz, fca, queda, quedaT, fase, polos, so) e devolve o quadro e a entrada
+function elDimensionar(R, pavs) {
+  const cfg = R.cfg, av = [], P = new Map((pavs || []).map((p) => [p.id, p])), niv = (p) => +((p || {}).nivel) || 0; let qd = null;
+  for (const p of pavs || []) for (const a of p.areas || []) if (!qd && a.tipo === "quadro") qd = { x: a.x, y: a.y, h: a.altura || 1.5, nivel: niv(p) };
+  // caminho pelo teto: sobe do quadro, anda em esquadro e desce até o ponto; 10 % de folga
+  const dist = (o) => { const teto = Math.max(o.nivel, qd.nivel) + 2.8; return 1.1 * (Math.abs(o.x - qd.x) + Math.abs(o.y - qd.y) + (teto - qd.nivel - qd.h) + (teto - o.nivel - o.h)); };
+  const comp = (q) => { if (!qd) return null; const p = P.get(q.pav), os = q.pos || q.i.map((i) => { const a = p.areas[i]; return { x: a.x2 != null ? (a.x + a.x2) / 2 : a.x, y: a.y2 != null ? (a.y + a.y2) / 2 : a.y, nivel: niv(p), h: a.tipo === "tomada" ? (TP_TOM_ALT[a.alt || "baixa"] || TP_TOM_ALT.baixa).h : a.tipo === "interruptor" ? 1.1 : 2.6 }; }); return os.length ? Math.max(...os.map(dist)) : null; };
+  const fca = EL_FCA[Math.max(1, Math.min(EL_FCA.length, Math.round(cfg.agrup) || 3)) - 1], total = R.circuitos.reduce((t, c) => t + c.va, 0), tem220 = R.circuitos.some((c) => c.V === 220 && c.va > 0);
+  for (const c of R.circuitos) {
+    c.Ib = c.A; c.polos = c.V === 220 ? 2 : 1; if (!c.va) { c.gera = c.cargas.some((q) => q.gera); continue; }
+    const Ls = c.cargas.map((q) => ({ q, L: comp(q) })); c.semPos = Ls.some((x) => x.L == null); Ls.forEach((x) => { if (x.L == null) x.L = EL_DIST; });
+    c.L = Math.max(...Ls.map((x) => x.L)); const mom = Ls.reduce((t, x) => t + x.q.va / c.V * x.L, 0);   // A·m: cada carga pelo caminho dela
+    c.so = c.Ib > 25 + 1e-9; c.fca = c.so ? 1 : fca; const luz = c.tipo === "luz", min = luz ? 1.5 : 2.5;
+    c.disj = EL_DISJ.find((d) => d >= Math.max(c.Ib - 1e-9, luz ? 10 : 16)) || null; if (!c.disj) { av.push(`Circuito ${c.n}: ${tpFmt(c.Ib, 1)} A passa do maior disjuntor de circuito. Divida a carga`); c.disj = EL_DISJ[EL_DISJ.length - 1]; }
+    c.k = EL_CABO.findIndex((x) => x.s >= min && x.b1 * c.fca >= c.disj - 1e-9); if (c.k < 0) c.k = EL_CABO.length - 1;
+    c.qd = (k) => EL_CABO[k].dv * mom / 1000 / c.V * 100; c.porQueda = false; while (c.qd(c.k) > EL_QUEDA.terminal && c.k < EL_CABO.length - 1) { c.k++; c.porQueda = true; }
+  }
+  // demanda e entrada
+  const classe = { geral: { va: 0, n: 0 }, aquec: { va: 0, n: 0 }, ar: { va: 0, n: 0 }, carro: { va: 0, n: 0 } }, motores = [];
+  for (const q of R.cargas) { if (!q.va) continue; const m = q.avulsa || /portão/.test(q.nome); if (m) { motores.push(q.va); continue; } const k = q.k === "carro" ? "carro" : /^Ar-cond/.test(q.nome) ? "ar" : q.tipo === "tue" ? "aquec" : "geral"; classe[k].va += q.va; classe[k].n++; }
+  motores.sort((a, b) => b - a); const dMot = motores.reduce((t, v, i) => t + v * (i ? 0.5 : 1), 0);
+  const demanda = Math.round(Object.entries(classe).reduce((t, [k, x]) => t + x.va * elFatorDemanda(k, x.va, x.n), 0) + dMot);
+  const auto = total <= 12000 && !tem220 ? "mono" : total <= 25000 ? "bi" : "tri", tipo = ["mono", "bi", "tri"].includes(cfg.entrada) ? cfg.entrada : auto, F = { mono: ["R"], bi: ["R", "S"], tri: ["R", "S", "T"] }[tipo];
+  if (tipo === "mono" && tem220) av.push("Entrada monofásica não tem 220 V: escolha bifásica ou trifásica");
+  const Id = tipo === "tri" ? demanda / (Math.sqrt(3) * 220) : demanda / (tipo === "bi" ? 220 : 127), maior = Math.max(0, ...R.circuitos.map((c) => c.disj || 0));
+  let geral = EL_GERAL.find((d) => d >= Math.max(Id - 1e-9, maior)); if (!geral) { geral = EL_GERAL[EL_GERAL.length - 1]; av.push(`Demanda de ${tpFmt(Id, 0)} A: acima do que este quadro atende. Consulte um engenheiro e a concessionária`); }
+  const Lm = +cfg.distMed > 0 ? +cfg.distMed : EL_DIST, qAl = (k) => EL_CABO[k].dv * (tipo === "tri" ? Math.sqrt(3) / 2 : 1) * Id * Lm / 1000 / (tipo === "mono" ? 127 : 220) * 100;
+  let ka = EL_CABO.findIndex((x) => x.s >= 10 && x.d3 >= geral); if (ka < 0) { ka = EL_CABO.length - 1; av.push(`Alimentador para ${geral} A passa de 70 mm²: dimensionar à parte`); } while (qAl(ka) > EL_QUEDA.alimentador && ka < EL_CABO.length - 1) ka++;
+  for (const c of R.circuitos) if (c.k != null) {
+    while (c.qd(c.k) + qAl(ka) > EL_QUEDA.total && c.k < EL_CABO.length - 1) { c.k++; c.porQueda = true; }
+    c.s = EL_CABO[c.k].s; c.iz = EL_CABO[c.k].b1 * c.fca; c.queda = c.qd(c.k); c.quedaT = c.queda + qAl(ka); if (c.quedaT > EL_QUEDA.total) av.push(`Circuito ${c.n}: queda de ${tpFmt(c.quedaT, 1)}%. Aproxime o quadro ou divida o circuito`); delete c.qd; delete c.k;
+  }
+  // fases: do maior para o menor, sempre na fase (ou no par) menos carregada
+  const S = Object.fromEntries(F.map((f) => [f, 0])), pares = F.length === 3 ? [["R", "S"], ["S", "T"], ["T", "R"]] : F.length === 2 ? [["R", "S"]] : [["R"]];
+  for (const c of [...R.circuitos].sort((a, b) => b.V - a.V || b.va - a.va || a.n - b.n)) { const op = c.V === 220 ? pares : F.map((f) => [f]), carga = (o) => Math.max(...o.map((f) => S[f])) * 1e6 + o.reduce((t, f) => t + S[f], 0), m = op.reduce((x, y) => (carga(y) < carga(x) - 1e-6 ? y : x)); c.fase = m.join("+"); m.forEach((f) => { S[f] += c.va / m.length; }); }
+  const vs = Object.values(S), carro = R.circuitos.find((c) => c.cargas.some((q) => q.k === "carro")), pg = F.length, drG = EL_DR.find((d) => d >= geral) || null;
+  if (!drG) av.push(`DR geral acima de 125 A: divida a casa em dois quadros ou use DR por grupo de circuitos`);
+  const modulos = R.circuitos.length ? pg + (pg === 1 ? 2 : 4) + pg + 1 + R.circuitos.reduce((t, c) => t + c.polos, 0) + (carro ? 2 : 0) + R.reserva : 0, tam = EL_QUADROS.find((q) => q >= modulos) || null;
+  if (modulos && !tam) av.push(`${modulos} módulos: divida em dois quadros`);
+  if (R.circuitos.length && total > 75000) av.push(`${tpFmt(total / 1000, 0)} kVA instalados: acima de 75 kW a CPFL pode exigir outra forma de ligação. Consulte antes do projeto`);
+  if (demanda > 38000) av.push("Demanda acima de 38 kVA: a CPFL pede responsável técnico pela entrada");
+  return { tipo, auto, F, demanda, Id, geral, s: EL_CABO[ka].s, pe: elPe(EL_CABO[ka].s), queda: qAl(ka), dist: Lm, dr: drG, drPolos: pg === 1 ? 2 : 4, dps: pg + 1, drCarro: carro ? Math.max(40, carro.disj) : null, modulos, tam, fases: S, desbal: vs.length > 1 && Math.max(...vs) > 0 ? (Math.max(...vs) - Math.min(...vs)) / Math.max(...vs) : 0, semQuadro: !qd, avisos: R.circuitos.length ? av : [] };
+}
+const elPolos = (p) => (p === 1 ? "monopolar" : p === 2 ? "bipolar" : "tripolar"), EL_ENTRADA = { mono: "Monofásica (F+N)", bi: "Bifásica (2F+N)", tri: "Trifásica (3F+N)" };
+function elResumoCircuito(c) {
+  if (!c.s) return "Só a espera: eletroduto vazio até o quadro.";
+  return `Cabo de ${elMm(c.s)}, disjuntor ${elPolos(c.polos)} de ${c.disj} A, fase ${c.fase}. Queda de ${tpFmt(c.queda, 1)}% em ${tpFmt(c.L, 0)} m${c.semPos ? " (distância estimada)" : ""}.${c.so ? " Eletroduto só dele." : ""}${c.porQueda ? " Cabo aumentado pela distância." : ""}`;
+}
+
 // circuitos que passam por um elemento da planta: { luz, t127, t220 } → números
 function elNumerosDe(R, pav, a, i) {
   const n = R.circuitos.filter((c) => c.cargas.some((q) => q.pav === pav && q.i.includes(i))); return n.map((c) => c.n);
@@ -140,16 +208,17 @@ function ElJanelaCircuitos({ R, isMobile, mudar, fechar, ver }) {
   const [nova, setNova] = useState({ nome: "", va: null, V: 220 }), rot = { display: "block", fontSize: 12, color: "#4b5563", marginBottom: 4 }, campo = { width: "100%", boxSizing: "border-box", padding: "0 8px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 14, fontFamily: "inherit", background: "#fff", color: "#111827", height: EL_CAMPO };
   const grupos = [["Iluminação", (c) => c.tipo === "luz"], ["Tomadas em 127 V", (c) => c.tipo === "tug" && c.V === 127], ["Tomadas em 220 V", (c) => c.tipo === "tug" && c.V === 220], ["Circuitos próprios", (c) => c.tipo === "tue"]].map(([n, f]) => [n, R.circuitos.filter(f)]).filter((g) => g[1].length);
   const num = { textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }, th = { textAlign: "left", fontSize: 12, fontWeight: 600, color: "#4b5563", padding: "12px 8px 6px", borderBottom: "1px solid #d1d5db" }, td = { fontSize: 13.5, color: "#111827", padding: "7px 8px", borderBottom: "1px solid #f0f2f5", verticalAlign: "top" };
+  const Q = R.quadro, linhaQ = (rot, v) => <div key={rot} style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 13.5, color: "#111827", padding: "5px 0", borderTop: "1px solid #f0f2f5" }}><span style={{ color: "#4b5563" }}>{rot}</span><span style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{v}</span></div>;
   const marcar = (id, texto, on, m) => <label key={id} data-tp-el-op={id} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13.5, color: "#111827", cursor: "pointer", minHeight: 32 }}><input type="checkbox" checked={on} onChange={(e) => mudar(m(e.target.checked))} />{texto}</label>;
   const [falta, setFalta] = useState(false), incluir = () => { if (!nova.nome.trim() || !(nova.va > 0)) { setFalta(true); return; } setFalta(false); mudar({ avulsas: [...cfg.avulsas, { id: Date.now().toString(36), nome: nova.nome.trim(), va: nova.va, V: nova.V }] }); setNova({ nome: "", va: null, V: 220 }); };
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 20, background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "center", justifyContent: "center", padding: isMobile ? 8 : 16 }}>
-      <div role="dialog" aria-modal="true" aria-label="Circuitos" data-tp-circuitos="1" style={{ background: "#fff", borderRadius: 12, width: "100%", maxWidth: 680, maxHeight: "88vh", overflowY: "auto", padding: isMobile ? 14 : 20, boxSizing: "border-box", boxShadow: "0 10px 30px rgba(0,0,0,0.25)" }}>
+      <div role="dialog" aria-modal="true" aria-label="Circuitos" data-tp-circuitos="1" style={{ background: "#fff", borderRadius: 12, width: "100%", maxWidth: 860, maxHeight: "88vh", overflowY: "auto", padding: isMobile ? 14 : 20, boxSizing: "border-box", boxShadow: "0 10px 30px rgba(0,0,0,0.25)" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, marginBottom: 8 }}>
           <div style={{ fontSize: 17, fontWeight: 700, color: "#111827" }}>Circuitos</div>
           <button style={btn} onClick={fechar}>Fechar</button>
         </div>
-        <div data-tp-el-resumo="1" style={{ fontSize: 13.5, color: "#374151", lineHeight: 1.5 }}><b style={{ fontWeight: 600, color: "#111827" }}>{R.circuitos.length} circuito{R.circuitos.length === 1 ? "" : "s"}</b>, {tpFmt(R.total, 0)} VA instalados. Deixe {R.reserva} espaços de reserva no quadro (NBR 5410).</div>
+        <div data-tp-el-resumo="1" style={{ fontSize: 13.5, color: "#374151", lineHeight: 1.5 }}><b style={{ fontWeight: 600, color: "#111827" }}>{R.circuitos.length} circuito{R.circuitos.length === 1 ? "" : "s"}</b>, {tpFmt(R.total, 0)} VA instalados{R.circuitos.length ? <>, demanda de {tpFmt(Q.demanda, 0)} VA. Disjuntor geral de {Q.geral} A</> : null}.</div>
         {R.avisos.length > 0 && <div data-tp-el-avisos="1" style={{ fontSize: 13, color: "#111827", background: "#eef5ff", border: "1px solid #bfdbfe", borderRadius: 8, padding: "8px 10px", margin: "8px 0", lineHeight: 1.5 }}><b style={{ fontWeight: 600 }}>Para conferir</b>{R.avisos.map((a, k) => <div key={k}>{a}.</div>)}</div>}
         <details data-tp-el-opcoes="1" style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: "8px 10px", margin: "8px 0" }}>
           <summary style={{ cursor: "pointer", fontSize: 13.5, fontWeight: 600, color: "#111827" }}>Opções desta obra</summary>
@@ -169,15 +238,31 @@ function ElJanelaCircuitos({ R, isMobile, mudar, fechar, ver }) {
           </div>
           {falta && <div role="alert" style={{ fontSize: 12.5, color: "#b91c1c", marginTop: 6 }}>Preencha o nome e a potência.</div>}
         </details>
+        {R.circuitos.length > 0 && <details data-tp-el-entrada="1" style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: "8px 10px", margin: "8px 0" }}>
+          <summary style={{ cursor: "pointer", fontSize: 13.5, fontWeight: 600, color: "#111827" }}>Quadro e entrada de energia</summary>
+          <div style={{ display: "grid", gridTemplateColumns: isMobile ? "minmax(0, 1fr) minmax(0, 1fr)" : "repeat(3, minmax(0, 1fr))", gap: 8, margin: "8px 0", alignItems: "end" }}>
+            <div style={isMobile ? { gridColumn: "1 / -1" } : undefined}><label htmlFor="el-entr" style={rot}>Entrada</label><select id="el-entr" value={cfg.entrada} onChange={(e) => mudar({ entrada: e.target.value === "auto" ? null : e.target.value })} style={campo}><option value="auto">Automática: {EL_ENTRADA[Q.auto]}</option>{Object.entries(EL_ENTRADA).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></div>
+            <TpCampo id="el-dmed" rotulo="Medidor ao quadro (m)" casas={0} valor={cfg.distMed} onConfirmar={(v) => mudar({ distMed: v })} />
+            <div><label htmlFor="el-agr" style={rot}>Circuitos por eletroduto</label><select id="el-agr" value={cfg.agrup} onChange={(e) => mudar({ agrup: +e.target.value })} style={campo}>{EL_FCA.map((f, k) => <option key={k} value={k + 1}>{k + 1}</option>)}</select></div>
+          </div>
+          {linhaQ("Disjuntor geral", `${elPolos(Q.F.length)}, ${Q.geral} A (demanda de ${tpFmt(Q.Id, 0)} A)`)}
+          {linhaQ("Cabos do medidor ao quadro", `${Q.F.length}F + N de ${elMm(Q.s)}, terra de ${elMm(Q.pe)}, EPR 0,6/1 kV; queda de ${tpFmt(Q.queda, 1)}%`)}
+          {linhaQ("DR geral", Q.dr ? `${Q.drPolos === 2 ? "bipolar" : "tetrapolar"}, ${Q.dr} A, 30 mA` : "dimensionar à parte")}
+          {Q.drCarro && linhaQ("DR do carro elétrico", `bipolar, ${Q.drCarro} A, 30 mA, tipo A no mínimo, ligado antes do DR geral`)}
+          {linhaQ("DPS", `${Q.dps} peças, classe II, 275 V, 20 kA`)}
+          {linhaQ("Quadro", Q.tam ? `${Q.tam} módulos (${Q.modulos} usados, com ${R.reserva} de reserva)` : `${Q.modulos} módulos`)}
+          {linhaQ("Carga por fase", `${Object.entries(Q.fases).map(([f, v]) => `${f} ${tpFmt(v, 0)}`).join(" · ")} VA`)}
+        </details>}
         {!R.circuitos.length ? <div style={{ fontSize: 13.5, color: "#4b5563", padding: "10px 0" }}>Nenhum ponto lançado ainda.</div> : (
           <table style={{ width: "100%", borderCollapse: "collapse" }}>
-            {grupos.map(([nome, l]) => <tbody key={nome}><tr><th colSpan={2} style={th}>{nome}</th><th style={{ ...th, ...num }}>VA</th><th style={{ ...th, ...num }}>A</th></tr>
+            {grupos.map(([nome, l]) => <tbody key={nome}><tr><th colSpan={2} style={th}>{nome}</th><th style={{ ...th, ...num }}>VA</th><th style={{ ...th, ...num }}>A</th>{!isMobile && ["Cabo", "Disjuntor", "Fase", "Queda"].map((h) => <th key={h} style={{ ...th, ...num }}>{h}</th>)}</tr>
               {l.map((c) => <tr key={c.ch} data-tp-circuito={c.n}><td style={{ ...td, width: 26, fontWeight: 700, color: "#0474f4", fontVariantNumeric: "tabular-nums" }}>{c.n}</td>
-                <td style={td}><div>{c.nome}</div><div style={{ fontSize: 12, color: "#6b7280", marginTop: 2 }}>{elNomeV(c.V)} · {c.pts} ponto{c.pts === 1 ? "" : "s"}{c.dr ? " · com DR" : ""}{c.cargas.some((q) => q.i.length) ? <> · <button onClick={() => ver(c)} style={{ border: "none", background: "none", padding: 0, color: "#0474f4", fontSize: 12, fontFamily: "inherit", cursor: "pointer" }}>ver na planta</button></> : null}</div></td>
-                <td style={{ ...td, ...num }}>{c.va ? tpFmt(c.va, 0) : "—"}</td><td style={{ ...td, ...num }}>{c.va ? tpFmt(c.A, 1) : "—"}</td></tr>)}</tbody>)}
+                <td style={td}><div>{c.nome}</div><div style={{ fontSize: 12, color: "#6b7280", marginTop: 2 }}>{elNomeV(c.V)} · {c.pts} ponto{c.pts === 1 ? "" : "s"}{isMobile && c.s ? <> · {elMm(c.s)} · disjuntor {c.disj} A · fase {c.fase} · queda {tpFmt(c.quedaT, 1)}%</> : ""}{c.so ? " · eletroduto só dele" : ""}{c.cargas.some((q) => q.i.length) ? <> · <button onClick={() => ver(c)} style={{ border: "none", background: "none", padding: 0, color: "#0474f4", fontSize: 12, fontFamily: "inherit", cursor: "pointer" }}>ver na planta</button></> : null}</div></td>
+                <td style={{ ...td, ...num }}>{c.va ? tpFmt(c.va, 0) : "—"}</td><td style={{ ...td, ...num }}>{c.va ? tpFmt(c.A, 1) : "—"}</td>
+                {!isMobile && (c.s ? [elMm(c.s), `${c.disj} A`, c.fase, `${tpFmt(c.quedaT, 1)}%`] : ["—", "—", "—", "—"]).map((v, k) => <td key={k} style={{ ...td, ...num }}>{v}</td>)}</tr>)}</tbody>)}
           </table>
         )}
-        <div style={{ fontSize: 12.5, color: "#4b5563", marginTop: 10, lineHeight: 1.45 }}>Potências de aparelhos são valores usuais: confira na etiqueta e ajuste no ponto. Cabos, disjuntores e eletrodutos entram na próxima etapa.</div>
+        <div style={{ fontSize: 12.5, color: "#4b5563", marginTop: 10, lineHeight: 1.45 }}>A queda é a total, desde o medidor. Cabos de cobre com PVC 70 °C, em eletroduto embutido. Potências de aparelhos são valores usuais: confira na etiqueta e ajuste no ponto. <b style={{ fontWeight: 600, color: "#111827" }}>Pré-dimensionamento: falta conferir as tabelas no texto da NBR 5410 e a entrada na norma da CPFL, e verificar o curto-circuito.</b> Eletrodutos entram na próxima etapa.</div>
       </div>
     </div>
   );

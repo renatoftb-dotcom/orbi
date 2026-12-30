@@ -30,9 +30,9 @@ const casa = () => ({
   ],
 });
 
-teste("Menu: 4 fases da reforma e 3 etapas do projeto, na ordem do desenho", () => {
+teste("Menu: 4 fases da reforma e 4 etapas do projeto, na ordem do desenho", () => {
   assert.deepStrictEqual(F.TP_FASES_REFORMA.map((f) => f.rotulo), ["Existente", "Demolição", "Construção", "Final"]);
-  assert.deepStrictEqual(F.TP_ETAPAS_PROJETO.map((f) => f.rotulo), ["Estudo preliminar", "Projeto legal", "Executivo"]);
+  assert.deepStrictEqual(F.TP_ETAPAS_PROJETO.map((f) => f.rotulo), ["Estudo preliminar", "Projeto legal", "Executivo", "Complementares"]);
 });
 
 teste("Existente mostra só o existente (inclusive o que será demolido)", () => {

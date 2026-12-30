@@ -117693,7 +117693,7 @@ function tpLerIfc(txt, opcoes = {}) {
       }
       for (const pc of pecas) for (const [a, b] of pc.cheio) {
         const q = (s, n) => ({ x: r3(h.a.x + h.ux * s - h.uy * n), y: r3(h.a.y + h.uy * s + h.ux * n) }), m2 = h.t / 2;
-        if (pc.x1 - pc.x0 >= 0.02) solido(h.uso, [q(pc.x0, -m2), q(pc.x1, -m2), q(pc.x1, m2), q(pc.x0, m2)], a, b, nm, h.w.id);
+        if (pc.x1 - pc.x0 >= 0.02) solido(h.uso, [q(pc.x0, -m2), q(pc.x1, -m2), q(pc.x1, m2), q(pc.x0, m2)], a, b, nm, h.w.id, h.uso === "revestimento" && materiaisDe(h.w.id) ? { matIfc: materiaisDe(h.w.id).slice(0, 80) } : null);
       }
     }
     // o lote: a divisa do arquivo e a superfície do terreno
@@ -117870,7 +117870,9 @@ function tpLerIfc(txt, opcoes = {}) {
   const tiposLista = [...tipos.values()].map(({ atuais, ...g }) => ({ ...g, m2: Math.round(g.m2 * 100) / 100, atual: Object.entries(atuais).sort((a, b) => b[1] - a[1])[0][0], ...(Object.keys(atuais).length > 1 ? { misto: true } : {}), ...(regras[g.chave] ? { corrigido: true } : {}) }));
   // o projeto do arquivo (IfcProject): fases da mesma obra exportadas do mesmo modelo têm o mesmo
   const prj = m.porTipo("IFCPROJECT")[0], projetoIfc = prj && prj.a[0] ? String(prj.a[0]) : "";
-  return { pavimentos, resumo, avisos, escala: m.esc, quantidades, conferencia, tipos: tiposLista, deFora, cortinasVazias: soltas.vazias, ...(opcoes.reforma ? { reforma: true } : {}), ...(molduras.length ? { molduras: molduras.map((q) => { const c = P(q.c); return { nome: q.nome, esp: q.esp, ...(q.espArquivo ? { espArquivo: q.espArquivo } : {}), larg: r3(q.larg), alt: r3(q.alt), x: c.x, y: c.y, z: r3(q.z - z00) }; }) } : {}), ...(repostas.length ? { repostas: repostas.map((r) => { const c = P(r.c); return { paredes: r.paredes, porta: r.porta, larg: r3(r.larg), alt: r3(r.z1 - r.z0), x: c.x, y: c.y, z: r3((r.z0 + r.z1) / 2 - z00), ...(r.idRevit ? { idRevit: r.idRevit } : {}) }; }) } : {}), z00, transf: { giro, cx, cy }, ...(faseEx ? { faseExistente: faseEx } : {}), ...(projetoIfc ? { projetoIfc } : {}) };
+  // para a imagem da fachada: as plantas do paisagismo e a tinta das paredes de fora
+  const plantas = ifcPlantas(m).map((q) => ({ nome: q.nome, ...P(q.c), z: r3(q.c[2] - z00) })), pintura = ifcPinturaDeFora(m, paredesIfc, materiaisDe);
+  return { pavimentos, ...(plantas.length ? { plantas } : {}), ...(pintura ? { pintura } : {}), resumo, avisos, escala: m.esc, quantidades, conferencia, tipos: tiposLista, deFora, cortinasVazias: soltas.vazias, ...(opcoes.reforma ? { reforma: true } : {}), ...(molduras.length ? { molduras: molduras.map((q) => { const c = P(q.c); return { nome: q.nome, esp: q.esp, ...(q.espArquivo ? { espArquivo: q.espArquivo } : {}), larg: r3(q.larg), alt: r3(q.alt), x: c.x, y: c.y, z: r3(q.z - z00) }; }) } : {}), ...(repostas.length ? { repostas: repostas.map((r) => { const c = P(r.c); return { paredes: r.paredes, porta: r.porta, larg: r3(r.larg), alt: r3(r.z1 - r.z0), x: c.x, y: c.y, z: r3((r.z0 + r.z1) / 2 - z00), ...(r.idRevit ? { idRevit: r.idRevit } : {}) }; }) } : {}), z00, transf: { giro, cx, cy }, ...(faseEx ? { faseExistente: faseEx } : {}), ...(projetoIfc ? { projetoIfc } : {}) };
 }
 // Peça em anel (caixaria aberta, moldura, requadro) que contorna uma janela por fora
 // da parede → ab.moldura = { esp, sai (do eixo da parede até a ponta), c } e a lista delas.
@@ -117973,6 +117975,27 @@ function ifcEsquadriasSoltas(m, { E, tipoDe, aberturas, comPele }) {
   const temFilho = new Set(); for (const r of m.porTipo("IFCRELAGGREGATES")) if (r.a[4] && r.a[4].r != null) temFilho.add(r.a[4].r);
   const vazias = m.porTipo("IFCCURTAINWALL").filter((c) => !ifcForma(m, c).body && !temFilho.has(c.id)).length;
   return { grupos, usados, vazias };
+}
+// Plantas do paisagismo (RPC do Revit, blocos de vegetação): o nome e onde cada uma está.
+function ifcPlantas(m) {
+  const out = [];
+  for (const e of m.porTipo("IFCBUILDINGELEMENTPROXY", "IFCFURNISHINGELEMENT", "IFCGEOGRAPHICELEMENT")) {
+    const nome = ifcDecodificar(String(e.a[2] || "")).replace(/(:\d+)+$/, "").trim(), n = ifcSemAcento(nome);
+    if (!/\brpc\b|_rpc|palmeira|\bcoco (da|anao)|coqueiro|arvore|arbusto|\bplanta (?!baixa)|vegeta|\bipe\b|buxinho|alpinia|moreia|agave|filodendro|monstera|strelitzia|clusia|helicon/.test(n) || /manequim|pessoa|people|homem|mulher|carro|\bcar\b|veiculo|vaso|cachepot|quadro/.test(n)) continue;
+    const M = m.placement(e.a[5]); if (!M) continue; const c = ifcAplicar(M, [0, 0, 0]); if (!c.every(Number.isFinite)) continue;
+    out.push({ nome: nome.split(":").slice(0, 2).join(":").slice(0, 80), c }); if (out.length >= 400) break;
+  }
+  return out;
+}
+// A tinta das paredes de fora: o acabamento (1ª ou última camada) que mais aparece nas
+// paredes, sem as internas, com a cor que o arquivo dá a ele → { nome, cor: "#rrggbb" }.
+function ifcPinturaDeFora(m, paredes, materiaisDe) {
+  const conta = new Map();
+  for (const w of paredes || []) { const n = ifcSemAcento(ifcDecodificar(w.nome || "")); if (/intern[ao]?_intern|int_int|piscina|revest|drywall|gesso/.test(n)) continue; const l = (materiaisDe(w.id) || "").split(" | "); if (l[0] && /tinta|pintura|acrilic/.test(ifcSemAcento(l[0]))) conta.set(l[0], (conta.get(l[0]) || 0) + 1); }
+  const nome = [...conta.entries()].sort((a, b) => b[1] - a[1]).map((x) => x[0])[0]; if (!nome) return null;
+  const st = m.porTipo("IFCSURFACESTYLE").find((x) => ifcDecodificar(String(x.a[0] || "")).trim() === nome); if (!st) return { nome: nome.slice(0, 90) };
+  for (const x of st.a[2] || []) { const q = m.get(x), c = q && /^IFCSURFACESTYLE(RENDERING|SHADING)$/.test(q.t) && m.get(q.a[0]); if (c && c.t === "IFCCOLOURRGB") { const h = (v) => Math.round(Math.min(1, Math.max(0, +v || 0)) * 255).toString(16).padStart(2, "0"); return { nome: nome.slice(0, 90), cor: "#" + h(c.a[1]) + h(c.a[2]) + h(c.a[3]) }; } }
+  return { nome: nome.slice(0, 90) };
 }
 // O que existe no arquivo e o desenho não usa, por tipo: { nome, classe, n, larg, alt, prof, z0, materiais?, obra? }.
 // "obra": tem cara de construção (e não de móvel, planta ou aparelho). A lista vai para a IA na conferência.
@@ -118815,15 +118838,17 @@ const ifGiroDe = (theta) => ((Math.round(theta / (Math.PI / 4)) % 8) + 8) % 8;
 
 // O revestimento que o arquiteto pôs no projeto, pelo nome da peça no arquivo. Cada
 // um sai com a sua cor na foto, para a IA saber onde ele começa e termina.
-const IF_REVEST = [["pedra", /moledo|pedra|arenito|canjiquinha|filete|travertino|basalto/, 0x8f8878], ["granito", /granito|marmore/, 0x5f6468], ["madeira", /madeira|ripad|freijo|cumaru|\bipe\b|\bmdf\b|deck/, 0x9a5f33], ["tijolo", /tijol/, 0xa4553a], ["concreto", /concreto/, 0xa3a5a4], ["ceramica", /ceramic|porcelanat|pastilha/, 0xc9c1b4]];
+const IF_REVEST = [["ripado", /ripad|\bbrise/, 0x8a5230], ["pedra", /moledo|pedra|arenito|canjiquinha|filete|travertino|basalto/, 0x8f8878], ["granito", /granito|marmore/, 0x5f6468], ["madeira", /madeira|ripad|freijo|cumaru|\bipe\b|\bmdf\b|deck/, 0xb9824e], ["tijolo", /tijol/, 0xa4553a], ["concreto", /concreto/, 0xa3a5a4], ["ceramica", /ceramic|porcelanat|pastilha/, 0xc9c1b4]];
 const ifRevest = (nome) => { const t = String(nome || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""); return IF_REVEST.find((x) => x[1].test(t)) || null; };
-const ifCorDaPeca = (a) => { const v = a && a.uso === "revestimento" && ifRevest(a.nomeIfc); return v ? v[2] : null; };
+const ifCorDaPeca = (a) => { const v = a && a.uso === "revestimento" && ifRevestDe(a); return v ? v[2] : null; };
+const ifRevestDe = (a) => ifRevest([a && a.matIfc, a && a.nomeIfc].filter(Boolean).join(" ")); // o material diz mais que o nome da peça
 
 // O que o projeto sabe. pavs: [{ id, paredes, areas }]; vistas: { "pav|id": { x, y } }
 // só com as aberturas que aparecem no ângulo (null = não deu para saber). pecas: as
 // áreas ("pav|a3") que aparecem. O que não aparece não vai para o pedido: dizer que a
 // casa tem piscina, numa foto de frente, fez a IA desenhar uma no jardim.
-function ifFatos(pavs, vistas, desc, pecas, curvas, obra) {
+function ifFatos(pavs, vistas, desc, pecas, curvas, obra, extra) {
+  const { acab, cobertas, plantas, pintura } = extra || {};
   let telhadoEscondido = false; const caixas = [], cem = (c) => ({ x0: Math.round(c.x0 * 100), y0: Math.round(c.y0 * 100), x1: Math.round(c.x1 * 100), y1: Math.round(c.y1 * 100) });
   if (obra) caixas.push({ que: "obra", ...cem(obra) });
   const telhas = new Set(), elementos = new Set(), aberturas = [];
@@ -118833,14 +118858,15 @@ function ifFatos(pavs, vistas, desc, pecas, curvas, obra) {
       if (!a || !a.pts || a.pts.length < 3) continue;
       const cxp = pecas && pecas[p.id + "|a" + ia];
       if (pecas && !cxp) { if (a.tipo === "telhado") telhadoEscondido = true; continue; }
-      const rv = a.tipo === "solido" && a.uso === "revestimento" && ifRevest(a.nomeIfc);
+      const rv = a.tipo === "solido" && a.uso === "revestimento" && !(cobertas && cobertas.has(p.id + "|a" + ia)) && ifRevestDe(a);
       if (cxp && (rv || a.uso === "piscina") && (cxp.x1 - cxp.x0) * (cxp.y1 - cxp.y0) > 0.0004) {
         const que = rv ? "rev_" + rv[0] : "piscina", ja = que === "piscina" && caixas.find((c) => c.que === que), n = cem(cxp);
         if (ja) Object.assign(ja, { x0: Math.min(ja.x0, n.x0), y0: Math.min(ja.y0, n.y0), x1: Math.max(ja.x1, n.x1), y1: Math.max(ja.y1, n.y1) }); else caixas.push({ que, ...n });
       }
       if (a.tipo === "telhado") telhas.add(desc.telha(a));
       else if (a.tipo === "terreno") elementos.add("terreno");
-      else if (a.tipo === "solido" && a.uso === "revestimento" && ifRevest(a.nomeIfc)) elementos.add("rev_" + ifRevest(a.nomeIfc)[0]);
+      else if (cobertas && cobertas.has(p.id + "|a" + ia)) continue; // o arquiteto pôs outro acabamento nela
+      else if (rv) elementos.add("rev_" + rv[0]);
       else if (a.tipo === "solido" && doSolido[a.uso]) elementos.add(doSolido[a.uso]);
       else if (a.tipo === "contrapiso" && ["pedra", "deck", "porcelanato"].includes(a.acab)) elementos.add("piso_" + a.acab);
     }
@@ -118849,8 +118875,14 @@ function ifFatos(pavs, vistas, desc, pecas, curvas, obra) {
       aberturas.push({ ...desc.abertura(o), larg: o.larg, alt: o.alt, x: Math.round(v.x * 100) / 100, y: Math.round(v.y * 100) / 100, ...(v.parcial ? { parcial: true } : {}) });
     }
   }
+  // o que o arquiteto definiu clicando na parede: vidro entra como janela fixa, o resto como acabamento
+  for (const q of acab || []) {
+    const c = pecas && pecas["|r" + q.i]; if (!c) continue;
+    if (q.mat === "vidro") { if (vistas) aberturas.push({ tipo: "fixo", mat: "aluminio", cor: "preto", folhas: q.larg > 1.6 ? 2 : 1, larg: q.larg, alt: q.alt, x: Math.round((c.x0 + c.x1) * 50) / 100, y: Math.round((c.y0 + c.y1) * 50) / 100 }); }
+    else { elementos.add("ac_" + q.mat); caixas.push({ que: "ac_" + q.mat, ...cem(c) }); }
+  }
   aberturas.sort((a, b) => a.x - b.x);
-  return { ...(telhadoEscondido && !telhas.size ? { telhadoEscondido } : {}), telhas: [...telhas], elementos: [...elementos], ...(vistas ? { aberturas } : {}), ...(curvas && curvas.length ? { curvas } : {}), ...(caixas.length ? { caixas: caixas.slice(0, 14) } : {}) };
+  return { ...(plantas && plantas.length ? { plantas } : {}), ...(pintura && pintura.cor ? { pintura: pintura.cor } : {}), ...(telhadoEscondido && !telhas.size ? { telhadoEscondido } : {}), telhas: [...telhas], elementos: [...elementos], ...(vistas ? { aberturas } : {}), ...(curvas && curvas.length ? { curvas } : {}), ...(caixas.length ? { caixas: caixas.slice(0, 24) } : {}) };
 }
 
 // Quais portas e janelas aparecem da câmera, e onde na imagem (0 a 1, a partir
@@ -118966,13 +118998,73 @@ function ifFolhasDeVistas(THREE, T, montar) {
   });
 }
 
+// ── Acabamento definido no clique ──────────────────────────────
+// Guardado pelo ponto clicado e o lado da parede, e não pelo número da peça: vale
+// depois de editar o desenho ou importar o IFC de novo, enquanto a parede estiver ali.
+// { x, y, z: no desenho (metros), n: [x, y, z] para onde a face olha, mat }
+const IF_ACAB = [["pedra", "Pedra moledo", 0x8f8878], ["ripado", "Madeira ripada", 0x8a5230], ["madeira", "Madeira lisa", 0xb9824e], ["granito", "Granito escuro", 0x5f6468], ["concreto", "Concreto aparente", 0xa3a5a4], ["tijolo", "Tijolo aparente", 0xa4553a], ["ceramica", "Porcelanato claro", 0xc9c1b4], ["branco", "Pintura branca", 0xffffff], ["grafite", "Pintura grafite", 0x3f444a], ["vidro", "Vidro fixo", 0x8fc7ea]];
+const ifNomeAcab = (id) => (IF_ACAB.find((x) => x[0] === id) || ["", ""])[1];
+// A face inteira da peça a partir de um triângulo dela: anda pelos vizinhos enquanto a
+// superfície não faz canto (até 25°), então parede curva vem inteira. Já no mundo, 6 mm à frente.
+function ifFaceDaPeca(THREE, o, tri, olha) {
+  const g = o.geometry, pos = g.getAttribute("position"), ix = g.index, nT = Math.floor((ix ? ix.count : pos.count) / 3), P = [], N = [], arestas = new Map(), ch = (v) => `${Math.round(v.x * 500)},${Math.round(v.y * 500)},${Math.round(v.z * 500)}`;
+  for (let t = 0; t < nT; t++) {
+    const v = [0, 1, 2].map((j) => o.localToWorld(new THREE.Vector3().fromBufferAttribute(pos, ix ? ix.getX(t * 3 + j) : t * 3 + j))), n = new THREE.Vector3().subVectors(v[1], v[0]).cross(new THREE.Vector3().subVectors(v[2], v[0]));
+    P.push(v); N.push(n.lengthSq() > 1e-14 ? n.normalize() : null); if (!N[t]) continue; const k = v.map(ch);
+    for (const [a, b] of [[0, 1], [1, 2], [2, 0]]) { const c = k[a] < k[b] ? k[a] + "|" + k[b] : k[b] + "|" + k[a]; if (!arestas.has(c)) arestas.set(c, []); arestas.get(c).push(t); }
+  }
+  if (!N[tri]) return null; const sinal = N[tri].dot(olha) >= 0 ? 1 : -1, visto = new Set([tri]), fila = [tri], out = [];
+  while (fila.length) { const t = fila.pop(), k = P[t].map(ch); for (const v of P[t]) { const q = v.clone().addScaledVector(N[t], 0.006 * sinal); out.push(q.x, q.y, q.z); }
+    for (const [a, b] of [[0, 1], [1, 2], [2, 0]]) for (const u of arestas.get(k[a] < k[b] ? k[a] + "|" + k[b] : k[b] + "|" + k[a]) || []) if (!visto.has(u) && N[u] && N[u].dot(N[t]) > 0.906) { visto.add(u); fila.push(u); } }
+  return out;
+}
+const ifPavDe = (o) => { for (let q = o; q; q = q.parent) if (q.userData && q.userData.pav) return q.userData.pav; return ""; };
+// Pinta na cena os acabamentos definidos. Devolve o que achou, com as medidas, e as peças cobertas.
+function ifPintarAcab(THREE, T, lista) {
+  T.group.updateMatrixWorld(true); const malhas = []; T.group.traverse((o) => { if (o.isMesh && o.visible !== false && o.userData.chave) malhas.push(o); });
+  const { cx, cz } = T.centro || { cx: 0, cz: 0 }, raio = new THREE.Raycaster(), achados = [], cobertas = new Set();
+  (lista || []).forEach((q, i) => {
+    const n = new THREE.Vector3(...q.n), p = new THREE.Vector3(q.x - cx, q.z, q.y - cz); raio.set(p.clone().addScaledVector(n, 0.12), n.clone().negate()); raio.far = 0.3;
+    const h = raio.intersectObjects(malhas, false)[0]; if (!h || !/^[pa]/.test(h.object.userData.chave)) return;
+    const f = ifFaceDaPeca(THREE, h.object, h.faceIndex, n); if (!f) return;
+    const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(f, 3)); g.computeVertexNormals(); g.computeBoundingBox();
+    const m = new THREE.Mesh(g, q.mat === "sel" ? new THREE.MeshBasicMaterial({ color: 0x0474f4, side: THREE.DoubleSide }) : new THREE.MeshLambertMaterial({ color: (IF_ACAB.find((x) => x[0] === q.mat) || IF_ACAB[0])[2], side: THREE.DoubleSide }));
+    m.userData.chave = "r" + i; m.userData.semSombra = true; T.group.add(m); const b = g.boundingBox;
+    achados.push({ i, mat: q.mat, larg: Math.round(Math.hypot(b.max.x - b.min.x, b.max.z - b.min.z) * 100) / 100, alt: Math.round((b.max.y - b.min.y) * 100) / 100 });
+    if (h.object.userData.chave[0] === "a") cobertas.add(ifPavDe(h.object) + "|" + h.object.userData.chave);
+  });
+  return { achados, cobertas };
+}
+// ── Paisagismo do projeto ──────────────────────────────────────
+// [id, nome no arquivo, altura em metros quando o nome não diz]
+const IF_PLANTAS = [["palmeira_real", /palmeira (real|imperial)/, 9], ["coqueiro", /coco (da|anao)|coqueiro/, 9], ["palmeira", /palmeira|areca|fenix|phoenix|butia/, 4], ["ipe_amarelo", /ipe.*amarel/, 4], ["ipe", /\bipe\b/, 4], ["moreia", /moreia|dietes/, 0.6], ["alpinia", /alpinia/, 1.2], ["buxinho", /buxinho|buxus/, 0.6], ["agave", /agave/, 0.8], ["filodendro", /filodendro|philodendron|guaimbe|xanadu/, 0.9], ["monstera", /monstera|costela/, 1], ["strelitzia", /strelitzia|estrelicia/, 1.4], ["heliconia", /helicon/, 1.8], ["clusia", /clusia/, 1.5], ["podocarpo", /podocarp/, 2.5], ["yucca", /yuc[ck]a|dracena|dracaena|pata de elefante/, 1.8], ["cica", /\bcica|cycas/, 1.2], ["bambu", /bambu/, 4], ["jabuticabeira", /jabuticab/, 3], ["oliveira", /oliveira|olive/, 3], ["bougainville", /bougain|primavera/, 2], ["lavanda", /lavanda/, 0.5], ["capim", /capim|grama preta|clorofito|barba de serpente|liriope/, 0.5], ["arbusto", /arbusto|shrub|bush/, 1], ["arvore", /arvore|tree|\brpc\b|_rpc/, 4]];
+function ifPlantaDe(nome) {
+  const t = String(nome || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""), q = IF_PLANTAS.find((x) => x[1].test(t)); if (!q) return null;
+  const h = t.match(/h ?= ?(\d+(?:[.,]\d+)?) ?m/), d = t.match(/(\d{2,4}) ?x ?(\d{2,4})/), alt = h ? parseFloat(h[1].replace(",", ".")) : d ? +d[2] / 100 : q[2];
+  return { id: q[0], alt: alt > 0.1 && alt < 30 ? alt : q[2] };
+}
+// As plantas que aparecem no ângulo, em grupos da mesma espécie (vizinhas até 2,5 m), com o lugar na foto.
+function ifPlantasNaFoto(THREE, T, camera, plantas) {
+  if (!plantas || !plantas.length) return []; const malhas = []; T.group.traverse((o) => { if (o.isMesh && o.visible !== false) malhas.push(o); });
+  const { cx, cz } = T.centro || { cx: 0, cz: 0 }, raio = new THREE.Raycaster(), de = camera.position.clone(), vis = [];
+  for (const q of plantas) {
+    const s = ifPlantaDe(q.nome); if (!s) continue; let ok = false, pe = null;
+    for (const f of [0.9, 0.5]) { const p = new THREE.Vector3(q.x - cx, (q.z || 0) + s.alt * f, q.y - cz), n = p.clone().project(camera); if (Math.abs(n.x) > 1 || Math.abs(n.y) > 1.3 || n.z > 1) continue; const d = p.clone().sub(de), L = d.length(); raio.set(de, d.normalize()); raio.far = L - 0.1; if (!raio.intersectObjects(malhas, false)[0]) { ok = true; break; } }
+    if (!ok) continue; pe = new THREE.Vector3(q.x - cx, q.z || 0, q.y - cz).project(camera); vis.push({ ...s, x: q.x, y: q.y, u: (pe.x + 1) / 2, v: (1 - pe.y) / 2 });
+  }
+  const grupos = [];
+  for (const q of vis) { const junto = grupos.filter((g) => g.id === q.id && g.l.some((w) => Math.hypot(w.x - q.x, w.y - q.y) < 2.5)); if (!junto.length) { grupos.push({ id: q.id, l: [q] }); continue; } junto[0].l.push(q); for (const g of junto.slice(1)) { junto[0].l.push(...g.l); grupos.splice(grupos.indexOf(g), 1); } }
+  const cem = (v) => Math.round(Math.min(1, Math.max(0, v)) * 100);
+  return grupos.map((g) => ({ id: g.id, n: g.l.length, alt: Math.round(Math.max(...g.l.map((q) => q.alt)) * 10) / 10, x0: cem(Math.min(...g.l.map((q) => q.u))), x1: cem(Math.max(...g.l.map((q) => q.u))), y: cem(Math.max(...g.l.map((q) => q.v))) })).sort((a, b) => b.alt - a.alt || b.n - a.n).slice(0, 24);
+}
+
 // Quais áreas da obra (telhado, piscina, grama, deck…) aparecem na foto: até 60
 // pontos espalhados pelas faces de cada peça, com um raio da câmera em cada um.
 // Devolve { "pav|a3": { x0, y0, x1, y1 } }: onde o que se vê de cada uma está na foto.
 // inteiras: as que precisam da posição certa (piscina, revestimento); nas outras basta saber que aparecem.
 function ifPecasVisiveis(THREE, grupo, camera, inteiras) {
   const malhas = [], porChave = new Map(), pavDe = (o) => { for (let q = o; q; q = q.parent) if (q.userData && q.userData.pav) return q.userData.pav; return ""; };
-  grupo.traverse((o) => { if (!o.isMesh || o.visible === false) return; malhas.push(o); const ch = o.userData.chave; if (typeof ch === "string" && /^a\d+$/.test(ch)) { const k = pavDe(o) + "|" + ch; if (!porChave.has(k)) porChave.set(k, []); porChave.get(k).push(o); } });
+  grupo.traverse((o) => { if (!o.isMesh || o.visible === false) return; malhas.push(o); const ch = o.userData.chave; if (typeof ch === "string" && /^[ar]\d+$/.test(ch)) { const k = pavDe(o) + "|" + ch; if (!porChave.has(k)) porChave.set(k, []); porChave.get(k).push(o); } });
   const raio = new THREE.Raycaster(), de = camera.position.clone(), sai = {}, A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), PESOS = [[1 / 3, 1 / 3, 1 / 3], [0.94, 0.03, 0.03], [0.03, 0.94, 0.03], [0.03, 0.03, 0.94], [0.48, 0.48, 0.04], [0.04, 0.48, 0.48], [0.48, 0.04, 0.48]], nP = PESOS.length;
   for (const [k, l] of porChave) {
     let vistos = 0, testados = 0; const cx = { x0: 1, y0: 1, x1: 0, y1: 0 }, toda = !!inteiras && inteiras.has(k), teto = toda ? 240 : 60;
@@ -119016,19 +119108,37 @@ function ifCurvasNaFoto(THREE, T, camera, curvas) {
 
 // A foto do 3D, em tamanho de impressão. montar() refaz a cena limpa. Quem chama
 // refaz a cena da tela depois.
-function ifFotografar(THREE, T, montar, angulo, curvas, inteiras) {
-  const ang = angulo || { modo: "tela", giro: 0 };
+function ifFotografar(THREE, T, montar, angulo, curvas, inteiras, extra) {
+  const { acab, plantas } = extra || {};
   return ifCenaLimpa(THREE, T, montar, (obra, tela) => {
-    const cam = T.camera.clone(), asp = tela.x / Math.max(1, tela.y), campoTela = T.camera.fov;
-    const tentar = (n, v) => { cam.position.copy(T.camera.position); cam.quaternion.copy(T.camera.quaternion); cam.fov = campoTela; cam.aspect = v; return ifEnquadrar(THREE, cam, obra, ang, ifCampo(campoTela, asp, v)) && [n, v]; };
-    let sai = tentar("3:2", 1.5);
-    if (sai && ifOcupa(THREE, cam, obra.pts).y < 0.6) sai = tentar("16:9", 16 / 9) || sai; // casa baixa e comprida: foto mais larga, com menos céu
-    if (!sai) { sai = ifProporcao(tela.x, tela.y); cam.position.copy(T.camera.position); cam.quaternion.copy(T.camera.quaternion); cam.fov = ifCampo(campoTela, asp, sai[1]); }
-    const [nome, prop] = sai; cam.aspect = prop; cam.updateProjectionMatrix();
+    const { cam, nome, prop } = ifCameraDaFoto(THREE, T, obra, tela, angulo), ac = ifPintarAcab(THREE, T, acab);
     ifSol(THREE, T, obra, cam);
     T.renderer.setSize(1600, Math.round(1600 / prop), false); T.renderer.render(T.scene, cam);
-    const url = T.renderer.domElement.toDataURL("image/jpeg", 0.92);
-    return { url, proporcao: nome, vistas: ifAberturasVisiveis(THREE, T.group, cam), pecas: ifPecasVisiveis(THREE, T.group, cam, inteiras), obra: ifCaixaNaFoto(THREE, cam, obra.pts), curvas: ifCurvasNaFoto(THREE, T, cam, curvas) };
+    const url = T.renderer.domElement.toDataURL("image/jpeg", 0.92), todas = new Set([...(inteiras || []), ...ac.achados.map((q) => "|r" + q.i)]);
+    return { url, proporcao: nome, vistas: ifAberturasVisiveis(THREE, T.group, cam), pecas: ifPecasVisiveis(THREE, T.group, cam, todas), obra: ifCaixaNaFoto(THREE, cam, obra.pts), curvas: ifCurvasNaFoto(THREE, T, cam, curvas), acab: ac.achados, cobertas: ac.cobertas, plantas: ifPlantasNaFoto(THREE, T, cam, plantas) };
+  });
+}
+// A câmera da foto, no ângulo pedido e na proporção que o gerador aceita.
+function ifCameraDaFoto(THREE, T, obra, tela, angulo) {
+  const ang = angulo || { modo: "tela", giro: 0 }, cam = T.camera.clone(), asp = tela.x / Math.max(1, tela.y), campoTela = T.camera.fov;
+  const tentar = (n, v) => { cam.position.copy(T.camera.position); cam.quaternion.copy(T.camera.quaternion); cam.fov = campoTela; cam.aspect = v; return ifEnquadrar(THREE, cam, obra, ang, ifCampo(campoTela, asp, v)) && [n, v]; };
+  let sai = tentar("3:2", 1.5);
+  if (sai && ifOcupa(THREE, cam, obra.pts).y < 0.6) sai = tentar("16:9", 16 / 9) || sai; // casa baixa e comprida: foto mais larga, com menos céu
+  if (!sai) { sai = ifProporcao(tela.x, tela.y); cam.position.copy(T.camera.position); cam.quaternion.copy(T.camera.quaternion); cam.fov = ifCampo(campoTela, asp, sai[1]); }
+  cam.aspect = sai[1]; cam.updateProjectionMatrix(); cam.updateMatrixWorld(true); return { cam, nome: sai[0], prop: sai[1] };
+}
+// Que superfície está no ponto clicado da foto (0 a 1, a partir do canto de cima à esquerda).
+// → { i } se já tem acabamento definido; { x, y, z, n } se é parede; null se não é.
+function ifTocarFoto(THREE, T, montar, angulo, acab, fx, fy, ehParede) {
+  return ifCenaLimpa(THREE, T, montar, (obra, tela) => {
+    const { cam } = ifCameraDaFoto(THREE, T, obra, tela, angulo); ifPintarAcab(THREE, T, acab); T.group.updateMatrixWorld(true);
+    const malhas = []; T.group.traverse((o) => { if (o.isMesh && o.visible !== false) malhas.push(o); });
+    const raio = new THREE.Raycaster(); raio.setFromCamera(new THREE.Vector2(fx * 2 - 1, 1 - fy * 2), cam); const h = raio.intersectObjects(malhas, false)[0]; if (!h) return null;
+    const ch = String(h.object.userData.chave || ""); if (/^r\d+$/.test(ch)) return { i: +ch.slice(1) };
+    if (!ehParede(ch, ifPavDe(h.object))) return null;
+    const n = h.face.normal.clone().transformDirection(h.object.matrixWorld); if (n.dot(raio.ray.direction) > 0) n.negate();
+    const r3 = (v) => Math.round(v * 1000) / 1000, { cx, cz } = T.centro || { cx: 0, cz: 0 };
+    return { x: r3(h.point.x + cx), y: r3(h.point.z + cz), z: r3(h.point.y), n: [r3(n.x), r3(n.y), r3(n.z)] };
   });
 }
 // uma foto qualquer (arquivo ou imagem do projeto) no tamanho que basta para referência
@@ -119054,11 +119164,12 @@ async function ifBaixar(url, nome) {
 
 // A janela. Fica montada enquanto uma imagem está sendo gerada, mesmo fechada:
 // fechar não perde a imagem. capturar() devolve { url, proporcao, fatos }.
-function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, folhasDeVistas, giroDaTela, onFechar, onGerando }) {
+function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, folhasDeVistas, giroDaTela, tocar, acab, onAcab, temPlantas, onFechar, onGerando }) {
   const [st, setSt] = useState(null), [foto, setFoto] = useState(null), [opc, setOpc] = useState(ifOpcoesDe(null));
   const [lista, setLista] = useState(null), [links, setLinks] = useState({}), [ver, setVer] = useState(null);
   const [etapa, setEtapa] = useState(""), [erro, setErro] = useState(""), [seg, setSeg] = useState(0);
   const [angulo, setAngulo] = useState({ modo: "tela", giro: 0 }), [escolhendo, setEscolhendo] = useState(false), [porque, setPorque] = useState(""), [ranking, setRanking] = useState(null), [ajuste, setAjuste] = useState(""), [ref, setRef] = useState(null), arqRef = useRef(null);
+  const [marcada, setMarcada] = useState(null); // superfície clicada: { i } já definida, ou o ponto da parede
   const vivo = useRef(true);
   useEffect(() => { vivo.current = true; return () => { vivo.current = false; }; }, []);
   const buscarLinks = async (l) => { const us = l.flatMap((i) => [i.url, i.original]).filter(Boolean); if (!us.length) return; try { const m = await linksDosPapeis(us); if (vivo.current) setLinks((x) => ({ ...x, ...m })); } catch (e) {} };
@@ -119078,7 +119189,18 @@ function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, fol
     try { const e = await api.ia.imagens.melhorAngulo(folhasDeVistas().map(ifBlob)); if (vivo.current) irParaOpcao({ opcoes: e.opcoes, i: 0 }); }
     catch (e) { if (vivo.current) setErro(e.message || "O Claude não conseguiu escolher o ângulo agora."); } finally { if (vivo.current) setEscolhendo(false); }
   };
-  const fotografar = (a) => { setAngulo(a); setPorque(""); setErro(""); try { setFoto(capturar(a)); } catch (e) { setFoto(null); setErro(e.message || "Não foi possível fotografar o 3D."); } };
+  const fotografar = (a, l, marca) => { setAngulo(a); setPorque(""); setErro(""); setMarcada(marca || null); try { setFoto(capturar(a, l || acab)); } catch (e) { setFoto(null); setErro(e.message || "Não foi possível fotografar o 3D."); } };
+  // clicar na parede da foto: ela acende, e a escolha do acabamento vale para todos os ângulos
+  const clicarNaFoto = (e) => {
+    if (travado || !podeEditar) return; const q = e.currentTarget.getBoundingClientRect(), fx = (e.clientX - q.left) / q.width, fy = (e.clientY - q.top) / q.height;
+    let m = null; try { m = tocar(angulo, acab, fx, fy); } catch (x) { setErro(x.message || "Não consegui ler a parede clicada."); return; }
+    if (!m) { fotografar(angulo); setErro("Aí não tem parede. Clique no meio de uma parede, muro ou viga."); return; }
+    const l = m.i != null ? acab.map((x, k) => (k === m.i ? { ...x, mat: "sel" } : x)) : [...acab, { ...m, mat: "sel" }]; const p = porque; fotografar(angulo, l, m); setPorque(p);
+  };
+  const definir = (mat) => {
+    const l = marcada.i != null ? (mat ? acab.map((x, k) => (k === marcada.i ? { ...x, mat } : x)) : acab.filter((_, k) => k !== marcada.i)) : mat ? [...acab, { ...marcada, mat }] : acab;
+    if (l !== acab) onAcab(l); fotografar(angulo, l);
+  };
   // imagem que serve de modelo de jardim, materiais e luz: do projeto ou de um arquivo
   const usarReferencia = async (pegar) => { setErro(""); try { const b = await ifReduzir(await pegar()); setRef({ blob: b, url: await new Promise((z, x) => { const f = new FileReader(); f.onload = () => z(f.result); f.onerror = x; f.readAsDataURL(b); }) }); return true; } catch (e) { setErro(e.message || "Não consegui abrir esta imagem."); return false; } };
   // cada vez que abre: foto nova do ângulo da tela
@@ -119114,8 +119236,8 @@ function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, fol
   const quadro = { width: "100%", display: "block", borderRadius: 8, border: "1px solid #e5e7eb", background: "#f3f4f6" }, leg = { fontSize: 12.5, color: "#4b5563", marginTop: 6 };
   const im = ver && (lista || []).find((i) => i.id === ver), falta = !st ? "" : !st.configurada ? "Falta cadastrar a chave do Google no servidor. Depois disso o botão libera." : !st.podeGerar ? "Seu acesso permite ver as imagens, não gerar." : st.usadas >= st.limite ? `O limite de ${st.limite} imagens no mês foi atingido.` : "";
   const conf = im && im.conferencia, difs = conf && conf.diferencas ? conf.diferencas : [], aCorrigir = difs.filter((x) => x.gravidade !== "baixa" && x.correcao).length;
-  const travado = !!etapa || escolhendo, btnAng = { ...btn, padding: "6px 4px", minHeight: 34, fontSize: 12.5, whiteSpace: "nowrap" }, btnGira = angulo.modo === "tela" ? { ...btnAng, color: "#9ca3af", cursor: "default" } : btnAng; // na vista da tela quem gira é o 3D
-  const pode = !!st && !falta && !!foto && !travado, nAb = foto && foto.fatos && foto.fatos.aberturas ? foto.fatos.aberturas.length : null;
+  const travado = !!etapa || escolhendo, podeEditar = !!st && st.podeGerar, btnAng = { ...btn, padding: "6px 4px", minHeight: 34, fontSize: 12.5, whiteSpace: "nowrap" }, btnGira = angulo.modo === "tela" ? { ...btnAng, color: "#9ca3af", cursor: "default" } : btnAng; // na vista da tela quem gira é o 3D
+  const pode = !!st && !falta && !!foto && !travado && !marcada, nAb = foto && foto.fatos && foto.fatos.aberturas ? foto.fatos.aberturas.length : null;
   const passo = { enviando: "Enviando o 3D", analisando: "Claude analisando o projeto", gerando: "Gerando a imagem", conferindo: "Claude conferindo com o 3D", corrigindo: "Corrigindo a imagem", ajustando: "Ajustando a imagem", reconectando: "Reconectando ao servidor", sem_sinal: "Sem conexão, tentando de novo", guardando: "Guardando a imagem" }[etapa] || "Gerando a imagem";
   const duas = { display: "grid", gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "repeat(2, minmax(0, 1fr))", gap: 14, alignItems: "start" };
   const quando = (d) => new Date(d).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" });
@@ -119168,7 +119290,19 @@ function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, fol
         ) : (
           <div style={{ ...duas, gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "minmax(0, 1.25fr) minmax(0, 1fr)" }}>
             <div>
-              {foto ? <img src={foto.url} alt="3D no ângulo da tela" data-if-foto="1" style={quadro} /> : <div style={{ ...quadro, aspectRatio: "4 / 3" }} />}
+              {foto ? <img src={foto.url} alt="3D no ângulo da foto. Clique numa parede para definir o acabamento" data-if-foto="1" onClick={clicarNaFoto} style={{ ...quadro, cursor: podeEditar && !travado ? "pointer" : "default" }} /> : <div style={{ ...quadro, aspectRatio: "4 / 3" }} />}
+              {marcada ? (
+                <div data-if-acab="1" style={{ border: "1px solid #0474f4", borderRadius: 8, padding: 10, marginTop: 8 }}>
+                  <div style={{ fontSize: 13, fontWeight: 600, color: "#111827", marginBottom: 8 }}>{marcada.i != null ? `Hoje: ${ifNomeAcab((acab[marcada.i] || {}).mat)}. Trocar por:` : "Acabamento da parede em azul:"}</div>
+                  <div style={{ display: "grid", gridTemplateColumns: `repeat(${isMobile ? 2 : 3}, minmax(0, 1fr))`, gap: 6 }}>
+                    {IF_ACAB.map(([id, n, c]) => <button key={id} data-if-mat={id} onClick={() => definir(id)} style={{ ...btn, display: "flex", alignItems: "center", gap: 7, padding: "5px 8px", minHeight: 34, fontSize: 12.5, minWidth: 0 }}><span style={{ width: 14, height: 14, borderRadius: 4, border: "1px solid #9ca3af", background: "#" + c.toString(16).padStart(6, "0"), flex: "none" }} /><span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{n}</span></button>)}
+                  </div>
+                  <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                    <button style={{ ...btn, minHeight: 32, padding: "4px 12px", fontSize: 13 }} onClick={() => fotografar(angulo)}>Cancelar</button>
+                    {marcada.i != null && <button data-if-tirar="1" style={{ ...btn, minHeight: 32, padding: "4px 12px", fontSize: 13, color: "#b91c1c" }} onClick={() => definir(null)}>Tirar acabamento</button>}
+                  </div>
+                </div>
+              ) : podeEditar ? <div data-if-dica="1" style={leg}>Clique numa parede da foto para definir o acabamento dela.{acab.length ? ` ${acab.length} ${acab.length === 1 ? "definida" : "definidas"}, e ${acab.length === 1 ? "vale" : "valem"} para todos os ângulos.` : ""}</div> : null}
               <div role="group" aria-label="Ângulo da foto" style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 6, marginTop: 8 }}>
                 {IF_MODOS.map(([id, n]) => <button key={id} data-if-angulo={id} aria-pressed={angulo.modo === id} disabled={travado} onClick={() => fotografar({ modo: id, giro: id === "tela" ? giroDaTela() : angulo.giro })} style={{ ...btnAng, background: angulo.modo === id ? "#eef5ff" : "#fff", borderColor: angulo.modo === id ? "#0474f4" : "#d1d5db", color: angulo.modo === id ? "#0474f4" : "#111827" }}>{n}</button>)}
                 <button data-if-gira="1" style={btnGira} disabled={travado || angulo.modo === "tela"} onClick={() => fotografar({ ...angulo, giro: (angulo.giro + 1) % 8 })}>◀ Girar</button>
@@ -119177,6 +119311,7 @@ function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, fol
               </div>
               <div style={leg} data-if-porque={porque ? "1" : undefined}>{porque ? `Opção ${ranking ? ranking.i + 1 : 1} do Claude: ${porque}` : (angulo.modo === "tela" ? "É este ângulo que vira imagem: o mesmo giro que está no 3D." : "É este ângulo que vira imagem.")}</div>
               {nAb != null && <div data-if-aberturas={nAb} style={{ ...leg, marginTop: 2 }}>{nAb === 0 ? "Nenhuma porta ou janela aparece deste ângulo." : `${nAb} ${nAb === 1 ? "porta ou janela aparece" : "portas e janelas aparecem"} deste ângulo.`} A IA recebe ordem de não criar outras.</div>}
+              {temPlantas && <div data-if-plantas="1" style={{ ...leg, marginTop: 2 }}>O jardim segue o paisagismo do projeto.</div>}
             </div>
             <div style={{ display: "grid", gap: 10 }}>
               <div style={{ fontSize: 13, color: "#4b5563", lineHeight: 1.5 }}>O Claude olha o 3D, define luz, jardim e materiais, e confere a imagem com o projeto. Escolha abaixo só o que quiser decidir você.</div>
@@ -122008,6 +122143,7 @@ const TP_ETAPAS_PROJETO = [
   { id: "estudo", rotulo: "Estudo preliminar" },
   { id: "legal", rotulo: "Projeto legal" },
   { id: "executivo", rotulo: "Executivo" },
+  { id: "complementares", rotulo: "Complementares" },
 ];
 const TP_SEM_OCULTOS = { paredes: [], areas: [], aberturas: [] };
 // comprimento e espessura da peça em planta: o lado maior e a largura dele
@@ -123010,7 +123146,8 @@ function tpSugerirPecas(amb, paredes, areas) {
 // va, cmd, amb } e { tipo: "interruptor", x, y, ang, cmd, paralelo, amb }.
 // cmd é o número do comando (a tecla 3 acende as luzes 3); desenho antigo pode ter letras.
 // Só aparecem e só se editam na subfase Luminotécnico do Executivo.
-const TP_SUBFASES_EXEC = [{ id: "arquitetura", rotulo: "Arquitetura" }, { id: "luminotecnico", rotulo: "Luminotécnico", dica: "Pontos de luz e interruptores (NBR 5410)" }, { id: "eletrico", rotulo: "Elétrico", dica: "Cargas e circuitos (NBR 5410)" }];
+const TP_SUBFASES_EXEC = [{ id: "arquitetura", rotulo: "Arquitetura" }, { id: "luminotecnico", rotulo: "Luminotécnico", dica: "Pontos de luz e interruptores (NBR 5410)" }];
+const TP_SUBFASES_COMP = [{ id: "eletrico", rotulo: "Elétrico", dica: "Cargas, circuitos, cabos e disjuntores (NBR 5410)" }];   // projetos complementares
 const tpEhLum = (a) => !!a && ["luz", "interruptor", "tomada", "quadro", "ar"].includes(a.tipo);
 const tpEhLuzInt = (a) => !!a && (a.tipo === "luz" || a.tipo === "interruptor");
 // NBR 5410, 9.5.2.1.2: até 6 m², 100 VA; acima, 100 VA + 60 VA a cada 4 m² inteiros
@@ -124422,11 +124559,11 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   const [norte, setNorte] = useState(() => (projeto.norte != null && projeto.norte !== "" && Number.isFinite(+projeto.norte) ? ((+projeto.norte % 360) + 360) % 360 : null));
   // zona bioclimática (NBR 15220-3) — mínimo de ventilação dos APP (NBR 15575-4)
   const [zonaBio, setZonaBio] = useState(() => (TP_ZONAS_BIO.some((z) => z.id === projeto.zonaBio) ? projeto.zonaBio : null));
-  const [etapa, setEtapa] = useState(() => (TP_ETAPAS_PROJETO.some((x) => x.id === projeto.etapa) ? projeto.etapa : null));
-  // subfase do Executivo: Arquitetura (o desenho) ou Luminotécnico (só luz e interruptores se editam)
+  const [etapa, setEtapa] = useState(() => (projeto.subfase === "eletrico" && projeto.etapa === "executivo" ? "complementares" : TP_ETAPAS_PROJETO.some((x) => x.id === projeto.etapa) ? projeto.etapa : null));
+  // subfase: no Executivo, Arquitetura (o desenho) ou Luminotécnico (só luz e interruptores se editam); em Complementares, Elétrico
   const [subfase, setSubfase] = useState(() => (["luminotecnico", "eletrico"].includes(projeto.subfase) ? projeto.subfase : "arquitetura"));
   // o Elétrico trabalha sobre a planta de interruptores e tomadas, com o número do circuito em cada ponto
-  const emEl = etapa === "executivo" && subfase === "eletrico", emLum = emEl || (etapa === "executivo" && subfase === "luminotecnico");
+  const emEl = etapa === "complementares" && subfase === "eletrico", emLum = emEl || (etapa === "executivo" && subfase === "luminotecnico");
   const [eletrico, setEletrico] = useState(() => projeto.eletrico || null), [verCirc, setVerCirc] = useState(false);   // só o que mudou do padrão (eletrico.jsx)
   const lumVisivel = (a) => tpEhLum(a) && (plantaLumRef.current !== "forro" || (a.tipo === "luz" && a.tipoLuz !== "espelho" && !a.nicho) || a.tipo === "ar");   // LED do espelho e nicho ficam na parede: só na de interruptores
   const plantaLumRef = useRef("forro");
@@ -124443,6 +124580,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   const [obraId, setObraId] = useState(projeto.obraId || null);
   // conferência da importação do IFC (ifc-conferencia.jsx): diferença grave segura o orçamento
   const [confIfc, setConfIfc] = useState(() => projeto.conferenciaIfc || null), [verConf, setVerConf] = useState(false), [conferindo, setConferindo] = useState(false);
+  // para a imagem da fachada: { acab: acabamentos definidos no clique, plantas e pintura: do IFC }
+  const [fachada, setFachada] = useState(() => projeto.fachada || null);
   const orcParado = icBloqueia(confIfc);
   useIcIA(confIfc, setConfIfc);
   const sincronizar = true; // o desenho manda: o que ele mede vai sempre para o orçamento da obra
@@ -124546,10 +124685,11 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     if (norte != null) dados.norte = norte; else delete dados.norte;
     if (zonaBio) dados.zonaBio = zonaBio; else delete dados.zonaBio;
     if (confIfc) dados.conferenciaIfc = confIfc; else delete dados.conferenciaIfc;
+    if (fachada) dados.fachada = fachada; else delete dados.fachada;
     gravarPendente.current = () => { gravarPendente.current = null; onAlterar(dados); };
     const t = setTimeout(() => gravarPendente.current && gravarPendente.current(), 400);
     return () => clearTimeout(t);
-  }, [paredes, areas, obraId, servicoId, sincronizar, escala, pavimentos, dadosPav, pavAtivo, cortes, estrutura, varsOrc, ocultos, faseVista, etapa, subfase, norte, zonaBio, rebForro, confIfc, eletrico]);
+  }, [paredes, areas, obraId, servicoId, sincronizar, escala, pavimentos, dadosPav, pavAtivo, cortes, estrutura, varsOrc, ocultos, faseVista, etapa, subfase, norte, zonaBio, rebForro, confIfc, eletrico, fachada]);
   useEffect(() => {
     const sair = () => gravarPendente.current && gravarPendente.current();
     window.addEventListener("beforeunload", sair);
@@ -124567,7 +124707,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   // Histórico guarda a foto do projeto inteiro (pavimento ativo, todos os
   // pavimentos e os cortes): o Ctrl+Z atravessa a troca de pavimento e desfaz
   // também criar/excluir pavimento, levar parede para cima e os cortes.
-  const fotoAtual = () => ({ estrutura, pavAtivo, paredes, areas, pavimentos, dadosPav, cortes, ocultos, faseVista, norte, zonaBio, confIfc, eletrico });
+  const fotoAtual = () => ({ estrutura, pavAtivo, paredes, areas, pavimentos, dadosPav, cortes, ocultos, faseVista, norte, zonaBio, confIfc, eletrico, fachada });
   const registrar = (extra) => {
     historico.current.push({ ...fotoAtual(), ...(extra || {}) });
     if (historico.current.length > 200) historico.current.shift();
@@ -124585,6 +124725,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     if ("eletrico" in f) setEletrico(f.eletrico);
     if ("zonaBio" in f) setZonaBio(f.zonaBio);
     if ("confIfc" in f) setConfIfc(f.confIfc);
+    if ("fachada" in f) setFachada(f.fachada);
     if (f.ocultos) { setParedes(f.paredes); setAreas(f.areas); setOcultos(f.ocultos); }
     else { const s = tpSepararFase({ paredes: f.paredes, areas: f.areas }, f.faseVista && vistaEf ? f.faseVista : vistaEf); setParedes(s.paredes); setAreas(s.areas); setOcultos(s.ocultos); }
     setSel([]);
@@ -125005,7 +125146,9 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     else { const aN = tpNumerarComandos(areas), lv = letrasLivresDe(aN), g = tpAtualizarRegras(aN, lv, paredes), ven = tpVentiladoresPadrao(g.areas, paredes, lv), r = semArNoCortineiro(g.n || ven.n ? ven.areas : areas), ep = tpAcertarExternas(r.areas, paredes), dq = tpTirarDaPorta(ep.areas, paredes), dp = { areas: dq.areas, n: dq.n + ep.n }, ap = tpCompletarTomadas(dp.areas, paredes), pc = ap.areas.some((a) => a.tipo === "tomada") ? pontosDaCasa(ap.areas, true) : { l: ap.areas, n: 0 }; if (r.n || g.n || pc.n || ven.n || ap.n || dp.n) { mudar(null, pc.l); avisar(`${dp.n ? `Tirei ${dp.n > 1 ? `${dp.n} tomadas` : "1 tomada"} do vão da porta. ` : ""}${ap.n ? `Pus ${ap.n} tomada${ap.n > 1 ? "s" : ""} que faltava${ap.n > 1 ? "m" : ""}: ${[...new Set(ap.lista.filter((q) => q.nova).map((q) => tpPecaDef(q.peca.peca).nome.toLowerCase()))].join(", ")}. ` : ""}${ven.n ? `Ventilador com luz em ${ven.n} cômodo${ven.n > 1 ? "s" : ""}. ` : ""}${pc.n ? `Lancei ${pc.n} ponto${pc.n > 1 ? "s" : ""} da casa (interfone, roteador e tomadas de fora). ` : ""}${r.n ? `Tirei ${r.n > 1 ? `${r.n} ares-condicionados` : "o ar-condicionado"} de cima do cortineiro. ` : ""}${g.n ? `Atualizei ${g.n} cômodo${g.n > 1 ? "s" : ""} pelas regras novas. ` : ""}${isMobile ? "" : "Ctrl+Z desfaz."}`.trim()); } }
   }, [emLum, plantaLum, pavAtivo]);
   const trocarPlanta = (id) => { setPlantaLum(id); setSel([]); trocarFerramenta("selecionar"); };
-  const trocarSubfase = (id) => { setSubfase(id); setSel([]); trocarFerramenta("selecionar"); if (id !== "arquitetura" && etapa !== "executivo") setEtapa("executivo"); };
+  const trocarSubfase = (id) => { setSubfase(id); setSel([]); trocarFerramenta("selecionar"); if (id === "luminotecnico") setEtapa("executivo"); if (id === "eletrico") setEtapa("complementares"); };
+  // Complementares abre direto no Elétrico (por enquanto, o único); ao trocar de fase, volta para o desenho
+  const trocarEtapa = (id) => { const nova = etapa === id ? null : id; setEtapa(nova); setSubfase(nova === "complementares" ? "eletrico" : "arquitetura"); setSel([]); trocarFerramenta("selecionar"); };
   // sugere as peças dos cômodos (banheiro, lavabo, cozinha, lavanderia); idxs = ambientes
   const ambientesComKit = () => areas.map((a, i) => ({ a, i })).filter(({ a }) => a.tipo === "ambiente" && a.pts && a.pts.length >= 3 && TP_PECAS_POR_COMODO[tpComodoDoNome(a.nome || "")]).map(({ i }) => i);
   const sugerirPecas = (idxs) => {
@@ -125112,7 +125255,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   const pavsOrd = [...pavimentos].sort((a, b) => a.nivel - b.nivel);
   const pavAt = pavimentos.find((p) => p.id === pavAtivo) || pavsOrd[0];
   const dadosDe = (id) => (id === pavAtivo ? { paredes, areas } : (dadosPav[id] || { paredes: [], areas: [] }));
-  const circEl = useMemo(() => (emEl ? elCircuitos([...pavimentos].sort((p, q) => p.nivel - q.nivel).map((p) => ({ id: p.id, nome: p.nome, ...(p.id === pavAtivo ? { paredes, areas } : dadosPav[p.id] || {}) })), eletrico) : null), [emEl, paredes, areas, dadosPav, pavimentos, pavAtivo, eletrico]);
+  const circEl = useMemo(() => (emEl ? elCircuitos([...pavimentos].sort((p, q) => p.nivel - q.nivel).map((p) => ({ id: p.id, nome: p.nome, nivel: p.nivel || 0, ...(p.id === pavAtivo ? { paredes, areas } : dadosPav[p.id] || {}) })), eletrico) : null), [emEl, paredes, areas, dadosPav, pavimentos, pavAtivo, eletrico]);
   // estrutura: na reforma só a construção nova entra (o existente já tem a dele),
   // seja qual for a fase que está na tela
   // linha só do portão não é parede: não leva pilar nem viga
@@ -125546,7 +125689,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     registrar();
     restaurar({ pavimentos: L.map(({ paredes: _p, areas: _a, ...m }) => ({ ...m, nivel: +m.nivel || 0 })),
       dadosPav: Object.fromEntries(L.map((p) => [p.id, { paredes: p.paredes || [], areas: p.areas || [] }])),
-      pavAtivo: L[0].id, paredes: L[0].paredes || [], areas: L[0].areas || [], confIfc: res.conferenciaIfc || null });
+      pavAtivo: L[0].id, paredes: L[0].paredes || [], areas: L[0].areas || [], confIfc: res.conferenciaIfc || null,
+      fachada: novo.fachada || (fachada && fachada.acab) ? { ...(novo.fachada || {}), ...(fachada && fachada.acab ? { acab: fachada.acab } : {}) } : null }); // o acabamento definido à mão continua
     setIfcAberto(false); setIfcSolto(null); if (icBloqueia(res.conferenciaIfc)) setVerConf(true);
     // enquadra o desenho novo (depois que a tela redesenhar com ele)
     setTimeout(() => { try { if (atual.current && atual.current.ajustar) atual.current.ajustar(); } catch (err) { /* sem vista */ } }, 120);
@@ -127858,7 +128002,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   };
   // A foto do 3D para a imagem da fachada: cena limpa, no ângulo da tela, e as
   // portas e janelas que aparecem dali (imagem-fachada.jsx).
-  const fotografar3d = (angulo) => {
+  const fotografar3d = (angulo, acab) => {
     const T = three.current, THREE = window.THREE; if (!T || !THREE) throw new Error("O 3D ainda não carregou. Feche e tente de novo.");
     if (vistaEf === "demolicao") throw new Error("Na fase Demolição o 3D mostra o que sai. Troque para a fase Final e tente de novo.");
     // paredes e muros curvos: os trechos de cada curva encadeados, com a altura
@@ -127867,12 +128011,19 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         while (andou && sobra.length) { andou = false; for (let k = 0; k < sobra.length; k++) { const w = sobra[k], fim = pts[pts.length - 1], ini = pts[0], q = perto(w.a, fim) ? [1, w.b] : perto(w.b, fim) ? [1, w.a] : perto(w.b, ini) ? [0, w.a] : perto(w.a, ini) ? [0, w.b] : null; if (!q) continue; if (q[0]) pts.push(q[1]); else pts.unshift(q[1]); sobra.splice(k, 1); andou = true; break; } }
         return { pts, h: ws[0].h || 2.8, nivel: p.nivel || 0 }; }); });
     let f;
-    try { f = ifFotografar(THREE, T, () => { exportando.current = "imagem"; desenhar3d(); }, angulo, curvas, new Set(pavsOrd.flatMap((p) => ((visDe(dadosDe(p.id)) || {}).areas || []).flatMap((a, i) => (a.tipo === "solido" && (a.uso === "piscina" || a.uso === "revestimento") ? [p.id + "|a" + i] : []))))); }
+    try { f = ifFotografar(THREE, T, () => { exportando.current = "imagem"; desenhar3d(); }, angulo, curvas, new Set(pavsOrd.flatMap((p) => ((visDe(dadosDe(p.id)) || {}).areas || []).flatMap((a, i) => (a.tipo === "solido" && (a.uso === "piscina" || a.uso === "revestimento") ? [p.id + "|a" + i] : [])))), { acab: acab || [], plantas: fachada && fachada.plantas }); }
     finally { exportando.current = false; desenhar3d(); }
     return { url: f.url, proporcao: f.proporcao, fatos: ifFatos(pavsOrd.map((p) => { const d = visDe(dadosDe(p.id)) || {}; return { id: p.id, paredes: d.paredes || [], areas: d.areas || [] }; }), f.vistas, {
       telha: (a) => tpTelha(a.telha).id,
       abertura: (o) => { const t = tpEsq(o.tipo), mat = o.mat || t.mat || "", m = t.cat === "G" ? { id: o.modelo || "barras" } : tpModeloEsq(o); return { tipo: t.id, mat, cor: t.cat === "G" ? "" : e3CorDe(o, mat), modelo: m ? m.id : "", folhas: tpFolhas(o) }; },
-    }, f.pecas, f.curvas, f.obra) };
+    }, f.pecas, f.curvas, f.obra, { acab: f.acab, cobertas: f.cobertas, plantas: f.plantas, pintura: fachada && fachada.pintura }) };
+  };
+  // clique na foto: parede, muro, viga ou beiral (piso, telhado, piscina e esquadria não)
+  const tocarFoto3d = (angulo, acab, fx, fy) => {
+    const T = three.current, THREE = window.THREE; if (!T || !THREE) return null;
+    const ehParede = (ch, pav) => ch[0] === "p" || (/^a\d+$/.test(ch) && ["solido", "laje"].includes((((visDe(dadosDe(pav)) || {}).areas || [])[+ch.slice(1)] || {}).tipo) && !["piscina", "grama", "rua", "entorno"].includes((((visDe(dadosDe(pav)) || {}).areas || [])[+ch.slice(1)] || {}).uso));
+    try { return ifTocarFoto(THREE, T, () => { exportando.current = "imagem"; desenhar3d(); }, angulo, acab, fx, fy, ehParede); }
+    finally { exportando.current = false; desenhar3d(); }
   };
   const folhasDeVistas3d = () => {
     const T = three.current, THREE = window.THREE; if (!T || !THREE) throw new Error("O 3D ainda não carregou. Feche e tente de novo.");
@@ -130525,6 +130676,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                       </select>
                     </div>)}
                   <TpCampo id={id + "-va"} rotulo={q.tipo === "luz" ? "Carga da luz do cômodo (VA)" : "Potência (VA)"} casas={0} valor={q.va} onConfirmar={(v) => mudarEl({ pot: { ...(el.pot || {}), [q.k]: Math.round(v) } })} />
+                  <div data-tp-circ-dim="1" style={{ fontSize: 12.5, color: "#4b5563", lineHeight: 1.45 }}>{elResumoCircuito(c)}</div>
                   {q.ajustada && <button onClick={() => mudarEl({ pot: sem(el.pot, q.k) })} style={{ ...btn, minHeight: 30, fontSize: 12.5 }}>Voltar à potência automática</button>}
                 </div>);
             })}
@@ -131036,8 +131188,9 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         </div>
       )}
       <div style={{ ...secao, margin: "12px 0 4px" }}>Fases do projeto</div>
-      {linhaFases(TP_ETAPAS_PROJETO, etapa, (id) => setEtapa((e) => (e === id ? null : id)), "data-tp-etapa")}
+      {linhaFases(TP_ETAPAS_PROJETO, etapa, trocarEtapa, "data-tp-etapa")}
       {etapa === "executivo" && <div data-tp-subfases="1" style={{ paddingLeft: 22 }}>{linhaFases(TP_SUBFASES_EXEC, subfase, trocarSubfase, "data-tp-subfase")}</div>}
+      {etapa === "complementares" && <div data-tp-subfases="1" style={{ paddingLeft: 22 }}>{linhaFases(TP_SUBFASES_COMP, subfase, (id) => trocarSubfase(subfase === id ? "arquitetura" : id), "data-tp-subfase")}</div>}
       <div style={{ fontSize: 11.5, color: "#6b7280", lineHeight: 1.45, margin: "0 0 2px 2px" }}>{etapaAt ? "Sai no carimbo das pranchas." : "Escolha a etapa: ela sai no carimbo das pranchas."}</div>
     </div>
   );
@@ -132196,7 +132349,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                   <button key={id} data-tp-planta={id} aria-pressed={plantaLum === id} onClick={() => trocarPlanta(id)} style={{ border: "none", background: plantaLum === id ? TP_AZUL : "#fff", color: plantaLum === id ? "#fff" : TP_AZUL, padding: isMobile ? "5px 8px" : "3px 9px", fontSize: 12, fontWeight: 600, fontFamily: "inherit", cursor: "pointer" }}>{rot}</button>
                 ))}
               </div>}
-              {emEl && <button data-tp-ver-circ="1" onClick={() => setVerCirc(true)} title="Circuitos da casa, cargas e opções da obra" style={{ border: `1px solid ${TP_AZUL}`, background: TP_AZUL, color: "#fff", borderRadius: 8, padding: isMobile ? "5px 8px" : "2px 8px", fontSize: 12, fontFamily: "inherit", fontWeight: 600, cursor: "pointer" }}>Circuitos ({circEl ? circEl.circuitos.length : 0})</button>}
+              {emEl && <button data-tp-ver-circ="1" onClick={() => setVerCirc(true)} title="Circuitos da casa, cabos, disjuntores, entrada e opções da obra" style={{ border: `1px solid ${TP_AZUL}`, background: TP_AZUL, color: "#fff", borderRadius: 8, padding: isMobile ? "5px 8px" : "2px 8px", fontSize: 12, fontFamily: "inherit", fontWeight: 600, cursor: "pointer" }}>Circuitos ({circEl ? circEl.circuitos.length : 0})</button>}
               <button data-tp-lum-lancar-topo="1" title={plantaLum === "forro" ? "Luz, interruptores e cortineiros nos cômodos que faltam" : "Tomadas, quadro e ar-condicionado nos cômodos que faltam"} onClick={() => (plantaLum === "forro" ? lancarLuminotecnico(false) : lancarEletrica(false))}
                 style={{ border: `1px solid ${TP_AZUL}`, background: TP_AZUL, color: "#fff", borderRadius: 8, padding: isMobile ? "5px 8px" : "2px 8px", fontSize: 12, fontFamily: "inherit", fontWeight: 600, cursor: "pointer" }}>Lançar</button>
               {[...(emEl ? [] : [["cotas", "Cotas", () => setCotasLuz((x) => !x), cotasLuz]]), ...(plantaLum === "forro" ? [["linhas", "Spots ou perfil", () => setVerLinhas(true)], ["forros", isMobile ? "Forros" : "Tipos de forro", () => setVerForros(true)]] : []), ["quant", "Quantitativo", () => setQuantLuz(true)], ["sair", isMobile ? "Arquitetura" : "Voltar à arquitetura", () => trocarSubfase("arquitetura")]].map(([id, rot, acao, lig]) => (
@@ -132692,7 +132845,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         </div>
       )}
 
-      {imgOk && (imgAberta || imgGerando) && <ImagemFachada aberta={imgAberta} projetoId={projeto.id} projetoNome={projeto.nome} isMobile={isMobile} capturar={fotografar3d} folhasDeVistas={folhasDeVistas3d} giroDaTela={() => (three.current ? ifGiroDe(three.current.theta) : 0)} onFechar={() => setImgAberta(false)} onGerando={setImgGerando} />}
+      {imgOk && (imgAberta || imgGerando) && <ImagemFachada aberta={imgAberta} projetoId={projeto.id} projetoNome={projeto.nome} isMobile={isMobile} capturar={fotografar3d} folhasDeVistas={folhasDeVistas3d} tocar={tocarFoto3d} acab={(fachada && fachada.acab) || []} onAcab={(l) => { registrar(); setFachada((f) => ({ ...(f || {}), acab: l })); }} temPlantas={!!(fachada && fachada.plantas && fachada.plantas.length)} giroDaTela={() => (three.current ? ifGiroDe(three.current.theta) : 0)} onFechar={() => setImgAberta(false)} onGerando={setImgGerando} />}
 
       {verAtalhos && (
         <div style={{ position: "fixed", inset: 0, zIndex: 20, background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
@@ -133244,7 +133397,7 @@ function tpProjetoDoIfc(res) {
     return { id: p.id, nome: p.nome, nivel: p.nivel, paredes: p.paredes, areas: [...(p.areas || []), ...ambs] };
   });
   if (!comAmb.length) return {};
-  const t = comAmb[0], conf = res.conferenciaIfc ? { conferenciaIfc: res.conferenciaIfc } : {};
+  const t = comAmb[0], conf = { ...(res.conferenciaIfc ? { conferenciaIfc: res.conferenciaIfc } : {}), ...(res.plantas || res.pintura ? { fachada: { ...(res.plantas ? { plantas: res.plantas } : {}), ...(res.pintura ? { pintura: res.pintura } : {}) } } : {}) };
   return comAmb.length > 1 ? { paredes: t.paredes, areas: t.areas, pavimentos: comAmb, ...conf } : { paredes: t.paredes, areas: t.areas, ...conf };
 }
 // campo "Começar de um arquivo IFC": lê, mostra o que achou; onLido(res | null, nomeArquivo)
@@ -133588,14 +133741,15 @@ function TpProjetosDoCliente({ cliente, data, save, servico, obra }) {
 // eletrico.jsx
 // ════════════════════════════════════════════════════════════
 
-// eletrico.jsx — projeto elétrico do Projetar, etapa 1: a carga de cada ponto e a
-// divisão dos circuitos (NBR 5410:2004; resumo em Claude outputs/Normas NBRs).
-// JS puro: usa as funções tp* de teste-projeto.jsx. Cabo, disjuntor, DR/DPS e
-// eletroduto são a etapa seguinte. Testes: node eletrico.test.mjs
+// eletrico.jsx — projeto elétrico do Projetar (fase Complementares). Etapa 1: a carga de
+// cada ponto e a divisão dos circuitos. Etapa 2: cabo, disjuntor, DR, DPS, queda de
+// tensão, fases e entrada (NBR 5410:2004; resumo em Claude outputs/Normas NBRs).
+// JS puro: usa as funções tp* de teste-projeto.jsx. Eletrodutos são a etapa seguinte.
+// Testes: node eletrico.test.mjs
 //
 // pavs = [{ id, nome, paredes, areas }]; cfg = projeto.eletrico (só o que mudou do padrão).
 
-const EL_PADRAO = { chuveiro: "eletrico", chuveiroW: 7500, carro: false, carroW: 7400, solar: false, avulsas: [], circ: {}, pot: {} };
+const EL_PADRAO = { chuveiro: "eletrico", chuveiroW: 7500, carro: false, carroW: 7400, solar: false, avulsas: [], circ: {}, pot: {}, agrup: 3, distMed: 15, entrada: "auto" };
 const elConfig = (c) => ({ ...EL_PADRAO, ...(c || {}), avulsas: (c && c.avulsas) || [], circ: (c && c.circ) || {}, pot: (c && c.pot) || {} });
 // limites da divisão: luz e tomadas em 127 V; 2.000 VA dá 15,7 A (cabo de 2,5 mm²)
 const EL_LIM = { luz: { va: 1200, pts: Infinity }, tug: { va: 2000, pts: 10 }, tug2: { va: 3000, pts: 10 } };
@@ -133668,7 +133822,7 @@ function elCargas(pavs, conf) {
     }
     for (const [i, a] of areas.entries()) if (a.tipo === "ar") { const o = noAmb(a); soma({ k: `ar|${pv.id}|${a.id || "i" + i}`, tipo: "tue", V: 220, va: elVaAr(a.btu), nome: `Ar-condicionado${a.btu ? ` ${tpFmt(+a.btu, 0)} BTU/h` : ""}`, onde: o ? o.a.nome || "Ambiente" : "", i: [i] }); }
     // portão automatizado: ponto de força próprio
-    paredes.forEach((w) => (w.ab || []).forEach((o) => { if (o.motor && tpEsq(o.tipo).cat === "G" && o.tipo !== "grade_fixa") soma({ k: `portao|${pv.id}|${o.id}`, tipo: "tue", V: 220, va: 600, nome: "Motor do portão", onde: "", dr: true }); }));
+    paredes.forEach((w) => (w.ab || []).forEach((o) => { if (o.motor && tpEsq(o.tipo).cat === "G" && o.tipo !== "grade_fixa") soma({ k: `portao|${pv.id}|${o.id}`, tipo: "tue", V: 220, va: 600, nome: "Motor do portão", onde: "", dr: true, pos: [elNaParede(w, o, pv)] }); }));
   }
   if (cfg.carro) out.push({ k: "carro", tipo: "tue", V: 220, va: cfg.pot.carro > 0 ? cfg.pot.carro : cfg.carroW, nome: "Carregador de carro elétrico", onde: "", i: [], pts: 1, dr: true });
   if (cfg.solar) out.push({ k: "solar", tipo: "tue", V: 220, va: 0, nome: "Espera para energia solar", onde: "", i: [], pts: 1, gera: true });
@@ -133698,7 +133852,8 @@ function elCircuitos(pavs, conf) {
   const ordem = (c) => [c.tipo === "luz" ? 0 : c.tipo === "tug" ? (c.V === 127 ? 1 : 2) : 3, ordPav.has(c.cargas[0].pav) ? ordPav.get(c.cargas[0].pav) : 99], vivos = circ.filter((c) => c.cargas.length).map((c, i) => ({ c, i, o: ordem(c) })).sort((a, b) => a.o[0] - b.o[0] || a.o[1] - b.o[1] || a.i - b.i).map(({ c }) => c), de = {};
   vivos.forEach((c, i) => { c.n = i + 1; c.va = vaDe(c); c.A = c.va / c.V; c.pts = ptsDe(c); c.dr = c.cargas.some((q) => q.dr); c.nome = elNomeCircuito(c); c.cargas.forEach((q) => { de[q.k] = c; }); });
   const N = vivos.length, reserva = !N ? 0 : N <= 6 ? 2 : N <= 12 ? 3 : N <= 30 ? 4 : Math.ceil(0.15 * N);   // NBR 5410, Tabela 59
-  return { cfg, cargas, circuitos: vivos, de, total: vivos.reduce((t, c) => t + c.va, 0), reserva, avisos: elAvisos(vivos, pavs, cfg) };
+  const R = { cfg, cargas, circuitos: vivos, de, total: vivos.reduce((t, c) => t + c.va, 0), reserva };
+  R.quadro = elDimensionar(R, pavs); R.avisos = [...elAvisos(vivos, pavs, cfg), ...R.quadro.avisos]; return R;
 }
 function elNomeCircuito(c) {
   const lug = [...new Set(c.cargas.map((q) => q.onde).filter(Boolean))], l = lug.length > 3 ? `${lug.slice(0, 2).join(", ")} e mais ${lug.length - 2}` : lug.length > 1 ? `${lug.slice(0, -1).join(", ")} e ${lug[lug.length - 1]}` : lug[0] || "";
@@ -133718,6 +133873,72 @@ function elAvisos(circ, pavs, cfg) {
   if (!tem("luz")) av.push("Nenhuma luz lançada: abra a planta do forro no Luminotécnico"); if (!tem("tomada")) av.push("Nenhuma tomada lançada: use Lançar"); if (!tem("quadro")) av.push("Falta o quadro de energia: use Lançar");
   return av;
 }
+// ---------- Etapa 2: cabo, disjuntor, DR, DPS, queda de tensão, fases e entrada ----------
+// Tabelas do guia de dimensionamento da Prysmian (Rev. 9), que reproduz as da NBR 5410:
+// A CONFERIR no texto oficial (36, 37, 42, 58 e 6.2.7). s em mm²; b1 = PVC 70 °C, eletroduto
+// embutido, 2 condutores carregados; d3 = EPR 90 °C, eletroduto enterrado, 3 condutores
+// carregados; dv = V/(A·km), 2 condutores, FP 0,95.
+const EL_CABO = [[1.5, 17.5, null, 23.93], [2.5, 24, null, 14.68], [4, 32, null, 9.17], [6, 41, 46, 6.16], [10, 57, 61, 3.69], [16, 76, 79, 2.36], [25, 101, 101, 1.52], [35, 125, 122, 1.12], [50, 151, 144, 0.85], [70, 192, 178, 0.61]].map(([s, b1, d3, dv]) => ({ s, b1, d3, dv }));
+const EL_FCA = [1, 0.8, 0.7, 0.65, 0.6, 0.57];   // 1 a 6 circuitos no mesmo eletroduto
+const EL_DISJ = [10, 16, 20, 25, 32, 40, 50, 63], EL_GERAL = [40, 50, 63, 80, 100, 125, 160, 200], EL_DR = [40, 63, 80, 100, 125], EL_QUADROS = [12, 18, 24, 36, 48, 54, 72];
+const EL_QUEDA = { terminal: 4, total: 5, alimentador: 1.5 }, EL_DIST = 15;   // %, e distância da carga sem posição no desenho (m)
+const elPe = (s) => (s <= 16 ? s : s <= 35 ? 16 : s / 2), elMm = (s) => `${tpFmt(s, s % 1 ? 1 : 0)}\u00a0mm²`;
+function elNaParede(w, o, pv) { const L = tpLen(w) || 1; return { x: w.a.x + (w.b.x - w.a.x) * o.x / L, y: w.a.y + (w.b.y - w.a.y) * o.x / L, h: 0.5, nivel: +pv.nivel || 0 }; }
+// demanda provável de um tipo de carga (fatores que reproduzem os projetos de referência; conferir na GED 13)
+function elFatorDemanda(tipo, va, n) {
+  if (tipo === "geral") { const f = [0.86, 0.75, 0.66, 0.59, 0.52, 0.45, 0.4, 0.35, 0.31, 0.27]; return va <= 0 ? 1 : f[Math.ceil(va / 1000 - 1e-9) - 1] || 0.24; }
+  if (tipo === "aquec") { const f = [1, 0.92, 0.84, 0.76, 0.7, 0.65, 0.6, 0.57, 0.54, 0.52]; return n < 1 ? 1 : f[n - 1] || 0.49; }
+  return 1;
+}
+// Dimensiona cada circuito (grava nele Ib, L, disj, s, iz, fca, queda, quedaT, fase, polos, so) e devolve o quadro e a entrada
+function elDimensionar(R, pavs) {
+  const cfg = R.cfg, av = [], P = new Map((pavs || []).map((p) => [p.id, p])), niv = (p) => +((p || {}).nivel) || 0; let qd = null;
+  for (const p of pavs || []) for (const a of p.areas || []) if (!qd && a.tipo === "quadro") qd = { x: a.x, y: a.y, h: a.altura || 1.5, nivel: niv(p) };
+  // caminho pelo teto: sobe do quadro, anda em esquadro e desce até o ponto; 10 % de folga
+  const dist = (o) => { const teto = Math.max(o.nivel, qd.nivel) + 2.8; return 1.1 * (Math.abs(o.x - qd.x) + Math.abs(o.y - qd.y) + (teto - qd.nivel - qd.h) + (teto - o.nivel - o.h)); };
+  const comp = (q) => { if (!qd) return null; const p = P.get(q.pav), os = q.pos || q.i.map((i) => { const a = p.areas[i]; return { x: a.x2 != null ? (a.x + a.x2) / 2 : a.x, y: a.y2 != null ? (a.y + a.y2) / 2 : a.y, nivel: niv(p), h: a.tipo === "tomada" ? (TP_TOM_ALT[a.alt || "baixa"] || TP_TOM_ALT.baixa).h : a.tipo === "interruptor" ? 1.1 : 2.6 }; }); return os.length ? Math.max(...os.map(dist)) : null; };
+  const fca = EL_FCA[Math.max(1, Math.min(EL_FCA.length, Math.round(cfg.agrup) || 3)) - 1], total = R.circuitos.reduce((t, c) => t + c.va, 0), tem220 = R.circuitos.some((c) => c.V === 220 && c.va > 0);
+  for (const c of R.circuitos) {
+    c.Ib = c.A; c.polos = c.V === 220 ? 2 : 1; if (!c.va) { c.gera = c.cargas.some((q) => q.gera); continue; }
+    const Ls = c.cargas.map((q) => ({ q, L: comp(q) })); c.semPos = Ls.some((x) => x.L == null); Ls.forEach((x) => { if (x.L == null) x.L = EL_DIST; });
+    c.L = Math.max(...Ls.map((x) => x.L)); const mom = Ls.reduce((t, x) => t + x.q.va / c.V * x.L, 0);   // A·m: cada carga pelo caminho dela
+    c.so = c.Ib > 25 + 1e-9; c.fca = c.so ? 1 : fca; const luz = c.tipo === "luz", min = luz ? 1.5 : 2.5;
+    c.disj = EL_DISJ.find((d) => d >= Math.max(c.Ib - 1e-9, luz ? 10 : 16)) || null; if (!c.disj) { av.push(`Circuito ${c.n}: ${tpFmt(c.Ib, 1)} A passa do maior disjuntor de circuito. Divida a carga`); c.disj = EL_DISJ[EL_DISJ.length - 1]; }
+    c.k = EL_CABO.findIndex((x) => x.s >= min && x.b1 * c.fca >= c.disj - 1e-9); if (c.k < 0) c.k = EL_CABO.length - 1;
+    c.qd = (k) => EL_CABO[k].dv * mom / 1000 / c.V * 100; c.porQueda = false; while (c.qd(c.k) > EL_QUEDA.terminal && c.k < EL_CABO.length - 1) { c.k++; c.porQueda = true; }
+  }
+  // demanda e entrada
+  const classe = { geral: { va: 0, n: 0 }, aquec: { va: 0, n: 0 }, ar: { va: 0, n: 0 }, carro: { va: 0, n: 0 } }, motores = [];
+  for (const q of R.cargas) { if (!q.va) continue; const m = q.avulsa || /portão/.test(q.nome); if (m) { motores.push(q.va); continue; } const k = q.k === "carro" ? "carro" : /^Ar-cond/.test(q.nome) ? "ar" : q.tipo === "tue" ? "aquec" : "geral"; classe[k].va += q.va; classe[k].n++; }
+  motores.sort((a, b) => b - a); const dMot = motores.reduce((t, v, i) => t + v * (i ? 0.5 : 1), 0);
+  const demanda = Math.round(Object.entries(classe).reduce((t, [k, x]) => t + x.va * elFatorDemanda(k, x.va, x.n), 0) + dMot);
+  const auto = total <= 12000 && !tem220 ? "mono" : total <= 25000 ? "bi" : "tri", tipo = ["mono", "bi", "tri"].includes(cfg.entrada) ? cfg.entrada : auto, F = { mono: ["R"], bi: ["R", "S"], tri: ["R", "S", "T"] }[tipo];
+  if (tipo === "mono" && tem220) av.push("Entrada monofásica não tem 220 V: escolha bifásica ou trifásica");
+  const Id = tipo === "tri" ? demanda / (Math.sqrt(3) * 220) : demanda / (tipo === "bi" ? 220 : 127), maior = Math.max(0, ...R.circuitos.map((c) => c.disj || 0));
+  let geral = EL_GERAL.find((d) => d >= Math.max(Id - 1e-9, maior)); if (!geral) { geral = EL_GERAL[EL_GERAL.length - 1]; av.push(`Demanda de ${tpFmt(Id, 0)} A: acima do que este quadro atende. Consulte um engenheiro e a concessionária`); }
+  const Lm = +cfg.distMed > 0 ? +cfg.distMed : EL_DIST, qAl = (k) => EL_CABO[k].dv * (tipo === "tri" ? Math.sqrt(3) / 2 : 1) * Id * Lm / 1000 / (tipo === "mono" ? 127 : 220) * 100;
+  let ka = EL_CABO.findIndex((x) => x.s >= 10 && x.d3 >= geral); if (ka < 0) { ka = EL_CABO.length - 1; av.push(`Alimentador para ${geral} A passa de 70 mm²: dimensionar à parte`); } while (qAl(ka) > EL_QUEDA.alimentador && ka < EL_CABO.length - 1) ka++;
+  for (const c of R.circuitos) if (c.k != null) {
+    while (c.qd(c.k) + qAl(ka) > EL_QUEDA.total && c.k < EL_CABO.length - 1) { c.k++; c.porQueda = true; }
+    c.s = EL_CABO[c.k].s; c.iz = EL_CABO[c.k].b1 * c.fca; c.queda = c.qd(c.k); c.quedaT = c.queda + qAl(ka); if (c.quedaT > EL_QUEDA.total) av.push(`Circuito ${c.n}: queda de ${tpFmt(c.quedaT, 1)}%. Aproxime o quadro ou divida o circuito`); delete c.qd; delete c.k;
+  }
+  // fases: do maior para o menor, sempre na fase (ou no par) menos carregada
+  const S = Object.fromEntries(F.map((f) => [f, 0])), pares = F.length === 3 ? [["R", "S"], ["S", "T"], ["T", "R"]] : F.length === 2 ? [["R", "S"]] : [["R"]];
+  for (const c of [...R.circuitos].sort((a, b) => b.V - a.V || b.va - a.va || a.n - b.n)) { const op = c.V === 220 ? pares : F.map((f) => [f]), carga = (o) => Math.max(...o.map((f) => S[f])) * 1e6 + o.reduce((t, f) => t + S[f], 0), m = op.reduce((x, y) => (carga(y) < carga(x) - 1e-6 ? y : x)); c.fase = m.join("+"); m.forEach((f) => { S[f] += c.va / m.length; }); }
+  const vs = Object.values(S), carro = R.circuitos.find((c) => c.cargas.some((q) => q.k === "carro")), pg = F.length, drG = EL_DR.find((d) => d >= geral) || null;
+  if (!drG) av.push(`DR geral acima de 125 A: divida a casa em dois quadros ou use DR por grupo de circuitos`);
+  const modulos = R.circuitos.length ? pg + (pg === 1 ? 2 : 4) + pg + 1 + R.circuitos.reduce((t, c) => t + c.polos, 0) + (carro ? 2 : 0) + R.reserva : 0, tam = EL_QUADROS.find((q) => q >= modulos) || null;
+  if (modulos && !tam) av.push(`${modulos} módulos: divida em dois quadros`);
+  if (R.circuitos.length && total > 75000) av.push(`${tpFmt(total / 1000, 0)} kVA instalados: acima de 75 kW a CPFL pode exigir outra forma de ligação. Consulte antes do projeto`);
+  if (demanda > 38000) av.push("Demanda acima de 38 kVA: a CPFL pede responsável técnico pela entrada");
+  return { tipo, auto, F, demanda, Id, geral, s: EL_CABO[ka].s, pe: elPe(EL_CABO[ka].s), queda: qAl(ka), dist: Lm, dr: drG, drPolos: pg === 1 ? 2 : 4, dps: pg + 1, drCarro: carro ? Math.max(40, carro.disj) : null, modulos, tam, fases: S, desbal: vs.length > 1 && Math.max(...vs) > 0 ? (Math.max(...vs) - Math.min(...vs)) / Math.max(...vs) : 0, semQuadro: !qd, avisos: R.circuitos.length ? av : [] };
+}
+const elPolos = (p) => (p === 1 ? "monopolar" : p === 2 ? "bipolar" : "tripolar"), EL_ENTRADA = { mono: "Monofásica (F+N)", bi: "Bifásica (2F+N)", tri: "Trifásica (3F+N)" };
+function elResumoCircuito(c) {
+  if (!c.s) return "Só a espera: eletroduto vazio até o quadro.";
+  return `Cabo de ${elMm(c.s)}, disjuntor ${elPolos(c.polos)} de ${c.disj} A, fase ${c.fase}. Queda de ${tpFmt(c.queda, 1)}% em ${tpFmt(c.L, 0)} m${c.semPos ? " (distância estimada)" : ""}.${c.so ? " Eletroduto só dele." : ""}${c.porQueda ? " Cabo aumentado pela distância." : ""}`;
+}
+
 // circuitos que passam por um elemento da planta: { luz, t127, t220 } → números
 function elNumerosDe(R, pav, a, i) {
   const n = R.circuitos.filter((c) => c.cargas.some((q) => q.pav === pav && q.i.includes(i))); return n.map((c) => c.n);
@@ -133730,16 +133951,17 @@ function ElJanelaCircuitos({ R, isMobile, mudar, fechar, ver }) {
   const [nova, setNova] = useState({ nome: "", va: null, V: 220 }), rot = { display: "block", fontSize: 12, color: "#4b5563", marginBottom: 4 }, campo = { width: "100%", boxSizing: "border-box", padding: "0 8px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 14, fontFamily: "inherit", background: "#fff", color: "#111827", height: EL_CAMPO };
   const grupos = [["Iluminação", (c) => c.tipo === "luz"], ["Tomadas em 127 V", (c) => c.tipo === "tug" && c.V === 127], ["Tomadas em 220 V", (c) => c.tipo === "tug" && c.V === 220], ["Circuitos próprios", (c) => c.tipo === "tue"]].map(([n, f]) => [n, R.circuitos.filter(f)]).filter((g) => g[1].length);
   const num = { textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }, th = { textAlign: "left", fontSize: 12, fontWeight: 600, color: "#4b5563", padding: "12px 8px 6px", borderBottom: "1px solid #d1d5db" }, td = { fontSize: 13.5, color: "#111827", padding: "7px 8px", borderBottom: "1px solid #f0f2f5", verticalAlign: "top" };
+  const Q = R.quadro, linhaQ = (rot, v) => <div key={rot} style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 13.5, color: "#111827", padding: "5px 0", borderTop: "1px solid #f0f2f5" }}><span style={{ color: "#4b5563" }}>{rot}</span><span style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{v}</span></div>;
   const marcar = (id, texto, on, m) => <label key={id} data-tp-el-op={id} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13.5, color: "#111827", cursor: "pointer", minHeight: 32 }}><input type="checkbox" checked={on} onChange={(e) => mudar(m(e.target.checked))} />{texto}</label>;
   const [falta, setFalta] = useState(false), incluir = () => { if (!nova.nome.trim() || !(nova.va > 0)) { setFalta(true); return; } setFalta(false); mudar({ avulsas: [...cfg.avulsas, { id: Date.now().toString(36), nome: nova.nome.trim(), va: nova.va, V: nova.V }] }); setNova({ nome: "", va: null, V: 220 }); };
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 20, background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "center", justifyContent: "center", padding: isMobile ? 8 : 16 }}>
-      <div role="dialog" aria-modal="true" aria-label="Circuitos" data-tp-circuitos="1" style={{ background: "#fff", borderRadius: 12, width: "100%", maxWidth: 680, maxHeight: "88vh", overflowY: "auto", padding: isMobile ? 14 : 20, boxSizing: "border-box", boxShadow: "0 10px 30px rgba(0,0,0,0.25)" }}>
+      <div role="dialog" aria-modal="true" aria-label="Circuitos" data-tp-circuitos="1" style={{ background: "#fff", borderRadius: 12, width: "100%", maxWidth: 860, maxHeight: "88vh", overflowY: "auto", padding: isMobile ? 14 : 20, boxSizing: "border-box", boxShadow: "0 10px 30px rgba(0,0,0,0.25)" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, marginBottom: 8 }}>
           <div style={{ fontSize: 17, fontWeight: 700, color: "#111827" }}>Circuitos</div>
           <button style={btn} onClick={fechar}>Fechar</button>
         </div>
-        <div data-tp-el-resumo="1" style={{ fontSize: 13.5, color: "#374151", lineHeight: 1.5 }}><b style={{ fontWeight: 600, color: "#111827" }}>{R.circuitos.length} circuito{R.circuitos.length === 1 ? "" : "s"}</b>, {tpFmt(R.total, 0)} VA instalados. Deixe {R.reserva} espaços de reserva no quadro (NBR 5410).</div>
+        <div data-tp-el-resumo="1" style={{ fontSize: 13.5, color: "#374151", lineHeight: 1.5 }}><b style={{ fontWeight: 600, color: "#111827" }}>{R.circuitos.length} circuito{R.circuitos.length === 1 ? "" : "s"}</b>, {tpFmt(R.total, 0)} VA instalados{R.circuitos.length ? <>, demanda de {tpFmt(Q.demanda, 0)} VA. Disjuntor geral de {Q.geral} A</> : null}.</div>
         {R.avisos.length > 0 && <div data-tp-el-avisos="1" style={{ fontSize: 13, color: "#111827", background: "#eef5ff", border: "1px solid #bfdbfe", borderRadius: 8, padding: "8px 10px", margin: "8px 0", lineHeight: 1.5 }}><b style={{ fontWeight: 600 }}>Para conferir</b>{R.avisos.map((a, k) => <div key={k}>{a}.</div>)}</div>}
         <details data-tp-el-opcoes="1" style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: "8px 10px", margin: "8px 0" }}>
           <summary style={{ cursor: "pointer", fontSize: 13.5, fontWeight: 600, color: "#111827" }}>Opções desta obra</summary>
@@ -133759,15 +133981,31 @@ function ElJanelaCircuitos({ R, isMobile, mudar, fechar, ver }) {
           </div>
           {falta && <div role="alert" style={{ fontSize: 12.5, color: "#b91c1c", marginTop: 6 }}>Preencha o nome e a potência.</div>}
         </details>
+        {R.circuitos.length > 0 && <details data-tp-el-entrada="1" style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: "8px 10px", margin: "8px 0" }}>
+          <summary style={{ cursor: "pointer", fontSize: 13.5, fontWeight: 600, color: "#111827" }}>Quadro e entrada de energia</summary>
+          <div style={{ display: "grid", gridTemplateColumns: isMobile ? "minmax(0, 1fr) minmax(0, 1fr)" : "repeat(3, minmax(0, 1fr))", gap: 8, margin: "8px 0", alignItems: "end" }}>
+            <div style={isMobile ? { gridColumn: "1 / -1" } : undefined}><label htmlFor="el-entr" style={rot}>Entrada</label><select id="el-entr" value={cfg.entrada} onChange={(e) => mudar({ entrada: e.target.value === "auto" ? null : e.target.value })} style={campo}><option value="auto">Automática: {EL_ENTRADA[Q.auto]}</option>{Object.entries(EL_ENTRADA).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></div>
+            <TpCampo id="el-dmed" rotulo="Medidor ao quadro (m)" casas={0} valor={cfg.distMed} onConfirmar={(v) => mudar({ distMed: v })} />
+            <div><label htmlFor="el-agr" style={rot}>Circuitos por eletroduto</label><select id="el-agr" value={cfg.agrup} onChange={(e) => mudar({ agrup: +e.target.value })} style={campo}>{EL_FCA.map((f, k) => <option key={k} value={k + 1}>{k + 1}</option>)}</select></div>
+          </div>
+          {linhaQ("Disjuntor geral", `${elPolos(Q.F.length)}, ${Q.geral} A (demanda de ${tpFmt(Q.Id, 0)} A)`)}
+          {linhaQ("Cabos do medidor ao quadro", `${Q.F.length}F + N de ${elMm(Q.s)}, terra de ${elMm(Q.pe)}, EPR 0,6/1 kV; queda de ${tpFmt(Q.queda, 1)}%`)}
+          {linhaQ("DR geral", Q.dr ? `${Q.drPolos === 2 ? "bipolar" : "tetrapolar"}, ${Q.dr} A, 30 mA` : "dimensionar à parte")}
+          {Q.drCarro && linhaQ("DR do carro elétrico", `bipolar, ${Q.drCarro} A, 30 mA, tipo A no mínimo, ligado antes do DR geral`)}
+          {linhaQ("DPS", `${Q.dps} peças, classe II, 275 V, 20 kA`)}
+          {linhaQ("Quadro", Q.tam ? `${Q.tam} módulos (${Q.modulos} usados, com ${R.reserva} de reserva)` : `${Q.modulos} módulos`)}
+          {linhaQ("Carga por fase", `${Object.entries(Q.fases).map(([f, v]) => `${f} ${tpFmt(v, 0)}`).join(" · ")} VA`)}
+        </details>}
         {!R.circuitos.length ? <div style={{ fontSize: 13.5, color: "#4b5563", padding: "10px 0" }}>Nenhum ponto lançado ainda.</div> : (
           <table style={{ width: "100%", borderCollapse: "collapse" }}>
-            {grupos.map(([nome, l]) => <tbody key={nome}><tr><th colSpan={2} style={th}>{nome}</th><th style={{ ...th, ...num }}>VA</th><th style={{ ...th, ...num }}>A</th></tr>
+            {grupos.map(([nome, l]) => <tbody key={nome}><tr><th colSpan={2} style={th}>{nome}</th><th style={{ ...th, ...num }}>VA</th><th style={{ ...th, ...num }}>A</th>{!isMobile && ["Cabo", "Disjuntor", "Fase", "Queda"].map((h) => <th key={h} style={{ ...th, ...num }}>{h}</th>)}</tr>
               {l.map((c) => <tr key={c.ch} data-tp-circuito={c.n}><td style={{ ...td, width: 26, fontWeight: 700, color: "#0474f4", fontVariantNumeric: "tabular-nums" }}>{c.n}</td>
-                <td style={td}><div>{c.nome}</div><div style={{ fontSize: 12, color: "#6b7280", marginTop: 2 }}>{elNomeV(c.V)} · {c.pts} ponto{c.pts === 1 ? "" : "s"}{c.dr ? " · com DR" : ""}{c.cargas.some((q) => q.i.length) ? <> · <button onClick={() => ver(c)} style={{ border: "none", background: "none", padding: 0, color: "#0474f4", fontSize: 12, fontFamily: "inherit", cursor: "pointer" }}>ver na planta</button></> : null}</div></td>
-                <td style={{ ...td, ...num }}>{c.va ? tpFmt(c.va, 0) : "—"}</td><td style={{ ...td, ...num }}>{c.va ? tpFmt(c.A, 1) : "—"}</td></tr>)}</tbody>)}
+                <td style={td}><div>{c.nome}</div><div style={{ fontSize: 12, color: "#6b7280", marginTop: 2 }}>{elNomeV(c.V)} · {c.pts} ponto{c.pts === 1 ? "" : "s"}{isMobile && c.s ? <> · {elMm(c.s)} · disjuntor {c.disj} A · fase {c.fase} · queda {tpFmt(c.quedaT, 1)}%</> : ""}{c.so ? " · eletroduto só dele" : ""}{c.cargas.some((q) => q.i.length) ? <> · <button onClick={() => ver(c)} style={{ border: "none", background: "none", padding: 0, color: "#0474f4", fontSize: 12, fontFamily: "inherit", cursor: "pointer" }}>ver na planta</button></> : null}</div></td>
+                <td style={{ ...td, ...num }}>{c.va ? tpFmt(c.va, 0) : "—"}</td><td style={{ ...td, ...num }}>{c.va ? tpFmt(c.A, 1) : "—"}</td>
+                {!isMobile && (c.s ? [elMm(c.s), `${c.disj} A`, c.fase, `${tpFmt(c.quedaT, 1)}%`] : ["—", "—", "—", "—"]).map((v, k) => <td key={k} style={{ ...td, ...num }}>{v}</td>)}</tr>)}</tbody>)}
           </table>
         )}
-        <div style={{ fontSize: 12.5, color: "#4b5563", marginTop: 10, lineHeight: 1.45 }}>Potências de aparelhos são valores usuais: confira na etiqueta e ajuste no ponto. Cabos, disjuntores e eletrodutos entram na próxima etapa.</div>
+        <div style={{ fontSize: 12.5, color: "#4b5563", marginTop: 10, lineHeight: 1.45 }}>A queda é a total, desde o medidor. Cabos de cobre com PVC 70 °C, em eletroduto embutido. Potências de aparelhos são valores usuais: confira na etiqueta e ajuste no ponto. <b style={{ fontWeight: 600, color: "#111827" }}>Pré-dimensionamento: falta conferir as tabelas no texto da NBR 5410 e a entrada na norma da CPFL, e verificar o curto-circuito.</b> Eletrodutos entram na próxima etapa.</div>
       </div>
     </div>
   );

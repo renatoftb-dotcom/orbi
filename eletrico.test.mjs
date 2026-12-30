@@ -1,9 +1,9 @@
-// Projeto elétrico do Projetar, etapa 1: cargas e divisão dos circuitos.   node eletrico.test.mjs
+// Projeto elétrico do Projetar: cargas, circuitos e dimensionamento.   node eletrico.test.mjs
 import { readFileSync } from "fs";
 import assert from "assert";
 const ler = (f) => readFileSync(new URL("./src/modules/" + f, import.meta.url), "utf-8"), src = ler("teste-projeto.jsx");
 const corte = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); if (i < 0 || j < 0) throw new Error("Marcador não encontrado: " + (i < 0 ? a : b)); return src.slice(i, j); };
-const E = new Function("useState", "useRef", "useEffect", corte("const TP_AZUL", "let _tpThreePromise") + "\n" + corte("// Geometria de polígonos", "// Editor em tela cheia.").replace(/^/, "") + "\n" + ler("eletrico.jsx").split("// ---------- Janela dos circuitos")[0] + "\nreturn { elCargas, elCircuitos, elVaAr, elConfig, elNumerosDe, EL_LIM };")();
+const E = new Function("useState", "useRef", "useEffect", corte("const TP_AZUL", "let _tpThreePromise") + "\n" + corte("// Geometria de polígonos", "// Editor em tela cheia.").replace(/^/, "") + "\n" + ler("eletrico.jsx").split("// ---------- Janela dos circuitos")[0] + "\nreturn { elCargas, elCircuitos, elVaAr, elConfig, elNumerosDe, EL_LIM, EL_CABO, EL_FCA, elFatorDemanda };")();
 let ok = 0, falhou = 0; const t = (n, f) => { try { f(); ok++; } catch (e) { falhou++; console.log("FALHOU:", n, "\n ", e.message); } };
 const ret = (x0, y0, x1, y1) => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }], W = (ax, ay, bx, by, ab) => ({ a: { x: ax, y: ay }, b: { x: bx, y: by }, t: 0.14, h: 2.8, ab: ab || [] });
 const amb = (id, nome, x0, y0, x1, y1) => ({ tipo: "ambiente", id, nome, pts: ret(x0, y0, x1, y1) }), luz = (id, a, x, y, va = 10) => ({ tipo: "luz", tipoLuz: "spot", id, amb: a, x, y, va, cmd: "1" }), tom = (id, a, x, y, ang, itens, alt = "baixa", ex = {}) => ({ tipo: "tomada", id, amb: a, x, y, ang, itens, alt, ...ex });
@@ -54,4 +54,25 @@ t("dois pavimentos: circuitos separados por andar, números sem repetir e o pont
 });
 t("desenho vazio não quebra e avisa o que falta; reserva do quadro pela Tabela 59", () => { const R = E.elCircuitos([{ id: "t", paredes: [], areas: [] }]); assert.strictEqual(R.circuitos.length, 0); assert.strictEqual(R.avisos.length, 3); assert.strictEqual(E.elCircuitos(null).total, 0); const r = E.elCircuitos(P()); assert.strictEqual(r.reserva, r.circuitos.length <= 6 ? 2 : r.circuitos.length <= 12 ? 3 : 4); });
 t("consumo do split cresce com a capacidade", () => { let a = 0; for (const b of [7000, 9000, 12000, 18000, 24000, 30000, 36000, 48000]) { const v = E.elVaAr(b); assert.ok(v > a); a = v; } });
+t("cabo e disjuntor: corrente ≤ disjuntor ≤ cabo já corrigido, seção mínima e queda dentro do limite", () => {
+  for (const cfg of [{}, { agrup: 1 }, { agrup: 6 }, { carro: true, solar: true }, { chuveiroW: 5500 }]) { const R = E.elCircuitos(P(), cfg);
+    for (const c of R.circuitos.filter((x) => x.va)) { assert.ok(c.Ib <= c.disj + 1e-9 && c.disj <= c.iz + 1e-9, `${c.nome}: ${c.Ib} ${c.disj} ${c.iz}`); assert.ok(c.s >= (c.tipo === "luz" ? 1.5 : 2.5)); assert.ok(c.queda <= 4 && c.quedaT <= 5, `${c.nome} ${c.queda}`); assert.strictEqual(c.polos, c.V === 220 ? 2 : 1); } }
+  const R = E.elCircuitos(P()), ch = um(R, /^Chuveiro/)[0]; assert.strictEqual(ch.s, 6); assert.strictEqual(ch.disj, 40); assert.ok(ch.so); const l = R.circuitos[0]; assert.strictEqual(l.s, 1.5); assert.strictEqual(l.disj, 10);
+});
+t("distância: circuito longe do quadro ganha cabo maior; sem quadro ou sem posição, usa 15 m e diz que é estimada", () => {
+  const longe = base.map((a) => (a.id === "t8" ? { ...a, x: 113 } : a.id === "b" ? { ...a, x: 113 } : a)), a = um(E.elCircuitos(P()), /^Chuveiro/)[0], b = um(E.elCircuitos(P(longe)), /^Chuveiro/)[0]; assert.ok(b.L > a.L + 90 && b.s > a.s && b.porQueda && b.quedaT <= 5, `${b.s} ${b.quedaT}`);
+  const R = E.elCircuitos(P(base.filter((x) => x.tipo !== "quadro")), { avulsas: [{ id: "z", nome: "Bomba", va: 1500, V: 220 }] }); assert.ok(R.circuitos.every((c) => c.semPos && c.L === 15)); assert.ok(R.quadro.semQuadro);
+  const s = E.elCircuitos([{ id: "t", nome: "T", nivel: 0, paredes, areas: base }, { id: "s", nome: "S", nivel: 3, paredes, areas: base.filter((x) => x.tipo !== "quadro") }]), ch = s.circuitos.filter((c) => /^Chuveiro/.test(c.nome)); assert.ok(Math.abs(ch[0].L - ch[1].L) > 1);
+});
+t("fases equilibradas, 220 V em duas fases diferentes e tudo somado", () => {
+  const R = E.elCircuitos(P(), { carro: true, entrada: "tri" }), Q = R.quadro; assert.ok(Math.abs(Object.values(Q.fases).reduce((a, b) => a + b, 0) - R.total) < 1e-6); assert.ok(Q.desbal < 0.25, String(Q.desbal));
+  for (const c of R.circuitos) assert.strictEqual(new Set(c.fase.split("+")).size, c.V === 220 ? 2 : 1);
+});
+t("entrada: tipo pela carga, geral cobre a demanda e o maior circuito, alimentador aguenta o geral, DR não é menor que ele", () => {
+  for (const cfg of [{}, { carro: true }, { chuveiro: "central" }, { entrada: "bi" }, { distMed: 60 }]) { const Q = E.elCircuitos(P(), cfg).quadro, cb = E.EL_CABO.find((x) => x.s === Q.s); assert.ok(Q.geral >= Q.Id - 1e-9 && cb.d3 >= Q.geral && Q.dr >= Q.geral && Q.queda <= 1.5 + 1e-9, JSON.stringify(Q)); assert.ok(Q.tam >= Q.modulos); }
+  const so = [amb("q", "Quarto 1", 0.07, 0.07, 3.93, 3.93), luz("l1", "q", 2, 2), tom("t1", "q", 1, 0.07, S, { t10: 1 })]; assert.strictEqual(E.elCircuitos(P(so)).quadro.tipo, "mono"); assert.ok(E.elCircuitos(P(), { entrada: "mono" }).avisos.some((a) => /não tem 220 V/.test(a)));
+  const c = E.elCircuitos(P(), { carro: true }); assert.strictEqual(c.quadro.drCarro, 40); assert.strictEqual(E.elCircuitos(P()).quadro.drCarro, null);
+});
+t("demanda: fatores iguais aos dos projetos de referência", () => { const f = E.elFatorDemanda; assert.deepStrictEqual([f("geral", 1082), f("geral", 7750), f("geral", 3500), f("geral", 13150), f("aquec", 0, 9), f("aquec", 0, 5), f("aquec", 0, 3)], [0.75, 0.35, 0.59, 0.24, 0.54, 0.7, 0.84]); });
+t("tabelas em ordem: seção maior sempre conduz mais e cai menos", () => { E.EL_CABO.forEach((c, i) => { const a = E.EL_CABO[i - 1]; if (a) assert.ok(c.s > a.s && c.b1 > a.b1 && c.dv < a.dv && (a.d3 == null || c.d3 > a.d3)); }); assert.deepStrictEqual(E.EL_FCA, [1, 0.8, 0.7, 0.65, 0.6, 0.57]); });
 console.log(`${ok} passou, ${falhou} falhou`); if (falhou) process.exit(1);

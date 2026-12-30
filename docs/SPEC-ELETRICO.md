@@ -1,12 +1,13 @@
 # SPEC — Projeto elétrico no Projetar
 
-Fase Executivo → Elétrico. Código: `src/modules/eletrico.jsx` (cargas, circuitos e a janela) e
+Fase Complementares → Elétrico. Código: `src/modules/eletrico.jsx` (cargas, circuitos e a janela) e
 `teste-projeto.jsx` (subfase, números na planta, Propriedades). Testes: `node eletrico.test.mjs`.
 Normas: resumos em `Claude outputs/Normas NBRs/`.
 
 ## Etapas
 1. **Cargas e circuitos — feita (30/12/2026).**
-2. Dimensionamento: cabo, disjuntor, DR, DPS, queda de tensão, equilíbrio das fases.
+2. **Dimensionamento: cabo, disjuntor, DR, DPS, queda de tensão, fases e entrada — feita (30/12/2026), com as
+   tabelas a conferir no texto oficial.**
 3. Eletrodutos na planta: teto e piso em plantas separadas, com os fios de cada trecho.
 4. Prancha: quadro de cargas, unifilar, padrão de entrada, legenda.
 5. Orçamento: a lista do projeto substitui a estimativa por cômodo.
@@ -24,9 +25,26 @@ Normas: resumos em `Claude outputs/Normas NBRs/`.
 - **Chuveiro:** 7.500 W por padrão, ajustável por obra. Acima de 32 A: eletroduto só dele com 6 mm², ou 10 mm² se dividir.
 - **Potência dos aparelhos:** valor usual de catálogo, não da norma; ajusta-se no ponto.
 
+## Regras da etapa 2 (tabelas a conferir)
+- **Cabo:** cobre, PVC 70 °C, em eletroduto embutido (método B1), 30 °C. Mínimo de 1,5 mm² na luz e 2,5 mm² no resto.
+  Corrente ≤ disjuntor ≤ capacidade do cabo já com o agrupamento.
+- **Agrupamento:** 3 circuitos no mesmo eletroduto por padrão (ajustável, até a etapa dos eletrodutos). Circuito acima
+  de 25 A vai em eletroduto só dele. *(critérios nossos)*
+- **Queda de tensão:** 4 % no circuito e 5 % desde o medidor. Distância pela planta, com subida e descida, mais 10 %.
+  Carga sem posição no desenho: 15 m.
+- **Disjuntores:** 10 A na luz, 16 A ou mais no resto, curva C.
+- **DR:** um geral de 30 mA; carro elétrico com DR próprio tipo A, ligado antes do geral.
+- **DPS:** classe II, 275 V, 20 kA, nas fases e no neutro (como nos projetos de referência).
+- **Entrada:** até 12 kW monofásica (se não houver 220 V), até 25 kW bifásica, acima trifásica. Alimentador EPR 90 °C
+  enterrado (método D), cobre, mínimo de 10 mm², queda até 1,5 %.
+- **Demanda:** fatores que reproduzem os projetos de referência (luz e tomadas por faixa; aquecimento por número de
+  aparelhos; ar e carro 100 %; motores: o maior 100 % e os demais 50 %). Conferir na GED 13.
+- Fontes: guia de dimensionamento da Prysmian (Rev. 9), que cita as tabelas da NBR 5410; projetos VRZ e Massafera.
+- **Não verifica:** curto-circuito e tempo de atuação das proteções.
+
 ## Dados gravados
 `projeto.eletrico` guarda só o que muda do padrão: `chuveiro` ("central"), `chuveiroW`, `carro`, `solar`, `avulsas`,
-`circ` (carga → circuito escolhido ou "proprio") e `pot` (carga → VA). Entra no desfazer.
+`circ` (carga → circuito escolhido ou "proprio"), `pot` (carga → VA), `agrup`, `distMed` e `entrada`. Entra no desfazer.
 
-## A conferir no texto oficial antes da etapa 2
+## A conferir no texto oficial
 NBR 5410: Tabelas 36, 37, 40, 42 e 58; itens 5.3.4, 6.2.7, 6.2.11.1, 6.3.5 e 6.4. CPFL: GED 13.
