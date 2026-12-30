@@ -1491,7 +1491,10 @@ function tpEscadasEstrutura(areas) {
       const ult = ds[ds.length - 1].pts, ant = ds[ds.length - 2].pts, c = { x: ant.reduce((t, q) => t + q.x, 0) / ant.length, y: ant.reduce((t, q) => t + q.y, 0) / ant.length };
       let dm = -1; for (let i = 0; i < ult.length; i++) { const A = ult[i], B = ult[(i + 1) % ult.length], m = { x: (A.x + B.x) / 2, y: (A.y + B.y) / 2 }, d = Math.hypot(m.x - c.x, m.y - c.y); if (d > dm) { dm = d; chegada = [A, B]; } }
     }
-    return { contorno: g.contorno, chegada, esp: g.esp, piso: g.piso, comp: g.comp, forma: g.forma, degraus: [...(g.degraus || []), ...(g.patamares || [])].map((d) => ({ pts: d.pts, z: d.z })) };
+    // lances para o detalhamento: pisos de cada um e o patamar antes e depois (leque: sem desenho próprio)
+    const Lg = Math.max(0.6, +e.largura || 0.9), zP = (g.patamares || []).length ? g.patamares[0].z : null, nA = zP == null ? ds.length : ds.filter((d) => d.z < zP - 1e-6).length, nB = ds.length - nA;
+    const lances = g.forma === "reta" ? [{ sobe: ds.length }] : zP != null ? [{ sobe: nA, patB: Lg }, ...(nB ? [{ sobe: nB, patA: Lg }] : [])] : null;
+    return { largura: Lg, lances, contorno: g.contorno, chegada, esp: g.esp, piso: g.piso, comp: g.comp, forma: g.forma, degraus: [...(g.degraus || []), ...(g.patamares || [])].map((d) => ({ pts: d.pts, z: d.z })) };
   });
 }
 // Estrutura calculada no Projetar (estrutural.jsx, esParaOrcamento) nos campos
@@ -5474,6 +5477,10 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     if (v.edicaoSec != null && l[v.edicaoSec]) { l[v.edicaoSec] = { ...l[v.edicaoSec], ...mud }; return l; }
     return [...l, { tipo: "vigaSec", m: estMeio(v), ang: estAng(v), b_: v.b_, h: v.h, ...(v.baldrame ? { baldrame: true } : {}), ...mud }];
   });
+  // furos de tubulação na viga: guardados pela posição no eixo; entra no meio do vão, com 10 cm ou o que a altura da viga permite
+  const estFuros = (v) => { const dv = estDescida && estDescida.dimPav[pavAtivo] && estDescida.dimPav[pavAtivo].vigas[v.id]; return (v.furos || []).map((f) => ({ ...f, ...(((dv || {}).furos || []).find((q) => q.edicao === f.edicao && q.viga === v.id) || {}), L: Math.hypot(v.b.x - v.a.x, v.b.y - v.a.y), dist: Math.hypot(f.x - v.a.x, f.y - v.a.y) })); };
+  const estFuroNovo = (v) => mudarEdicoes((l) => { const fs = estFuros(v), L = Math.hypot(v.b.x - v.a.x, v.b.y - v.a.y), t = [0.5, 0.35, 0.65, 0.2, 0.8].find((k) => fs.every((f) => Math.abs(f.dist - k * L) > 0.15)) || 0.5; return [...l, { tipo: "furo", m: { x: r3(v.a.x + (v.b.x - v.a.x) * t), y: r3(v.a.y + (v.b.y - v.a.y) * t) }, ang: estAng(v), D: Math.max(0.05, Math.min(0.10, Math.floor(v.h * 100 / 3) / 100)), ...(v.baldrame ? { baldrame: true } : {}) }]; });
+  const estFuroMudar = (v, f, mud) => mudarEdicoes((l) => { const e = l[f.edicao]; if (!e || e.tipo !== "furo") return l; const L = Math.hypot(v.b.x - v.a.x, v.b.y - v.a.y), n = { ...e, ...mud }; delete n.dist; if (mud.dist != null) { const k = Math.min(1, Math.max(0, mud.dist / L)); n.m = { x: r3(v.a.x + (v.b.x - v.a.x) * k), y: r3(v.a.y + (v.b.y - v.a.y) * k) }; } l[f.edicao] = n; return l; });
   const estRestaurar = (x) => estAplicarOps([{ rem: x.manual === "movido" ? [x.edicao, x.edicaoSec] : [x.edicaoSec], add: [] }]);
   // ímã da ferramenta: centro de pilar, ponta de viga, eixo da parede
   const estIma = (p) => {
@@ -6029,7 +6036,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     const falhas = [], lajes = [];
     if (dm) (estPorPav._ids || []).forEach((id, k) => {
       const nome = (pavimentos.find((p) => p.id === id) || {}).nome, vistos = new Set();
-      for (const [vid, r] of Object.entries(dm.pavimentos[k].vigas)) { if (r.ok || vistos.has(r.tramo)) continue; vistos.add(r.tramo); falhas.push({ pav: id, pavNome: nome, id: vid, nome: r.tramo.replace(/\+/g, " + "), texto: r.motivos.join("; "), sugestao: r.hMin ? `passa com ${Math.round(r.b * 100)} × ${Math.round(r.hMin * 100)}` : "nem com 80 cm de altura: pede pilar no meio do vão" }); }
+      for (const [vid, r] of Object.entries(dm.pavimentos[k].vigas)) { if (r.ok || vistos.has(r.tramo)) continue; vistos.add(r.tramo); falhas.push({ pav: id, pavNome: nome, id: vid, nome: r.tramo.replace(/\+/g, " + "), texto: r.motivos.join("; "), sugestao: r.okSemFuro ? "mude o furo nas Propriedades da viga" : r.hMin ? `passa com ${Math.round(r.b * 100)} × ${Math.round(r.hMin * 100)}` : "nem com 80 cm de altura: pede pilar no meio do vão" }); }
       // lajes: um item por painel (região entre vigas)
       (dm.pavimentos[k].lajes || []).forEach((r, i) => {
         const pn = d.pavimentos[k].paineis[i]; if (!r || !pn) return;
@@ -7695,6 +7702,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         ctx.strokeStyle = mkV ? TP_AZUL : "#6b7280"; ctx.lineWidth = (mkV ? 2 : 1) * dpr; ctx.setLineDash([5 * dpr, 3 * dpr]);
         for (const sg of [1, -1]) { const [x0, y0] = T({ x: v.a.x + nx * sg, y: v.a.y + ny * sg }), [x1, y1] = T({ x: v.b.x + nx * sg, y: v.b.y + ny * sg }); ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); }
         ctx.setLineDash([]);
+        // furos de tubulação: dois tracinhos atravessando a viga
+        for (const q of v.furos || []) for (const sg of [1, -1]) { const ux = (v.b.x - v.a.x) / L, uy = (v.b.y - v.a.y) / L, m = 1 + 0.05 / (v.b_ / 2), k = sg * q.D / 2, [x0, y0] = T({ x: q.x + ux * k + nx * m, y: q.y + uy * k + ny * m }), [x1, y1] = T({ x: q.x + ux * k - nx * m, y: q.y + uy * k - ny * m }); ctx.strokeStyle = TP_AZUL; ctx.lineWidth = 1.6 * dpr; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); }
         if (L * vista.current.s > 70 * dpr) {
           // no Estrutural o nome vai ao longo da viga, do lado de dentro (as cotas ficam por fora)
           const lado = emEst && (nx * (cEst.x - (v.a.x + v.b.x) / 2) + ny * (cEst.y - (v.a.y + v.b.y) / 2)) < 0 ? -1 : 1, nk = emEst ? lado * (1 + (fonteEst * 0.65 + 3 * dpr) / vista.current.s / (v.b_ / 2)) : 2.6;
@@ -10852,7 +10861,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                       ["Flecha", `${tpFmt(dv.flecha.total * 100, 1)} cm (limite ${tpFmt(dv.flecha.lim * 100, 1)})`],
                       ...(dv.fissura && dv.fissura.wk > 0 ? [["Fissura (wk)", `${tpFmt(dv.fissura.wk, 2)} mm (limite ${tpFmt(dv.fissura.lim, 1)})`]] : []),
                       ...(dv.Mw ? [["Vento (Mk)", `${tpFmt(dv.Mw.A, 1)} / ${tpFmt(dv.Mw.B, 1)} kN·m nas pontas`]] : []),
-                      ["Situação", dv.ok ? `atende (NBR 6118)${dv.hMin && dv.hMin < dv.h - 1e-9 ? ` — bastaria ${Math.round(dv.b * 100)} × ${Math.round(dv.hMin * 100)}` : ""}` : `não atende: ${dv.motivos.join("; ")}${dv.hMin ? ` — passa com ${Math.round(dv.b * 100)} × ${Math.round(dv.hMin * 100)}` : ""}`]]; })()];
+                      ["Situação", dv.ok ? `atende (NBR 6118)${dv.hMin && dv.hMin < dv.h - 1e-9 ? ` — bastaria ${Math.round(dv.b * 100)} × ${Math.round(dv.hMin * 100)}` : ""}` : `não atende: ${dv.motivos.join("; ")}${dv.hMin && !dv.okSemFuro ? ` — passa com ${Math.round(dv.b * 100)} × ${Math.round(dv.hMin * 100)}` : ""}`]]; })()];
               })()] };
             }
             if (id.startsWith("M:")) {
@@ -10928,6 +10937,24 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                         <TpCampo id="tp-estvg-h" rotulo="h (cm, fixa)" casas={0} valor={Math.round(v.h * 100)} onConfirmar={(x) => x >= 15 && x <= 150 && estVigaSecao(v, { h: x / 100 })} />
                       </>)}
                     </div>
+                    {v && <div data-tp-est-furos="1" style={{ marginTop: 10 }}>
+                      <div style={{ fontSize: 12.5, fontWeight: 600, color: "#111827", marginBottom: 4 }}>Furos para tubulação</div>
+                      {estFuros(v).map((f) => (
+                        <div key={f.edicao} data-tp-est-furo={f.edicao} style={{ padding: "6px 0 8px", borderTop: "1px solid #f0f2f5" }}>
+                          <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr)", gap: 6, alignItems: "end" }}>
+                            <TpCampo id={"tp-furo-s" + f.edicao} rotulo={`De ${v.apoioA || "ponta"} (m)`} valor={f.dist} onConfirmar={(x) => x > 0 && x < f.L && estFuroMudar(v, f, { dist: x })} />
+                            <TpCampo id={"tp-furo-d" + f.edicao} rotulo="Diâm. (cm)" casas={1} valor={f.D * 100} onConfirmar={(x) => x >= 2 && x <= 40 && estFuroMudar(v, f, { D: x / 100 })} />
+                            <TpCampo id={"tp-furo-h" + f.edicao} rotulo="Altura (cm)" casas={0} valor={f.alt ? Math.round(f.alt * 100) : null} vazio="Automática" onConfirmar={(x) => estFuroMudar(v, f, { alt: x > 0 ? x / 100 : null })} />
+                          </div>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8, marginTop: 4 }}>
+                            <div style={{ fontSize: 12, lineHeight: 1.4, color: f.ok === false ? "#b91c1c" : "#4b5563" }}>{f.ok == null ? "Conferindo…" : f.ok ? "Dispensado de reforço pela norma. Um estribo a mais de cada lado." : `${f.motivos.map((m) => m[0].toUpperCase() + m.slice(1)).join(". ")}.`}</div>
+                            <button style={bt} onClick={() => estAplicarOps([{ rem: [f.edicao], add: [] }])}>Tirar</button>
+                          </div>
+                        </div>
+                      ))}
+                      <button data-tp-est-furo-novo="1" style={bt} onClick={() => estFuroNovo(v)}>Incluir furo</button>
+                      {estFuros(v).length > 0 && <div style={{ fontSize: 11.5, color: "#6b7280", marginTop: 6, lineHeight: 1.4 }}>Distância pelo eixo, a partir do primeiro apoio; altura do centro a partir do fundo da viga (0 volta à automática).</div>}
+                    </div>}
                     <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
                       {pl && <button style={bt} onClick={() => estPilarSecao(pl, { ang: r3(((pl.ang || 0) + Math.PI / 2) % Math.PI) })}>Girar 90°</button>}
                       {pl && <button style={bt} onClick={() => { setEstMover(pl.id); setSel([]); setFerramenta("estMover"); if (isMobile) setMenuAberto(false); }}>Mover</button>}

@@ -505,6 +505,7 @@ function esTopoPavimento(pavs, k) {
 //   { tipo: "viga+", a, b, b_, h }             viga nova
 //   { tipo: "viga-", m, ang }                  apaga a viga que passa em m
 //   { tipo: "vigaSec", m, ang, b_, h }         seção fixa (o cálculo não muda)
+//   { tipo: "furo", m, ang, D, y }             furo horizontal na viga (y = altura do centro; sem y, automática)
 // ═══════════════════════════════════════════════════════════════
 const ES_TOL_EDICAO = { pilar: 0.4, viga: 0.12 };
 function esNoNaParede(q, ws) {
@@ -560,6 +561,9 @@ function esAplicarEdicoesVigas(est, eds, P, topo, fase, feitas) {
       if (e.tipo === "viga-") est.vigas.splice(est.vigas.indexOf(v), 1);
       else { if (e.b_) v.b_ = e.b_; if (e.h) { v.h = e.h; v.hFixo = true; } v.secManual = true; v.edicaoSec = i; }
       feitas.add(i);
+    } else if (e.tipo === "furo") {
+      if (fase !== 2) return; const v = acharViga(e); if (!v) return;
+      (v.furos = v.furos || []).push({ x: e.m.x, y: e.m.y, D: e.D || 0.10, alt: e.alt > 0 ? e.alt : null, edicao: i }); feitas.add(i);
     }
   });
 }
@@ -597,9 +601,9 @@ function esLancarPavimentos(pavs, params) {
   pavs.forEach((p, k) => {
     esAplicarEdicoesVigas(r[k], p.edicoes || [], P, esTopoPavimento(pavs, k), 2, feitas[k]);
     // alteração que não achou mais o elemento (a arquitetura mudou)
-    const orf = [...(r[k].edicoesOrfas || []), ...(p.edicoes || []).map((e, i) => ({ ...e, i })).filter((e) => /^viga[-S]/.test(e.tipo) && !feitas[k].has(e.i))];
+    const orf = [...(r[k].edicoesOrfas || []), ...(p.edicoes || []).map((e, i) => ({ ...e, i })).filter((e) => /^(viga[-S]|furo)/.test(e.tipo) && !feitas[k].has(e.i))];
     r[k].edicoesOrfas = orf;
-    for (const e of orf) (r[k].resolvidos = r[k].resolvidos || []).push({ k, id: null, tipo: "pendente", edicao: e.i, texto: `Alteração à mão sem o elemento (${{ "pilar-": "pilar apagado", "pilar~": "pilar movido", pilarSec: "seção de pilar", "viga-": "viga apagada", vigaSec: "seção de viga" }[e.tipo] || e.tipo}): a arquitetura mudou ali — confira ou desfaça a alteração.` });
+    for (const e of orf) (r[k].resolvidos = r[k].resolvidos || []).push({ k, id: null, tipo: "pendente", edicao: e.i, texto: `Alteração à mão sem o elemento (${{ "pilar-": "pilar apagado", "pilar~": "pilar movido", pilarSec: "seção de pilar", "viga-": "viga apagada", vigaSec: "seção de viga", furo: "furo de tubulação" }[e.tipo] || e.tipo}): a arquitetura mudou ali — confira ou desfaça a alteração.` });
   });
   return r;
 }
@@ -1255,6 +1259,7 @@ function esLinhasDeTramos(ts) {
     for (const [lt, lo] of [["A", "A"], ["A", "B"], ["B", "A"], ["B", "B"]]) {
       const pt = lt === "A" ? t.a : t.b, po = lo === "A" ? o.a : o.b, ap = t["apoio" + lt] || (t["no" + lt] ? "V:" + t["no" + lt] : null), apo = o["apoio" + lo] || (o["no" + lo] ? "V:" + o["no" + lo] : null);
       if (!ap || ap !== apo || esDist(pt, po) > 0.3 || viz[i][lt] || viz[j][lo]) continue;
+      if ((lt === "A" ? 1 : -1) * (lo === "A" ? 1 : -1) * (u.x * v.x + u.y * v.y) > 0) continue;   // volta pelo mesmo lado: vigas paralelas (borda de escada ao lado da parede), não é continuação
       viz[i][lt] = { j, lado: lo }; viz[j][lo] = { j: i, lado: lt };
     }
   }));
@@ -1475,8 +1480,8 @@ function esDescidaCargas(pavs, lanc, params) {
       const r = esCargaEscada(e); if (!r || !e.chegada) continue;
       const m = { x: (e.chegada[0].x + e.chegada[1].x) / 2, y: (e.chegada[0].y + e.chegada[1].y) / 2 };
       let melhor = null, dm = 0.4; for (const v of vigas) { const d = esPontoNoSeg(m, v.a, v.b).d; if (d < dm) { dm = d; melhor = v; } }
-      if (melhor) { add(melhor.id, r.G / 2, r.Q / 2); res[k].escadas.push({ ...r, viga: melhor.id }); }
-      else { res[k].escadas.push({ ...r, viga: null }); res[k].avisos.push("Escada sem viga onde ela chega em cima: confira o furo da laje."); }
+      if (melhor) { add(melhor.id, r.G / 2, r.Q / 2); res[k].escadas.push({ ...r, viga: melhor.id, esc: e }); }
+      else { res[k].escadas.push({ ...r, viga: null, esc: e }); res[k].avisos.push("Escada sem viga onde ela chega em cima: confira o furo da laje."); }
     }
     // paredes do pavimento de cima sobre as vigas deste; paredes deste sobre os baldrames (no 1º)
     // altura que pesa de cada parede: a que chega na estrutura vai até o fundo
@@ -1881,6 +1886,33 @@ function esDimViga(t, params, hTeste) {
     if (r.estribo) r.aco[r.estribo.d] = (r.aco[r.estribo.d] || 0) + nE * compE * esKgBarra(r.estribo.d);
   }
   return r;
+}
+// FUROS HORIZONTAIS NA VIGA (NBR 6118, 13.2.5.1): condições em que a norma dispensa a verificação da
+// resistência — zona de tração; face do furo a 2h ou mais da face do apoio e a 2h ou mais de outro furo do mesmo
+// vão; até 12 cm e h/3; 5 cm e 2 cobrimentos até a face da viga; sem cortar armadura. Fora disso o VICKE não
+// calcula o furo: diz o que mudar. Condições iguais nas edições de 2003, 2014 e 2023; conferir na de 2026.
+const ES_FURO = { max: 0.12, sobreBarra: 0.02, borda: 0.05 };
+function esFurosDoTramo(t, r, lanc, params) {
+  const P = { ...ES_PADRAO, ...(params || {}) }, L = esDist(t.a, t.b) || 1, u = { x: (t.b.x - t.a.x) / L, y: (t.b.y - t.a.y) / L }, pr = (q) => (q.x - t.a.x) * u.x + (q.y - t.a.y) * u.y;
+  const c = (t.baldrame ? ES_NBR.cobrimento.contatoSolo : ES_NBR.cobrimento.vigaPilar)[P.caa] / 1000, h = r.h, f2 = (n) => n.toFixed(2).replace(".", ",");
+  // faces dos apoios ao longo do vão; na ponta livre do balanço não há apoio
+  const face = (lado) => { if (t.livre === lado) return lado === "A" ? -Infinity : Infinity; const pl = lanc.pilares.find((p) => p.id === t["apoio" + lado]); if (pl) { const ps = esCantosPilar(pl).map(pr); return lado === "A" ? Math.max(...ps) : Math.min(...ps); } const vg = lanc.vigas.find((v) => v.id === t["no" + lado]), w = (vg ? vg.b_ : P.viga.b) / 2; return lado === "A" ? w : L - w; };
+  const fA = face("A"), fB = face("B"), dt = (r.estribo ? r.estribo.d : 5) / 1000, faixa = (br) => (br ? c + dt + br.camadas * br.d / 1000 + (br.camadas - 1) * 0.02 : c + dt + 0.0063) + ES_FURO.sobreBarra;
+  const l = []; for (const v of lanc.vigas) if (t.ids.includes(v.id)) for (const q of v.furos || []) l.push({ ...q, viga: v.id, s: pr(q) });
+  l.sort((a, b) => a.s - b.s);
+  return l.map((q, i) => {
+    const D = q.D, m = [], neg = !!t.livre || q.s < (r.x0A || 0) || L - q.s < (r.x0B || 0), minT = Math.max(ES_FURO.borda, 2 * c, faixa(neg ? r.barrasNeg : r.barras)), minC = Math.max(ES_FURO.borda, 2 * c, faixa(neg ? r.barras : null), h / 3, (r.xd || 0) * r.d);
+    // altura do centro: automática, encostada no lado tracionado
+    const alt = q.alt || Math.round((neg ? h - minT - D / 2 : minT + D / 2) * 100 + (neg ? -0.499 : 0.499)) / 100, dT = neg ? h - alt - D / 2 : alt - D / 2, dC = neg ? alt - D / 2 : h - alt - D / 2;
+    const s0 = fA + 2 * h + D / 2, s1 = fB - 2 * h - D / 2, onde = `furo Ø${Math.round(D * 100)}`;
+    const dMax = Math.min(ES_FURO.max, h / 3); if (D > dMax + 1e-9) m.push(`${onde} passa do limite de ${(Math.floor(dMax * 1000) / 10).toString().replace(".", ",")} cm nesta viga (12 cm e h/3)`);
+    if (q.s < s0 - 0.005 || q.s > s1 + 0.005) m.push(s0 <= s1 ? `${onde} perto do apoio: deixe a face dele a ${f2(2 * h)} m ou mais do apoio (2h)` : `${onde}: o vão é curto demais para a distância de 2h dos apoios`);
+    if (dT < minT - 0.0051) m.push(`${onde} corta ou encosta na armadura: deixe ${Math.ceil(minT * 100)} cm até a face ${neg ? "de cima" : "de baixo"}`);
+    if (dC < minC - 0.0051) m.push(`${onde} entra na parte comprimida: ${neg ? "suba" : "abaixe"} o furo ou diminua o diâmetro`);
+    if (i && q.s - l[i - 1].s - D / 2 - l[i - 1].D / 2 < 2 * h - 0.005) m.push(`${onde} a menos de 2h (${f2(2 * h)} m) do furo ao lado`);
+    if ((t.pontosTodos || []).some((p) => p.g + p.q > 1 && Math.abs(p.t - q.s) < D / 2 + h)) m.push(`${onde} perto demais de outra viga que se apoia nesta`);   // critério nosso
+    return { ...q, h, neg, alt, ok: !m.length, motivos: m, s0: isFinite(s0) ? s0 : D / 2 + 0.05, s1: isFinite(s1) ? s1 : L - D / 2 - 0.05, L };
+  });
 }
 // flexo-compressão reta, armadura simétrica em duas faces (As total, As/2 em
 // cada face, a dl da borda). Devolve o MRd para Nd (kN) ou null se esmaga.
@@ -2313,7 +2345,10 @@ function esDimensionar(pavs, lanc, descida, params) {
         const pa = (lanc[k].vigas || []).filter((v) => t.ids.includes(v.id));
         const extremos = (() => { const ps = pa.flatMap((v) => [v.a, v.b]); let A = null, B = null, dm = -1; for (const p1 of ps) for (const p2 of ps) { const d = esDist(p1, p2); if (d > dm) { dm = d; A = p1; B = p2; } } return [A, B]; })();
         if (extremos[0]) { const m1 = ponta(extremos[0]), m2 = ponta(extremos[1]); if (m1 + m2 > 1e-6) Mw = { A: m1, B: m2 }; } }
-      const r = esDimViga(Mw ? { ...t, Mw } : t, params); r.tramo = t.ids.join("+"); for (const id of t.ids) out[k].vigas[id] = r; soma(r.aco);
+      const r = esDimViga(Mw ? { ...t, Mw } : t, params); r.tramo = t.ids.join("+"); for (const id of t.ids) out[k].vigas[id] = r;
+      const fu = esFurosDoTramo(t, r, lanc[k], params); if (fu.length) { r.furos = fu; r.okSemFuro = r.ok; for (const q of fu) if (!q.ok) { r.ok = false; r.motivos.push(...q.motivos); }
+        if (r.estribo && r.aco) r.aco[r.estribo.d] = (r.aco[r.estribo.d] || 0) + 2 * fu.length * (2 * (r.b + r.h) - 0.14) * esKgBarra(r.estribo.d); }   // um estribo a mais de cada lado do furo
+      soma(r.aco);
     }
     for (const p of lanc[k].pilares || []) { if (p.broca) continue;
       const N = pv.pilares[p.id]; if (!N) continue;
@@ -2331,6 +2366,7 @@ function esDimensionar(pavs, lanc, descida, params) {
   descida.pavimentos.forEach((pv, k) => {
     out[k].lajes = (pv.paineis || []).map((pn) => { const r = esDimLaje(pn, params); if (r && r.aco) soma(r.aco); return r; });
     out[k].negativas = esNegativasLaje(pv.paineis || [], lanc[k].vigas || [], params); for (const n of out[k].negativas) soma(n.aco);
+    out[k].bordas = esBordasLaje(pv.paineis || [], lanc[k].vigas || [], params); for (const n of out[k].bordas) soma(n.aco);
     out[k].escadas = (pv.escadas || []).map((e) => { const r = esDimEscada(e, params); soma(r.aco); return r; });
   });
   // fundação: um bloco (ou sapata) por pilar do pavimento mais baixo
@@ -2562,26 +2598,46 @@ function esDimEscadaH(e, params, h) {
 // viga comum dá M = k·p·ℓ²/12 (k = parte da carga na direção perpendicular à
 // viga: ℓy⁴/(ℓx⁴+ℓy⁴) em duas direções); o momento do apoio é o maior entre
 // 0,8 do maior e a média dos dois. Positivo segue o de placa apoiada (a favor).
+// laje maciça de cada lado da viga, amostrada a cada 10 cm: [{ t, e, d }] (índice do painel ou -1)
+function esLajeDosLados(v, paineis) {
+  const L = esDist(v.a, v.b), u = { x: (v.b.x - v.a.x) / L, y: (v.b.y - v.a.y) / L }, r = [], off = (v.b_ || 0.14) / 2 + 0.12;
+  const qual = (q) => paineis.findIndex((pn) => { if (pn.tipo !== "macica" || pn.balanco || !pn.malha || pn.area < 1) return false; const m = pn.malha; if (!m._set) Object.defineProperty(m, "_set", { value: new Set(m.cel.map(([i, j]) => i + "|" + j)), enumerable: false }); return m._set.has(Math.floor((q.x * m.U.x + q.y * m.U.y - m.s0) / m.passo) + "|" + Math.floor((q.x * m.V.x + q.y * m.V.y - m.r0) / m.passo)); });
+  for (let t = 0.05; t < L; t += 0.1) { const q = { x: v.a.x + u.x * t, y: v.a.y + u.y * t }; r.push({ t, e: qual({ x: q.x - u.y * off, y: q.y + u.x * off }), d: qual({ x: q.x + u.y * off, y: q.y - u.x * off }) }); }
+  return r;
+}
+const esTrecho = (l) => ({ L: Math.round(l.length * 10) / 100, t: l.length ? l[Math.floor(l.length * 0.34)].t : 0 });   // comprimento e onde desenhar
 function esNegativasLaje(paineis, vigasPav, params) {
   const P = { ...ES_PADRAO, ...(params || {}) }, C = esConcreto(P.fck), r = [];
-  const porViga = new Map();
-  paineis.forEach((pn) => { if (pn.tipo !== "macica" || pn.balanco || !pn.lU || !pn.lV) return; for (const [id, A] of pn.vigaIds || []) if (A > 0.05) { if (!porViga.has(id)) porViga.set(id, []); porViga.get(id).push(pn); } });
-  for (const [id, ps] of porViga) {
-    if (ps.length < 2) continue;
-    const v = vigasPav.find((x) => x.id === id); if (!v) continue;
-    const L = esDist(v.a, v.b), u = { x: (v.b.x - v.a.x) / L, y: (v.b.y - v.a.y) / L };
+  // cada par de painéis que divide um trecho da viga (na escada, a viga tem laje de um lado só)
+  for (const v of vigasPav) { const id = v.id, Lt = esDist(v.a, v.b); if (v.baldrame || Lt < 0.3) continue; const pares = new Map();
+   for (const x of esLajeDosLados(v, paineis)) if (x.e >= 0 && x.d >= 0 && x.e !== x.d) { const k = Math.min(x.e, x.d) + "|" + Math.max(x.e, x.d); if (!pares.has(k)) pares.set(k, []); pares.get(k).push(x); }
+   for (const [k0, xs] of pares) {
+    const ps = k0.split("|").map((n) => paineis[+n]), tr = esTrecho(xs), L = tr.L + 0.3 > Lt ? Lt : tr.L; if (tr.L < 0.3 || ps.some((pn) => !pn.lU || !pn.lV || pn.area < 1)) continue;
+    const u = { x: (v.b.x - v.a.x) / Lt, y: (v.b.y - v.a.y) / Lt };
     const Ms = ps.slice(0, 2).map((pn) => {
       const paraleloV = Math.abs(u.x * pn.V.x + u.y * pn.V.y) > 0.7, lp = paraleloV ? pn.lU : pn.lV, lo = paraleloV ? pn.lV : pn.lU;
       const k = pn.duas ? lo ** 4 / (lp ** 4 + lo ** 4) : (lp <= lo ? 1 : 0);
-      return { M: k * ES_DIM.gamaF * (pn.g + pn.q) * lp * lp / 12, lp, h: pn.esp };
+      return { M: k * ES_DIM.gamaF * (pn.g + pn.q) * lp * lp / 12, lp: k > 0 ? lp : Math.min(lp, lo), h: pn.esp };
     });
     const Mmax = Math.max(Ms[0].M, Ms[1].M), Md = Math.max(0.8 * Mmax, (Ms[0].M + Ms[1].M) / 2), h = Math.min(Ms[0].h, Ms[1].h);
     const c = ES_NBR.cobrimento.laje[P.caa] / 1000, f = esFaixaLaje(Md, h, h - c - 0.005, C, (ES_DIM.rhoMin[P.fck] || 0.15) / 100 * h);
     const ext = 0.25 * Math.max(Ms[0].lp, Ms[1].lp);
-    const item = { viga: id, L, Md, ok: !!(f && f.arm), arm: f ? f.arm : null, extensao: ext };
+    const item = { viga: id, L, t: tr.t, Md, ok: !!(f && f.arm), arm: f ? f.arm : null, extensao: ext };
     if (item.arm) item.aco = { [item.arm.d]: L / item.arm.s * (2 * ext + 0.2) * esKgBarra(item.arm.d) };
     r.push(item);
-  }
+  } }
+  return r;
+}
+// NEGATIVA DE BORDA (19.3.3.2 e Tabela 19.1): laje maciça na viga em que não há laje maciça do outro lado —
+// 0,67·ρmin, entrando 0,15 do menor vão. L = trecho do lado do painel sobre a viga.
+function esBordasLaje(paineis, vigasPav, params) {
+  const P = { ...ES_PADRAO, ...(params || {}) }, r = [];
+  for (const v of vigasPav) { if (v.baldrame || esDist(v.a, v.b) < 0.3) continue; const l = esLajeDosLados(v, paineis), so = new Map();
+    for (const x of l) if ((x.e >= 0) !== (x.d >= 0)) { const k = Math.max(x.e, x.d); if (!so.has(k)) so.set(k, []); so.get(k).push(x); }
+    for (const [i, xs] of so) { const pn = paineis[i], tr = esTrecho(xs); if (tr.L < 0.3 || pn.area < 1 || !pn.lU || !pn.lV) continue;
+      const Lt = esDist(v.a, v.b), L = tr.L + 0.3 > Lt ? Lt : tr.L, arm = esArmaduraLaje(0.67 * (ES_DIM.rhoMin[P.fck] || 0.15) / 100 * pn.esp, pn.esp); if (!arm) continue;
+      const extensao = 0.15 * Math.min(pn.lU, pn.lV), n = Math.ceil(L / arm.s - 1e-9) + 1, comp = extensao + v.b_ + 0.10 + pn.esp - 0.05;
+      r.push({ viga: v.id, painel: i, L, t: tr.t, arm, extensao, n, comp, aco: { [arm.d]: n * comp * esKgBarra(arm.d) } }); } }
   return r;
 }
 function esDimLaje(pn, params) {
@@ -3571,7 +3627,7 @@ function esCalcularEstrutura(pavs, params) {
     let mudou = false;
     dim.pavimentos.forEach((p, k) => {
       for (const v of lanc[k].vigas) {
-        const r = p.vigas[v.id]; if (!r || r.ok || !r.hMin || r.hMin <= v.h + 1e-9 || v.hFixo) continue;
+        const r = p.vigas[v.id]; if (!r || r.ok || r.okSemFuro || !r.hMin || r.hMin <= v.h + 1e-9 || v.hFixo) continue;
         if (!ajustes.some((a) => a.k === k && a.id === v.id)) ajustes.push({ k, id: v.id, de: v.h, para: r.hMin, cinta: !!v.cinta });
         else ajustes.find((a) => a.k === k && a.id === v.id).para = r.hMin;
         v.h = r.hMin; v.hPeloCalculo = true; mudou = true;
@@ -3682,7 +3738,7 @@ function esResumoMateriais(pavs, calc) {
     const gl = g(nome("Lajes"));
     for (const l of lanc[k].lajes || []) gl.concreto += esAreaPoli(l.pts) * (l.concretoM2 != null ? l.concretoM2 : l.esp);
     for (const r of p.lajes || []) if (r) somaKg(gl, r.aco);
-    for (const n of p.negativas || []) somaKg(gl, n.aco);
+    for (const n of p.negativas || []) somaKg(gl, n.aco); for (const n of p.bordas || []) somaKg(gl, n.aco);
     for (const e of p.escadas || []) { const ge = g(nome("Escada")); somaKg(ge, e.aco); ge.concreto += e.concreto || 0; }
   });
   const bitolas = [...new Set(grupos.flatMap((x) => Object.keys(x.m).map(Number)))].sort((a, b) => a - b);

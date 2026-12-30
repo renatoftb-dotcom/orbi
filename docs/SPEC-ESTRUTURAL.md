@@ -236,4 +236,17 @@ entre 0,8 do maior e a média; barras 0,25 do maior vão para cada lado.
 - O concreto é o mesmo do cálculo. O aço usa os comprimentos reais e difere alguns % da estimativa que vai para o orçamento.
 - O que não passa no cálculo aparece como "Resolver antes de usar as pranchas" na janela.
 - Responsável e ART ou RRT saem em branco; sem sondagem, a nota diz "FUNDAÇÃO ESTIMADA". Só valem assinadas.
-- Fora por ora: aberturas em vigas (13.2.5 e 21.3), escada detalhada em desenho próprio, planta de armação das lajes maciças (vai em tabela).
+- **Lajes maciças:** planta da armação de baixo e outra da de cima, por pavimento; bitola e comprimento na tabela.
+- **Escada:** um corte 1:25 por lance (reta, L e U). Lance que chega num patamar em cima: barras de baixo cruzadas, ancoradas na face de cima. Leque sai só em tabela; caracol fica fora. O patamar precisa de apoio na borda de fora: o cálculo supõe e a folha avisa, mas o VICKE ainda não confere.
+
+## Furos em vigas (30/12/2026)
+- Propriedades da viga → "Furos para tubulação". Edição `{ tipo: "furo", m, ang, D, alt }` em `estrutura.edicoes`; sem `alt`, a altura é automática, do lado tracionado.
+- `esFurosDoTramo` confere as condições de dispensa da NBR 6118, 13.2.5.1: zona de tração, 2h do apoio, 2h entre furos, até 12 cm e h/3, 5 cm e 2 cobrimentos até a face, sem cortar barra. Lidas em fontes das edições de 2003, 2014 e 2023; **conferir no texto de 2026**.
+- Critérios próprios: 2 cm livres sobre a barra; h/3 livre no lado comprimido; longe de D/2 + h de viga apoiada; um estribo a mais de cada lado.
+- Fora das condições, não calcula reforço: a viga fica como "não atende" e a prancha sai com "NÃO EXECUTAR". O furo não muda a altura da viga.
+- Fora por ora: abertura retangular, furo vertical (21.3.3), furo em laje (13.2.5.2).
+
+## Lajes maciças: armadura de cima (30/12/2026)
+- Negativa entre painéis só no trecho da viga com laje dos dois lados (`esLajeDosLados`); antes contava a viga inteira, até ao lado do vão da escada.
+- Negativa de borda (19.3.3.2 e Tabela 19.1): 0,67·ρmin, entrando 0,15 do menor vão, onde não há laje maciça do outro lado (`esBordasLaje`). Entra também no aço do orçamento.
+- `esLinhasDeTramos`: viga paralela que sai do mesmo pilar (borda da escada ao lado da parede) não é continuação.

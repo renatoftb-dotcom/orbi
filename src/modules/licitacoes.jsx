@@ -53,7 +53,7 @@ function LicitacaoAnalise({ a, isMobile }) {
       {a.desatualizada && <p style={{ ...p, color: LIC_AZUL, marginTop: 6 }}>A documentação mudou depois desta leitura. Leia de novo para comparar os atestados e a equipe.</p>}
       <p style={{ ...p, marginTop: 10 }}>{a.resumo}</p>
       <div style={{ marginTop: 10 }}>
-        {dado("Julgamento", a.criterio)}{dado("Enviar em", a.ondeEnviar)}{dado("Propostas até", a.prazoPropostas)}{dado("Execução", a.prazoExecucao)}{dado("Pagamento", a.pagamento)}
+        {dado("Julgamento", a.criterio)}{dado("Enviar em", a.ondeEnviar)}{dado("Propostas até", /^\d{4}-\d\d-\d\d/.test(a.prazoPropostas || "") ? licData(a.prazoPropostas) : a.prazoPropostas)}{dado("Execução", a.prazoExecucao)}{dado("Pagamento", a.pagamento)}
       </div>
       <div style={tit}>{tudo ? `Exigências (${a.exigencias.length})` : pend.length ? `O que falta ou precisa conferir (${pend.length})` : "Exigências"}</div>
       <div>
@@ -477,8 +477,8 @@ function LicitacoesRadar({ usuario }) {
         })}
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : area === "projetos" ? "minmax(0, 1fr) 160px 170px 170px auto" : "minmax(0, 1fr) 170px 190px auto", gap: 10, alignItems: "center", marginBottom: 12 }}>
-        <input aria-label="Buscar" placeholder="Digite uma palavra, órgão ou cidade" value={texto} onChange={(e) => setTexto(e.target.value)} style={{ ...campo, gridColumn: isMobile ? "1 / -1" : "auto", width: "100%" }} />
+      <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(auto-fit, minmax(170px, 1fr))", gap: 10, alignItems: "center", marginBottom: 12 }}>
+        <input aria-label="Buscar" placeholder="Digite uma palavra, órgão ou cidade" value={texto} onChange={(e) => setTexto(e.target.value)} style={{ ...campo, gridColumn: isMobile ? "1 / -1" : "span 2", width: "100%" }} />
         <select aria-label="Estado" value={uf} onChange={(e) => setUf(e.target.value)} style={{ ...campo, width: "100%" }}>
           <option value="">Todos os estados</option>
           {((r && r.ufs) || []).map((u) => <option key={u} value={u}>{u}</option>)}

@@ -47,7 +47,8 @@ function epVigasDoPav(pv, dimPav, lanc, P, baldrame) {
       if (!m) apoios.push(apoio(t, A, 0, ini(x)));
       const V = (l) => ES_DIM.gamaF * ((t["R" + l] || {}).g + (t["R" + l] || {}).q || 0) + (r.Mw ? ES_DIM.gamaF * (r.Mw.A + r.Mw.B) / t.L : 0);
       vaos.push({ t, r, s0: s, s1: s + t.L, L: t.L, b: r.b, h: r.h, ids: t.ids, VA: V(A), VB: V(B), negA: r["Mneg" + A] || 0, negB: r["Mneg" + B] || 0, x0A: r["x0" + A] || 0, x0B: r["x0" + B] || 0,
-        cargas: (t.pontosTodos || []).filter((p) => !p.de && p.g + p.q > 1).map((p) => ({ s: s + (x.inv ? t.L - p.t : p.t), P: p.g + p.q })) });
+        cargas: (t.pontosTodos || []).filter((p) => !p.de && p.g + p.q > 1).map((p) => ({ s: s + (x.inv ? t.L - p.t : p.t), P: p.g + p.q })),
+        furos: (r.furos || []).map((q) => ({ ...q, s: s + (x.inv ? t.L - q.s : q.s) })) });
       s += t.L; apoios.push(apoio(t, B, s, fim(x)));
     });
     linhas.push({ nome: vaos.map((v) => v.ids.join("+")).join(" · "), baldrame, cob, C, vaos, apoios, L: s, hor });
@@ -78,7 +79,7 @@ function epArmarViga(lv, P) {
     // estribos: de face a face; mais a suspensão onde outra viga apoia (18.3.6, toda na viga de apoio)
     const Lc = Math.max(0.1, D.e - E.d), se = v.r.estribo, nE = Math.ceil(Lc / se.s - 1e-9) + 1, A2 = 2 * esAreaBarra(se.d); let nS = 0;
     for (const q of v.cargas) if (q.s > E.d + 0.05 && q.s < D.e - 0.05) nS += Math.ceil(ES_DIM.gamaF * q.P / (ES_DIM.fywd * 1000) / A2 - 1e-9);
-    est.push({ n: nE + nS, nE, nS, d: se.d, passo: se.s, s0: E.d, s1: D.e, bi: v.b - 2 * c, hi: v.h - 2 * c, comp: 2 * (v.b - 2 * c) + 2 * (v.h - 2 * c) + EP_GANCHO_EST, forma: "estribo", vao: i });
+    const nF = 2 * v.furos.length; est.push({ n: nE + nS + nF, nE, nS, nF, d: se.d, passo: se.s, s0: E.d, s1: D.e, bi: v.b - 2 * c, hi: v.h - 2 * c, comp: 2 * (v.b - 2 * c) + 2 * (v.h - 2 * c) + EP_GANCHO_EST, forma: "estribo", vao: i });
     // pele (17.3.5.2.3): acima de 60 cm, 0,10 % da alma em cada face, passo até 20 cm e d/3
     if (v.h > 0.60 + 1e-9) { const pas = Math.min(0.20, v.r.d / 3), nf = Math.max(1, Math.ceil((v.h - 0.10) / pas) - 1), d = [6.3, 8, 10].find((x) => nf * esAreaBarra(x) >= 0.001 * v.b * v.h) || 10; pele.push({ n: 2 * nf, d, s0: E.s - 0.10, s1: D.s + 0.10, comp: v.L + 0.20, forma: "reta", vao: i }); }
   });
@@ -153,19 +154,65 @@ function epFundacoes(calc, P, reg) {
   });
 }
 
+// ---------- escada ----------
+// lances da escada em corte: { sobe: nº de pisos do lance, patA: patamar antes, patB: patamar depois }
+// Barra de baixo que chega num patamar em cima não pode acompanhar a dobra (o canto abre): as duas se cruzam e
+// ancoram na face de cima. Saindo do patamar para subir, a barra pode dobrar.
+function epEscada(e, src, P, reg, nome) {
+  const g = src.esc || {}, esp = g.esp || 0.175, piso = g.piso || 0.28, cos = piso / Math.hypot(piso, esp), h = e.h, c = ES_NBR.cobrimento.laje[P.caa] / 1000, larg = g.largura || (src.A || e.l) / Math.max(0.5, e.l), lb = epTeto(epLb(e.arm.d, P.fck, false)), itens = [], add = (rot, p) => { const o = { rot, ...reg.add(p) }; itens.push(o); return o; };
+  const lances = g.lances && g.lances.length ? g.lances : null, neg = esArmaduraLaje(0.67 * (ES_DIM.rhoMin[P.fck] || 0.15) / 100 * h, h) || { d: 5, s: 0.15 }, nBar = (s) => Math.ceil((larg - 2 * c) / s - 1e-9) + 1, qtdD = (L) => Math.ceil(L / 0.20 - 1e-9) + 1;
+  const cortes = (lances || []).map((q, k) => {
+    const inc = q.sobe * piso / cos, pA = q.patA || 0, pB = q.patB || 0, b = [], rot = lances.length > 1 ? `lance ${k + 1}, ` : "";
+    if (pB) { b.push({ id: "sobe", ...add(rot + "embaixo, do lance", { n: nBar(e.arm.s), d: e.arm.d, passo: e.arm.s, comp: 0.10 + inc + h / Math.max(0.3, Math.sqrt(1 - cos * cos)) * 0.7 + lb, forma: "dobrada" }) }); b.push({ id: "patB", ...add(rot + "embaixo, do patamar", { n: nBar(e.arm.s), d: e.arm.d, passo: e.arm.s, comp: pB + 0.10 + lb, forma: "dobrada" }) }); }
+    else b.push({ id: "corre", ...add(rot + "embaixo", { n: nBar(e.arm.s), d: e.arm.d, passo: e.arm.s, comp: pA + inc + 0.20, forma: pA ? "dobrada" : "reta" }) });
+    const ext = 0.15 * e.l; b.push({ id: "neg", ...add(rot + "em cima, nas pontas", { n: 2 * nBar(neg.s), d: neg.d, passo: neg.s, comp: ext + 0.20, forma: "L" }) }); b.push({ id: "dist", ...add(rot + "distribuição", { n: qtdD(pA + inc + pB) + 2 * qtdD(ext), d: 5, passo: 0.20, comp: larg - 2 * c, forma: "reta" }) });
+    return { ...q, patA: pA, patB: pB, barras: b };
+  });
+  if (!lances) { const inc = e.l / cos; add("embaixo", { n: Math.ceil(larg / e.arm.s) + 1, d: e.arm.d, passo: e.arm.s, comp: inc + 0.40, forma: "dobrada" }); add("distribuição", { n: qtdD(inc), d: 5, passo: 0.20, comp: larg, forma: "reta" }); }
+  return { nome, h, l: e.l, itens, cortes, esp, piso, larg, viga: src.viga, forma: g.forma, c, ext: 0.15 * e.l };
+}
+function epBlocoEscada(cn, q, k) { // um lance em corte, 1:25
+  const E = 40, ct = q.cortes[k], ult = k === q.cortes.length - 1, Lh = ct.patA + ct.sobe * q.piso + ct.patB, H = (ct.sobe + 1) * q.esp, tg = q.esp / q.piso, cs = q.piso / Math.hypot(q.piso, q.esp), hv = q.h / cs, tit = `${q.nome}${q.cortes.length > 1 ? `, lance ${k + 1}` : ""}`;
+  return { w: Math.max(Lh * E + 74, 110), h: (H + q.h) * E + 32, des(x, y) {
+    cn.txt(tit, x, y + 4, { s: 10, b: 1 }); cn.txt(`Corte 1:25 · largura ${epCm(q.larg)} cm · laje de ${epCm(q.h)} cm · espelho ${epF(q.esp * 100, 1)} cm · piso ${epF(q.piso * 100, 1)} cm`, x, y + 8, { s: 6.8, c: "#4b5563" });
+    const x0 = x + 14, yb = y + 14 + H * E, X = (s) => x0 + s * E, Y = (z) => yb - z * E, s1 = ct.patA, s2 = s1 + ct.sobe * q.piso, z0 = ct.patA ? 0 : 0;   // z = 0 no piso de onde o lance sai
+    // contorno: degraus por cima, laje por baixo
+    const cima = [[0, z0]]; if (ct.patA) cima.push([s1, 0]); for (let i = 0; i < ct.sobe; i++) { cima.push([s1 + i * q.piso, (i + 1) * q.esp], [s1 + (i + 1) * q.piso, (i + 1) * q.esp]); } const zT = (ct.sobe + (ct.patB ? 1 : 1)) * q.esp;
+    if (ct.patB) cima.push([s2, zT], [s2 + ct.patB, zT]); else cima.push([s2, zT]);
+    // garganta: a espessura h é medida na perpendicular, a partir da quina de dentro do degrau
+    const sof = (s) => (s - s1) * tg - hv, pA = ct.patA ? [[0, -q.h], [s1 + (hv - q.h) / tg, -q.h]] : [[0, Math.min(0, sof(0))]], zB = zT - q.h, pB = ct.patB ? [[Math.min(s2 + ct.patB, s1 + (zB + hv) / tg), zB], [s2 + ct.patB, zB]] : [[s2, sof(s2)]];
+    const baixo = [...pA, ...pB]; cn.poli([...cima, ...baixo.slice().reverse()].map(([a, b]) => [X(a), Y(b)]), 0.3);
+    // apoios
+    const ap = (s, z, nome, sg) => { cn.poli([[X(s), Y(z)], [X(s) + sg * 6, Y(z)], [X(s) + sg * 6, Y(z) + 12], [X(s), Y(z) + 12]], 0.18, "#6b7280", [1, 0.7]); cn.txt(nome, X(s) + (sg < 0 ? 0 : 1.5), Y(z) + 15.5, { s: 6.2, a: sg < 0 ? "d" : "e" }); };
+    ap(0, 0, ct.patA ? "apoio do patamar" : k ? "" : "apoio embaixo", -1); ap(s2 + ct.patB, zT, ct.patB ? "apoio do patamar" : q.viga || "viga em cima", 1);
+    // barras de baixo, afastadas do cobrimento
+    const cv = (q.c + 0.006) / cs, ch = q.c + 0.006, bb = (id) => ct.barras.find((b) => b.id === id), az = "#0474f4", N = (b, px, py, a) => cn.txt(epRotulo(b), px, py, { s: 6.5, a, f: 1 });
+    const incl = (s) => sof(s) + cv, fim = Lh, xq = (z) => s1 + (z + hv - cv) / tg;   // s em que a barra inclinada chega na cota z
+    if (ct.patB) { const zc = zT - ch, sc = xq(zc), zi = zB + ch, si = xq(zi), at = Math.min(fim - 0.03, sc + 0.45); cn.poli([[-0.10, Math.max(incl(0), -q.h)], [0, incl(0)], [sc, zc], [at, zc]].map(([a, b]) => [X(a), Y(b)]), 0.5, az, null, null, true);
+      const sb = Math.max(s1, si - 0.10), lt = Math.max(s1 + 0.05, si - 0.55), zt = (s) => (s - s1) * tg - 0; cn.poli([[fim + 0.10, zi], [si - 0.02, zi], [lt, Math.min(zi, zt(lt) - ch)]].map(([a, b]) => [X(a), Y(b)]), 0.5, az, null, null, true);
+      const m = s1 + ct.sobe * q.piso * 0.45; N(bb("sobe"), X(m) + 3, Y(sof(m)) + 5, "e"); N(bb("patB"), X(fim) + 8, Y(zi) + 6, "e"); }
+    else { const pts = ct.patA ? [[-0.10, -q.h + ch], [s1 + (hv - cv - q.h + ch) / tg, -q.h + ch], [s2, incl(s2)], [s2 + 0.10, incl(s2)]] : [[-0.10, incl(0)], [0, incl(0)], [s2, incl(s2)], [s2 + 0.10, incl(s2)]]; cn.poli(pts.map(([a, b]) => [X(a), Y(b)]), 0.5, az, null, null, true); const m = s1 + ct.sobe * q.piso * 0.5; N(bb("corre"), X(m) + 3, Y(sof(m)) + 5, "e"); }
+    // de cima, nas pontas
+    { const b = bb("neg"), ex = q.ext, z1 = (s) => (s - s1) * tg - ch, e0 = ct.patA ? [[0, -ch], [Math.min(s1, ex), -ch]] : [[0, z1(0)], [ex, z1(ex)]], e1 = ct.patB ? [[fim - Math.min(ct.patB, ex), zT - ch], [fim, zT - ch]] : [[s2 - ex, z1(s2 - ex)], [s2, z1(s2)]]; for (const [l, sg] of [[e0, -1], [e1, 1]]) { const p = l.map(([a, z]) => [X(a), Y(z)]); if (sg < 0) p.unshift([p[0][0] - 4, p[0][1]], [p[0][0] - 4, p[0][1] + 4]), p.splice(0, 2, [X(0) - 4, p[2][1] + 4], [X(0) - 4, p[2][1]]); else p.push([X(fim) + 4, p[1][1]], [X(fim) + 4, p[1][1] + 4]); cn.poli(p, 0.35, "#111827", null, null, true); }
+      N(b, X(fim) + 8, Y(zT) + 1, "e"); }
+    { const b = bb("dist"), Lb = Lh; for (let s = 0.1; s < Lb - 0.05; s += 0.2) { const z = ct.patA && s < s1 ? -q.h + ch : ct.patB && s > xq(zB + ch) ? zB + ch : incl(s); cn.ponto(X(s), Y(z) - 0.7, 0.35); } N(b, X(fim) + 8, Y(zT) + 6, "e"); }
+    cn.cota(X(0), X(fim), yb + (q.h * E) + 12, epCm(fim)); cn.cota(Y(zT), Y(0), x + 5, epCm(zT), true);
+  } };
+}
 // ---------- lajes e escadas ----------
 function epLajesDoPav(k, calc, P, reg) {
   const pv = calc.desc.pavimentos[k], dm = calc.dim.pavimentos[k], l = []; let n = 0;
   (pv.paineis || []).forEach((pn, i) => {
-    const r = dm.lajes[i]; if (!r || pn.area < 1) return; const nome = `L${++n}`, x = { nome, pn, r, h: r.h || pn.esp, itens: [] }, add = (rot, p) => x.itens.push({ rot, ...reg.add(p) });
+    const r = dm.lajes[i]; if (!r || pn.area < 1) return; const nome = `L${++n}`, x = { nome, i, pn, r, h: r.h || pn.esp, itens: [] }, add = (rot, p) => x.itens.push({ rot, ...reg.add(p) });
     if (r.balanco && r.arm) { const bd = pn.area / Math.max(0.2, r.l); add("negativa do balanço", { n: Math.ceil(bd / r.arm.s) + 1, d: r.arm.d, passo: r.arm.s, comp: r.l + r.ancoragem + 0.10, forma: "L" }); add("distribuição", { n: Math.ceil(r.l / 0.20) + 1, d: 5, passo: 0.20, comp: bd, forma: "reta" }); }
     else if (r.tipo === "trelicada" && r.adicional) add("adicional por nervura", { n: Math.ceil(pn.area / (r.i * r.l) - 1e-9) * r.adicional.n, d: r.adicional.d, comp: r.l + 0.20, forma: "reta" });
     else if (r.tipo === "macica") (r.dir || []).forEach((dd, j) => { if (!dd.arm) return; const La = (j ? pn.lV : pn.lU) || pn.vao, Lb = pn.area / La; add(`positiva na ${Math.abs(((pn.malha || {})[j ? "V" : "U"] || { x: j ? 0 : 1 }).x) > 0.7 ? "horizontal" : "vertical"} da planta`, { n: Math.ceil(Lb / dd.arm.s - 1e-9), d: dd.arm.d, passo: dd.arm.s, comp: La + 0.10, forma: "reta", ang: j }); });
     l.push(x);
   });
   const neg = (dm.negativas || []).filter((q) => q.arm).map((q) => ({ ...q, ...reg.add({ n: Math.ceil(q.L / q.arm.s) + 1, d: q.arm.d, passo: q.arm.s, comp: 2 * q.extensao + 0.20, forma: "U" }) }));
-  const esc = (dm.escadas || []).filter((e) => e.arm).map((e, i) => { const src = (pv.escadas || [])[i] || {}, cos = src.cos || 1, larg = (src.A || e.l) / Math.max(0.5, e.l), inc = e.l / cos; return { nome: `Escada${dm.escadas.length > 1 ? " " + (i + 1) : ""}`, h: e.h, l: e.l, itens: [{ rot: "principal", ...reg.add({ n: Math.ceil(larg / e.arm.s) + 1, d: e.arm.d, passo: e.arm.s, comp: inc + 0.40, forma: "reta" }) }, { rot: "distribuição", ...reg.add({ n: Math.ceil(inc / 0.20) + 1, d: 5, passo: 0.20, comp: larg, forma: "reta" }) }] }; });
-  return { lajes: l, neg, esc };
+  const borda = (dm.bordas || []).map((q) => ({ ...q, ...reg.add({ n: q.n, d: q.arm.d, passo: q.arm.s, comp: q.comp, forma: "L" }) }));
+  const esc = (dm.escadas || []).map((e, i) => ({ e, i })).filter(({ e }) => e.arm).map(({ e, i }) => epEscada(e, (pv.escadas || [])[i] || {}, P, reg, dm.escadas.length > 1 ? `Escada ${i + 1}` : "Escada"));
+  return { lajes: l, neg, borda, esc };
 }
 
 // tudo: grupos de folha, cada um com a sua lista de posições
@@ -174,7 +221,7 @@ function epDetalhar(calc, params) {
   const vigas = (k, baldrame, titulo) => {
     const reg = epPosicoes(), ls = epVigasDoPav(calc.desc.pavimentos[k], calc.dim.pavimentos[k], calc.lanc[k], P, baldrame).map((lv) => ({ ...lv, ...epArmarViga(lv, P) }));
     for (const l of ls) avisos.push(...l.avisos);
-    const ch = (l) => JSON.stringify([l.vaos.map((v) => [epCm(v.L), epCm(v.b), epCm(v.h)]), l.apoios.map((a) => [a.tipo, epCm(a.e - a.s), epCm(a.d - a.s)]), ["pos", "neg", "porta", "est", "pele", "gramp"].map((q) => l[q].map((b) => [b.n, b.d, epCm(epTeto(b.comp)), epCm(b.s0 || b.s || 0), b.passo ? epCm(b.passo) : 0, b.nS || 0]))]);
+    const ch = (l) => JSON.stringify([l.vaos.map((v) => [epCm(v.L), epCm(v.b), epCm(v.h)]), l.apoios.map((a) => [a.tipo, epCm(a.e - a.s), epCm(a.d - a.s)]), ["pos", "neg", "porta", "est", "pele", "gramp"].map((q) => l[q].map((b) => [b.n, b.d, epCm(epTeto(b.comp)), epCm(b.s0 || b.s || 0), b.passo ? epCm(b.passo) : 0, b.nS || 0])), l.vaos.map((v) => v.furos.map((q) => [epCm(q.s), epCm(q.D), epCm(q.alt)]))]);
     const itens = epGrupos(ls, ch).map((g) => { const x = g[0], q = {}; for (const t of ["pos", "neg", "porta", "est", "pele", "gramp"]) q[t] = x[t].map((b) => reg.add({ ...b, vezes: g.length })); return { ...x, ...q, nomes: g.map((y) => y.nome), concreto: g.length * x.vaos.reduce((s, v) => s + v.L * v.b * v.h, 0) }; });
     if (itens.length) grupos.push({ tipo: "vigas", titulo, k, baldrame, itens, pos: reg.l, concreto: itens.reduce((s, x) => s + x.concreto, 0) });
   };
@@ -252,7 +299,7 @@ function epPlanta(cn, o) { // { titulo, lanc, paredes, tipo: "fundacao"|"forma",
     for (const v of o.vigas) { const L = esDist(v.a, v.b); if (!L) continue; const ux = (v.b.x - v.a.x) / L, uy = (v.b.y - v.a.y) / L, nx = -uy * v.b_ / 2, ny = ux * v.b_ / 2, cor = o.tipo === "fundacao" ? "#9ca3af" : "#111827";
       for (const s of [1, -1]) { const [a, b] = [T({ x: v.a.x + nx * s, y: v.a.y + ny * s }), T({ x: v.b.x + nx * s, y: v.b.y + ny * s })]; cn.lin(a[0], a[1], b[0], b[1], o.tipo === "fundacao" ? 0.12 : 0.25, cor); }
       if (o.tipo === "fundacao") continue; let g = Math.atan2(-uy, ux) * 180 / Math.PI; if (g > 90.1) g -= 180; if (g <= -89.9) g += 180;
-      const t = `${v.id} ${epCm(v.b_)}×${epCm(v.h)}${v.invertida ? " inv." : ""}`, mx = (v.a.x + v.b.x) / 2, my = (v.a.y + v.b.y) / 2, l0 = nx * (cent.x - mx) + ny * (cent.y - my) < 0 ? -1 : 1, a = g * Math.PI / 180, up = [-Math.sin(a), -Math.cos(a)], cand = [];
+      const t = o.arm ? v.id : `${v.id} ${epCm(v.b_)}×${epCm(v.h)}${v.invertida ? " inv." : ""}`, mx = (v.a.x + v.b.x) / 2, my = (v.a.y + v.b.y) / 2, l0 = nx * (cent.x - mx) + ny * (cent.y - my) < 0 ? -1 : 1, a = g * Math.PI / 180, up = [-Math.sin(a), -Math.cos(a)], cand = [];
       for (const [tx, s] of [[t, 7], [t, 5.5], [v.id, 5.5]]) { if (cn.larg(tx, s) > L * E) continue; for (const lado of [l0, -l0]) for (const f of [0.5, 0.36, 0.64, 0.25, 0.75]) { const c = T({ x: v.a.x + (v.b.x - v.a.x) * f, y: v.a.y + (v.b.y - v.a.y) * f }), n = [nx * lado / (v.b_ / 2), ny * lado / (v.b_ / 2)], d = v.b_ / 2 * E + (n[0] * up[0] + n[1] * up[1] > 0 ? 0.8 : 0.8 + s * 0.27); cand.push({ t: tx, x: c[0] + n[0] * d, y: c[1] + n[1] * d, s, g, a: "c" }); } }
       if (cand.length) rotVigas.push(cand); }
     if (o.tipo === "fundacao") for (const g of o.det.itens) for (const id of g.ids) { if (g.f.conjunto && id !== g.f.id) continue; const f = (o.fund || []).find((q) => q.id === id) || g.f, p = pls.find((q) => q.id === id), bl = f.bloco || f.sapata; if (!p || !bl) continue; const fa = f.ang != null ? f.ang : p.ang || 0, fc = f.centro || p, c = Math.cos(fa), sn = Math.sin(fa), loc = (u, w) => T({ x: fc.x + u * c - w * sn, y: fc.y + u * sn + w * c });
@@ -265,8 +312,11 @@ function epPlanta(cn, o) { // { titulo, lanc, paredes, tipo: "fundacao"|"forma",
       if (o.tipo === "fundacao") { const f = (o.fund || []).find((q) => q.id === p.id), bl = f && (f.bloco || f.sapata); if (bl && !f.conjunto) { const fa = f.ang != null ? f.ang : p.ang || 0, hx = Math.abs(Math.cos(fa)) * bl.L / 2 + Math.abs(Math.sin(fa)) * bl.B / 2, hy = Math.abs(Math.sin(fa)) * bl.L / 2 + Math.abs(Math.cos(fa)) * bl.B / 2, q = T({ x: (f.centro || p).x + hx, y: (f.centro || p).y - hy }); px = q[0] + 0.6; py = q[1] + 2; } }
       const sec = `${epCm(p.b)}×${epCm(p.h)}`, ex1 = Math.min(...cs.map((q) => q[0])), ey1 = Math.max(...cs.map((q) => q[1])), wN = cn.larg(p.id, 7.5) * 1.08, wS = cn.larg(sec, 5.5), junto = p.id + "  " + sec;
       const lug = o.tipo === "fundacao" && caixas[p.id] ? ((k) => [[k[2] + 0.6, k[1] + 2], [k[0] - 0.6 - wN - wS - 1.2, k[1] + 2], [k[0], k[1] - 0.8], [k[0], k[3] + 2.9], [k[2] + 0.6, k[3]]])(caixas[p.id]) : [[px, py], [ex1 - 0.6 - wN - wS - 1.2, py], [px, ey1 + 2.9], [ex1 - 0.6 - wN - wS - 1.2, ey1 + 2.9]], q = por([...lug.map(([x2, y2]) => ({ t: junto, x: x2, y: y2, s: 7.2, b: 0, vazio: 1 })), { t: p.id, x: px, y: py, s: 7.5, b: 1 }, { t: p.id, x: ex1 - 0.6 - wN, y: py, s: 7.5, b: 1 }, { t: p.id, x: px, y: ey1 + 2.9, s: 7.5, b: 1 }], true);
-      if (q.vazio) { const wP = cn.txt(p.id, q.x, q.y, { s: 7.5, b: 1, f: o.tipo === "fundacao" }); cn.txt(sec, q.x + wP + 1, q.y, { s: 5.5, c: "#4b5563", f: o.tipo === "fundacao" }); } }
+      if (q.vazio && o.arm) cn.txt(p.id, q.x, q.y, { s: 7.5, b: 1 }); else if (q.vazio) { const wP = cn.txt(p.id, q.x, q.y, { s: 7.5, b: 1, f: o.tipo === "fundacao" }); cn.txt(sec, q.x + wP + 1, q.y, { s: 5.5, c: "#4b5563", f: o.tipo === "fundacao" }); } }
     for (const cand of rotVigas) por(cand, true);
+    if (o.arm) { epArmarPlantaLaje(cn, o, T, E, por); return; }
+    // furos das vigas: tracinhos atravessando a viga e o diâmetro
+    for (const v of o.vigas) for (const q of o.tipo === "forma" ? v.furos || [] : []) { const L = esDist(v.a, v.b), u = { x: (v.b.x - v.a.x) / L, y: (v.b.y - v.a.y) / L }, m = v.b_ / 2 + 0.05; for (const sg of [-1, 1]) { const k = sg * q.D / 2, a = T({ x: q.x + u.x * k - u.y * m, y: q.y + u.y * k + u.x * m }), b = T({ x: q.x + u.x * k + u.y * m, y: q.y + u.y * k - u.x * m }); cn.lin(a[0], a[1], b[0], b[1], 0.3, "#0474f4"); } const c = T(q), t = `furo Ø${epCm(q.D)}`, d = v.b_ / 2 * E; por((Math.abs(u.x) > 0.7 ? [[2, -d - 0.8], [2, d + 2.8], [-12, -d - 0.8], [-12, d + 2.8]] : [[d + 0.8, -1.5], [d + 0.8, 3], [-d - 11, -1.5]]).map(([dx, dy]) => ({ t, x: c[0] + dx, y: c[1] + dy, s: 5.5, c: "#0474f4", f: 1 })), true); }
     for (const l of o.lajes || []) { const pn = l.pn, c = T(pn.centro), d = pn.dir || { x: 1, y: 0 }, Lm = Math.min(16, Math.max(5, (pn.vao || 1.2) * E * 0.4)), off = Math.abs(d.y) > 0.7 && (pn.vao || 1.2) * E < 20 ? 0 : 3.4, sv = (u) => { const a = [c[0] - u.x * Lm / 2, c[1] - u.y * Lm / 2 + off], b = [c[0] + u.x * Lm / 2, c[1] + u.y * Lm / 2 + off]; cn.lin(a[0], a[1], b[0], b[1], 0.2, "#0474f4"); for (const [q, k] of [[a, 1], [b, -1]]) for (const w of [0.5, -0.5]) cn.lin(q[0], q[1], q[0] + k * (u.x * 1.6 - u.y * w * 1.6), q[1] + k * (u.y * 1.6 + u.x * w * 1.6), 0.2, "#0474f4"); };
       const vert = (Math.abs(d.y) > 0.7 || pn.duas) && !pn.balanco, y1 = c[1] + (vert ? -Lm / 2 : 0); { const nome = `${l.nome}  h=${epCm(l.h)}`, vx = Math.abs(d.x) > 0.7, vE = (pn.vao || 1.2) * E, oE = (pn.outro || pn.vao || 1.2) * E, mw = (vx ? vE : oE) / 2, mh = (vx ? oE : vE) / 2, cand = [];
         // sempre dentro do próprio painel: ao lado da seta, depois mais para as pontas
@@ -275,6 +325,24 @@ function epPlanta(cn, o) { // { titulo, lanc, paredes, tipo: "fundacao"|"forma",
   } };
 }
 
+// armação da laje maciça em planta: uma barra desenhada por posição, com a quantidade
+function epArmarPlantaLaje(cn, o, T, E, por) {
+  const az = "#0474f4", barra = (a, b, g0, g1, it, u) => { const p = [T(a), T(b)], hor = Math.abs(u.x) > 0.7, dg = 1.6, k = hor ? [0, dg] : [dg, 0]; cn.poli([...(g0 ? [[p[0][0] + k[0], p[0][1] + k[1]]] : []), ...p, ...(g1 ? [[p[1][0] + k[0], p[1][1] + k[1]]] : [])], 0.4, az, null, null, true);
+    // rótulo ao longo da barra quando cabe; na barra curta, só quantidade e posição (o resto está na tabela)
+    const len = Math.hypot(p[1][0] - p[0][0], p[1][1] - p[0][1]), at = (f) => [p[0][0] + (p[1][0] - p[0][0]) * f, p[0][1] + (p[1][1] - p[0][1]) * f], cand = [], ct = `${it.n} N${it.N}`;
+    for (const [t, s] of [[epRotulo(it), 6.5], [epRotulo(it), 5.5], [ct, 6.5], [ct, 5.5]]) { if (cn.larg(t, s) > len - 1) continue; for (const f of [0.5, 0.35, 0.65, 0.2, 0.8]) for (const sg of [-1, 1]) { const w = cn.larg(t, s) / 2 / len; if (f - w < 0 || f + w > 1) continue; const q = at(f); cand.push(hor ? { t, x: q[0], y: q[1] + (sg < 0 ? -0.8 : s * 0.3 + 0.9), s, a: "c" } : { t, x: q[0] + (sg < 0 ? -0.8 : s * 0.3 + 0.9), y: q[1], s, a: "c", g: 90 }); } }
+    for (const s of [6, 5]) for (const [dx, dy, a] of hor ? [[0, -0.8, "c"], [0, 3, "c"], [len / 2 + 1, 1, "e"], [-len / 2 - 1, 1, "d"], [0, -3.4, "c"], [0, 5.6, "c"]] : [[2.4, 1, "e"], [-0.8, 1, "d"], [2.4, 3.4, "e"], [2.4, -2, "e"], [-0.8, 3.4, "d"], [-0.8, -2, "d"], [0, -len / 2 - 0.8, "c"], [0, len / 2 + 2.6, "c"]]) { const q = at(0.5); cand.push({ t: ct, x: q[0] + dx + (a === "d" ? -cn.larg(ct, s) : 0), y: q[1] + dy, s, a: a === "c" ? "c" : undefined }); }
+    por(cand, true); };
+  // linha do painel que passa por uma célula, na direção j (0 = U, 1 = V): começo e fim
+  const linha = (pn, j, fr) => { const m = pn.malha, k = j ? 0 : 1, vals = [...new Set(m.cel.map((c) => c[k]))].sort((a, b) => a - b), alvo = vals[Math.floor((vals.length - 1) * fr)], cs = m.cel.filter((c) => c[k] === alvo).map((c) => c[1 - k]).sort((a, b) => a - b), at = (a) => { const s = m.s0 + (j ? alvo + 0.5 : a) * m.passo, r = m.r0 + (j ? a : alvo + 0.5) * m.passo; return { x: m.U.x * s + m.V.x * r, y: m.U.y * s + m.V.y * r }; }; return [at(cs[0]), at(cs[cs.length - 1] + 1)]; };
+  for (const l of o.lajes) { const pn = l.pn, c = T(pn.centro);
+    if (l.r.tipo !== "macica" && !l.r.balanco) { por([{ t: `${l.nome}: pré-fabricada`, x: c[0], y: c[1], s: 6, a: "c", c: "#4b5563" }], true); continue; }
+    if (o.arm === "pos") { por([[0, -4], [0, 5], [-8, -4], [8, -4], [0, 9]].map(([dx, dy]) => ({ t: l.nome, x: c[0] + dx, y: c[1] + dy, s: 8, b: 1, a: "c" })), true); if (l.r.balanco) continue; for (const it of l.itens) if (it.ang != null) { const [a, b] = linha(pn, it.ang, it.ang ? 0.3 : l.i % 2 ? 0.62 : 0.76), u = it.ang ? pn.malha.V : pn.malha.U; barra({ x: a.x - u.x * 0.05, y: a.y - u.y * 0.05 }, { x: b.x + u.x * 0.05, y: b.y + u.y * 0.05 }, 0, 0, it, u); } }
+    else { por([[0, 0], [0, 4], [0, -4]].map(([dx, dy]) => ({ t: l.nome, x: c[0] + dx, y: c[1] + dy, s: 8, b: 1, a: "c" })), true); if (l.r.balanco && l.itens[0]) por([{ t: epRotulo(l.itens[0]), x: c[0], y: c[1] + 4, s: 5.5, a: "c" }], true); } }
+  if (o.arm !== "neg") return; const viga = (id) => o.vigas.find((v) => v.id === id);
+  for (const q of o.neg || []) { const v = viga(q.viga); if (!v) continue; const L = esDist(v.a, v.b), n = { x: -(v.b.y - v.a.y) / L, y: (v.b.x - v.a.x) / L }, sg = n.x + n.y < 0 ? -1 : 1, m = { x: v.a.x + (v.b.x - v.a.x) / L * q.t, y: v.a.y + (v.b.y - v.a.y) / L * q.t }, k = q.extensao * sg; barra({ x: m.x - n.x * k, y: m.y - n.y * k }, { x: m.x + n.x * k, y: m.y + n.y * k }, 1, 1, q, n); }
+  for (const q of o.borda || []) { const v = viga(q.viga), l = o.lajes.find((x) => x.i === q.painel); if (!v || !l) continue; const L = esDist(v.a, v.b), n = { x: -(v.b.y - v.a.y) / L, y: (v.b.x - v.a.x) / L }, cc = l.pn.centro, ux = (v.b.x - v.a.x) / L, uy = (v.b.y - v.a.y) / L, t = q.t, m = { x: v.a.x + ux * t, y: v.a.y + uy * t }, sg = (cc.x - m.x) * n.x + (cc.y - m.y) * n.y < 0 ? -1 : 1, a = { x: m.x - n.x * sg * (v.b_ / 2 - 0.03), y: m.y - n.y * sg * (v.b_ / 2 - 0.03) }, b = { x: m.x + n.x * sg * (v.b_ / 2 + q.extensao), y: m.y + n.y * sg * (v.b_ / 2 + q.extensao) }, inv = n.x * sg + n.y * sg < 0; if (inv) barra(b, a, 1, 1, q, n); else barra(a, b, 1, 1, q, n); }
+}
 // ---------- viga: elevação com as barras e as seções ----------
 function epBlocoViga(cn, g) {
   const E = 20, R = 6.2, vs = g.vaos, hM = Math.max(...vs.map((v) => v.h)), x0 = g.apoios[0].e, x1 = g.apoios[g.apoios.length - 1].d, Lx = (x1 - x0) * E;
@@ -285,7 +353,7 @@ function epBlocoViga(cn, g) {
   const ES = 50, secs = []; vs.forEach((v, i) => { const p = g.pos.find((b) => b.vao === i), e = g.est.find((b) => b.vao === i), k = `${v.b}|${v.h}|${p.n}|${p.d}|${e.d}`; if (!secs.some((s) => s.k === k)) secs.push({ k, rot: vs.length > 1 ? `vão ${v.ids.join("+")}` : "meio do vão", v, baixo: p, cima: g.porta.find((b) => b.vao === i), e, pele: g.pele.find((b) => b.vao === i) }); });
   if (g.neg.length) { const nm = g.neg.slice().sort((a, b) => b.n * b.d * b.d - a.n * a.d * a.d)[0], i = Math.min(nm.apoio, vs.length - 1), v = vs[i]; secs.push({ k: "ap", rot: `apoio ${g.apoios[nm.apoio].nome}`, v, baixo: g.pos.find((b) => b.vao === i), cima: nm, e: g.est.find((b) => b.vao === i), pele: g.pele.find((b) => b.vao === i) }); }
   const secW = secs.map((s) => Math.max(26, s.v.b * ES + 18)), hS = Math.max(...secs.map((s) => s.v.h * ES)) + 20, nomes = `${g.nomes.join(" = ")}${g.nomes.length > 1 ? `  (${g.nomes.length}×)` : ""}`;
-  const hE = topo + alt + 9 + (fP.length + fL.length) * R + (g.gramp.length ? 5 : 0) + 6;
+  const hE = topo + alt + 9 + (fP.length + fL.length) * R + (g.gramp.length ? 5 : 0) + (g.vaos.some((v) => v.furos.length) ? 9 : 0) + 6;
   return { w: Math.max(Lx + 14 + secW.reduce((a, b) => a + b, 0), cn.larg(nomes, 10) * 1.1 + 4), h: Math.max(hE, hS + 8), des(x, y) {
     const X = (s) => x + 5 + (s - x0) * E, yT = y + topo; cn.txt(nomes, x, y + 4, { s: 10, b: 1 });
     const barra = (b, yy, dob) => { const a = X(b.s0), c = X(b.s1), dg = 1.9 * dob; cn.poli([...(b.g0 ? [[a, yy + dg]] : []), [a, yy], [c, yy], ...(b.g1 ? [[c, yy + dg]] : [])], 0.45, "#0474f4", null, null, true); cn.txt(epRotulo(b), (a + c) / 2, yy - 0.8, { s: 6.5, a: "c" }); if (b.g0) cn.txt(epCm(b.g0), a - 0.6, yy + dg * 0.5 + 0.8, { s: 5, a: "d", c: "#4b5563" }); if (b.g1) cn.txt(epCm(b.g1), c + 0.6, yy + dg * 0.5 + 0.8, { s: 5, c: "#4b5563" }); };
@@ -294,11 +362,13 @@ function epBlocoViga(cn, g) {
     g.apoios.forEach((ap) => { if (ap.tipo === "livre") return; const a = X(ap.e), c = X(ap.d); cn.ret(a, yT, c - a, alt + 2.5, 0.18, "#6b7280", ap.tipo === "viga" ? [1, 0.7] : null); cn.txt(ap.nome, (a + c) / 2, yT + alt + 5.2, { s: 6.5, b: 1, a: "c" }); });
     vs.forEach((v, i) => { const a = X(i ? g.apoios[i].d : g.apoios[0].tipo === "livre" ? 0 : g.apoios[0].e), c = X(i < vs.length - 1 ? g.apoios[i + 1].e : g.apoios[i + 1].d), e = g.est.find((b) => b.vao === i), f0 = X(e.s0), f1 = X(e.s1); cn.poli([[a, yT], [c, yT], [c, yT + v.h * E], [a, yT + v.h * E]], 0.3);
       const m = Math.min(e.nE, 60); for (let k = 0; k < m; k++) { const xx = f0 + 0.5 + (f1 - f0 - 1) * k / Math.max(1, m - 1); cn.lin(xx, yT + 0.6, xx, yT + v.h * E - 0.6, 0.08, "#6b7280"); }
-      const re = `${e.nE} N${e.N} Ø${epBit(e.d)} c/${epCm(e.passo)}${e.nS ? ` + ${e.nS} no apoio da viga` : ""}`; cn.txt(re, (f0 + f1) / 2, yT + v.h * E / 2 + 0.9, { s: cn.larg(re, 6.5) < f1 - f0 - 2 ? 6.5 : 5, a: "c", f: 1 });
+      const re = `${e.nE} N${e.N} Ø${epBit(e.d)} c/${epCm(e.passo)}${e.nS ? ` + ${e.nS} no apoio da viga` : ""}${e.nF ? ` + ${e.nF} nos furos` : ""}`; cn.txt(re, (f0 + f1) / 2, yT + (v.furos.length ? 2.6 : v.h * E / 2 + 0.9), { s: cn.larg(re, 6.5) < f1 - f0 - 2 ? 6.5 : 5, a: "c", f: 1 });
       cn.cota(X(v.s0), X(v.s1), yT + alt + 8.6, epCm(v.L)); });
     for (const v of vs) for (const q of v.cargas) { const xx = X(q.s); cn.poli([[xx, yT + v.h * E], [xx - 1, yT + v.h * E + 1.7], [xx + 1, yT + v.h * E + 1.7]], 0.15, "#111827", null, "#111827"); }
     yy = yT + alt + 9 + R; for (const f of fP) { for (const b of f) barra(b, yy, -1); yy += R; } for (const f of fL) { for (const b of f) barra(b, yy, -1); yy += R; }
     if (g.gramp.length) cn.txt("Grampos em U deitados no apoio: " + g.gramp.map((b) => `${g.apoios[b.lado === "A" ? b.vao : b.vao + 1].nome}: ${epRotulo(b)}`).join("; "), x + 5, yy - 1.5, { s: 6.5 });
+    const furos = vs.flatMap((v, m) => v.furos.map((q) => ({ ...q, v, ap: g.apoios[m] }))); furos.forEach((q, i) => { const xx = X(q.s), yf = yT + q.v.h * E - q.alt * E; cn.circ(xx, yf, q.D / 2 * E, 0.3); cn.txt(`F${i + 1}`, xx + q.D / 2 * E + 0.6, yf + 0.8, { s: 5.5, b: 1, f: 1 }); });
+    if (furos.length) { const yf = yy + (g.gramp.length ? 3 : -1.5); cn.txt("Furos: " + furos.map((q, i) => `F${i + 1} Ø${epCm(q.D)}, a ${epF(q.s - q.v.s0)} m do eixo ${q.ap.nome ? `de ${q.ap.nome}` : "da ponta"}, centro a ${epCm(q.alt)} cm do fundo`).join("; "), x + 5, yf, { s: 6.5 }); cn.txt("Tubo passante antes de concretar; um estribo a mais de cada lado; não cortar barra.", x + 5, yf + 3.4, { s: 6 }); }
     // seções
     let xs = x + Lx + 14; secs.forEach((s, i) => { const b = s.v.b * ES, h = s.v.h * ES, cx = xs + 6, cy = y + 12, c = g.cob * ES; cn.txt(s.rot, cx - 2, cy - 3, { s: 6, b: 1 }); cn.ret(cx, cy, b, h, 0.3); cn.ret(cx + c, cy + c, b - 2 * c, h - 2 * c, 0.3, "#0474f4");
       const por = (q) => { const m = q.camadas > 1 ? epPorCamada(s.v.b, g.cob, q.d) : q.n, l = []; for (let r = q.n; r > 0; r -= m) l.push(Math.min(m, r)); return l; }, pts = (q, sinal) => por(q).forEach((m, j) => { const ry = q.d / 2000 * ES, mg = c + 0.3 + ry, yy2 = sinal > 0 ? cy + mg + j * (q.d / 1000 + 0.02) * ES : cy + h - mg - j * (q.d / 1000 + 0.02) * ES; for (let n = 0; n < m; n++) cn.ponto(cx + mg + (m > 1 ? (b - 2 * mg) * n / (m - 1) : (b - 2 * mg) / 2), yy2, Math.max(0.35, ry)); });
@@ -366,6 +436,7 @@ function epPdf(jsPDF, calc, params, info = {}) {
   const notas = [`Concreto C${P.fck}, relação a/c até ${epF(ES_NBR.fatorAC ? ES_NBR.fatorAC[P.caa] : { 1: 0.65, 2: 0.6, 3: 0.55, 4: 0.45 }[P.caa])}; agressividade ${["", "I", "II", "III", "IV"][P.caa]} (NBR 6118:2026, Tabelas 7.1 e 7.2).`, `Cobrimento: laje ${c.laje[P.caa]} mm; viga e pilar ${c.vigaPilar[P.caa]} mm; em contato com o solo ${c.contatoSolo[P.caa]} mm; blocos e sapatas ${ES_FUND.cobrimento * 1000} mm.`, "Aço CA-50; Ø5 em CA-60. Comprimentos (C) em cm, medidos por fora; o corte desconta as dobras.", "Dobras: pino de 5Ø até Ø16 e 8Ø a partir de Ø20; estribo com pino de 3Ø e gancho de 135° com ponta de 5 cm (9.4.2.3 e 9.4.6.1).", "Estribos do pilar também no cruzamento com vigas e lajes (18.4.3).", "Medidas das plantas em metros, de eixo a eixo dos pilares. Seções em cm (largura × altura).",
     ...(fund && fund.itens.some((g) => g.f.estimado) ? ["FUNDAÇÃO ESTIMADA, SEM SONDAGEM: não executar antes da sondagem SPT (NBR 6122 e NBR 8036) e da revisão das cargas."] : fund ? ["Fundação: conferir com a sondagem SPT do terreno antes de executar (NBR 6122 e NBR 8036)."] : []), "Lajes pré-fabricadas: seguir também o projeto do fabricante (escoramento, malha da capa e contraflecha).", "Conferir as medidas com a arquitetura e na obra antes de executar.", ...(D.avisos.length ? [`NÃO EXECUTAR, itens a resolver: ${D.avisos.slice(0, 12).join("; ")}${D.avisos.length > 12 ? `; e mais ${D.avisos.length - 12}` : ""}.`] : [])];
   const blocoNotas = (w) => { const ls = notas.flatMap((t, i) => epQuebra(cn, `${i + 1}. ${t}`, w, 7)); return { w, h: 8 + ls.length * 3.6, des(x, y) { cn.txt("Notas", x, y + 4, { s: 9.5, b: 1 }); ls.forEach((t, i) => cn.txt(t, x, y + 9 + i * 3.6, { s: 7 })); } }; };
+  const blocoEscNota = { w: 120, h: 24, des(x, y) { ["Quando o lance chega num patamar em cima, as barras de baixo se cruzam e", "ancoram na face de cima: não dobrar acompanhando o canto.", "O patamar precisa de viga ou parede estrutural na borda de fora.", "Escada em laje maciça; degraus concretados junto. Lance que sai do térreo: apoiar em baldrame."].forEach((t, i) => cn.txt(t, x, y + 4 + i * 4, { s: 7 })); } };
   const legenda = { w: 78, h: 22, des(x, y) { cn.txt("Legenda", x, y + 4, { s: 9.5, b: 1 }); cn.ret(x, y + 7, 7, 3.5, 0.3, "#111827", null, "#6b7280"); cn.txt("pilar que continua para cima", x + 10, y + 10, { s: 7 }); cn.ret(x, y + 12.5, 7, 3.5, 0.3); cn.lin(x, y + 12.5, x + 7, y + 16, 0.18); cn.txt("pilar que termina neste nível", x + 10, y + 15.5, { s: 7 }); cn.lin(x, y + 20, x + 7, y + 20, 0.25, "#0474f4"); cn.txt("sentido das vigotas ou da armadura da laje", x + 10, y + 21, { s: 7 }); } };
   if (fund) {
     const pls = L0.pilares.filter((p) => !p.broca), ox = Math.min(...pls.map((p) => p.no.x)), oy = Math.max(...pls.map((p) => p.no.y)), fs = calc.dim.fundacao || [], num = (s) => +String(s).replace(/\D/g, "");
@@ -376,12 +447,19 @@ function epPdf(jsPDF, calc, params, info = {}) {
   const formas = []; if (L0.vigas.some((v) => v.baldrame)) formas.push(epPlanta(cn, { titulo: "Forma dos baldrames", lanc: L0, tipo: "forma", vigas: L0.vigas.filter((v) => v.baldrame), esc }));
   calc.lanc.forEach((e, k) => { const g = D.grupos.find((q) => q.tipo === "lajes" && q.k === k); formas.push(epPlanta(cn, { titulo: `Forma do teto, ${D.nomeP(k)}`, lanc: e, tipo: "forma", vigas: e.vigas.filter((v) => !v.baldrame), lajes: g ? g.lajes : [], acima: calc.lanc[k + 1] || { pilares: [] }, esc })); });
   grupo("Plantas de forma", [...formas, legenda], 1);
+  if (calc.lanc.some((e) => e.vigas.some((v) => (v.furos || []).length))) notas.push("Furos em vigas: só os indicados (NBR 6118, 13.2.5.1). Não furar viga pronta sem consultar o responsável.");
   for (const g of D.grupos.filter((q) => q.tipo === "vigas")) grupo(`${g.titulo}: armação`, [...g.itens.map((i) => epBlocoViga(cn, i)), ...epQuadroAco(cn, g.pos, A.h)]);
   { const ps = D.grupos.filter((q) => q.tipo === "pilares"); if (ps.length) { const bl = []; for (const g of ps) { bl.push({ w: A.w, h: 7, des(x, y) { cn.txt(g.titulo, x, y + 5, { s: 12, b: 1 }); } }, ...g.itens.map((i) => epBlocoPilar(cn, i)), ...epQuadroAco(cn, g.pos, A.h)); if (g.k) { const ls = calc.lanc[g.k].pilares.filter((p) => !p.broca).map((p) => { const q = epMesmoPilar(p, calc.lanc[g.k - 1].pilares); return [p.id, q ? q.id : "nasce na viga"]; }).filter((l) => l[0] !== l[1]); if (ls.length) bl.push(epTabela(cn, "Pilares com outro número embaixo", [D.nomeP(g.k), D.nomeP(g.k - 1)], ls, [30, 34], { esq: [0, 1] })); } } grupo("Pilares: armação", bl, 1); } }
   { const ls = D.grupos.filter((q) => q.tipo === "lajes"); if (ls.length) { const bl = []; const tp = { trelicada: "treliçada", protendida: "protendida", macica: "maciça" };
-    for (const g of ls) { const n = (i) => i.rot + ": " + epRotulo(i), lin = [...g.lajes.map((l) => [l.nome, l.r.balanco ? "balanço" : tp[l.r.tipo] || l.r.tipo, epCm(l.h), epF(l.r.l || l.pn.vao || 0), epF(l.pn.area, 1), l.r.consultar ? `fabricante: ${epF(l.r.cargaAlem)} kN/m² além do peso próprio` : l.itens.map(n).join("; ") || "só a treliça", l.r.flecha && l.r.flecha.contraflecha ? epF(l.r.flecha.contraflecha * 100, 1) : ""]), ...g.neg.map((q) => ["", "negativa", "", "", "", `sobre a ${q.viga}: ${epRotulo(q)}`, ""]), ...g.esc.map((e) => [e.nome, "escada", epCm(e.h), epF(e.l), "", e.itens.map(n).join("; "), ""])];
-      const wA = Math.max(70, ...lin.map((l) => cn.larg(l[5], 6.5) + 3)); bl.push(epTabela(cn, g.titulo, ["Laje", "Tipo", "h (cm)", "Vão (m)", "Área (m²)", "Armação", "Contraflecha (cm)"], lin, [20, 20, 13, 16, 18, wA, 26], { esq: [0, 1, 5] })); if (g.pos.length) bl.push(...epQuadroAco(cn, g.pos, A.h)); }
+    for (const g of ls) { const n = (i) => i.rot + ": " + epRotulo(i);
+      // barras de cima: uma linha por posição, com a quantidade em cada viga
+      const juntas = (tipo, l) => { const m = new Map(); for (const q of l) { if (!m.has(q.N)) m.set(q.N, []); m.get(q.N).push(q); } return [...m.values()].map((v) => ["", tipo, "", "", "", `N${v[0].N} Ø${epBit(v[0].d)} c/${epCm(v[0].passo)} C=${epCm(v[0].comp)}: ${v.map((q) => `${q.n} na ${q.viga}`).join(", ")}`, ""]); };
+      const lin = [...g.lajes.map((l) => [l.nome, l.r.balanco ? "balanço" : tp[l.r.tipo] || l.r.tipo, epCm(l.h), epF(l.r.l || l.pn.vao || 0), epF(l.pn.area, 1), l.r.consultar ? `fabricante: ${epF(l.r.cargaAlem)} kN/m² além do peso próprio` : l.itens.map(n).join("; ") || "só a treliça", l.r.flecha && l.r.flecha.contraflecha ? epF(l.r.flecha.contraflecha * 100, 1) : ""]), ...juntas("negativa", g.neg), ...juntas("borda", g.borda || []), ...g.esc.map((e) => [e.nome, "escada", epCm(e.h), epF(e.l), "", e.cortes.length ? "ver a folha da escada" : e.itens.map(n).join("; "), ""])].flatMap((l) => epQuebra(cn, l[5], 170, 6.5).map((t, k) => (k ? ["", "", "", "", "", t, ""] : [...l.slice(0, 5), t, l[6]])));
+      const wA = Math.max(70, ...lin.map((l) => cn.larg(l[5], 6.5) + 3)), pL = Math.max(8, Math.floor((A.h - 14) / 4.6)); for (let i = 0; i < lin.length; i += pL) bl.push(epTabela(cn, g.titulo + (i ? " (continuação)" : ""), ["Laje", "Tipo", "h (cm)", "Vão (m)", "Área (m²)", "Armação", "Contraflecha (cm)"], lin.slice(i, i + pL), [20, 20, 13, 16, 18, wA, 26], { esq: [0, 1, 5] })); if (g.pos.length) bl.push(...epQuadroAco(cn, g.pos, A.h)); }
     const res = D.grupos.map((g) => [g.titulo, epF(g.concreto), epF(Object.values(g.aco).reduce((a, b) => a + b, 0), 0)]), t = ["Total", epF(D.concreto), epF(D.kg, 0)]; t.negrito = 1; res.push(t); bl.push(epTabela(cn, "Resumo da estrutura", ["Parte", "Concreto (m³)", "Aço (kg, sem perda)"], res, [62, 24, 30], { esq: [0] }), epResumoAco(cn, "Aço de toda a estrutura", D.grupos.flatMap((g) => g.pos)));
+    // plantas de armação das lajes maciças e escadas em corte, antes das tabelas
+    const des = []; for (const g of ls) { const e = calc.lanc[g.k]; if (g.lajes.some((l) => l.r.tipo === "macica")) for (const [arm, t] of [["pos", "Armação de baixo das lajes"], ["neg", "Armação de cima das lajes"]]) des.push(epPlanta(cn, { titulo: `${t}, teto do ${D.nomeP(g.k)}`, lanc: e, tipo: "forma", arm, vigas: e.vigas.filter((v) => !v.baldrame), lajes: g.lajes, neg: g.neg, borda: g.borda, esc, nota: arm === "pos" ? "cada barra desenhada vale para o painel todo; bitola e comprimento na tabela das lajes" : "barras na face de cima, com gancho; bitola e comprimento na tabela das lajes" })); }
+    if (des.length) grupo("Lajes: armação", des, 1); const es = ls.flatMap((g) => g.esc.flatMap((q) => q.cortes.map((_, k) => epBlocoEscada(cn, q, k)))); if (es.length) grupo("Escada: armação", [...es, blocoEscNota]);
     grupo("Lajes e resumo", bl, 1); } }
   // moldura e carimbo de cada folha
   const tot = folhas.length; folhas.forEach((t, i) => { doc.setPage(i + 1); cn.ret(mE, m, F.w - mE - m, F.h - 2 * m, 0.6); const y = F.h - m - carH, x = F.w - m - Math.min(330, F.w - mE - m), w = F.w - m - x, c1 = x + w * 0.48, c2 = x + w * 0.86; cn.ret(x, y, w, carH, 0.4, "#111827", null, "#ffffff"); cn.lin(c1, y, c1, y + carH, 0.25); cn.lin(c2, y, c2, y + carH, 0.25);
