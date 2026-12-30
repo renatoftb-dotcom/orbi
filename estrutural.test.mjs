@@ -745,6 +745,22 @@ t("estabilidade global (NBR 6118:2026): sobrado de 2 andares pelo parâmetro α 
   const d = (r.dim.vento || {}).dirs.x;
   assert.ok(d.porAlfa && Math.abs(d.alfa1 - 0.4) < 1e-12 && d.alfa > 0 && d.fixos === (d.alfa <= 0.4), JSON.stringify(d && { a: d.alfa, a1: d.alfa1 }));
 });
+t("fundação pela NBR 6118:2026: malha de distribuição, armadura superior, altura para o arranque e emenda (9.4, 9.5, 22.6, 22.7)", () => {
+  const pl = { x: 0, y: 0, b: 0.19, h: 0.19, ang: 0 }, pilar = (d, n, uso = 1) => { const area = n * Math.PI * (d / 1000) ** 2 / 4; return { barras: { n, d, area }, As: area * uso }; };
+  const bloco = (N, dp, o = {}) => M.esDimFundacao(pl, { Ng: N, Nq: 0 }, dp, { fck: 25, ...o, fundacao: { tipo: "estaca", diam: 0.30, prof: 6, padm: 100 } });
+  const um = bloco(80, pilar(10, 4)), dois = bloco(170, pilar(10, 4)), tres = bloco(270, pilar(10, 4)), quatro = bloco(370, pilar(10, 4));
+  assert.deepStrictEqual([um.n, dois.n, tres.n, quatro.n], [1, 2, 3, 4]);
+  assert.ok(!um.distribuicao && !um.superior && dois.superior && !tres.superior && !quatro.superior);
+  for (const [r, k] of [[dois, 1], [tres, Math.sqrt(3)], [quatro, 2]]) {
+    const larg = Math.min(r.bloco.L, r.bloco.B), As = Math.PI * (r.distribuicao.d / 1000) ** 2 / 4 / r.distribuicao.s * larg;
+    assert.ok(As >= 0.2 * r.Rs * k / 434783 - 1e-9 && r.distribuicao.s <= 0.20, "20 % da tração em cada direção");
+  }
+  // ℓb: C25 37,7φ; C20 43,7φ
+  const g = bloco(170, pilar(16, 4)); assert.ok(g.bloco.h >= 37.7 * 0.016 + 0.10 - 1e-3, "bloco sobe para ancorar Ø16: " + g.bloco.h);
+  assert.ok(bloco(170, pilar(16, 4, 0.4)).bloco.h < g.bloco.h, "barra com folga ancora menos (9.4.2.5)");
+  const s = M.esDimFundacao(pl, { Ng: 60, Nq: 0 }, pilar(16, 4), { fck: 25, fundacao: { tipo: "sapata", sigma: 150 } }); assert.ok(s.sapata.h >= 37.7 * 0.016 + 0.05);
+  assert.ok(Math.abs(bloco(170, pilar(10, 4)).arranque.emenda - 0.40) < 1e-9 && Math.abs(bloco(170, pilar(10, 4), { fck: 20 }).arranque.emenda - 0.44) < 1e-9);
+});
 t("fundações pela NBR 6122:2022: armadura da estaca ≥ 0,4 % (Tabela 4), compressão de cálculo até 5 MPa sem armar o fuste, sapata com lastro de 5 cm", () => {
   assert.strictEqual(M.esArmEstaca(0.25).n, 4); assert.strictEqual(M.esArmEstaca(0.40).n, 7); // 0,4 % de Ø40 = 5,03 cm² → 7 φ10
   const pl = { id: "P1", x: 0, y: 0, b: 0.19, h: 0.19 };

@@ -1479,7 +1479,7 @@ function tpTextoFundacao0(f) {
   if (f.soBroca) return `${f.n} broca Ø${Math.round(f.D * 100)} × ${tpFmt(f.L, 1)} m sob o baldrame da mureta (sem bloco)`;
   if (f.sapata) return `sapata ${tpFmt(f.sapata.L)} × ${tpFmt(f.sapata.B)} × ${tpFmt(f.sapata.h)} m${f.malha ? ` · Ø${String(f.malha[0].d).replace(".", ",")} c/${Math.round(f.malha[0].s * 100)}` : ""}`;
   if (!f.bloco) return "—";
-  return `${f.n} estaca${f.n > 1 ? "s" : ""} Ø${Math.round(f.D * 100)} × ${tpFmt(f.L, 1)} m · bloco ${tpFmt(f.bloco.L)} × ${tpFmt(f.bloco.B)} × ${tpFmt(f.bloco.h)} m${f.tirante ? ` · ${f.tirante.n} Ø${String(f.tirante.d).replace(".", ",")}` : ""}`;
+  return `${f.n} estaca${f.n > 1 ? "s" : ""} Ø${Math.round(f.D * 100)} × ${tpFmt(f.L, 1)} m · bloco ${tpFmt(f.bloco.L)} × ${tpFmt(f.bloco.B)} × ${tpFmt(f.bloco.h)} m${f.tirante ? ` · ${f.tirante.n} Ø${String(f.tirante.d).replace(".", ",")}` : ""}${f.distribuicao ? ` · malha Ø${String(f.distribuicao.d).replace(".", ",")} c/${Math.round(f.distribuicao.s * 100)}` : ""}${f.superior ? ` · em cima ${f.superior.n} Ø${String(f.superior.d).replace(".", ",")}` : ""}`;
 }
 // escadas do pavimento para o cálculo estrutural (estrutural.jsx): contorno
 // (furo da laje), lado onde chega em cima, espelho, piso e vão em planta
@@ -12255,9 +12255,9 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                         <span style={{ display: "block", fontSize: 11.5, color: "#6b7280" }}>{f.ok ? tpTextoFundacao(f) : f.motivos.join("; ")}</span>
                       </button>
                     ))}
-                    {(() => { const es = fs.filter((f) => f.n && f.L), m = es.reduce((s, f) => s + f.n * f.L, 0), Ls = es.map((f) => f.L); return es.length ? linhaTab("Estacas", `${ne} · ${tpFmt(Math.min(...Ls), 1)}${Math.max(...Ls) > Math.min(...Ls) ? ` a ${tpFmt(Math.max(...Ls), 1)}` : ""} m · ${tpFmt(m, 1)} m perfurados`, "") : null; })()}
+                    {(() => { const es = fs.filter((f) => f.n && f.L), m = es.reduce((s, f) => s + f.n * f.L, 0), Ls = es.map((f) => f.L); return es.length ? <>{linhaTab("Estacas", ne, "un")}{linhaTab("Comprimento", `${tpFmt(Math.min(...Ls), 1)}${Math.max(...Ls) > Math.min(...Ls) ? ` a ${tpFmt(Math.max(...Ls), 1)}` : ""}`, "m", true)}{linhaTab("Total perfurado", tpFmt(m, 1), "m", true)}</> : null; })()}
                     {linhaTab("Concreto da fundação", tpFmt(vol), "m³")}
-                    <div style={{ fontSize: 11, color: "#9ca3af", marginTop: 6, lineHeight: 1.4 }}>{sap ? "Sapata rígida (h ≥ (A − ap)/3), armadura pelo método das bielas." : "Um diâmetro para a obra toda (o de menor volume com até 4 estacas por bloco). Blocos pelo método das bielas (Blévot), estacas a 3Ø. Estaca com armadura de ligação 4 Ø10 × 2,5 m."} Arranques do pilar com 40Ø de emenda.</div>
+                    <div style={{ fontSize: 11, color: "#9ca3af", marginTop: 6, lineHeight: 1.4 }}>{sap ? "Sapata rígida (h ≥ (A − ap)/3), armadura pelo método das bielas." : "Um diâmetro para a obra toda (o de menor volume com até 4 estacas por bloco). Blocos pelo método das bielas (Blévot), estacas a 3Ø. Estaca com armadura de ligação 4 Ø10 × 2,5 m."}{sap ? "" : " Malha de distribuição de 20% nos blocos de 2 ou mais estacas e barras em cima nos de 2."} Altura suficiente para ancorar o ferro do pilar; emenda da norma, no mínimo 40Ø (NBR 6118, 9.5 e 22).</div>
                   </>);
                 })()}
                 {estDescida && estDescida.vento && (() => {
@@ -12291,7 +12291,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                 })()}
                 {estDescida && estDescida.nV > 0 && grupoQ("est-d", "Dimensionamento (NBR 6118)", estDescida.falhas.length ? `${estDescida.falhas.length} não atende${estDescida.falhas.length === 1 ? "" : "m"}` : "tudo atende")}
                 {estDescida && estDescida.nV > 0 && !qFechado("est-d") && (<>
-                  <div style={{ fontSize: 11.5, color: "#6b7280", padding: "4px 0" }}>{estDescida.nV} trechos de viga e {estDescida.nP} lances de pilar verificados.{Object.values(estDescida.porPav || {}).some((p) => p && p.grelha) ? " Vigas calculadas em grelha (todas juntas, com torção reduzida e os pilares como apoios elásticos — NBR 6118, 14.6.7); combinações com vento; fissura (ELS-W) conferida." : ""}</div>
+                  <div style={{ fontSize: 11.5, color: "#6b7280", padding: "4px 0" }}>{estDescida.nV} trechos de viga e {estDescida.nP} lances de pilar verificados.{Object.values(estDescida.porPav || {}).some((p) => p && p.grelha) ? " Vigas calculadas em grelha (todas juntas, com torção reduzida e os pilares como apoios elásticos — NBR 6118, 14.6.6); combinações com vento; fissura (ELS-W) conferida." : ""}</div>
                   {estDescida.falhas.map((f, k) => (
                     <button key={k} onClick={() => { if (f.pav !== pavAtivo) irParaPav(f.pav); if (f.id) setSel(["e" + f.id]); const e0 = estPorPav[f.pav], pc = f.id && e0 && (e0.pilares.find((x) => x.id === f.id) || e0.vigas.find((x) => x.id === f.id)); const pt = f.ponto || (pc ? pc.no || { x: (pc.a.x + pc.b.x) / 2, y: (pc.a.y + pc.b.y) / 2 } : null); if (pt) setFocoEst({ x: pt.x, y: pt.y, t: Date.now() }); if (isMobile) setMenuAberto(false); }}
                       style={{ display: "block", width: "100%", textAlign: "left", border: "none", borderBottom: "1px solid #f0f2f5", background: "none", padding: "5px 0", cursor: "pointer", fontFamily: "inherit" }}>
@@ -12333,7 +12333,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                   {linhaTab("Aço CA-60 (estribo Ø5)", tpFmt(estDescida.ca60, 0), "kg")}
                   {Object.entries(estDescida.aco).sort((a, b) => +a[0] - +b[0]).map(([d, kg]) => <div key={d}>{linhaTab(`Ø ${esFmtBit(+d)} mm`, tpFmt(kg, 0), "kg", true)}</div>)}
                   {estQtd.concreto > 0 && linhaTab("Taxa (vigas e pilares)", `${tpFmt((estDescida.ca50 + estDescida.ca60) / Math.max(0.001, estQtd.pilares.concreto + estQtd.vigas.concreto + estQtd.baldrames.concreto), 0)} kg/m³`, "")}
-                  <div style={{ fontSize: 11, color: "#9ca3af", marginTop: 6, lineHeight: 1.4 }}>Vigas contínuas apoiadas nos pilares (14.6.7.1), flexão, cisalhamento (modelo I) e flecha com fissuração e fluência. Pilares com momento mínimo e 2ª ordem pelo pilar-padrão (15.8.3.3.2). Lajes: treliçada como nervura em T com alma de 10 cm sobre a base da vigota de 13 × 3 cm (NBR 14859-1) e capa de no mínimo 4 cm (banzo da treliça 2 Ø4,2 + adicional), protendida pela tabela do fabricante, maciça como placa apoiada nas bordas. Aço com ganchos e ancoragens estimados; o detalhamento vem depois.</div>
+                  <div style={{ fontSize: 11, color: "#9ca3af", marginTop: 6, lineHeight: 1.4 }}>Vigas contínuas apoiadas nos pilares (14.6.6.1), flexão, cisalhamento (modelo I) e flecha com fissuração e fluência. Pilares com momento mínimo e 2ª ordem pelo pilar-padrão (15.8.3.3.2). Lajes: treliçada como nervura em T com alma de 10 cm sobre a base da vigota de 13 × 3 cm (NBR 14859-1) e capa de no mínimo 4 cm (banzo da treliça 2 Ø4,2 + adicional), protendida pela tabela do fabricante, maciça como placa apoiada nas bordas. Aço com ganchos e ancoragens estimados; o detalhamento vem depois.</div>
                 </>)}
                 {grupoQ("est-p", "Parâmetros", `C${P.fck} · CAA ${["", "I", "II", "III", "IV"][P.caa]}`)}
                 {!qFechado("est-p") && (

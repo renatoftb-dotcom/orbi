@@ -131,8 +131,8 @@ function elAvisos(circ, pavs, cfg) {
   return av;
 }
 // ---------- Etapa 2: cabo, disjuntor, DR, DPS, queda de tensão, fases e entrada ----------
-// Tabelas do guia de dimensionamento da Prysmian (Rev. 9), que reproduz as da NBR 5410:
-// A CONFERIR no texto oficial (36, 37, 42, 58 e 6.2.7). s em mm²; b1 = PVC 70 °C, eletroduto
+// Conferido no texto oficial da NBR 5410:2004 (versão corrigida 2008) em 30/12/2026: Tabelas 36, 37, 42 e 58,
+// 5.3.4.1 e 6.2.7. A queda (dv) é do guia da Prysmian (Rev. 9); a norma não traz. s em mm²; b1 = PVC 70 °C, eletroduto
 // embutido, 2 condutores carregados; d3 = EPR 90 °C, eletroduto enterrado, 3 condutores
 // carregados; dv = V/(A·km), 2 condutores, FP 0,95.
 const EL_CABO = [[1.5, 17.5, null, 23.93], [2.5, 24, null, 14.68], [4, 32, null, 9.17], [6, 41, 46, 6.16], [10, 57, 61, 3.69], [16, 76, 79, 2.36], [25, 101, 101, 1.52], [35, 125, 122, 1.12], [50, 151, 144, 0.85], [70, 192, 178, 0.61]].map(([s, b1, d3, dv]) => ({ s, b1, d3, dv }));
@@ -262,7 +262,7 @@ function ElJanelaCircuitos({ R, isMobile, mudar, fechar, ver }) {
                 {!isMobile && (c.s ? [elMm(c.s), `${c.disj} A`, c.fase, `${tpFmt(c.quedaT, 1)}%`] : ["—", "—", "—", "—"]).map((v, k) => <td key={k} style={{ ...td, ...num }}>{v}</td>)}</tr>)}</tbody>)}
           </table>
         )}
-        <div style={{ fontSize: 12.5, color: "#4b5563", marginTop: 10, lineHeight: 1.45 }}>A queda é a total, desde o medidor. Cabos de cobre com PVC 70 °C, em eletroduto embutido. Potências de aparelhos são valores usuais: confira na etiqueta e ajuste no ponto. <b style={{ fontWeight: 600, color: "#111827" }}>Pré-dimensionamento: falta conferir as tabelas no texto da NBR 5410 e a entrada na norma da CPFL, e verificar o curto-circuito.</b> Eletrodutos entram na próxima etapa.</div>
+        <div style={{ fontSize: 12.5, color: "#4b5563", marginTop: 10, lineHeight: 1.45 }}>A queda é a total, desde o medidor. Cabos de cobre com PVC 70 °C, em eletroduto embutido. Potências de aparelhos são valores usuais: confira na etiqueta e ajuste no ponto. <b style={{ fontWeight: 600, color: "#111827" }}>Pré-dimensionamento, com cabos e proteções pela NBR 5410 (ambiente a 30 °C). Falta conferir a entrada na norma da CPFL e verificar o curto-circuito.</b> Eletrodutos entram na próxima etapa.</div>
       </div>
     </div>
   );

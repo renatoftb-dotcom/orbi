@@ -109,7 +109,7 @@ Do pavimento de cima para o de baixo:
    dá a carga na fundação (Nk). Na tela, Nd = 1,4 × Nk × γn.
 
 Atualização: lajes pelo sentido das vigotas (critério 10) e vigas contínuas
-(14.6.7.1) — reações dos apoios internos maiores, das pontas menores.
+(14.6.6.1) — reações dos apoios internos maiores, das pontas menores.
 Limitações: maciça em duas direções ainda por área de influência (não pelas
 charneiras/tabelas); vigas sem engaste nos pilares de extremidade; sem sobrecarga de manutenção do telhado; aberturas não
 descontadas do peso das paredes (a favor da segurança).
@@ -119,8 +119,8 @@ descontadas do peso das paredes (a favor da segurança).
 Valores em `ES_DIM` (NBR 6118:2023, a conferir no texto oficial).
 
 **Vigas** (`esDimViga`), por tramo da viga contínua:
-- ELU: γf = 1,4 em g e q; sem alternância de q (14.6.7.3, q ≤ 20% do total).
-  Positivo nunca menor que o de engaste perfeito (14.6.7.1).
+- ELU: γf = 1,4 em g e q; sem alternância de q (14.6.6.3, q até 5 kN/m² e até 50% do total).
+  Positivo nunca menor que o de engaste perfeito (14.6.6.1).
 - Flexão: bloco retangular 0,8x, x/d ≤ 0,45 (14.6.4.3), As,min pela Tabela 17.3,
   As ≤ 4% Ac. Negativa nos apoios com a mesma conta. Barras de uma bitola, até 2
   camadas, espaçamento livre ≥ 20 mm, φ e 1,2 dmáx (brita 1); escolha pela menor
@@ -187,7 +187,10 @@ cálculo escreveu. φ20 e φ25 não existem na lista do orçamento (aviso).
   majorado 1,15; 1 estaca: fretagem 0,25 Nd (1 − ap/B)/fyd.
 - Sapata rígida h ≥ (A − ap)/3, abas iguais, tirante Nd (A − ap)/(8d).
 - Estaca: armadura de ligação 4 φ10 × 2,5 m e estribo φ5 c/20 (construtiva).
-- Arranques do pilar com 40φ de emenda.
+- Bloco de 2 ou mais estacas: malha de distribuição embaixo com 20 % da tração em cada direção (NBR 6118:2026,
+  22.7.4.1.2). Bloco de 2 estacas: barras em cima (22.7.4.1.5), 20 % do tirante — quantidade adotada, a norma só obriga.
+- Altura do bloco e da sapata também pela ancoragem do arranque: ℓb,nec de 9.4.2.5 + 10 cm no bloco, + 7 cm na sapata.
+- Emenda do arranque: ℓb de 9.4.2.4, no mínimo 40φ (C20 dá 44φ).
 - Orçamento: qtdEstacas, profEstacas, ferro e concreto de estacas, blocos
   (campo "sapatas" do orçamento) e arranques.
 
@@ -209,12 +212,12 @@ entre 0,8 do maior e a média; barras 0,25 do maior vão para cada lado.
 - Pilares: duas combinações (uso + 0,6 vento; vento + 0,5 uso), M1d = máx(M1d,mín; Md,vento), mais a 2ª ordem local.
 
 ## Etapa 3 — grelha, combinações completas e fissuração
-- Grelha por pavimento (e outra dos baldrames): nó em pilar, encontro de vigas, cruzamento e carga de pilar de cima; 3 GL por nó (w, θx, θy); flexão Ecs·Ic, torção 15% de G·J (14.6.7.2); pilares como apoio vertical + mola de giro de cada lance, k = 4·Ecs·I/(ℓ/2) (engaste elástico de 14.6.7.1). g e q separados. Instável → volta para a viga contínua isolada, com aviso.
+- Grelha por pavimento (e outra dos baldrames): nó em pilar, encontro de vigas, cruzamento e carga de pilar de cima; 3 GL por nó (w, θx, θy); flexão Ecs·Ic, torção 15% de G·J (14.6.6.2); pilares como apoio vertical + mola de giro de cada lance, k = 4·Ecs·I/(ℓ/2) (engaste elástico de 14.6.6.1). g e q separados. Instável → volta para a viga contínua isolada, com aviso.
 - Momentos da grelha nas molas vão para os lances (topo do de baixo, pé do de cima), proporcionais à rigidez; pilar dimensionado com máx(M1d,mín; gravidade + vento) nas combinações vertical, uso + 0,6 vento e vento + 0,5 uso.
 - Vento nas vigas: no nó, momento dos lances (topo de baixo + pé de cima; no térreo, o pé vai para os baldrames) repartido entre as vigas da direção por I/L; envoltória das combinações 1,4(g+q) ± 0,84W e 1,4(g+0,5q) ± 1,4W nos dois sentidos.
 - Fissuração (ELS-W, 17.3.3): combinação frequente g + 0,4q, σs no estádio II com αe = 15, wk = menor das duas expressões (η1 = 2,25, Acr até 7,5φ), limite da Tabela 13.4 (CAA I 0,4; II e III 0,3; IV 0,2 mm).
 - Fundação: com baldrames, o pé do pilar térreo é travado por eles (o momento do vento vai para os baldrames, não para o bloco); sem baldrames, base rotulada (sem momento).
-- Fora por ora: torção de equilíbrio dimensionada (só a de compatibilidade, reduzida), alternância de sobrecarga (q ≤ 20% do total em residências, 14.6.7.3).
+- Fora por ora: torção de equilíbrio dimensionada (só a de compatibilidade, reduzida), alternância de sobrecarga (q ≤ 20% do total em residências, 14.6.6.3).
 
 ## Fase Complementares → Estrutural (30/12/2026)
 - Primeiro item de Complementares (depois vem o Elétrico); a fase abre nele. `emEst` em `teste-projeto.jsx`.

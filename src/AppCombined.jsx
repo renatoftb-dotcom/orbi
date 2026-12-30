@@ -114212,10 +114212,10 @@ function esCargaEscada(e) {
   const g = ES_CARGAS.pesos.concretoArmado * (ES_ESCADA.h / cos + esp / 2) + ES_ESCADA.revest + ES_ESCADA.reboco, A = esAreaPoli(e.contorno);
   return { g, q: ES_ESCADA.q, A, G: g * A, Q: ES_ESCADA.q * A, l: e.comp || Math.sqrt(A), cos };
 }
-// VIGA CONTÍNUA (NBR 6118, 14.6.7.1): tramos alinhados que se encontram num
+// VIGA CONTÍNUA (NBR 6118, 14.6.6.1): tramos alinhados que se encontram num
 // pilar formam uma linha contínua, apoiada (sem engaste) em todos os pilares e
 // nas vigas em que se apoia. Método dos deslocamentos (giro em cada apoio).
-// Sem alternância da carga de uso (14.6.7.3: uso ≤ 20% do total em edifícios).
+// Sem alternância da carga de uso (14.6.6.3: uso até 5 kN/m² e até 50% do total).
 // Momentos fletores "internos": positivo traciona embaixo; Ma/Mb nas pontas.
 function esFEM(L, w, pts) { // momentos de engaste perfeito (horário +)
   let l = -w * L * L / 12, r = w * L * L / 12;
@@ -114294,15 +114294,15 @@ function esResolverContinuas(ts, carga, pontos, extra) {
   return R;
 }
 // ═══════════════════════════════════════════════════════════════
-// GRELHA DO PAVIMENTO (etapa 3) — NBR 6118, 14.6.7.2 (grelhas) e 14.6.7.1
+// GRELHA DO PAVIMENTO (etapa 3) — NBR 6118, 14.6.6.2 (grelhas) e 14.6.6.1
 // ═══════════════════════════════════════════════════════════════
 // Todas as vigas do pavimento num modelo só: nó em cada pilar, em cada
 // encontro de viga com viga e em cada carga de pilar de cima; 3 graus de
 // liberdade por nó (deslocamento vertical w e giros θx, θy). Barra de grelha:
 // flexão Ecs·Ic e torção 15% de G·J (G = Ecs/2,4; rigidez reduzida de
-// 14.6.7.2). Pilar: apoio vertical e mola de giro de cada lance que chega no
+// 14.6.6.2). Pilar: apoio vertical e mola de giro de cada lance que chega no
 // nó (acima e abaixo), k = 4·Ecs·I/(ℓ/2) — a mesma rigidez do engaste
-// elástico de 14.6.7.1 (r = I/(ℓ/2)). Viga apoiada em viga deixa de ser
+// elástico de 14.6.6.1 (r = I/(ℓ/2)). Viga apoiada em viga deixa de ser
 // "carga na outra": as duas deformam juntas (o que a viga contínua isolada não
 // via). Cargas g e q resolvidas separadas (combinações depois).
 // vigas: [{ id, a, b, b_, h }]; carga: Map id → { g, q } (kN na peça toda);
@@ -114794,7 +114794,7 @@ function esDimViga(t, params, hTeste) {
   const L = t.L, pts = t.pontosTodos || t.pontos || [];
   const kPa = 1000, fcd = C.fcd * kPa, fyd = C.fyd * kPa, fctd = C.fctd * kPa, fctm = C.fctm * kPa, Ecs = C.Ecs * kPa;
   // ELU com os momentos de apoio da viga contínua; positivo nunca menor que o
-  // de engaste perfeito nos apoios (14.6.7.1)
+  // de engaste perfeito nos apoios (14.6.6.1)
   const Mx = (o, fg, fq) => o ? fg * (o.g || 0) + fq * (o.q || 0) : 0, gf = ES_DIM.gamaF;
   const ptsD = pts.map((p) => ({ t: p.t, P: gf * (p.g + p.q) })), wD = gf * (t.g + t.q);
   const ed = esEsforcos(L, wD, ptsD, Mx(t.Ma, gf, gf), Mx(t.Mb, gf, gf), t.livre, t.lBack);
@@ -115001,6 +115001,22 @@ function esAreaCasco(pts) {
 }
 function esArmEstaca(D) { const A = ES_FUND.estaca, n = Math.max(A.n, Math.ceil(ES_FUND.armMin * Math.PI * D * D / 4 / esAreaBarra(A.d) - 1e-9)); return { ...A, n }; }
 function esPadmEstaca(D, L) { return (Math.PI * D * L * ES_FUND.fsLateral + Math.PI * D * D / 4 * ES_FUND.qPonta) / ES_FUND.FS; }
+// NBR 6118:2026 — ancoragem e emenda das barras de arranque do pilar (CA-50 nervurada, boa aderência):
+// ℓb = (φ/4)·fyd/fbd ≥ 25φ (9.4.2.4), fbd = 2,25·fctd (9.3.2.1); ℓb,nec = ℓb·As,calc/As,ef ≥ 0,3ℓb, 10φ
+// e 10 cm (9.4.2.5; barra comprimida, sem gancho). Emenda: o traspasse comprimido é ℓb,nec (9.5.2.3);
+// fica o ℓb inteiro, no mínimo 40φ (a barra de cima pode ser maior e o vento pode tracionar).
+function esAncoragemArranque(dimPilar, fck) {
+  const b = dimPilar && dimPilar.barras; if (!b) return null;
+  const C = esConcreto(fck), f = b.d / 1000, nf = Math.max(25, C.fyd / (4 * 2.25 * C.fctd)), lb = nf * f;
+  const uso = dimPilar.As > 0 && b.area > 0 ? Math.min(1, dimPilar.As / b.area) : 1;
+  return { lb, nec: Math.max(lb * uso, 0.3 * lb, 10 * f, 0.10), emenda: Math.max(40, Math.ceil(nf - 1e-9)) * f };
+}
+const esArranqueKg = (b, hb) => b.n * (hb - ES_FUND.cobrimento + 0.20 + (b.emenda || 40 * b.d / 1000)) * esKgBarra(b.d);
+// malha de distribuição do bloco (22.7.4.1.2): As por metro → φ e passo, até 20 cm
+function esMalhaBloco(asm) {
+  for (const d of [6.3, 8, 10, 12.5]) { const s = Math.floor(Math.min(0.20, esAreaBarra(d) / Math.max(asm, 1e-9)) * 100) / 100; if (s >= 0.10) return { d, s }; }
+  return { d: 12.5, s: 0.08 };
+}
 function esBarrasTirante(As) {
   let m = null;
   for (const d of [8, 10, 12.5, 16, 20]) { const n = Math.max(2, Math.ceil(As / esAreaBarra(d) - 1e-9)); const area = n * esAreaBarra(d), custo = area * (1 + 0.05 * (n - 2)); if (n <= 8 && (!m || custo < m.custo)) m = { n, d, area, custo }; }
@@ -115049,12 +115065,12 @@ function esSepararBlocos(rs, itens, P) {
       const pi = itens[i].pl, pj = itens[j].pl, d = esDist(pi, pj), ang = Math.atan2(pj.y - pi.y, pj.x - pi.x);
       const pseudo = { b: Math.max(Math.min(pi.b, pi.h), Math.min(pj.b, pj.h)), h: d + Math.max(pi.b, pi.h, pj.b, pj.h), ang, x: (pi.x + pj.x) / 2, y: (pi.y + pj.y) / 2 };
       const N = { Ng: itens[i].N.Ng + itens[j].N.Ng, Nq: itens[i].N.Nq + itens[j].N.Nq };
-      const r = esDimFundacaoCom(pseudo, N, itens[i].dimPilar, { ...P, fundacao: { ...ES_PADRAO.fundacao, ...(P.fundacao || {}), diam: rs[i].D || (P.fundacao || {}).diam } });
+      const r = esDimFundacaoCom(pseudo, N, itens[i].dimPilar, { outroPilar: itens[j].dimPilar, ...P, fundacao: { ...ES_PADRAO.fundacao, ...(P.fundacao || {}), diam: rs[i].D || (P.fundacao || {}).diam } });
       r.centro = { x: pseudo.x, y: pseudo.y }; r.ang = ang; r.conjunto = [ids[i], ids[j]]; r.Nk = N.Ng + N.Nq;
       // arranque do segundo pilar dentro do mesmo bloco
       const b2 = itens[j].dimPilar && itens[j].dimPilar.barras, hb = (r.bloco || r.sapata).h;
       const f2 = { tipo: r.tipo, id: ids[j], Nk: itens[j].N.Ng + itens[j].N.Nq, ok: r.ok, motivos: [], aco: {}, concreto: { estacas: 0, blocos: 0, sapatas: 0 }, conjunto: [ids[i], ids[j]], semBloco: true, n: 0, hBloco: hb, D: r.D, L: r.L, estimado: r.estimado, padm: r.padm };
-      if (b2) { f2.arranque = b2; f2.aco[b2.d] = b2.n * (hb - ES_FUND.cobrimento + 0.20 + 40 * b2.d / 1000) * esKgBarra(b2.d); }
+      if (b2) { f2.arranque = { ...b2, emenda: esAncoragemArranque(itens[j].dimPilar, P.fck).emenda }; f2.aco[b2.d] = esArranqueKg(f2.arranque, hb); }
       rs[i] = r; rs[j] = f2; mexeu = true;
       acoes.push({ k: 0, id: ids[i], tipo: "fundacao", texto: `${ids[i]} e ${ids[j]} muito perto: um bloco só para os dois (${r.n} estaca${r.n === 1 ? "" : "s"}${r.D ? ` Ø${Math.round(r.D * 100)}` : ""}), a detalhar como bloco de duas colunas.` });
     }
@@ -115072,13 +115088,16 @@ function esDimFundacaoCom(pl, N, dimPilar, P) {
   const Nk = N.Ng + N.Nq, Nd = ES_DIM.gamaF * Nk, ap = Math.max(pl.b, pl.h), bp = Math.min(pl.b, pl.h);
   const r = { tipo: F.tipo, Nk, ok: true, motivos: [], aco: {}, concreto: { estacas: 0, blocos: 0, sapatas: 0 }, ang: pl.ang || 0 };
   const somaAco = (d, kg) => { r.aco[d] = (r.aco[d] || 0) + kg; };
-  // arranque: as barras do pilar entram no bloco/sapata e passam 40φ para a emenda
-  const arranque = (hb) => { const b = dimPilar && dimPilar.barras; if (!b) return; somaAco(b.d, b.n * (hb - ES_FUND.cobrimento + 0.20 + 40 * b.d / 1000) * esKgBarra(b.d)); r.arranque = b; };
+  // arranque: as barras do pilar entram no bloco/sapata e passam o comprimento da emenda. O bloco e a
+  // sapata precisam de altura para ancorar essas barras (22.6.4.1.2 e 22.7.4.1.4)
+  const anc = esAncoragemArranque(dimPilar, P.fck), anc2 = esAncoragemArranque(P.outroPilar, P.fck);
+  const ancNec = Math.max(anc ? anc.nec : 0, anc2 ? anc2.nec : 0), sobe = (h) => Math.ceil(h * 20 - 1e-6) / 20;
+  const arranque = (hb) => { const b = dimPilar && dimPilar.barras; if (!b) return; r.arranque = { ...b, emenda: anc.emenda }; r.ancoragem = ancNec; somaAco(b.d, esArranqueKg(r.arranque, hb)); };
   if (F.tipo === "sapata" && !pl.broca) {
     const sig = +F.sigma > 0 ? +F.sigma : ES_FUND.sigmaPadrao; r.sigma = sig; r.estimado = !(+F.sigma > 0);
     const Areq = ES_FUND.pesoBloco * Nk / sig, dd = ap - bp; // mesmas abas nas duas direções
     const B = Math.max(0.6, Math.ceil(((-dd + Math.sqrt(dd * dd + 4 * Areq)) / 2) * 20) / 20), L = Math.max(B, Math.ceil((B + dd) * 20) / 20);
-    const h = Math.max(0.30, Math.ceil(((L - ap) / 3 + 0.05) * 20) / 20), d = h - ES_FUND.cobrimento;
+    const h = Math.max(0.30, Math.ceil(((L - ap) / 3 + 0.05) * 20) / 20, sobe(ancNec + ES_FUND.cobrimento + 0.02)), d = h - ES_FUND.cobrimento; // 2 cm: a malha de baixo
     r.sapata = { L, B, h }; r.concreto.sapatas = L * B * h + L * B * ES_FUND.lastro; // + lastro de 5 cm (7.7.3)
     for (const [Lx, ax, Ly] of [[L, ap, B], [B, bp, L]]) {
       const As = Math.max(1.15 * Nd * (Lx - ax) / (8 * d) / fyd, 0.0015 * Ly * h), arm = esArmaduraLaje(As / Ly, h);
@@ -115131,7 +115150,7 @@ function esDimFundacaoCom(pl, N, dimPilar, P) {
   else { bl = { L: e + D + 2 * f, B: e + D + 2 * f }; raio = e / Math.SQRT2; c = 0.354 * ap; }
   // altura: biela a 45°–55° (d entre r − c e 1,43(r − c)); 1 estaca: h ≥ 1,2D
   const d = n === 1 ? Math.max(0.30, 1.2 * D) : Math.max(0.30, raio - c);
-  const h = Math.ceil((d + 0.10) * 20) / 20; // 10 cm: cabeça da estaca dentro do bloco + cobrimento
+  const h = Math.max(Math.ceil((d + 0.10) * 20) / 20, sobe(ancNec + 0.10)); // 10 cm: cabeça da estaca dentro do bloco + cobrimento
   bl.h = h; bl.L = Math.ceil(bl.L * 20) / 20; bl.B = Math.ceil(bl.B * 20) / 20; r.bloco = bl;
   r.concreto.blocos = bl.L * bl.B * h * (n === 3 ? 0.8 : 1);
   r.concreto.estacas = n * Math.PI * D * D / 4 * Lp;
@@ -115147,6 +115166,12 @@ function esDimFundacaoCom(pl, N, dimPilar, P) {
     const t = esBarrasTirante(1.15 * T / fyd); r.tirante = t; r.Rs = T;
     const lados = n === 2 ? 1 : n === 3 ? 3 : 4, comp = (n === 2 ? bl.L : e) + 2 * (D / 2 + f) + 2 * 0.25;
     somaAco(t.d, lados * t.n * comp * esKgBarra(t.d));
+    // distribuição (22.7.4.1.2): 20 % da tração total em cada direção, em malha embaixo, além do tirante.
+    // Tração por direção: 2 estacas, T (a mesma malha na transversal); 3, 1,5T e 1,73T (fica a maior); 4, 2T
+    const larg = Math.min(bl.L, bl.B), md = esMalhaBloco(0.20 * 1.15 * T * (n === 2 ? 1 : n === 3 ? Math.sqrt(3) : 2) / fyd / larg); r.distribuicao = md;
+    for (const [La, Lb] of [[bl.L, bl.B], [bl.B, bl.L]]) somaAco(md.d, (Math.ceil((Lb - 0.10) / md.s) + 1) * (La - 0.10 + 0.20) * esKgBarra(md.d));
+    // 2 estacas em linha: armadura superior obrigatória (22.7.4.1.5); a norma não dá a quantidade: 20 % do tirante (adotado)
+    if (n === 2) { const sp = esBarrasTirante(0.20 * t.area); r.superior = sp; somaAco(sp.d, sp.n * (bl.L - 0.10 + 0.20) * esKgBarra(sp.d)); }
   }
   // armadura de pele/estribos construtivos do bloco: φ6,3 c/15 no contorno
   somaAco(6.3, Math.ceil(h / 0.15) * (2 * (bl.L + bl.B)) * esKgBarra(6.3));
@@ -116614,7 +116639,7 @@ function esParaOrcamento(pavs, calc) {
         const a = { ...f.aco };
         if (f.estacaArm) { const A = f.estacaArm, n = f.n; const kgL = n * A.n * (A.comp + 0.3) * esKgBarra(A.d), kgE = n * (A.comp / A.s + 1) * (Math.PI * (f.D - 0.10) + 0.10) * esKgBarra(A.estribo);
           somaM(g.estacas, { [A.d]: kgL, [A.estribo]: kgE }); a[A.d] -= kgL; a[A.estribo] -= kgE; }
-        if (f.arranque) { const b = f.arranque, hb = (f.bloco || f.sapata || { h: f.hBloco || 0.4 }).h, kg = b.n * (hb - ES_FUND.cobrimento + 0.20 + 40 * b.d / 1000) * esKgBarra(b.d); somaM(arr, { [b.d]: kg }); a[b.d] -= kg; }
+        if (f.arranque) { const b = f.arranque, hb = (f.bloco || f.sapata || { h: f.hBloco || 0.4 }).h, kg = esArranqueKg(b, hb); somaM(arr, { [b.d]: kg }); a[b.d] -= kg; }
         somaM(g.blocos, Object.fromEntries(Object.entries(a).filter(([, kg]) => kg > 1e-6)));
       }
       const nEst = est.reduce((t, f) => t + (f.n || 0), 0), mEst = est.reduce((t, f) => t + (f.n || 0) * (f.L || 0), 0);
@@ -116642,7 +116667,7 @@ function esResumoMateriais(pavs, calc) {
     const a = { ...f.aco };
     if (f.estacaArm) { const A = f.estacaArm, kgL = f.n * A.n * (A.comp + 0.3) * esKgBarra(A.d), kgE = f.n * (A.comp / A.s + 1) * (Math.PI * (f.D - 0.10) + 0.10) * esKgBarra(A.estribo);
       somaKg(g("Estacas"), { [A.d]: kgL, [A.estribo]: kgE }); a[A.d] -= kgL; a[A.estribo] -= kgE; }
-    if (f.arranque) { const b = f.arranque, hb = (f.bloco || f.sapata || { h: f.hBloco || 0.4 }).h, kg = b.n * (hb - ES_FUND.cobrimento + 0.20 + 40 * b.d / 1000) * esKgBarra(b.d); somaKg(g("Arranques"), { [b.d]: kg }); a[b.d] -= kg; }
+    if (f.arranque) { const b = f.arranque, hb = (f.bloco || f.sapata || { h: f.hBloco || 0.4 }).h, kg = esArranqueKg(b, hb); somaKg(g("Arranques"), { [b.d]: kg }); a[b.d] -= kg; }
     const gb = g(f.sapata ? "Sapatas" : "Blocos"); somaKg(gb, a); gb.concreto += f.concreto.blocos + f.concreto.sapatas;
     g("Estacas").concreto += f.concreto.estacas;
   }
@@ -120953,7 +120978,7 @@ function tpTextoFundacao0(f) {
   if (f.soBroca) return `${f.n} broca Ø${Math.round(f.D * 100)} × ${tpFmt(f.L, 1)} m sob o baldrame da mureta (sem bloco)`;
   if (f.sapata) return `sapata ${tpFmt(f.sapata.L)} × ${tpFmt(f.sapata.B)} × ${tpFmt(f.sapata.h)} m${f.malha ? ` · Ø${String(f.malha[0].d).replace(".", ",")} c/${Math.round(f.malha[0].s * 100)}` : ""}`;
   if (!f.bloco) return "—";
-  return `${f.n} estaca${f.n > 1 ? "s" : ""} Ø${Math.round(f.D * 100)} × ${tpFmt(f.L, 1)} m · bloco ${tpFmt(f.bloco.L)} × ${tpFmt(f.bloco.B)} × ${tpFmt(f.bloco.h)} m${f.tirante ? ` · ${f.tirante.n} Ø${String(f.tirante.d).replace(".", ",")}` : ""}`;
+  return `${f.n} estaca${f.n > 1 ? "s" : ""} Ø${Math.round(f.D * 100)} × ${tpFmt(f.L, 1)} m · bloco ${tpFmt(f.bloco.L)} × ${tpFmt(f.bloco.B)} × ${tpFmt(f.bloco.h)} m${f.tirante ? ` · ${f.tirante.n} Ø${String(f.tirante.d).replace(".", ",")}` : ""}${f.distribuicao ? ` · malha Ø${String(f.distribuicao.d).replace(".", ",")} c/${Math.round(f.distribuicao.s * 100)}` : ""}${f.superior ? ` · em cima ${f.superior.n} Ø${String(f.superior.d).replace(".", ",")}` : ""}`;
 }
 // escadas do pavimento para o cálculo estrutural (estrutural.jsx): contorno
 // (furo da laje), lado onde chega em cima, espelho, piso e vão em planta
@@ -131729,9 +131754,9 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                         <span style={{ display: "block", fontSize: 11.5, color: "#6b7280" }}>{f.ok ? tpTextoFundacao(f) : f.motivos.join("; ")}</span>
                       </button>
                     ))}
-                    {(() => { const es = fs.filter((f) => f.n && f.L), m = es.reduce((s, f) => s + f.n * f.L, 0), Ls = es.map((f) => f.L); return es.length ? linhaTab("Estacas", `${ne} · ${tpFmt(Math.min(...Ls), 1)}${Math.max(...Ls) > Math.min(...Ls) ? ` a ${tpFmt(Math.max(...Ls), 1)}` : ""} m · ${tpFmt(m, 1)} m perfurados`, "") : null; })()}
+                    {(() => { const es = fs.filter((f) => f.n && f.L), m = es.reduce((s, f) => s + f.n * f.L, 0), Ls = es.map((f) => f.L); return es.length ? <>{linhaTab("Estacas", ne, "un")}{linhaTab("Comprimento", `${tpFmt(Math.min(...Ls), 1)}${Math.max(...Ls) > Math.min(...Ls) ? ` a ${tpFmt(Math.max(...Ls), 1)}` : ""}`, "m", true)}{linhaTab("Total perfurado", tpFmt(m, 1), "m", true)}</> : null; })()}
                     {linhaTab("Concreto da fundação", tpFmt(vol), "m³")}
-                    <div style={{ fontSize: 11, color: "#9ca3af", marginTop: 6, lineHeight: 1.4 }}>{sap ? "Sapata rígida (h ≥ (A − ap)/3), armadura pelo método das bielas." : "Um diâmetro para a obra toda (o de menor volume com até 4 estacas por bloco). Blocos pelo método das bielas (Blévot), estacas a 3Ø. Estaca com armadura de ligação 4 Ø10 × 2,5 m."} Arranques do pilar com 40Ø de emenda.</div>
+                    <div style={{ fontSize: 11, color: "#9ca3af", marginTop: 6, lineHeight: 1.4 }}>{sap ? "Sapata rígida (h ≥ (A − ap)/3), armadura pelo método das bielas." : "Um diâmetro para a obra toda (o de menor volume com até 4 estacas por bloco). Blocos pelo método das bielas (Blévot), estacas a 3Ø. Estaca com armadura de ligação 4 Ø10 × 2,5 m."}{sap ? "" : " Malha de distribuição de 20% nos blocos de 2 ou mais estacas e barras em cima nos de 2."} Altura suficiente para ancorar o ferro do pilar; emenda da norma, no mínimo 40Ø (NBR 6118, 9.5 e 22).</div>
                   </>);
                 })()}
                 {estDescida && estDescida.vento && (() => {
@@ -131765,7 +131790,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                 })()}
                 {estDescida && estDescida.nV > 0 && grupoQ("est-d", "Dimensionamento (NBR 6118)", estDescida.falhas.length ? `${estDescida.falhas.length} não atende${estDescida.falhas.length === 1 ? "" : "m"}` : "tudo atende")}
                 {estDescida && estDescida.nV > 0 && !qFechado("est-d") && (<>
-                  <div style={{ fontSize: 11.5, color: "#6b7280", padding: "4px 0" }}>{estDescida.nV} trechos de viga e {estDescida.nP} lances de pilar verificados.{Object.values(estDescida.porPav || {}).some((p) => p && p.grelha) ? " Vigas calculadas em grelha (todas juntas, com torção reduzida e os pilares como apoios elásticos — NBR 6118, 14.6.7); combinações com vento; fissura (ELS-W) conferida." : ""}</div>
+                  <div style={{ fontSize: 11.5, color: "#6b7280", padding: "4px 0" }}>{estDescida.nV} trechos de viga e {estDescida.nP} lances de pilar verificados.{Object.values(estDescida.porPav || {}).some((p) => p && p.grelha) ? " Vigas calculadas em grelha (todas juntas, com torção reduzida e os pilares como apoios elásticos — NBR 6118, 14.6.6); combinações com vento; fissura (ELS-W) conferida." : ""}</div>
                   {estDescida.falhas.map((f, k) => (
                     <button key={k} onClick={() => { if (f.pav !== pavAtivo) irParaPav(f.pav); if (f.id) setSel(["e" + f.id]); const e0 = estPorPav[f.pav], pc = f.id && e0 && (e0.pilares.find((x) => x.id === f.id) || e0.vigas.find((x) => x.id === f.id)); const pt = f.ponto || (pc ? pc.no || { x: (pc.a.x + pc.b.x) / 2, y: (pc.a.y + pc.b.y) / 2 } : null); if (pt) setFocoEst({ x: pt.x, y: pt.y, t: Date.now() }); if (isMobile) setMenuAberto(false); }}
                       style={{ display: "block", width: "100%", textAlign: "left", border: "none", borderBottom: "1px solid #f0f2f5", background: "none", padding: "5px 0", cursor: "pointer", fontFamily: "inherit" }}>
@@ -131807,7 +131832,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                   {linhaTab("Aço CA-60 (estribo Ø5)", tpFmt(estDescida.ca60, 0), "kg")}
                   {Object.entries(estDescida.aco).sort((a, b) => +a[0] - +b[0]).map(([d, kg]) => <div key={d}>{linhaTab(`Ø ${esFmtBit(+d)} mm`, tpFmt(kg, 0), "kg", true)}</div>)}
                   {estQtd.concreto > 0 && linhaTab("Taxa (vigas e pilares)", `${tpFmt((estDescida.ca50 + estDescida.ca60) / Math.max(0.001, estQtd.pilares.concreto + estQtd.vigas.concreto + estQtd.baldrames.concreto), 0)} kg/m³`, "")}
-                  <div style={{ fontSize: 11, color: "#9ca3af", marginTop: 6, lineHeight: 1.4 }}>Vigas contínuas apoiadas nos pilares (14.6.7.1), flexão, cisalhamento (modelo I) e flecha com fissuração e fluência. Pilares com momento mínimo e 2ª ordem pelo pilar-padrão (15.8.3.3.2). Lajes: treliçada como nervura em T com alma de 10 cm sobre a base da vigota de 13 × 3 cm (NBR 14859-1) e capa de no mínimo 4 cm (banzo da treliça 2 Ø4,2 + adicional), protendida pela tabela do fabricante, maciça como placa apoiada nas bordas. Aço com ganchos e ancoragens estimados; o detalhamento vem depois.</div>
+                  <div style={{ fontSize: 11, color: "#9ca3af", marginTop: 6, lineHeight: 1.4 }}>Vigas contínuas apoiadas nos pilares (14.6.6.1), flexão, cisalhamento (modelo I) e flecha com fissuração e fluência. Pilares com momento mínimo e 2ª ordem pelo pilar-padrão (15.8.3.3.2). Lajes: treliçada como nervura em T com alma de 10 cm sobre a base da vigota de 13 × 3 cm (NBR 14859-1) e capa de no mínimo 4 cm (banzo da treliça 2 Ø4,2 + adicional), protendida pela tabela do fabricante, maciça como placa apoiada nas bordas. Aço com ganchos e ancoragens estimados; o detalhamento vem depois.</div>
                 </>)}
                 {grupoQ("est-p", "Parâmetros", `C${P.fck} · CAA ${["", "I", "II", "III", "IV"][P.caa]}`)}
                 {!qFechado("est-p") && (
@@ -134018,8 +134043,8 @@ function elAvisos(circ, pavs, cfg) {
   return av;
 }
 // ---------- Etapa 2: cabo, disjuntor, DR, DPS, queda de tensão, fases e entrada ----------
-// Tabelas do guia de dimensionamento da Prysmian (Rev. 9), que reproduz as da NBR 5410:
-// A CONFERIR no texto oficial (36, 37, 42, 58 e 6.2.7). s em mm²; b1 = PVC 70 °C, eletroduto
+// Conferido no texto oficial da NBR 5410:2004 (versão corrigida 2008) em 30/12/2026: Tabelas 36, 37, 42 e 58,
+// 5.3.4.1 e 6.2.7. A queda (dv) é do guia da Prysmian (Rev. 9); a norma não traz. s em mm²; b1 = PVC 70 °C, eletroduto
 // embutido, 2 condutores carregados; d3 = EPR 90 °C, eletroduto enterrado, 3 condutores
 // carregados; dv = V/(A·km), 2 condutores, FP 0,95.
 const EL_CABO = [[1.5, 17.5, null, 23.93], [2.5, 24, null, 14.68], [4, 32, null, 9.17], [6, 41, 46, 6.16], [10, 57, 61, 3.69], [16, 76, 79, 2.36], [25, 101, 101, 1.52], [35, 125, 122, 1.12], [50, 151, 144, 0.85], [70, 192, 178, 0.61]].map(([s, b1, d3, dv]) => ({ s, b1, d3, dv }));
@@ -134149,7 +134174,7 @@ function ElJanelaCircuitos({ R, isMobile, mudar, fechar, ver }) {
                 {!isMobile && (c.s ? [elMm(c.s), `${c.disj} A`, c.fase, `${tpFmt(c.quedaT, 1)}%`] : ["—", "—", "—", "—"]).map((v, k) => <td key={k} style={{ ...td, ...num }}>{v}</td>)}</tr>)}</tbody>)}
           </table>
         )}
-        <div style={{ fontSize: 12.5, color: "#4b5563", marginTop: 10, lineHeight: 1.45 }}>A queda é a total, desde o medidor. Cabos de cobre com PVC 70 °C, em eletroduto embutido. Potências de aparelhos são valores usuais: confira na etiqueta e ajuste no ponto. <b style={{ fontWeight: 600, color: "#111827" }}>Pré-dimensionamento: falta conferir as tabelas no texto da NBR 5410 e a entrada na norma da CPFL, e verificar o curto-circuito.</b> Eletrodutos entram na próxima etapa.</div>
+        <div style={{ fontSize: 12.5, color: "#4b5563", marginTop: 10, lineHeight: 1.45 }}>A queda é a total, desde o medidor. Cabos de cobre com PVC 70 °C, em eletroduto embutido. Potências de aparelhos são valores usuais: confira na etiqueta e ajuste no ponto. <b style={{ fontWeight: 600, color: "#111827" }}>Pré-dimensionamento, com cabos e proteções pela NBR 5410 (ambiente a 30 °C). Falta conferir a entrada na norma da CPFL e verificar o curto-circuito.</b> Eletrodutos entram na próxima etapa.</div>
       </div>
     </div>
   );
