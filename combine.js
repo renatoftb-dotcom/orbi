@@ -161,6 +161,9 @@ const ORDER = [
   "eletrico.jsx",
   // eletrico-prancha.jsx: as pranchas do elétrico em PDF (planta, quadro de cargas, unifilar).
   "eletrico-prancha.jsx",
+  // hidraulico.jsx: água fria, água quente e esgoto do Projetar (NBR 5626 e NBR 8160), com a
+  // lista e as pranchas. Usa estrutural-prancha.jsx e eletrico-prancha.jsx.
+  "hidraulico.jsx",
   // licitacoes.jsx: radar das licitações abertas (PNCP). Só no menu da Padovan.
   "licitacoes.jsx",
   "app.jsx",

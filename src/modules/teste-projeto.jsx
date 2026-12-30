@@ -1504,8 +1504,10 @@ function tpEscadasEstrutura(areas) {
 // concretoVigaRespaldo (vigas do pavimento) e engenharia.fundacao baldrames.
 // Lajes e escadas: área por tipo, concreto e aço da lista das pranchas (epParaOrcamento).
 // el: lista do projeto elétrico ({ lista } ou { motivo }, eletrico.jsx) em listasDesenho.ELETRICA.
-function tpComEstrutura(conv, eo, mad, el) {
+// hi: água e esgoto do projeto hidráulico ({ lista: { HIDRAULICA, ESGOTO } } ou { motivo }, hidraulico.jsx).
+function tpComEstrutura(conv, eo, mad, el, hi) {
   if (el) conv = { ...conv, projeto: { ...conv.projeto, ...(el.lista ? { listasDesenho: { ELETRICA: el.lista } } : {}) }, linhas: [...conv.linhas, ["Elétrica", el.lista ? `lista do projeto: ${el.lista.circuitos} circuitos, ${el.lista.itens.length} itens de material` : el.motivo]] };
+  if (hi) conv = { ...conv, projeto: { ...conv.projeto, ...(hi.lista ? { listasDesenho: { ...(conv.projeto.listasDesenho || {}), ...hi.lista } } : {}) }, linhas: [...conv.linhas, ["Hidráulica e esgoto", hi.lista ? `lista do projeto: ${Object.values(hi.lista).reduce((t, l) => t + l.itens.length, 0)} itens de material` : hi.motivo]] };
   if (!eo) return conv;
   const m = (f) => Object.values(f || {}).reduce((t, v) => t + v, 0), pr = conv.projeto;
   const projeto = { ...pr,
@@ -3789,7 +3791,7 @@ function tpSugerirPecas(amb, paredes, areas) {
 // cmd é o número do comando (a tecla 3 acende as luzes 3); desenho antigo pode ter letras.
 // Só aparecem e só se editam na subfase Luminotécnico do Executivo.
 const TP_SUBFASES_EXEC = [{ id: "arquitetura", rotulo: "Arquitetura" }, { id: "luminotecnico", rotulo: "Luminotécnico", dica: "Pontos de luz e interruptores (NBR 5410)" }];
-const TP_SUBFASES_COMP = [{ id: "estrutural", rotulo: "Estrutural", dica: "Pilares, vigas, lajes e fundação (NBR 6118)" }, { id: "eletrico", rotulo: "Elétrico", dica: "Cargas, circuitos, cabos e disjuntores (NBR 5410)" }];   // projetos complementares
+const TP_SUBFASES_COMP = [{ id: "estrutural", rotulo: "Estrutural", dica: "Pilares, vigas, lajes e fundação (NBR 6118)" }, { id: "eletrico", rotulo: "Elétrico", dica: "Cargas, circuitos, cabos e disjuntores (NBR 5410)" }, { id: "hidraulico", rotulo: "Hidráulico", dica: "Água fria, água quente e esgoto (NBR 5626 e NBR 8160)" }];   // projetos complementares
 const tpEhLum = (a) => !!a && ["luz", "interruptor", "tomada", "quadro", "ar"].includes(a.tipo);
 const tpEhLuzInt = (a) => !!a && (a.tipo === "luz" || a.tipo === "interruptor");
 // NBR 5410, 9.5.2.1.2: até 6 m², 100 VA; acima, 100 VA + 60 VA a cada 4 m² inteiros
@@ -5204,11 +5206,13 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   const [zonaBio, setZonaBio] = useState(() => (TP_ZONAS_BIO.some((z) => z.id === projeto.zonaBio) ? projeto.zonaBio : null));
   const [etapa, setEtapa] = useState(() => (projeto.subfase === "eletrico" && projeto.etapa === "executivo" ? "complementares" : TP_ETAPAS_PROJETO.some((x) => x.id === projeto.etapa) ? projeto.etapa : null));
   // subfase: no Executivo, Arquitetura (o desenho) ou Luminotécnico (só luz e interruptores se editam); em Complementares, Estrutural ou Elétrico
-  const [subfase, setSubfase] = useState(() => (["luminotecnico", "eletrico", "estrutural"].includes(projeto.subfase) ? projeto.subfase : "arquitetura"));
+  const [subfase, setSubfase] = useState(() => (["luminotecnico", "eletrico", "estrutural", "hidraulico"].includes(projeto.subfase) ? projeto.subfase : "arquitetura"));
   // o Elétrico trabalha sobre a planta de interruptores e tomadas, com o número do circuito em cada ponto
   const emEl = etapa === "complementares" && subfase === "eletrico", emLum = emEl || (etapa === "executivo" && subfase === "luminotecnico");
   // Estrutural: a arquitetura fica clara por baixo e só pilar, viga, fundação, laje e telhado se pegam
   const emEst = etapa === "complementares" && subfase === "estrutural";
+  // Hidráulico: a arquitetura fica clara por baixo e não se edita; a rede sai das louças (hidraulico.jsx)
+  const emHi = etapa === "complementares" && subfase === "hidraulico", [hidraulico, setHidraulico] = useState(() => projeto.hidraulico || null), [verHi, setVerHi] = useState({ agua: true, esgoto: false }), [janHi, setJanHi] = useState(null);   // janHi: "calculo" | "quant"
   const [eletrico, setEletrico] = useState(() => projeto.eletrico || null), [verCirc, setVerCirc] = useState(false), [verDutos, setVerDutos] = useState(true);   // só o que mudou do padrão (eletrico.jsx)
   const lumVisivel = (a) => tpEhLum(a) && (plantaLumRef.current !== "forro" || (a.tipo === "luz" && a.tipoLuz !== "espelho" && !a.nicho) || a.tipo === "ar");   // LED do espelho e nicho ficam na parede: só na de interruptores
   const plantaLumRef = useRef("forro");
@@ -5243,14 +5247,22 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   // 3D: modo "Quantitativo da obra" (cor da etapa do orçamento; o que não entra fica fantasma)
   const [modoQtd, setModoQtd] = useState(false);
   // imagem da fachada: "" (fechada) | "aberta"; imgOk: o servidor diz se este escritório tem
-  const [imgOk, setImgOk] = useState(false), [imgAberta, setImgAberta] = useState(false), [imgGerando, setImgGerando] = useState(false);
+  const [imgOk, setImgOk] = useState(() => { try { return localStorage.getItem("vk-imagem-fachada") === "1"; } catch (e) { return false; } }), [imgAberta, setImgAberta] = useState(false), [imgGerando, setImgGerando] = useState(false);
   // servidor fora por um instante (reiniciando depois de uma publicação): pergunta de novo, senão o botão some até recarregar a página
   useEffect(() => {
     if (typeof api === "undefined" || !api.ia || !api.ia.imagens) return undefined;
-    let v = true, n = 0, t = null;
-    const perguntar = () => api.ia.imagens.status().then((s) => { if (v && s && s.liberada) setImgOk(true); }).catch(() => { if (v && ++n <= 20) t = setTimeout(perguntar, Math.min(30000, 4000 * n)); });
-    perguntar();
-    return () => { v = false; clearTimeout(t); };
+    // quem já teve o botão neste navegador continua com ele enquanto o servidor não responde
+    let v = true, n = 0, t = null, sabe = false, vez = 0;
+    const guardar = (sim) => { setImgOk(sim); try { if (sim) localStorage.setItem("vk-imagem-fachada", "1"); else localStorage.removeItem("vk-imagem-fachada"); } catch (e) { /* sem armazenamento */ } };
+    const perguntar = () => {
+      clearTimeout(t); const eu = ++vez; let passou = false;
+      const denovo = () => { if (passou || !v || sabe || eu !== vez) return; passou = true; clearTimeout(t); if (++n <= 40) t = setTimeout(perguntar, Math.min(15000, 3000 * n)); };
+      t = setTimeout(denovo, 10000); // pedido que ficou preso no servidor reiniciando conta como falha
+      api.ia.imagens.status().then((s) => { if (!v || !s) return denovo(); sabe = true; clearTimeout(t); guardar(!!s.liberada); }).catch(denovo);
+    };
+    const voltou = () => { if (!sabe && document.visibilityState !== "hidden") { n = 0; perguntar(); } };
+    perguntar(); window.addEventListener("focus", voltou); document.addEventListener("visibilitychange", voltou);
+    return () => { v = false; clearTimeout(t); window.removeEventListener("focus", voltou); document.removeEventListener("visibilitychange", voltou); };
   }, []);
   const [qtdOcultas, setQtdOcultas] = useState([]);
   const [qtdLegAberta, setQtdLegAberta] = useState(() => typeof window === "undefined" || window.innerWidth >= 768);
@@ -5321,8 +5333,9 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     const terreo = lista[0] || ativoInteiro;
     const dados = { ...projeto, obraId, servicoId, sincronizar, paredes: terreo.paredes, areas: terreo.areas, escala, atualizadoEm: new Date().toISOString(), ...(varsOrc ? { orcamento: varsOrc } : {}), faseVista };
     if (etapa) dados.etapa = etapa; else delete dados.etapa;
-    if (emLum || emEst) dados.subfase = subfase; else delete dados.subfase;
+    if (emLum || emEst || emHi) dados.subfase = subfase; else delete dados.subfase;
     if (eletrico && Object.keys(eletrico).length) dados.eletrico = eletrico; else delete dados.eletrico;
+    if (hidraulico && Object.keys(hidraulico).length) dados.hidraulico = hidraulico; else delete dados.hidraulico;
     if (rebForro !== TP_REBAIXO_FORRO) dados.forroRebaixo = rebForro; else delete dados.forroRebaixo;
     if (lista.length > 1) dados.pavimentos = lista; else delete dados.pavimentos;
     if (cortes.length) dados.cortes = cortes; else delete dados.cortes;
@@ -5334,7 +5347,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     gravarPendente.current = () => { gravarPendente.current = null; onAlterar(dados); };
     const t = setTimeout(() => gravarPendente.current && gravarPendente.current(), 400);
     return () => clearTimeout(t);
-  }, [paredes, areas, obraId, servicoId, sincronizar, escala, pavimentos, dadosPav, pavAtivo, cortes, estrutura, varsOrc, ocultos, faseVista, etapa, subfase, norte, zonaBio, rebForro, confIfc, eletrico, fachada]);
+  }, [paredes, areas, obraId, servicoId, sincronizar, escala, pavimentos, dadosPav, pavAtivo, cortes, estrutura, varsOrc, ocultos, faseVista, etapa, subfase, norte, zonaBio, rebForro, confIfc, eletrico, hidraulico, fachada]);
   useEffect(() => {
     const sair = () => gravarPendente.current && gravarPendente.current();
     window.addEventListener("beforeunload", sair);
@@ -5352,7 +5365,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   // Histórico guarda a foto do projeto inteiro (pavimento ativo, todos os
   // pavimentos e os cortes): o Ctrl+Z atravessa a troca de pavimento e desfaz
   // também criar/excluir pavimento, levar parede para cima e os cortes.
-  const fotoAtual = () => ({ estrutura, pavAtivo, paredes, areas, pavimentos, dadosPav, cortes, ocultos, faseVista, norte, zonaBio, confIfc, eletrico, fachada });
+  const fotoAtual = () => ({ estrutura, pavAtivo, paredes, areas, pavimentos, dadosPav, cortes, ocultos, faseVista, norte, zonaBio, confIfc, eletrico, hidraulico, fachada });
   const registrar = (extra) => {
     historico.current.push({ ...fotoAtual(), ...(extra || {}) });
     if (historico.current.length > 200) historico.current.shift();
@@ -5368,6 +5381,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     if (f.faseVista) setFaseVista(f.faseVista);
     if ("norte" in f) setNorte(f.norte);
     if ("eletrico" in f) setEletrico(f.eletrico);
+    if ("hidraulico" in f) setHidraulico(f.hidraulico);
     if ("zonaBio" in f) setZonaBio(f.zonaBio);
     if ("confIfc" in f) setConfIfc(f.confIfc);
     if ("fachada" in f) setFachada(f.fachada);
@@ -5795,7 +5809,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     else { const aN = tpNumerarComandos(areas), lv = letrasLivresDe(aN), g = tpAtualizarRegras(aN, lv, paredes), ven = tpVentiladoresPadrao(g.areas, paredes, lv), r = semArNoCortineiro(g.n || ven.n ? ven.areas : areas), ep = tpAcertarExternas(r.areas, paredes), dq = tpTirarDaPorta(ep.areas, paredes), dp = { areas: dq.areas, n: dq.n + ep.n }, ap = tpCompletarTomadas(dp.areas, paredes), pc = ap.areas.some((a) => a.tipo === "tomada") ? pontosDaCasa(ap.areas, true) : { l: ap.areas, n: 0 }; if (r.n || g.n || pc.n || ven.n || ap.n || dp.n) { mudar(null, pc.l); avisar(`${dp.n ? `Tirei ${dp.n > 1 ? `${dp.n} tomadas` : "1 tomada"} do vão da porta. ` : ""}${ap.n ? `Pus ${ap.n} tomada${ap.n > 1 ? "s" : ""} que faltava${ap.n > 1 ? "m" : ""}: ${[...new Set(ap.lista.filter((q) => q.nova).map((q) => tpPecaDef(q.peca.peca).nome.toLowerCase()))].join(", ")}. ` : ""}${ven.n ? `Ventilador com luz em ${ven.n} cômodo${ven.n > 1 ? "s" : ""}. ` : ""}${pc.n ? `Lancei ${pc.n} ponto${pc.n > 1 ? "s" : ""} da casa (interfone, roteador e tomadas de fora). ` : ""}${r.n ? `Tirei ${r.n > 1 ? `${r.n} ares-condicionados` : "o ar-condicionado"} de cima do cortineiro. ` : ""}${g.n ? `Atualizei ${g.n} cômodo${g.n > 1 ? "s" : ""} pelas regras novas. ` : ""}${isMobile ? "" : "Ctrl+Z desfaz."}`.trim()); } }
   }, [emLum, plantaLum, pavAtivo]);
   const trocarPlanta = (id) => { setPlantaLum(id); setSel([]); trocarFerramenta("selecionar"); };
-  const trocarSubfase = (id) => { setSubfase(id); setSel([]); trocarFerramenta("selecionar"); if (id === "luminotecnico") setEtapa("executivo"); if (id === "eletrico" || id === "estrutural") setEtapa("complementares"); if (id === "estrutural") abrirEstrutural(); };
+  const trocarSubfase = (id) => { setSubfase(id); setSel([]); trocarFerramenta("selecionar"); if (id === "luminotecnico") setEtapa("executivo"); if (["eletrico", "estrutural", "hidraulico"].includes(id)) setEtapa("complementares"); if (id === "hidraulico" && !(hidraulico || {}).ativo) { setHidraulico((h) => ({ ...(h || {}), ativo: true })); if (obraLigada && !ehReforma) avisar("O orçamento da obra passa a usar a lista do hidráulico. Dá para desligar em Cálculo."); } if (id === "estrutural") abrirEstrutural(); };
   // reforma: a estrutura só aparece nas fases Construção e Final
   const abrirEstrutural = () => { if (ehReforma && !["construcao", "final"].includes(faseVista)) trocarFase("construcao"); };
   // Complementares abre no Estrutural, o primeiro da lista; ao trocar de fase, volta para o desenho
@@ -5907,6 +5921,9 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   const pavAt = pavimentos.find((p) => p.id === pavAtivo) || pavsOrd[0];
   const dadosDe = (id) => (id === pavAtivo ? { paredes, areas } : (dadosPav[id] || { paredes: [], areas: [] }));
   const circEl = useMemo(() => (emEl ? elCircuitos([...pavimentos].sort((p, q) => p.nivel - q.nivel).map((p) => ({ id: p.id, nome: p.nome, nivel: p.nivel || 0, ...(p.id === pavAtivo ? { paredes, areas } : dadosPav[p.id] || {}) })), eletrico) : null), [emEl, paredes, areas, dadosPav, pavimentos, pavAtivo, eletrico]);
+  // hidráulico: aquecimento, pressurizador e padrão são as variáveis do orçamento
+  const exHi = { aquecimento: varsAtuais.aquecimento, pressurizador: !!varsAtuais.pressurizador, padrao: varsAtuais.padrao, chuveiroEletrico: !!eletrico && (eletrico.chuveiro || "eletrico") === "eletrico" && !!Object.keys(eletrico).length }, kHi = JSON.stringify(exHi);
+  const hidR = useMemo(() => (emHi ? hiProjeto([...pavimentos].sort((p, q) => p.nivel - q.nivel).map((p) => ({ id: p.id, nome: p.nome, nivel: p.nivel || 0, ...(p.id === pavAtivo ? { paredes, areas } : dadosPav[p.id] || {}) })), hidraulico, exHi) : null), [emHi, paredes, areas, dadosPav, pavimentos, pavAtivo, hidraulico, kHi]); // eslint-disable-line react-hooks/exhaustive-deps
   // estrutura: na reforma só a construção nova entra (o existente já tem a dele),
   // seja qual for a fase que está na tela
   // linha só do portão não é parede: não leva pilar nem viga
@@ -6074,6 +6091,16 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     } catch (err) { v = null; }
     listaEl.current = { d, v }; return v;
   };
+  // água e esgoto: só depois que o Hidráulico foi aberto neste projeto e com a opção ligada
+  const listaHi = useRef({}), hiOrcFinal = () => {
+    const cfg = hidraulico || {}; if (!cfg.ativo || cfg.orc === false) return null;
+    const g = listaHi.current, d = [paredes, areas, dadosPav, pavimentos, hidraulico, ehReforma, kHi]; if (g.d && g.d.every((x, i) => x === d[i])) return g.v;
+    let v = null; try {
+      if (ehReforma) v = { motivo: "em reforma segue pela estimativa por cômodo" };
+      else { const R = hiProjeto(pavsOrd.map((p) => ({ id: p.id, nome: p.nome, nivel: p.nivel || 0, ...(p.id === pavAtivo ? { paredes, areas } : dadosDe(p.id)) })), hidraulico, exHi), lista = hiParaOrcamento(R); v = R.vazio ? null : lista ? { lista } : { motivo: `pela estimativa por cômodo: falta louça em ${R.falta.join(", ")}` }; }
+    } catch (err) { v = null; }
+    listaHi.current = { d, v }; return v;
+  };
   // madeiramento lançado → orçamento (metros de cada peça do cadastro; o orçamento soma a perda)
   const madOrc = useMemo(() => {
     const it = {}, un = {}; for (const m of Object.values(estMadeira)) for (const [k, v] of Object.entries(m.resumo)) { it[k] = (it[k] || 0) + v; un[k] = (m.unidades || {})[k] || "m"; }
@@ -6095,11 +6122,11 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   };
   const dadosFinal = (id) => { const d = id === pavAtivo ? tpJuntarFase({ paredes, areas }, ocultos) : dadosDe(id); return vistaEf ? tpSepararFase(d, "final") : d; };
   const convObra = () => {
-    if (!ehReforma) return tpComEstrutura(tpDesenhoParaObraPavs(pavsOrd.map((p) => ({ ...dadosFinal(p.id), nome: p.nome }))), estOrcFinal(), madOrc, elOrcFinal());
+    if (!ehReforma) return tpComEstrutura(tpDesenhoParaObraPavs(pavsOrd.map((p) => ({ ...dadosFinal(p.id), nome: p.nome }))), estOrcFinal(), madOrc, elOrcFinal(), hiOrcFinal());
     const cheios = pavsOrd.map((p) => ({ ...(p.id === pavAtivo ? tpJuntarFase({ paredes, areas }, ocultos) : dadosDe(p.id)), nome: p.nome }));
     const novos = cheios.map((d) => { const fim = tpSepararFase(d, "final"); return { ...tpSoNova(d), paredesRef: fim.paredes || [], refeitos: new Set(tpComodosDaReforma(d).filter((c) => c.pisoM2 > 0).map((c) => c.id)), cobertura: (fim.areas || []).filter((a) => (a.tipo === "laje" || a.tipo === "telhado") && a.pts && a.pts.length >= 3).map((a) => a.pts) }; })
       .filter((d, k) => k === 0 || d.paredes.length || d.areas.length);
-    const conv = tpComEstrutura(tpDesenhoParaObraPavs(novos), estOrcFinal(), madOrc, elOrcFinal()), mx = tpMatrizReforma(cheios);
+    const conv = tpComEstrutura(tpDesenhoParaObraPavs(novos), estOrcFinal(), madOrc, elOrcFinal(), hiOrcFinal()), mx = tpMatrizReforma(cheios);
     return { ...conv, projeto: { ...conv.projeto, existente: mx, memorialReforma: tpMemorialReforma(cheios) }, linhas: [
       ["Reforma", "nos blocos do orçamento entra só o que é novo no desenho; o existente que fica não é orçado de novo"],
       ...conv.linhas,
@@ -6259,7 +6286,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     sincPendente.current = true;
     const t = setTimeout(() => { sincPendente.current = false; sincronizarAgora.current(); }, 1500);
     return () => clearTimeout(t);
-  }, [paredes, areas, obraId, sincronizar, orcParado, !!obraLigada, dadosPav, pavimentos, estOrc, madOrc, eletrico]);
+  }, [paredes, areas, obraId, sincronizar, orcParado, !!obraLigada, dadosPav, pavimentos, estOrc, madOrc, eletrico, hidraulico]);
   useEffect(() => () => { if (sincPendente.current) sincronizarAgora.current(); }, []);
   // o desenho inteiro, com o pavimento aberto e o que a fase esconde
   const pavsDaConferencia = () => { const at = tpJuntarFase({ paredes, areas }, ocultos); return [...pavimentos].sort((a, b) => a.nivel - b.nivel).map((p) => ({ ...p, ...(p.id === pavAtivo ? at : (dadosPav[p.id] || { paredes: [], areas: [] })) })); };
@@ -6355,7 +6382,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     restaurar({ pavimentos: L.map(({ paredes: _p, areas: _a, ...m }) => ({ ...m, nivel: +m.nivel || 0 })),
       dadosPav: Object.fromEntries(L.map((p) => [p.id, { paredes: p.paredes || [], areas: p.areas || [] }])),
       pavAtivo: L[0].id, paredes: L[0].paredes || [], areas: L[0].areas || [], confIfc: res.conferenciaIfc || null,
-      fachada: novo.fachada || (fachada && fachada.acab) ? { ...(novo.fachada || {}), ...(fachada && fachada.acab ? { acab: fachada.acab } : {}) } : null }); // o acabamento definido à mão continua
+      fachada: novo.fachada || fachada ? { ...(novo.fachada || {}), ...Object.fromEntries(["acab", "jardim", "fotos"].filter((k) => fachada && fachada[k]).map((k) => [k, fachada[k]])) } : null }); // o que foi definido à mão (acabamento, plantas, fotos) continua
     setIfcAberto(false); setIfcSolto(null); if (icBloqueia(res.conferenciaIfc)) setVerConf(true);
     // enquadra o desenho novo (depois que a tela redesenhar com ele)
     setTimeout(() => { try { if (atual.current && atual.current.ajustar) atual.current.ajustar(); } catch (err) { /* sem vista */ } }, 120);
@@ -6691,7 +6718,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     const anotPx = (mm) => mm / 1000 * escala * v.s;
     const fonteAnot = (mm, mn, mx) => Math.max(mn * dpr, Math.min(mx * dpr, anotPx(mm)));
     const nivelAnot = anotPx(2.5) / dpr;
-    const lodCotas = !emEst && nivelAnot >= 5.6, lodEsqMed = !emEst && nivelAnot >= 5.6, lodEsqCod = !emEst && nivelAnot >= 3.8, lodArea = !emEst && nivelAnot >= 3.2, lodNomes = !emEst && nivelAnot >= 2.4;
+    const lodCotas = !emEst && !emHi && nivelAnot >= 5.6, lodEsqMed = !emEst && !emHi && nivelAnot >= 5.6, lodEsqCod = !emEst && !emHi && nivelAnot >= 3.8, lodArea = !emEst && !emHi && nivelAnot >= 3.2, lodNomes = !emEst && nivelAnot >= 2.4;
     // anotações não se sobrepõem: a de menor prioridade sai (nome do ambiente >
     // esquadria > cota do ambiente > comprimento da parede)
     const ocupadas = [];
@@ -7702,11 +7729,12 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     });
     // estrutura (estrutural.jsx): vigas tracejadas nas duas faces (estão acima
     // do plano de corte), pilares cheios, nomes pequenos; foco do aviso clicado
-    if (emEst) {   // arquitetura clara por baixo; nomes e cotas dela não se clicam aqui
+    if (emEst || emHi) {   // arquitetura clara por baixo; nomes e cotas dela não se clicam aqui
       ctx.fillStyle = "rgba(255,255,255,0.62)"; ctx.fillRect(0, 0, W, H);
       rotulosEsq.current = []; rotulosParede.current = []; rotulosClic.current = []; cotasClic.current = []; alcasEsq.current = [];
     }
-    const estAt = estrutura.ativa && estMostra && estNaFase ? estPorPav[pavAtivo] : null;
+    if (emHi && hidR) hiDesenhar(ctx, hidR, pavAtivo, T, dpr, vista.current.s / dpr, (expEl.current && expEl.current.hi) || verHi);
+    const estAt = !emHi && estrutura.ativa && estMostra && estNaFase ? estPorPav[pavAtivo] : null;
     if (estAt) {
       ctx.save();
       const fonteEst = Math.max(9, Math.min(12, vista.current.s * 0.09)) * dpr;
@@ -8680,7 +8708,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   };
   // A foto do 3D para a imagem da fachada: cena limpa, no ângulo da tela, e as
   // portas e janelas que aparecem dali (imagem-fachada.jsx).
-  const fotografar3d = (angulo, acab) => {
+  const fotografar3d = (angulo, acab, jardim) => {
     const T = three.current, THREE = window.THREE; if (!T || !THREE) throw new Error("O 3D ainda não carregou. Feche e tente de novo.");
     if (vistaEf === "demolicao") throw new Error("Na fase Demolição o 3D mostra o que sai. Troque para a fase Final e tente de novo.");
     // paredes e muros curvos: os trechos de cada curva encadeados, com a altura
@@ -8691,18 +8719,19 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     // muros baixos e retos (a curva vai à parte), com o vão que atravessa, quando tem
     const muros = pavsOrd.flatMap((p) => { const ps = (visDe(dadosDe(p.id)) || {}).paredes || [], g = tpGruposCurva(ps); return ps.filter((w, i) => !(g[i] >= 0) && w.h > 0.05 && w.h <= 2.3 && tpLen(w) > 0.3).map((w) => { const v = (w.ab || []).find((o) => o.tipo === "vao" && o.larg < tpLen(w) * 0.7); return { a: w.a, b: w.b, t: w.t, h: w.h, nivel: p.nivel || 0, ...(v ? { vao: { larg: v.larg, alt: v.alt } } : {}) }; }); });
     let f;
-    try { f = ifFotografar(THREE, T, () => { exportando.current = "imagem"; desenhar3d(); }, angulo, curvas, new Set(pavsOrd.flatMap((p) => ((visDe(dadosDe(p.id)) || {}).areas || []).flatMap((a, i) => (a.tipo === "solido" && (a.uso === "piscina" || a.uso === "revestimento") ? [p.id + "|a" + i] : [])))), { acab: acab || [], plantas: fachada && fachada.plantas, muros }); }
+    try { f = ifFotografar(THREE, T, () => { exportando.current = "imagem"; desenhar3d(); }, angulo, curvas, new Set(pavsOrd.flatMap((p) => ((visDe(dadosDe(p.id)) || {}).areas || []).flatMap((a, i) => (a.tipo === "solido" && (a.uso === "piscina" || a.uso === "revestimento") ? [p.id + "|a" + i] : [])))), { acab: acab || [], plantas: fachada && fachada.plantas, muros, jardim: jardim || (fachada && fachada.jardim) || [] }); }
     finally { exportando.current = false; desenhar3d(); }
-    return { url: f.url, proporcao: f.proporcao, fatos: ifFatos(pavsOrd.map((p) => { const d = visDe(dadosDe(p.id)) || {}; return { id: p.id, paredes: d.paredes || [], areas: d.areas || [] }; }), f.vistas, {
+    return { url: f.url, proporcao: f.proporcao, marcas: f.marcas, fatos: ifFatos(pavsOrd.map((p) => { const d = visDe(dadosDe(p.id)) || {}; return { id: p.id, paredes: d.paredes || [], areas: d.areas || [] }; }), f.vistas, {
       telha: (a) => tpTelha(a.telha).id,
       abertura: (o) => { const t = tpEsq(o.tipo), mat = o.mat || t.mat || "", m = t.cat === "G" ? { id: o.modelo || "barras" } : tpModeloEsq(o); return { tipo: t.id, mat, cor: t.cat === "G" ? "" : e3CorDe(o, mat), modelo: m ? m.id : "", folhas: tpFolhas(o) }; },
-    }, f.pecas, f.curvas, f.obra, { acab: f.acab, cobertas: f.cobertas, plantas: f.plantas, muros: f.muros, pintura: fachada && fachada.pintura }) };
+    }, f.pecas, f.curvas, f.obra, { acab: f.acab, cobertas: f.cobertas, plantas: f.plantas, muros: f.muros, marcas: f.marcas, pintura: fachada && fachada.pintura }) };
   };
   // clique na foto: parede, muro, viga ou beiral (piso, telhado, piscina e esquadria não)
   const tocarFoto3d = (angulo, acab, fx, fy) => {
     const T = three.current, THREE = window.THREE; if (!T || !THREE) return null;
     const ehParede = (ch, pav) => ch[0] === "p" || (/^a\d+$/.test(ch) && ["solido", "laje"].includes((((visDe(dadosDe(pav)) || {}).areas || [])[+ch.slice(1)] || {}).tipo) && !["piscina", "grama", "rua", "entorno"].includes((((visDe(dadosDe(pav)) || {}).areas || [])[+ch.slice(1)] || {}).uso));
-    try { return ifTocarFoto(THREE, T, () => { exportando.current = "imagem"; desenhar3d(); }, angulo, acab, fx, fy, ehParede); }
+    const ehChao = (ch, pav) => { const a = /^a\d+$/.test(ch) && ((visDe(dadosDe(pav)) || {}).areas || [])[+ch.slice(1)]; return !!a && (a.tipo === "terreno" || (a.tipo === "solido" && a.uso === "grama")); }; // onde dá para pôr planta
+    try { return ifTocarFoto(THREE, T, () => { exportando.current = "imagem"; desenhar3d(); }, angulo, acab, fx, fy, ehParede, ehChao); }
     finally { exportando.current = false; desenhar3d(); }
   };
   const folhasDeVistas3d = () => {
@@ -9122,10 +9151,10 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     }
   };
   // planta elétrica do pavimento ativo para a prancha: a maior escala que cabe em wmm × hmm de papel, a 200 dpi
-  const plantaEletrica = (wmm, hmm, num) => {
+  const plantaEletrica = (wmm, hmm, num, hi) => {
     const c = planRef.current; if (!c) return null;
     const antes = { w: c.width, h: c.height, v: vista.current }, b = limites(), mg = 0.9, lx = b.x1 - b.x0 + 2 * mg, ly = b.y1 - b.y0 + 2 * mg, esc = [50, 75, 100, 125, 150, 200, 250, 500].find((e) => lx * 1000 / e <= wmm && ly * 1000 / e <= hmm) || 500, s = 200 / 25.4 * 1000 / esc;
-    exportando.current = true; expEl.current = { dpr: 1.8, num };
+    exportando.current = true; expEl.current = { dpr: 1.8, num, hi };
     try {
       c.width = Math.round(lx * s); c.height = Math.round(ly * s); vista.current = { s, ox: (mg - b.x0) * s, oy: (mg - b.y0) * s }; desenharPlanta();
       return { url: c.toDataURL("image/jpeg", 0.9), w: lx * 1000 / esc, h: ly * 1000 / esc, escala: esc };
@@ -9140,6 +9169,14 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       for (const p of pavsOrd) { atual.current.irParaPav(p.id); await espera(); const im = atual.current.plantaEletrica(F.w - 40, F.h - 82, num); if (im) r.push({ ...im, pav: p.id, titulo: `Planta elétrica${pavsOrd.length > 1 ? `, ${p.nome || (p.nivel ? "pavimento" : "térreo")}` : ""}` }); } } finally { atual.current.irParaPav(volta); }
     return { R, plantas: r };
   };
+  // plantas do hidráulico: água e esgoto de cada pavimento
+  const plantasHidraulicas = async (folha) => {
+    const F = EP_FOLHAS[folha] || EP_FOLHAS.a2, volta = pavAtivo, r = [], espera = () => new Promise((ok) => setTimeout(ok, 450));
+    try { if (pavsOrd.length > 1) for (const p of pavsOrd) { atual.current.irParaPav(p.id); await espera(); }
+      const R = atual.current.hidR; for (const p of pavsOrd) { const tem = R.pts.some((q) => q.pav === p.id) || p.nivel === Math.min(...pavsOrd.map((x) => x.nivel || 0)); if (!tem) continue; atual.current.irParaPav(p.id); await espera();
+        const nome = pavsOrd.length > 1 ? `, ${p.nome || (p.nivel ? "pavimento" : "térreo")}` : ""; for (const [hi, t, sub] of [[{ agua: true }, "Planta de água", R.aq ? "Água fria e água quente" : "Água fria"], [{ esgoto: true }, "Planta de esgoto", "Esgoto e ventilação"]]) { const im = atual.current.plantaEletrica(F.w - 40, F.h - 82, null, hi); if (im) r.push({ ...im, hi, titulo: t + nome, sub }); } }
+      return { R, plantas: r }; } finally { atual.current.irParaPav(volta); }
+  };
   const corteParaImagem = (Wc, Hc) => {
     const c = corteRef.current; if (!c) return null;
     const css = c.style.cssText, vv = corteVista.current;
@@ -9150,7 +9187,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       return c.toDataURL("image/png");
     } finally { c.style.cssText = css; corteVista.current = vv; desenharCorte(); }
   };
-  atual.current = { ajustar, desenharPlanta, desenhar3d, girar3d, desenharCorte, limites, topoUtil, esquerdaUtil, irParaPav, plantaParaImagem, plantaEletrica, corteParaImagem, circEl };
+  atual.current = { ajustar, desenharPlanta, desenhar3d, girar3d, desenharCorte, limites, topoUtil, esquerdaUtil, irParaPav, plantaParaImagem, plantaEletrica, corteParaImagem, circEl, hidR };
   useEffect(() => {
     const ajustarCanvas = (canvas) => {
       if (!canvas) return false;
@@ -9197,7 +9234,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   }, []);
 
   // desenha antes da tela pintar (no mesmo quadro da mudança), não depois
-  tpUseLayoutEffect(() => { desenharPlanta(); }, [previaPeca, previaLum, emLum, emEst, plantaLum, emEl, verDutos, circEl, cotasLuz, distLuz, novaLuz, mostrarGrade, paredes, areas, inicio, poli, hover, espM, sel, caixa, ferramenta, ancora, modoTraco, previaEsq, editNome, escala, pavAtivo, dadosPav, cortes, estPorPav, estrutura, focoEst, preSel, vistaEf, estMadeira, ladoAtivo]);
+  tpUseLayoutEffect(() => { desenharPlanta(); }, [previaPeca, previaLum, emLum, emEst, emHi, hidR, verHi, plantaLum, emEl, verDutos, circEl, cotasLuz, distLuz, novaLuz, mostrarGrade, paredes, areas, inicio, poli, hover, espM, sel, caixa, ferramenta, ancora, modoTraco, previaEsq, editNome, escala, pavAtivo, dadosPav, cortes, estPorPav, estrutura, focoEst, preSel, vistaEf, estMadeira, ladoAtivo]);
   // o círculo do aviso some sozinho
   useEffect(() => { if (!focoEst) return; const t = setTimeout(() => setFocoEst(null), 4000); return () => clearTimeout(t); }, [focoEst]);
   useEffect(() => { const t = setTimeout(() => atual.current.desenharPlanta(), 230); return () => clearTimeout(t); }, [painelOculto]); // escala gráfica acompanha o painel
@@ -9401,8 +9438,8 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         const t = tecla.toLowerCase();
         if (emLum && t === "p" && luzTrocavel()) { alternarPerfil(luzTrocavel()); return; }
         if (t === "z" || t === "f") { ajustar(); return; } // ZF no Revit / F no SketchUp
-        if (!emLum && !emEst && (t === "d" || t === "j")) { trocarFerramenta("esquadria"); setTipoEsq(t === "d" ? "porta_giro" : "janela_correr"); return; } // DR / WN no Revit
-        const f = (emEst ? { v: "selecionar", k: "cota", h: "mover", ...(estrutura.ativa ? { p: "estPilar", g: "estViga" } : {}) } : emLum ? (plantaLum === "forro" ? { v: "selecionar", u: "luz", d: "distribuir", k: "cota", h: "mover" } : { v: "selecionar", i: "interruptor", t: "tomada", q: "quadro", r: "ar", k: "cota", h: "mover" }) : { v: "selecionar", p: "parede", c: "contrapiso", l: "laje", t: "telhado", r: "terreno", a: "ambiente", s: "separador", k: "cota", e: "escada", m: "peca", x: "corte", h: "mover" })[t];
+        if (!emLum && !emEst && !emHi && (t === "d" || t === "j")) { trocarFerramenta("esquadria"); setTipoEsq(t === "d" ? "porta_giro" : "janela_correr"); return; } // DR / WN no Revit
+        const f = (emHi ? { v: "selecionar", k: "cota", h: "mover" } : emEst ? { v: "selecionar", k: "cota", h: "mover", ...(estrutura.ativa ? { p: "estPilar", g: "estViga" } : {}) } : emLum ? (plantaLum === "forro" ? { v: "selecionar", u: "luz", d: "distribuir", k: "cota", h: "mover" } : { v: "selecionar", i: "interruptor", t: "tomada", q: "quadro", r: "ar", k: "cota", h: "mover" }) : { v: "selecionar", p: "parede", c: "contrapiso", l: "laje", t: "telhado", r: "terreno", a: "ambiente", s: "separador", k: "cota", e: "escada", m: "peca", x: "corte", h: "mover" })[t];
         if (f) trocarFerramenta(f);
       }
     };
@@ -9560,6 +9597,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     // áreas que contêm o ponto: a menor primeiro (laje e contrapiso iguais: a laje, que está por cima)
     const ar = []; areas.forEach((a, i) => { if (a.tipo !== "escada" && a.pts && a.pts.length >= 3 && tpDentroPoli(p, a.pts)) ar.push([tpAreaPoli(a.pts) - (a.tipo === "laje" ? 1e-6 : 0), "a" + i]); });
     ar.sort((a, b) => a[0] - b[0]).forEach(([, k]) => out.push(k));
+    if (emHi) return [];
     if (emEst) return [...new Set(out)].filter((k) => k[0] === "e" || (k[0] === "a" && ["laje", "telhado"].includes((areas[+k.slice(1)] || {}).tipo)));
     // na subfase Luminotécnico só luz e interruptor se pegam; fora dela, nunca
     return [...new Set(out)].filter((k) => (k[0] === "a" && (emLum ? lumVisivel(areas[+k.slice(1)]) : tpEhLum(areas[+k.slice(1)]))) === emLum);
@@ -10093,7 +10131,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       }
       // painel da estrutura aberto: pilar e viga vêm antes da ponta da parede (o pilar de canto fica em cima dela)
       const kEst = estAberta || emEst ? elementoNoPonto(d) : null, ehEst = !!kEst && kEst[0] === "e";
-      const al = ehEst || emEst ? null : alcaNoPonto(d) || (!e.ctrlKey && !e.metaKey && !e.shiftKey ? pontaPerto(d) : null);
+      const al = ehEst || emEst || emHi ? null : alcaNoPonto(d) || (!e.ctrlKey && !e.metaKey && !e.shiftKey ? pontaPerto(d) : null);
       if (al) {
         if (al.chave && !sel.includes(al.chave)) setSel([al.chave]);
         gesto.current = { x: d.x, y: d.y, x0: d.x, y0: d.y, moveu: false, grip: al, orig: { paredes, areas } }; e.currentTarget.setPointerCapture(e.pointerId); return;
@@ -10101,7 +10139,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       // Arrastar uma parede ou linha de separação (ou uma área já selecionada)
       // move o elemento — e o que estiver selecionado junto. Os ambientes em
       // volta refazem a área sozinhos. Ctrl/Shift continuam sendo seleção.
-      if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !ehEst && !emEst) {
+      if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !ehEst && !emEst && !emHi) {
         const k = elementoNoPonto(d);
         if (k && k[0] === "o") {
           const loc = tpAcharAbertura(paredes, k.slice(1));
@@ -10207,6 +10245,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         const cruzando = caixa.x1 < caixa.x0;
         const dentro = (p) => p.x >= r.x0 && p.x <= r.x1 && p.y >= r.y0 && p.y <= r.y1;
         const achadas = [];
+        if (emHi) { setCaixa(null); return; }
         if (emEst) { const ea = estrutura.ativa && estNaFase ? estPorPav[pavAtivo] : null; aplicarSelecao(ea ? ea.pilares.filter((x) => !x.broca && dentro(x)).map((x) => "e" + x.id) : [], g); setCaixa(null); return; }
         if (!emLum) paredes.forEach((w, i) => { if (cruzando ? segCruzaRet(w.a, w.b, r) : (dentro(w.a) && dentro(w.b))) achadas.push("p" + i); });
         if (!emLum) paredes.forEach((w) => { const L = tpLen(w); if (L) for (const o of tpAbsVisiveis(w)) if (dentro({ x: w.a.x + (w.b.x - w.a.x) / L * o.x, y: w.a.y + (w.b.y - w.a.y) / L * o.x })) achadas.push("o" + o.id); });
@@ -10534,6 +10573,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   const L = paredes.reduce((s, w) => s + tpLen(w), 0);
   const A = paredes.reduce((s, w) => s + tpLen(w) * w.h, 0);
   const quadro = useMemo(() => tpQuadroEsquadrias(paredes), [paredes]);
+  const mudarHi = (m) => { registrar(); setHidraulico((c) => { const n = { ...(c || {}), ...m }; for (const k of Object.keys(n)) if (n[k] == null) delete n[k]; return n; }); };
   const mudarEl = (m) => { registrar(); setEletrico((c) => { const n = { ...(c || {}), ...m }; for (const k of Object.keys(n)) if (n[k] == null || (typeof n[k] === "object" && !Object.keys(n[k]).length)) delete n[k]; return n; }); };
   const areaAberturas = useMemo(() => tpAreaAberturas(paredes), [paredes]);
   const somaArea = (tipo, f) => areas.filter((a) => a.tipo === tipo).reduce((s, a) => s + f(a), 0);
@@ -10650,7 +10690,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     { id: "mover", rotulo: "Mover", dica: "Mover a vista (H)" },
   ];
   // no Luminotécnico só as ferramentas dele (e selecionar, mover, cota); fora dele, as dele somem
-  const ferrNaSubfase = (f) => (emEst ? (f.est && estrutura.ativa) || ["selecionar", "mover", "cota"].includes(f.id) : f.est ? false : emLum ? (f.lum && ["interruptor", "tomada", "quadro", "ar"].includes(f.id) === (plantaLum !== "forro")) || ["selecionar", "mover", "cota"].includes(f.id) : !f.lum);
+  const ferrNaSubfase = (f) => (emHi ? ["selecionar", "mover", "cota"].includes(f.id) : emEst ? (f.est && estrutura.ativa) || ["selecionar", "mover", "cota"].includes(f.id) : f.est ? false : emLum ? (f.lum && ["interruptor", "tomada", "quadro", "ar"].includes(f.id) === (plantaLum !== "forro")) || ["selecionar", "mover", "cota"].includes(f.id) : !f.lum);
   const MODOS = [{ id: "planta", rotulo: "Planta" }, { id: "ambos", rotulo: "Planta + 3D" }, { id: "3d", rotulo: "3D" }, { id: "corte", rotulo: "Planta + Corte" }];
   const mostraPlanta = modo !== "3d", mostra3d = modo === "ambos" || modo === "3d", mostraCorte = modo === "corte";
   // qual vista é a grande e qual é a segunda (tela dividida)
@@ -12993,7 +13033,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     <div style={{ position: "absolute", left: 12, top: 32, right: 56, display: "flex", flexWrap: "wrap", gap: 4, zIndex: 1, pointerEvents: "none" }}>
       <div ref={barraRef} style={{ display: "flex", flexWrap: "wrap", gap: 2, background: "rgba(255,255,255,0.94)", borderRadius: 10, padding: 3, border: "1px solid #e5e7eb", pointerEvents: "auto" }}>
         {/* no celular a barra fica numa linha só: as mais usadas + a ativa; "Mais" abre o resto */}
-        {(isMobile && !barraAberta ? FERRAMENTAS.filter((f) => (emEst ? ["selecionar", ...(estrutura.ativa ? ["estPilar", "estViga"] : [])] : emLum ? (plantaLum === "forro" ? ["selecionar", "luz", "distribuir"] : ["selecionar", "interruptor", "tomada"]) : ["selecionar", "parede", "esquadria"]).includes(f.id) || f.id === ferramenta) : FERRAMENTAS.filter(ferrNaSubfase)).map((f) => (
+        {(isMobile && !barraAberta ? FERRAMENTAS.filter((f) => (emHi ? ["selecionar", "mover"] : emEst ? ["selecionar", ...(estrutura.ativa ? ["estPilar", "estViga"] : [])] : emLum ? (plantaLum === "forro" ? ["selecionar", "luz", "distribuir"] : ["selecionar", "interruptor", "tomada"]) : ["selecionar", "parede", "esquadria"]).includes(f.id) || f.id === ferramenta) : FERRAMENTAS.filter(ferrNaSubfase)).map((f) => (
           <button key={f.id} title={f.dica} onClick={() => { trocarFerramenta(f.id); setBarraAberta(false); }}
             style={{ border: "none", borderRadius: 7, padding: isMobile ? "6px 7px" : "6px 10px", fontSize: isMobile ? 12 : 12.5, cursor: "pointer", fontFamily: "inherit", background: ferramenta === f.id ? TP_AZUL : "transparent", color: ferramenta === f.id ? "#fff" : "#374151", fontWeight: 600 }}>
             {isMobile && !barraAberta && f.id === "esquadria" ? "Porta" : f.rotulo}
@@ -13078,6 +13118,19 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
                   <button data-tp-est-so3d="1" aria-pressed={!!estrutura.so3d} style={bt(!!estrutura.so3d)} title="No 3D, mostrar só a estrutura" onClick={() => setEstrutura((x) => ({ ...x, so3d: !x.so3d }))}>3D só estrutura</button>
                 </>}
                 <button data-tp-sair-est="1" style={bt()} title="Voltar à arquitetura" onClick={() => trocarSubfase("arquitetura")}>{isMobile ? "Arquitetura" : "Voltar à arquitetura"}</button>
+              </div>
+            );
+          })()}
+          {emHi && (() => {
+            const bt = (on, cheio) => ({ border: `1px solid ${on || cheio ? TP_AZUL : "#bfdbfe"}`, background: on || cheio ? TP_AZUL : "#fff", color: on || cheio ? "#fff" : TP_AZUL, borderRadius: 8, padding: isMobile ? "5px 8px" : "2px 8px", fontSize: 12, fontFamily: "inherit", fontWeight: cheio ? 600 : 400, cursor: "pointer" }), nAv = hidR && !hidR.vazio ? hidR.avisos.length : 0;
+            return (
+              <div data-tp-selo-hi="1" style={{ position: "absolute", top: ehReforma ? 52 : 10, width: "max-content", maxWidth: "calc(100% - 16px)", boxSizing: "border-box", left: "50%", transform: "translateX(-50%)", zIndex: 5, display: "flex", flexWrap: isMobile ? "wrap" : "nowrap", justifyContent: "center", alignItems: "center", gap: 6, padding: "4px 6px 4px 10px", background: "rgba(238,245,255,0.95)", border: "1px solid #bfdbfe", borderRadius: 12, fontSize: 12.5, fontWeight: 600, color: "#111827", whiteSpace: "nowrap" }}>
+                Hidráulico
+                <button data-tp-hi-calc="1" style={bt(false, true)} title="Caixa d'água, pressão, esgoto e opções da obra" onClick={() => setJanHi("calculo")}>{nAv ? `Cálculo (${nAv} a conferir)` : "Cálculo"}</button>
+                {[["agua", "Água"], ["esgoto", "Esgoto"]].map(([k, t]) => <button key={k} {...{ ["data-tp-hi-" + k]: "1" }} aria-pressed={verHi[k]} style={bt(verHi[k])} title={`Mostrar ou esconder ${k === "agua" ? "a rede de água" : "a rede de esgoto"}`} onClick={() => setVerHi((v) => ({ ...v, [k]: !v[k] }))}>{t}</button>)}
+                <button data-tp-hi-qt="1" style={bt()} title="Tubos, conexões, caixas e ralos da casa inteira" onClick={() => setJanHi("quant")}>Quantitativo</button>
+                <button data-tp-hi-pranchas="1" style={bt()} title="Plantas de água e de esgoto, dimensionamento e lista em PDF" onClick={() => { trocarFerramenta("selecionar"); setSel([]); setVerPranchas(true); }}>Pranchas</button>
+                <button data-tp-sair-hi="1" style={bt()} title="Voltar à arquitetura" onClick={() => trocarSubfase("arquitetura")}>{isMobile ? "Arquitetura" : "Voltar à arquitetura"}</button>
               </div>
             );
           })()}
@@ -13458,6 +13511,9 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       })()}
 
       {verPranchas && emEl && circEl && <ElpJanela R={circEl} pavs={pavsOrd} imagens={plantasEletricas} isMobile={isMobile} fechar={() => setVerPranchas(false)} info={{ obra: projeto.nome || nomeCliente || "", escritorio: ((data || {}).escritorio || {}).nome || "" }} />}
+      {verPranchas && emHi && hidR && <HiPranchas R={hidR} imagens={plantasHidraulicas} isMobile={isMobile} fechar={() => setVerPranchas(false)} info={{ obra: projeto.nome || nomeCliente || "", escritorio: ((data || {}).escritorio || {}).nome || "" }} />}
+      {janHi === "calculo" && emHi && hidR && <HiJanela R={hidR} isMobile={isMobile} mudar={mudarHi} mudarVar={(m) => mudarVars({ ...varsAtuais, ...m })} fechar={() => setJanHi(null)} />}
+      {janHi === "quant" && emHi && hidR && <HiQuantitativo R={hidR} isMobile={isMobile} fechar={() => setJanHi(null)} />}
       {verPranchas && emEst && estrutura.ativa && <EpJanela calc={estPranchas} params={estrutura.params} isMobile={isMobile} fechar={() => setVerPranchas(false)} info={{ obra: projeto.nome || nomeCliente || "", cliente: nomeCliente || "", escritorio: ((data || {}).escritorio || {}).nome || "" }} />}
       {verCirc && emEl && circEl && <ElJanelaCircuitos R={circEl} isMobile={isMobile} mudar={mudarEl} fechar={() => setVerCirc(false)} ver={(c) => { const q = c.cargas.filter((x) => x.pav === pavAtivo && x.i.length); if (!q.length) { avisar("Os pontos deste circuito estão em outro pavimento ou não têm símbolo na planta."); return; } setVerCirc(false); trocarFerramenta("selecionar"); setSel(q.flatMap((x) => x.i.map((i) => "a" + i))); }} />}
       {quantLuz && emLum && plantaLum !== "forro" && (() => {
@@ -13589,7 +13645,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         </div>
       )}
 
-      {imgOk && (imgAberta || imgGerando) && <ImagemFachada aberta={imgAberta} projetoId={projeto.id} projetoNome={projeto.nome} isMobile={isMobile} capturar={fotografar3d} folhasDeVistas={folhasDeVistas3d} tocar={tocarFoto3d} acab={(fachada && fachada.acab) || []} onAcab={(l) => { registrar(); setFachada((f) => ({ ...(f || {}), acab: l })); }} temPlantas={!!(fachada && fachada.plantas && fachada.plantas.length)} giroDaTela={() => (three.current ? ifGiroDe(three.current.theta) : 0)} onFechar={() => setImgAberta(false)} onGerando={setImgGerando} />}
+      {imgOk && (imgAberta || imgGerando) && <ImagemFachada aberta={imgAberta} projetoId={projeto.id} projetoNome={projeto.nome} isMobile={isMobile} capturar={fotografar3d} folhasDeVistas={folhasDeVistas3d} tocar={tocarFoto3d} acab={(fachada && fachada.acab) || []} onAcab={(l) => { registrar(); setFachada((f) => ({ ...(f || {}), acab: l })); }} jardim={(fachada && fachada.jardim) || []} fotosMat={(fachada && fachada.fotos) || null} onMudar={(x) => { registrar(); setFachada((f) => ({ ...(f || {}), ...x })); }} temPlantas={!!(fachada && fachada.plantas && fachada.plantas.length)} giroDaTela={() => (three.current ? ifGiroDe(three.current.theta) : 0)} onFechar={() => setImgAberta(false)} onGerando={setImgGerando} />}
 
       {verAtalhos && (
         <div style={{ position: "fixed", inset: 0, zIndex: 20, background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
