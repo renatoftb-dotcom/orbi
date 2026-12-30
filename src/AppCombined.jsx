@@ -118813,13 +118813,17 @@ const IF_MODOS = [["tela", "Da tela"], ["olhos", "Da rua"], ["alta", "Do alto"]]
 const ifGiroDe = (theta) => ((Math.round(theta / (Math.PI / 4)) % 8) + 8) % 8;
 
 // O que o projeto sabe. pavs: [{ id, paredes, areas }]; vistas: { "pav|id": { x, y } }
-// só com as aberturas que aparecem no ângulo (null = não deu para saber).
-function ifFatos(pavs, vistas, desc) {
+// só com as aberturas que aparecem no ângulo (null = não deu para saber). pecas: as
+// áreas ("pav|a3") que aparecem. O que não aparece não vai para o pedido: dizer que a
+// casa tem piscina, numa foto de frente, fez a IA desenhar uma no jardim.
+function ifFatos(pavs, vistas, desc, pecas) {
+  let telhadoEscondido = false;
   const telhas = new Set(), elementos = new Set(), aberturas = [];
   const doSolido = { grama: "grama", piscina: "piscina", rua: "rua", entorno: "calcada", contencao: "contencao", revestimento: "revestimento", pilar: "pilar", parede: "platibanda" };
   for (const p of pavs || []) {
-    for (const a of p.areas || []) {
+    for (const [ia, a] of (p.areas || []).entries()) {
       if (!a || !a.pts || a.pts.length < 3) continue;
+      if (pecas && !pecas.has(p.id + "|a" + ia)) { if (a.tipo === "telhado") telhadoEscondido = true; continue; }
       if (a.tipo === "telhado") telhas.add(desc.telha(a));
       else if (a.tipo === "terreno") elementos.add("terreno");
       else if (a.tipo === "solido" && doSolido[a.uso]) elementos.add(doSolido[a.uso]);
@@ -118831,7 +118835,7 @@ function ifFatos(pavs, vistas, desc) {
     }
   }
   aberturas.sort((a, b) => a.x - b.x);
-  return { telhas: [...telhas], elementos: [...elementos], ...(vistas ? { aberturas } : {}) };
+  return { ...(telhadoEscondido && !telhas.size ? { telhadoEscondido } : {}), telhas: [...telhas], elementos: [...elementos], ...(vistas ? { aberturas } : {}) };
 }
 
 // Quais portas e janelas aparecem da câmera, e onde na imagem (0 a 1, a partir
@@ -118902,7 +118906,7 @@ function ifEnquadrar(THREE, cam, obra, ang, campoTela) {
 // O sol da foto vem de trás e da esquerda de quem fotografa: no 3D ele é fixo, e a
 // frente da casa podia sair toda na sombra (parede clara virando cinza para a IA).
 function ifSol(THREE, T, obra, cam) {
-  const s = T.luz && T.luz.sol; if (!s || !obra.pts.length) return;
+  const s = T.luz && T.luz.sol; if (!s || !obra.pts.length) return; s.castShadow = false; // sombra projetada na parede virava divisa de material na imagem
   const c = obra.cx.getCenter(new THREE.Vector3()), r = Math.max(4, obra.cx.getSize(new THREE.Vector3()).length() / 2), a = Math.atan2(cam.position.z - c.z, cam.position.x - c.x) + 0.7;
   s.position.copy(c).add(new THREE.Vector3(Math.cos(a) * 0.72, 0.8, Math.sin(a) * 0.72).normalize().multiplyScalar(r * 2.2)); s.updateMatrixWorld(); T.renderer.shadowMap.needsUpdate = true;
 }
@@ -118918,6 +118922,7 @@ function ifCenaLimpa(THREE, T, montar, fazer) {
     return fazer(ifPontosDaObra(THREE, T.group), tela);
   } finally {
     T.scene.background = fundo; if (T.lados) T.lados.visible = lados;
+    if (T.luz && T.luz.sol) T.luz.sol.castShadow = true;
     T.renderer.setSize(tela.x, tela.y, false);
   }
 }
@@ -118940,6 +118945,31 @@ function ifFolhasDeVistas(THREE, T, montar) {
   });
 }
 
+// Quais áreas da obra (telhado, piscina, grama, deck…) aparecem na foto: até 60
+// pontos espalhados pelas faces de cada peça, com um raio da câmera em cada um.
+function ifPecasVisiveis(THREE, grupo, camera) {
+  const malhas = [], porChave = new Map(), pavDe = (o) => { for (let q = o; q; q = q.parent) if (q.userData && q.userData.pav) return q.userData.pav; return ""; };
+  grupo.traverse((o) => { if (!o.isMesh || o.visible === false) return; malhas.push(o); const ch = o.userData.chave; if (typeof ch === "string" && /^a\d+$/.test(ch)) { const k = pavDe(o) + "|" + ch; if (!porChave.has(k)) porChave.set(k, []); porChave.get(k).push(o); } });
+  const raio = new THREE.Raycaster(), de = camera.position.clone(), sai = new Set(), A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), PESOS = [[1 / 3, 1 / 3, 1 / 3], [0.7, 0.15, 0.15], [0.15, 0.7, 0.15], [0.15, 0.15, 0.7]];
+  for (const [k, l] of porChave) {
+    let vistos = 0, testados = 0;
+    fora: for (const o of l) {
+      const g = o.geometry, pos = g.getAttribute("position"), ix = g.index, nT = Math.floor((ix ? ix.count : pos.count) / 3), passo = Math.max(1, Math.ceil(nT * 4 / (60 / l.length)));
+      for (let q = 0; q < nT * 4; q += passo) {
+        const t = Math.floor(q / 4), w = PESOS[q % 4], v = (j) => (ix ? ix.getX(t * 3 + j) : t * 3 + j);
+        A.fromBufferAttribute(pos, v(0)); B.fromBufferAttribute(pos, v(1)); C.fromBufferAttribute(pos, v(2));
+        const p = new THREE.Vector3().addScaledVector(A, w[0]).addScaledVector(B, w[1]).addScaledVector(C, w[2]); o.localToWorld(p);
+        const n = p.clone().project(camera); if (Math.abs(n.x) > 1 || Math.abs(n.y) > 1 || n.z > 1) continue;
+        const dir = p.clone().sub(de), dist = dir.length(); raio.set(de, dir.normalize()); raio.far = dist + 0.02; testados++;
+        const h = raio.intersectObjects(malhas, false)[0]; if (!h || h.distance > dist - 0.03 || h.object.userData.chave === o.userData.chave) vistos++;
+        if (vistos >= 3) break fora;
+      }
+    }
+    if (vistos >= 3 || (vistos && vistos >= testados / 3)) sai.add(k);
+  }
+  return sai;
+}
+
 // A foto do 3D, em tamanho de impressão. montar() refaz a cena limpa. Quem chama
 // refaz a cena da tela depois.
 function ifFotografar(THREE, T, montar, angulo) {
@@ -118954,7 +118984,7 @@ function ifFotografar(THREE, T, montar, angulo) {
     ifSol(THREE, T, obra, cam);
     T.renderer.setSize(1600, Math.round(1600 / prop), false); T.renderer.render(T.scene, cam);
     const url = T.renderer.domElement.toDataURL("image/jpeg", 0.92);
-    return { url, proporcao: nome, vistas: ifAberturasVisiveis(THREE, T.group, cam) };
+    return { url, proporcao: nome, vistas: ifAberturasVisiveis(THREE, T.group, cam), pecas: ifPecasVisiveis(THREE, T.group, cam) };
   });
 }
 // uma foto qualquer (arquivo ou imagem do projeto) no tamanho que basta para referência
@@ -127766,7 +127796,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     return { url: f.url, proporcao: f.proporcao, fatos: ifFatos(pavsOrd.map((p) => { const d = visDe(dadosDe(p.id)) || {}; return { id: p.id, paredes: d.paredes || [], areas: d.areas || [] }; }), f.vistas, {
       telha: (a) => tpTelha(a.telha).id,
       abertura: (o) => { const t = tpEsq(o.tipo), mat = o.mat || t.mat || "", m = t.cat === "G" ? { id: o.modelo || "barras" } : tpModeloEsq(o); return { tipo: t.id, mat, cor: t.cat === "G" ? "" : e3CorDe(o, mat), modelo: m ? m.id : "", folhas: tpFolhas(o) }; },
-    }) };
+    }, f.pecas) };
   };
   const folhasDeVistas3d = () => {
     const T = three.current, THREE = window.THREE; if (!T || !THREE) throw new Error("O 3D ainda não carregou. Feche e tente de novo.");
