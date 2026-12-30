@@ -528,7 +528,7 @@ teste("casa com 2 suítes, 1 lavabo, cozinha, lavanderia e 3 dormitórios gera k
   // NBR 8160: ventilação DN 50 por grupo com bacia (2 WCs + lavabo) e caixa de gordura por cozinha
   assert.strictEqual(est.find((i) => i.item === "PVC -  Esgoto - Terminal de ventilação 50mm").qtd, 3);
   assert.strictEqual(est.find((i) => i.item === "PVC - Esgoto - Caixas Gordura 30cm").qtd, 1);
-  assert.strictEqual(est.find((i) => i.item === "Elétrica - Disjuntor Bipolar 32A - 10kA").qtd, 2); // 2 chuveiros
+  assert.strictEqual(est.find((i) => i.item === "Elétrica - Disjuntor Bipolar 40A - 10kA").qtd, 2); // 2 chuveiros
   assert.ok(est.every((i) => i.ordem >= 18 && i.ordem <= 24));
   assert.ok(est.some((i) => i.etapa === "Portas internas" && i.tipo === "Acabamento"));
 });

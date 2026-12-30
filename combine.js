@@ -154,6 +154,9 @@ const ORDER = [
   // teste-projeto.jsx: protótipo isolado de traço de parede (planta + 3D +
   // quantitativo). Só no menu da Padovan. Antes de app.jsx, que monta a aba.
   "teste-projeto.jsx",
+  // eletrico.jsx: projeto elétrico do Projetar (cargas e circuitos). JS puro mais a
+  // janela dos circuitos; só funções, chamadas por teste-projeto.jsx ao desenhar.
+  "eletrico.jsx",
   // licitacoes.jsx: radar das licitações abertas (PNCP). Só no menu da Padovan.
   "licitacoes.jsx",
   "app.jsx",

@@ -413,11 +413,11 @@ var COMPOSICOES_SEED = {
   PONTO_AR_CONDICIONADO: { nome: "Ponto de ar condicionado (infra + instalação)", disciplina: "ELETRICA", base: "ponto", fonte: "prática do escritório", itens: [
     { nome: "Elétrica - Ponto de ar condicionado (infra + instalação)", qtd: 1, unidade: "Unidades" },
   ] },
-  PONTO_CHUVEIRO: { nome: "Ponto de chuveiro (circuito próprio 4 mm²)", disciplina: "ELETRICA", base: "ponto", fonte: "SINAPI 104481", itens: [
+  PONTO_CHUVEIRO: { nome: "Ponto de chuveiro (circuito próprio 6 mm², até 7.500 W)", disciplina: "ELETRICA", base: "ponto", fonte: "SINAPI 104481, com cabo de 6 mm²", itens: [
     { nome: "PVC – Elétrica - Corrugado amarelo ¾”", qtd: 7.7, unidade: "Mts" },
-    { nome: "Elétrica - Cabo Flex Cobre 4mm", qtd: 23.2, unidade: "Mts" },
+    { nome: "Elétrica - Cabo Flex Cobre 6mm", qtd: 23.2, unidade: "Mts" },
     { nome: "PVC – Elétrica - Caixa 4x2” pvc embutir", qtd: 1, unidade: "Unidades" },
-    { nome: "Elétrica - Disjuntor Bipolar 32A - 10kA", qtd: 1, unidade: "Unidades" },
+    { nome: "Elétrica - Disjuntor Bipolar 40A - 10kA", qtd: 1, unidade: "Unidades" },
   ] },
   PONTO_ILUMINACAO: { nome: "Ponto de luz com interruptor simples (com luminária)", disciplina: "ELETRICA", base: "ponto", fonte: "SINAPI 104473", itens: [
     { nome: "PVC – Elétrica - Corrugado amarelo ¾”", qtd: 3.5, unidade: "Mts" },

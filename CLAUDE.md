@@ -27,6 +27,7 @@ Orbi (também chamado **Vicke** internamente — marca antiga ainda hard-coded e
 - **Toda tela mexida é conferida no celular e no desktop**, e o resultado dos dois vai no relato da entrega.
 - **Visual** (detalhes em `docs/SPEC-VISUAL.md`): azul de interação `#0474f4`; nada de fundos cobre/âmbar/verde; texto `#111827` / `#4b5563` / `#6b7280`.
 - **Campos da mesma linha sempre alinhados**, em qualquer tela: rótulo que quebra em duas linhas não pode empurrar o campo. `src/alinhaCampos.js` cuida disso no sistema inteiro (células de grid ou de linha flex com rótulo em cima); não desligue nem contorne.
+- **Normas (NBRs):** antes de usar valor de norma ou pedir o texto ao usuário, consulte os resumos em `Claude outputs/Normas NBRs/` (conferidos no texto oficial; pasta só no computador dele, fora do git). O que não estiver lá, marque como "a conferir".
 - **Números sempre em pt-BR**: dinheiro com duas casas e vírgula (`14,80`, nunca `14.8`), em todas as telas.
 - **A interface não mostra valores negativos** — única exceção: saldos financeiros reais no extrato do escritório.
 - **Saldos do escritório conciliados até ago/2026 não podem mudar** — reclassificar contas pode, alterar cálculo ou saldo final não.
