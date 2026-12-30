@@ -414,13 +414,20 @@ function ifMurosNaFoto(THREE, T, camera, muros) {
 
 // A foto do 3D, em tamanho de impressão. montar() refaz a cena limpa. Quem chama
 // refaz a cena da tela depois.
+// Chão aberto em volta do lote e céu: no fundo branco vazio, a IA inventava muro atrás do
+// que é baixo. É pintado antes de tudo e nunca cobre a obra. Devolve quem desfaz.
+function ifChaoECeu(THREE, T, cam) {
+  const g = new THREE.PlaneGeometry(1, 1), m = new THREE.MeshBasicMaterial({ color: 0xb9c8a8, side: THREE.DoubleSide, depthWrite: false, depthTest: false }), o = new THREE.Mesh(g, m), L = Math.max(200, (cam.far || 1000) * 1.2);
+  o.rotation.x = -Math.PI / 2; o.scale.set(L, L, 1); o.position.set(cam.position.x, -0.25, cam.position.z); o.renderOrder = -1000; o.frustumCulled = false; T.scene.add(o); T.scene.background = new THREE.Color(0xd9e6f2);
+  return () => { T.scene.remove(o); g.dispose(); m.dispose(); };
+}
 function ifFotografar(THREE, T, montar, angulo, curvas, inteiras, extra) {
   const { acab, plantas, muros, jardim } = extra || {};
   return ifCenaLimpa(THREE, T, montar, (obra, tela) => {
     const { cam, nome, prop } = ifCameraDaFoto(THREE, T, obra, tela, angulo), ac = ifPintarAcab(THREE, T, acab);
     ifSol(THREE, T, obra, cam);
-    T.renderer.setSize(1600, Math.round(1600 / prop), false); T.renderer.render(T.scene, cam);
-    const url = T.renderer.domElement.toDataURL("image/jpeg", 0.92), todas = new Set([...(inteiras || []), ...ac.achados.map((q) => "|r" + q.i)]);
+    T.renderer.setSize(1600, Math.round(1600 / prop), false); const tirar = ifChaoECeu(THREE, T, cam); let url; try { T.renderer.render(T.scene, cam); url = T.renderer.domElement.toDataURL("image/jpeg", 0.92); } finally { tirar(); }
+    const todas = new Set([...(inteiras || []), ...ac.achados.map((q) => "|r" + q.i)]);
     return { url, proporcao: nome, vistas: ifAberturasVisiveis(THREE, T.group, cam), pecas: ifPecasVisiveis(THREE, T.group, cam, todas), obra: ifCaixaNaFoto(THREE, cam, obra.pts), curvas: ifCurvasNaFoto(THREE, T, cam, curvas), muros: ifMurosNaFoto(THREE, T, cam, muros), chao: ifColunasDoChao(THREE, T, cam, ifCaixaNaFoto(THREE, cam, obra.pts)), marcas: ifMarcasDoJardim(THREE, T, cam, jardim), acab: ac.achados, cobertas: ac.cobertas, plantas: ifPlantasNaFoto(THREE, T, cam, plantas) };
   });
 }
@@ -473,6 +480,7 @@ function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, fol
   const [etapa, setEtapa] = useState(""), [erro, setErro] = useState(""), [seg, setSeg] = useState(0);
   const [angulo, setAngulo] = useState({ modo: "tela", giro: 0 }), [escolhendo, setEscolhendo] = useState(false), [porque, setPorque] = useState(""), [ranking, setRanking] = useState(null), [ajuste, setAjuste] = useState(""), [ref, setRef] = useState(null), arqRef = useRef(null);
   const [marcada, setMarcada] = useState(null); // superfície clicada: { i } já definida, ou o ponto da parede
+  const [troca, setTroca] = useState({ hora: "", carros: "" }); // na imagem aberta: muda só isto, a casa fica
   const [plantar, setPlantar] = useState(null); // ponto do gramado clicado: { i } já com planta, ou { x, y, z, u, v }
   const arqMat = useRef(null), matDe = useRef("");
   const vivo = useRef(true);
@@ -534,8 +542,8 @@ function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, fol
     setErro(""); setEtapa("enviando"); onGerando(true);
     const antes = new Set((lista || []).map((i) => i.id)), andar = (p) => { if (vivo.current && p && p.etapa) setEtapa(p.etapa); };
     try {
-      const nova = ajustarId ? await api.ia.imagens.ajustar(ajustarId, ajuste, andar, materiaisIr()) : await api.ia.imagens.gerar({ captura: ifBlob(foto.url), projeto: projetoId, fatos: foto.fatos, opcoes: opc, proporcao: foto.proporcao, referencia: ref && ref.blob, materiais: materiaisIr() }, andar);
-      if (vivo.current) setAjuste("");
+      const nova = ajustarId ? await api.ia.imagens.ajustar(ajustarId, ajuste, andar, materiaisIr(), troca) : await api.ia.imagens.gerar({ captura: ifBlob(foto.url), projeto: projetoId, fatos: foto.fatos, opcoes: opc, proporcao: foto.proporcao, referencia: ref && ref.blob, materiais: materiaisIr() }, andar);
+      if (vivo.current) { setAjuste(""); setTroca({ hora: "", carros: "" }); }
       const l = await carregar(); if (vivo.current) setVer(((l || []).find((i) => i.id === nova.id) || nova).id);
     } catch (e) {
       // a conexão caiu no meio: a imagem pode ter ficado pronta no servidor
@@ -589,18 +597,29 @@ function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, fol
             ) : <div style={{ fontSize: 13, color: "#4b5563", marginTop: 10, lineHeight: 1.5 }}>Esta imagem não foi conferida pelo Claude. Compare com o 3D antes de mostrar ao cliente.</div>}
             {im.original && !falta && !etapa && (
               <div data-if-ajuste="1" style={{ marginTop: 12 }}>
-                <label htmlFor="if-ajuste" style={{ display: "block", fontSize: 13.5, fontWeight: 600, color: "#111827", marginBottom: 4 }}>Ajustar esta imagem</label>
+                <div style={{ fontSize: 13.5, fontWeight: 600, color: "#111827", marginBottom: 6 }}>Ajustar esta imagem, sem refazer a casa</div>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10, marginBottom: 8 }}>
+                  {[["hora", "Luz", "Manter a luz"], ["carros", "Carros", "Manter como está"]].map(([id, n, manter]) => (
+                    <div key={id} style={{ minWidth: 0 }}>
+                      <label htmlFor={"if-troca-" + id} style={{ display: "block", fontSize: 12.5, color: "#4b5563", marginBottom: 4 }}>{n}</label>
+                      <select id={"if-troca-" + id} value={troca[id]} onChange={(e) => { const v = e.target.value; setTroca((t) => ({ ...t, [id]: v })); }} style={{ width: "100%", boxSizing: "border-box", padding: "9px 8px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 14, fontFamily: "inherit", background: "#fff", color: "#111827" }}>
+                        <option value="">{manter}</option>
+                        {IF_OPCOES.find((g) => g.id === id).itens.filter(([v]) => id === "carros" || v !== "auto").map(([v, t]) => <option key={v} value={v === "auto" ? "sem" : v}>{t}</option>)}
+                      </select>
+                    </div>))}
+                </div>
+                <label htmlFor="if-ajuste" style={{ display: "block", fontSize: 12.5, color: "#4b5563", marginBottom: 4 }}>Outra mudança</label>
                 <textarea id="if-ajuste" value={ajuste} maxLength={600} rows={2} placeholder="Escreva o que precisa mudar" onChange={(e) => setAjuste(e.target.value)}
                   style={{ width: "100%", boxSizing: "border-box", padding: "9px 10px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 14, fontFamily: "inherit", resize: "vertical", color: "#111827" }} />
                 <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, marginTop: 6 }}>
-                  <button data-if-ajustar="1" style={{ ...btn, color: "#0474f4", borderColor: "#0474f4", fontWeight: 600, opacity: ajuste.trim() || aCorrigir ? 1 : 0.5 }} disabled={!ajuste.trim() && !aCorrigir} onClick={() => gerar(im.id)}>{aCorrigir && !ajuste.trim() ? "Corrigir as diferenças" : "Ajustar"}</button>
-                  <div style={{ fontSize: 12.5, color: "#4b5563", flex: "1 1 220px", lineHeight: 1.45 }}>{aCorrigir ? "As diferenças listadas acima vão junto. " : ""}O resto da foto fica igual, e esta versão continua guardada. Conta como uma imagem.</div>
+                  <button data-if-ajustar="1" style={{ ...btn, color: "#0474f4", borderColor: "#0474f4", fontWeight: 600, opacity: ajuste.trim() || aCorrigir || troca.hora || troca.carros ? 1 : 0.5 }} disabled={!ajuste.trim() && !aCorrigir && !troca.hora && !troca.carros} onClick={() => gerar(im.id)}>{aCorrigir && !ajuste.trim() && !troca.hora && !troca.carros ? "Corrigir as diferenças" : "Ajustar"}</button>
+                  <div style={{ fontSize: 12.5, color: "#4b5563", flex: "1 1 220px", lineHeight: 1.45 }}>{aCorrigir ? "As diferenças listadas acima vão junto. " : ""}O resto da foto fica igual, e esta versão continua guardada. Conta como uma imagem, ou duas se o VICKE precisar corrigir.</div>
                 </div>
               </div>
             )}
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 14 }}>
               <button style={azul(!!links[im.url])} disabled={!links[im.url]} onClick={() => ifBaixar(im.url, `Fachada - ${projetoNome || "projeto"}`).catch((e) => setErro(e.message))}>Baixar</button>
-              {!etapa && <button style={btn} onClick={() => setVer(null)}>Gerar outra</button>}
+              {!etapa && <button style={btn} title="A IA desenha a casa de novo: pode sair diferente desta" onClick={() => setVer(null)}>Gerar do zero</button>}
               <button style={{ ...btn, display: etapa ? "none" : undefined }} data-if-mesmo="1" disabled={!links[im.url] || !!etapa} onClick={async () => { if (await usarReferencia(async () => { const q = await buscarPapel(im.url); if (!q.ok) throw new Error("Não consegui abrir esta imagem agora."); return q.blob(); })) setVer(null); }}>Outro ângulo com este visual</button>
               <button style={{ ...btn, color: "#b91c1c" }} onClick={() => excluir(im)}>Excluir</button>
             </div>
@@ -688,7 +707,7 @@ function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, fol
               ) : <button style={btn} disabled={!!etapa} onClick={() => arqRef.current && arqRef.current.click()}>Usar uma imagem como referência de estilo</button>}
               <button data-if-gerar="1" style={azul(pode)} disabled={!pode} onClick={() => gerar()}>{etapa ? `${passo}… ${seg}s` : "Gerar imagem"}</button>
               {etapa ? <div role="status" style={{ fontSize: 12.5, color: "#4b5563", lineHeight: 1.5 }}>Pode levar alguns minutos. Pode fechar esta janela e continuar desenhando: a imagem fica guardada aqui.</div>
-                : st && !falta ? <div style={{ fontSize: 12.5, color: "#4b5563" }}>{st.usadas} de {st.limite} imagens usadas neste mês. Se a obra sair errada, o VICKE corrige uma vez, e isso conta como mais uma.</div> : null}
+                : st && !falta ? <div style={{ fontSize: 12.5, color: "#4b5563" }}>{st.usadas} de {st.limite} imagens usadas neste mês. Se a obra sair errada, o VICKE corrige até duas vezes, e cada uma conta.</div> : null}
               {falta && <div data-if-falta="1" style={{ fontSize: 13, color: "#111827", background: "#f3f4f6", borderRadius: 8, padding: "8px 10px", lineHeight: 1.45 }}>{falta}</div>}
             </div>
           </div>
@@ -699,7 +718,7 @@ function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, fol
             <div style={{ fontSize: 14, fontWeight: 600, color: "#111827", marginBottom: 8 }}>Imagens deste projeto</div>
             <div style={{ display: "grid", gridTemplateColumns: `repeat(auto-fill, minmax(${isMobile ? 100 : 140}px, 1fr))`, gap: 8 }}>
               {lista.map((i) => (
-                <button key={i.id} data-if-item={i.id} onClick={() => { setVer(i.id); setAjuste(""); }} aria-pressed={ver === i.id} title={ifTextoOpcoes(i.opcoes)} style={{ padding: 0, border: ver === i.id ? "2px solid #0474f4" : "2px solid transparent", borderRadius: 10, background: "none", cursor: "pointer", textAlign: "left", fontFamily: "inherit" }}>
+                <button key={i.id} data-if-item={i.id} onClick={() => { setVer(i.id); setAjuste(""); setTroca({ hora: "", carros: "" }); }} aria-pressed={ver === i.id} title={ifTextoOpcoes(i.opcoes)} style={{ padding: 0, border: ver === i.id ? "2px solid #0474f4" : "2px solid transparent", borderRadius: 10, background: "none", cursor: "pointer", textAlign: "left", fontFamily: "inherit" }}>
                   {links[i.url] ? <img src={links[i.url]} alt="" loading="lazy" style={{ width: "100%", aspectRatio: "4 / 3", objectFit: "cover", borderRadius: 8, display: "block" }} /> : <div style={{ width: "100%", aspectRatio: "4 / 3", background: "#f3f4f6", borderRadius: 8 }} />}
                   <div style={{ fontSize: 11.5, color: "#4b5563", padding: "4px 2px" }}>{quando(i.criadoEm)}</div>
                 </button>
