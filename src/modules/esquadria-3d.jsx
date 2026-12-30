@@ -97,7 +97,8 @@ function e3Esquadria(o, fam, folhas, mat, espParede) {
     if (mat === "madeira" && fam === "porta_correr") {
       // porta de correr lisa de madeira (interna): folhas cheias por fora da face, com trilho e puxador concha
       // embutida: corre para dentro da parede; fica no meio dela
-      if (mod === "embutida") { marco(0.03, T + 0.004, 0); const w = (L - 0.06) / n; for (let k = 0; k < n; k++) { const x0 = -L / 2 + 0.03 + k * w, x1 = x0 + w, xp = (n > 1 ? k === 0 : mao > 0) ? x1 - 0.07 : x0 + 0.07; cx(out.perfil, x0 + 0.002, x1 - 0.002, 0.01, H - 0.03, -0.0175, 0.0175); cx(out.metal, xp - 0.018, xp + 0.018, 0.95, 1.15, -0.021, 0.021); } return out; }
+      // 3 folhas ou mais é porta que dobra (camarão): fechada, as folhas ficam lado a lado no vão, e não por cima da parede
+      if (mod === "embutida" || n >= 3 || /camar(ao|ão|_o)\b|camar_o_|sanfonad/i.test(o.nomeIfc || "")) { marco(0.03, T + 0.004, 0); const w = (L - 0.06) / n; for (let k = 0; k < n; k++) { const x0 = -L / 2 + 0.03 + k * w, x1 = x0 + w, xp = (n > 1 ? k === 0 : mao > 0) ? x1 - 0.07 : x0 + 0.07; cx(out.perfil, x0 + 0.002, x1 - 0.002, 0.01, H - 0.03, -0.0175, 0.0175); cx(out.metal, xp - 0.018, xp + 0.018, 0.95, 1.15, -0.021, 0.021); } return out; }
       const w = L / n; marco(0.03, T + 0.004, 0); for (let k = 0; k < n; k++) { const z = lado * (T / 2 + 0.03 + (k % 2) * 0.045), x0 = -L / 2 + k * w - 0.025, x1 = x0 + w + 0.05; cx(out.perfil, x0, x1, 0.01, H + 0.03, z - 0.0175, z + 0.0175); const xp = k % 2 ? x0 + 0.07 : x1 - 0.07; cx(out.metal, xp - 0.018, xp + 0.018, 0.95, 1.15, z - 0.021, z + 0.021); }
       cx(out.metal, -L / 2 - 0.03, L / 2 + 0.03, H + 0.04, H + 0.075, lado > 0 ? T / 2 : -T / 2 - 0.05, lado > 0 ? T / 2 + 0.05 : -T / 2); return out;
     }

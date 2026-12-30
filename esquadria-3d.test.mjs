@@ -22,5 +22,9 @@ t("modelos: veneziana tem vidro só na metade, integrada tem caixa em cima, e na
   for (const [f, modelo, n] of casos) for (const mao of [1, -1]) for (const lado of [1, -1]) for (const [larg, alt] of [[1.2, 1.2], [2, 2.1], [0.6, 0.6]]) for (const mat of ["madeira", "aluminio"]) { const porta = /^porta/.test(f), e = E.e3Esquadria({ larg, alt, peit: porta ? 0 : 1, modelo, mao, lado }, f, n, mat, 0.15), l = Object.values(e).flat(); assert.ok(l.length > 3 && l.every((q) => q.every(Number.isFinite) && q[3] > 0 && q[4] > 0 && q[5] > 0), f + modelo); assert.ok(lim(e.perfil, 1)[0] > -1e-6 && lim(e.perfil, 1)[1] < alt + 0.06, f + modelo); }
   const v = (modelo, n, mao = 1) => E.e3Esquadria({ larg: 1.2, alt: 1.2, peit: 1, modelo, mao }, "janela_correr", n, "aluminio", 0.15), a = v("venez", 3); assert.ok(a.vidro.length === 1 && a.vidro[0][0] > 0 && v("venez", 3, -1).vidro[0][0] < 0); assert.strictEqual(v("venez", 6).vidro.length, 2); assert.ok(lim(v("integrada", 2).vidro, 1)[1] < 1.05);
 });
+t("porta camarão (madeira, 4 folhas) fica no vão; a de correr de uma folha corre por fora da parede", () => {
+  const z = (n, nomeIfc) => Math.max(...E.e3Esquadria({ larg: 1.9, alt: 2.1, peit: 0, nomeIfc }, "porta_correr", n, "madeira", 0.2).perfil.map((c) => Math.abs(c[2]) + c[5] / 2));
+  assert.ok(z(4) <= 0.1021 && z(2, "Blocks_Porta_Camar_o_Tesa:1,80 x 2,10") <= 0.1021 && z(2, "Porta Camarão") <= 0.1021); assert.ok(z(1) > 0.12 && z(2) > 0.12);
+});
 console.log(`${ok} passou, ${falhou} falhou`);
 if (falhou) process.exitCode = 1;
