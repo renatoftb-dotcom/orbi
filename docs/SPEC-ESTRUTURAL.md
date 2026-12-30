@@ -215,3 +215,11 @@ entre 0,8 do maior e a média; barras 0,25 do maior vão para cada lado.
 - Fissuração (ELS-W, 17.3.3): combinação frequente g + 0,4q, σs no estádio II com αe = 15, wk = menor das duas expressões (η1 = 2,25, Acr até 7,5φ), limite da Tabela 13.4 (CAA I 0,4; II e III 0,3; IV 0,2 mm).
 - Fundação: com baldrames, o pé do pilar térreo é travado por eles (o momento do vento vai para os baldrames, não para o bloco); sem baldrames, base rotulada (sem momento).
 - Fora por ora: torção de equilíbrio dimensionada (só a de compatibilidade, reduzida), alternância de sobrecarga (q ≤ 20% do total em residências, 14.6.7.3).
+
+## Fase Complementares → Estrutural (30/12/2026)
+- Primeiro item de Complementares (depois vem o Elétrico); a fase abre nele. `emEst` em `teste-projeto.jsx`.
+- Arquitetura clara por baixo, sem mobília, nomes, códigos nem cotas dela; nome da viga ao longo dela, do lado de dentro.
+- Só se pegam pilar, viga, fundação, laje e telhado; parede e esquadria não se movem nem se selecionam.
+- Faixa no topo: lançar, + Pilar (P), + Viga (G), A resolver (avisos + peças que não passam), Cálculo (o painel de sempre), 3D só estrutura.
+- O lançamento é por botão, não automático: a estrutura lançada substitui a estimativa no orçamento da obra ligada.
+- Reforma: entrar nele troca a vista para Construção se ela estiver em Existente ou Demolição.
