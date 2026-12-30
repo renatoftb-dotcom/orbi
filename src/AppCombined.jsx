@@ -3522,6 +3522,7 @@ const api = {
       excluir: (id) => del(`/api/ia/imagens/${encodeURIComponent(id)}`),
       // quatro folhas com 16 vistas numeradas → { opcoes: [{ vista: 1 a 8, altura: "olhos" | "alta", motivo }] }, da melhor para a pior
       melhorAngulo: async (folhas) => { const fd = new FormData(); folhas.forEach((f, i) => fd.append("folhas", f, `vistas-${i + 1}.jpg`)); return api.ia._ler("/api/ia/imagens/angulo", fd, "do ângulo"); },
+      ajustar: async (id, texto, aoProgresso) => { const fd = new FormData(); fd.append("texto", texto || ""); return api.ia._ler(`/api/ia/imagens/${encodeURIComponent(id)}/ajustar`, fd, "do ajuste", aoProgresso, { tempoMaxMs: 15 * 60 * 1000 }); },
       gerar: async ({ captura, referencia, projeto, fatos, opcoes, proporcao }, aoProgresso) => {
         const fd = new FormData();
         fd.append("captura", captura, "3d.jpg"); if (referencia) fd.append("referencia", referencia, "referencia.jpg");
@@ -118822,14 +118823,21 @@ const ifCorDaPeca = (a) => { const v = a && a.uso === "revestimento" && ifRevest
 // só com as aberturas que aparecem no ângulo (null = não deu para saber). pecas: as
 // áreas ("pav|a3") que aparecem. O que não aparece não vai para o pedido: dizer que a
 // casa tem piscina, numa foto de frente, fez a IA desenhar uma no jardim.
-function ifFatos(pavs, vistas, desc, pecas) {
-  let telhadoEscondido = false;
+function ifFatos(pavs, vistas, desc, pecas, curvas, obra) {
+  let telhadoEscondido = false; const caixas = [], cem = (c) => ({ x0: Math.round(c.x0 * 100), y0: Math.round(c.y0 * 100), x1: Math.round(c.x1 * 100), y1: Math.round(c.y1 * 100) });
+  if (obra) caixas.push({ que: "obra", ...cem(obra) });
   const telhas = new Set(), elementos = new Set(), aberturas = [];
   const doSolido = { grama: "grama", piscina: "piscina", rua: "rua", entorno: "calcada", contencao: "contencao", revestimento: "revestimento", pilar: "pilar", parede: "platibanda" };
   for (const p of pavs || []) {
     for (const [ia, a] of (p.areas || []).entries()) {
       if (!a || !a.pts || a.pts.length < 3) continue;
-      if (pecas && !pecas.has(p.id + "|a" + ia)) { if (a.tipo === "telhado") telhadoEscondido = true; continue; }
+      const cxp = pecas && pecas[p.id + "|a" + ia];
+      if (pecas && !cxp) { if (a.tipo === "telhado") telhadoEscondido = true; continue; }
+      const rv = a.tipo === "solido" && a.uso === "revestimento" && ifRevest(a.nomeIfc);
+      if (cxp && (rv || a.uso === "piscina") && (cxp.x1 - cxp.x0) * (cxp.y1 - cxp.y0) > 0.0004) {
+        const que = rv ? "rev_" + rv[0] : "piscina", ja = que === "piscina" && caixas.find((c) => c.que === que), n = cem(cxp);
+        if (ja) Object.assign(ja, { x0: Math.min(ja.x0, n.x0), y0: Math.min(ja.y0, n.y0), x1: Math.max(ja.x1, n.x1), y1: Math.max(ja.y1, n.y1) }); else caixas.push({ que, ...n });
+      }
       if (a.tipo === "telhado") telhas.add(desc.telha(a));
       else if (a.tipo === "terreno") elementos.add("terreno");
       else if (a.tipo === "solido" && a.uso === "revestimento" && ifRevest(a.nomeIfc)) elementos.add("rev_" + ifRevest(a.nomeIfc)[0]);
@@ -118842,7 +118850,7 @@ function ifFatos(pavs, vistas, desc, pecas) {
     }
   }
   aberturas.sort((a, b) => a.x - b.x);
-  return { ...(telhadoEscondido && !telhas.size ? { telhadoEscondido } : {}), telhas: [...telhas], elementos: [...elementos], ...(vistas ? { aberturas } : {}) };
+  return { ...(telhadoEscondido && !telhas.size ? { telhadoEscondido } : {}), telhas: [...telhas], elementos: [...elementos], ...(vistas ? { aberturas } : {}), ...(curvas && curvas.length ? { curvas } : {}), ...(caixas.length ? { caixas: caixas.slice(0, 14) } : {}) };
 }
 
 // Quais portas e janelas aparecem da câmera, e onde na imagem (0 a 1, a partir
@@ -118895,6 +118903,12 @@ function ifOcupa(THREE, cam, pts) {
   cam.updateMatrixWorld(true); cam.updateProjectionMatrix(); let x = 0, y = 0; const p = new THREE.Vector3(), de = new THREE.Vector3(); cam.getWorldDirection(de);
   for (const q of pts) { if (p.copy(q).sub(cam.position).dot(de) < 0.2) return { x: 99, y: 99 }; p.copy(q).project(cam); x = Math.max(x, Math.abs(p.x)); y = Math.max(y, Math.abs(p.y)); }
   return { x, y };
+}
+// o retângulo da foto que a obra ocupa (0 a 1, a partir do canto de cima à esquerda)
+function ifCaixaNaFoto(THREE, cam, pts) {
+  const c = { x0: 1, y0: 1, x1: 0, y1: 0 }, p = new THREE.Vector3(), lim = (v) => Math.min(1, Math.max(0, v));
+  for (const q of pts) { p.copy(q).project(cam); if (p.z > 1) continue; c.x0 = Math.min(c.x0, lim((p.x + 1) / 2)); c.x1 = Math.max(c.x1, lim((p.x + 1) / 2)); c.y0 = Math.min(c.y0, lim((1 - p.y) / 2)); c.y1 = Math.max(c.y1, lim((1 - p.y) / 2)); }
+  return c;
 }
 // Põe a câmera no ângulo pedido, na distância em que a obra preenche a foto.
 // "tela": o ângulo de quem está olhando; só aproxima, nunca afasta (se a pessoa
@@ -118954,32 +118968,55 @@ function ifFolhasDeVistas(THREE, T, montar) {
 
 // Quais áreas da obra (telhado, piscina, grama, deck…) aparecem na foto: até 60
 // pontos espalhados pelas faces de cada peça, com um raio da câmera em cada um.
-function ifPecasVisiveis(THREE, grupo, camera) {
+// Devolve { "pav|a3": { x0, y0, x1, y1 } }: onde o que se vê de cada uma está na foto.
+// inteiras: as que precisam da posição certa (piscina, revestimento); nas outras basta saber que aparecem.
+function ifPecasVisiveis(THREE, grupo, camera, inteiras) {
   const malhas = [], porChave = new Map(), pavDe = (o) => { for (let q = o; q; q = q.parent) if (q.userData && q.userData.pav) return q.userData.pav; return ""; };
   grupo.traverse((o) => { if (!o.isMesh || o.visible === false) return; malhas.push(o); const ch = o.userData.chave; if (typeof ch === "string" && /^a\d+$/.test(ch)) { const k = pavDe(o) + "|" + ch; if (!porChave.has(k)) porChave.set(k, []); porChave.get(k).push(o); } });
-  const raio = new THREE.Raycaster(), de = camera.position.clone(), sai = new Set(), A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), PESOS = [[1 / 3, 1 / 3, 1 / 3], [0.7, 0.15, 0.15], [0.15, 0.7, 0.15], [0.15, 0.15, 0.7]];
+  const raio = new THREE.Raycaster(), de = camera.position.clone(), sai = {}, A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), PESOS = [[1 / 3, 1 / 3, 1 / 3], [0.94, 0.03, 0.03], [0.03, 0.94, 0.03], [0.03, 0.03, 0.94], [0.48, 0.48, 0.04], [0.04, 0.48, 0.48], [0.48, 0.04, 0.48]], nP = PESOS.length;
   for (const [k, l] of porChave) {
-    let vistos = 0, testados = 0;
+    let vistos = 0, testados = 0; const cx = { x0: 1, y0: 1, x1: 0, y1: 0 }, toda = !!inteiras && inteiras.has(k), teto = toda ? 240 : 60;
     fora: for (const o of l) {
-      const g = o.geometry, pos = g.getAttribute("position"), ix = g.index, nT = Math.floor((ix ? ix.count : pos.count) / 3), passo = Math.max(1, Math.ceil(nT * 4 / (60 / l.length)));
-      for (let q = 0; q < nT * 4; q += passo) {
-        const t = Math.floor(q / 4), w = PESOS[q % 4], v = (j) => (ix ? ix.getX(t * 3 + j) : t * 3 + j);
+      const g = o.geometry, pos = g.getAttribute("position"), ix = g.index, nT = Math.floor((ix ? ix.count : pos.count) / 3), passo = Math.max(1, Math.ceil(nT * nP / (teto / l.length)));
+      for (let q = 0; q < nT * nP; q += passo) {
+        const t = Math.floor(q / nP), w = PESOS[q % nP], v = (j) => (ix ? ix.getX(t * 3 + j) : t * 3 + j);
         A.fromBufferAttribute(pos, v(0)); B.fromBufferAttribute(pos, v(1)); C.fromBufferAttribute(pos, v(2));
         const p = new THREE.Vector3().addScaledVector(A, w[0]).addScaledVector(B, w[1]).addScaledVector(C, w[2]); o.localToWorld(p);
         const n = p.clone().project(camera); if (Math.abs(n.x) > 1 || Math.abs(n.y) > 1 || n.z > 1) continue;
         const dir = p.clone().sub(de), dist = dir.length(); raio.set(de, dir.normalize()); raio.far = dist + 0.02; testados++;
-        const h = raio.intersectObjects(malhas, false)[0]; if (!h || h.distance > dist - 0.03 || h.object.userData.chave === o.userData.chave) vistos++;
-        if (vistos >= 3) break fora;
+        const h = raio.intersectObjects(malhas, false)[0]; if (!h || h.distance > dist - 0.03 || h.object.userData.chave === o.userData.chave) { vistos++; const x = (n.x + 1) / 2, y = (1 - n.y) / 2; cx.x0 = Math.min(cx.x0, x); cx.x1 = Math.max(cx.x1, x); cx.y0 = Math.min(cx.y0, y); cx.y1 = Math.max(cx.y1, y); }
+        if (vistos >= 3 && !toda) break fora;
       }
     }
-    if (vistos >= 3 || (vistos && vistos >= testados / 3)) sai.add(k);
+    if (vistos >= 3 || (vistos && vistos >= testados / 3)) sai[k] = cx;
   }
   return sai;
 }
 
+// Paredes e muros curvos que aparecem na foto: por onde a borda de cima passa (0 a 1)
+// e quanto viram. curvas: [{ pts: [{x,y}…], h, nivel }], no desenho.
+function ifCurvasNaFoto(THREE, T, camera, curvas) {
+  const malhas = []; T.group.traverse((o) => { if (o.isMesh && o.visible !== false) malhas.push(o); });
+  const raio = new THREE.Raycaster(), de = camera.position.clone(), { cx, cz } = T.centro || { cx: 0, cz: 0 }, sai = [];
+  for (const c of curvas || []) {
+    if (!c.pts || c.pts.length < 3) continue;
+    let giro = 0; for (let k = 1; k + 1 < c.pts.length; k++) { const a = c.pts[k - 1], b = c.pts[k], d = c.pts[k + 1]; giro += Math.atan2((b.x - a.x) * (d.y - b.y) - (b.y - a.y) * (d.x - b.x), (b.x - a.x) * (d.x - b.x) + (b.y - a.y) * (d.y - b.y)); }
+    const graus = Math.round(Math.abs(giro) * 180 / Math.PI); if (graus < 4) continue;
+    const vis = [];
+    for (const q of c.pts) {
+      const p = new THREE.Vector3(q.x - cx, (c.nivel || 0) + c.h, q.y - cz), n = p.clone().project(camera); if (Math.abs(n.x) > 1 || Math.abs(n.y) > 1 || n.z > 1) continue;
+      const dir = p.clone().sub(de), dist = dir.length(); raio.set(de, dir.normalize()); raio.far = dist; const h = raio.intersectObjects(malhas, false)[0];
+      if (!h || h.distance > dist - 0.5) vis.push({ x: Math.round((n.x + 1) * 50) / 100, y: Math.round((1 - n.y) * 50) / 100 });
+    }
+    if (vis.length < 2) continue; if (vis[0].x > vis[vis.length - 1].x) vis.reverse();
+    sai.push({ graus, muro: c.h < 2.3, de: vis[0], meio: vis[Math.floor(vis.length / 2)], ate: vis[vis.length - 1] });
+  }
+  return sai.sort((a, b) => a.de.x - b.de.x).slice(0, 8);
+}
+
 // A foto do 3D, em tamanho de impressão. montar() refaz a cena limpa. Quem chama
 // refaz a cena da tela depois.
-function ifFotografar(THREE, T, montar, angulo) {
+function ifFotografar(THREE, T, montar, angulo, curvas, inteiras) {
   const ang = angulo || { modo: "tela", giro: 0 };
   return ifCenaLimpa(THREE, T, montar, (obra, tela) => {
     const cam = T.camera.clone(), asp = tela.x / Math.max(1, tela.y), campoTela = T.camera.fov;
@@ -118991,7 +119028,7 @@ function ifFotografar(THREE, T, montar, angulo) {
     ifSol(THREE, T, obra, cam);
     T.renderer.setSize(1600, Math.round(1600 / prop), false); T.renderer.render(T.scene, cam);
     const url = T.renderer.domElement.toDataURL("image/jpeg", 0.92);
-    return { url, proporcao: nome, vistas: ifAberturasVisiveis(THREE, T.group, cam), pecas: ifPecasVisiveis(THREE, T.group, cam) };
+    return { url, proporcao: nome, vistas: ifAberturasVisiveis(THREE, T.group, cam), pecas: ifPecasVisiveis(THREE, T.group, cam, inteiras), obra: ifCaixaNaFoto(THREE, cam, obra.pts), curvas: ifCurvasNaFoto(THREE, T, cam, curvas) };
   });
 }
 // uma foto qualquer (arquivo ou imagem do projeto) no tamanho que basta para referência
@@ -119021,7 +119058,7 @@ function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, fol
   const [st, setSt] = useState(null), [foto, setFoto] = useState(null), [opc, setOpc] = useState(ifOpcoesDe(null));
   const [lista, setLista] = useState(null), [links, setLinks] = useState({}), [ver, setVer] = useState(null);
   const [etapa, setEtapa] = useState(""), [erro, setErro] = useState(""), [seg, setSeg] = useState(0);
-  const [angulo, setAngulo] = useState({ modo: "tela", giro: 0 }), [escolhendo, setEscolhendo] = useState(false), [porque, setPorque] = useState(""), [ranking, setRanking] = useState(null), [ref, setRef] = useState(null), arqRef = useRef(null);
+  const [angulo, setAngulo] = useState({ modo: "tela", giro: 0 }), [escolhendo, setEscolhendo] = useState(false), [porque, setPorque] = useState(""), [ranking, setRanking] = useState(null), [ajuste, setAjuste] = useState(""), [ref, setRef] = useState(null), arqRef = useRef(null);
   const vivo = useRef(true);
   useEffect(() => { vivo.current = true; return () => { vivo.current = false; }; }, []);
   const buscarLinks = async (l) => { const us = l.flatMap((i) => [i.url, i.original]).filter(Boolean); if (!us.length) return; try { const m = await linksDosPapeis(us); if (vivo.current) setLinks((x) => ({ ...x, ...m })); } catch (e) {} };
@@ -119052,11 +119089,13 @@ function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, fol
   }, [aberta]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!etapa) return undefined; const t0 = Date.now(); setSeg(0); const t = setInterval(() => setSeg(Math.round((Date.now() - t0) / 1000)), 1000); return () => clearInterval(t); }, [!!etapa]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const gerar = async () => {
+  // gera uma nova, ou ajusta a que está aberta (vira outra imagem; a de antes fica)
+  const gerar = async (ajustarId) => {
     setErro(""); setEtapa("enviando"); onGerando(true);
-    const antes = new Set((lista || []).map((i) => i.id));
+    const antes = new Set((lista || []).map((i) => i.id)), andar = (p) => { if (vivo.current && p && p.etapa) setEtapa(p.etapa); };
     try {
-      const nova = await api.ia.imagens.gerar({ captura: ifBlob(foto.url), projeto: projetoId, fatos: foto.fatos, opcoes: opc, proporcao: foto.proporcao, referencia: ref && ref.blob }, (p) => { if (vivo.current && p && p.etapa) setEtapa(p.etapa); });
+      const nova = ajustarId ? await api.ia.imagens.ajustar(ajustarId, ajuste, andar) : await api.ia.imagens.gerar({ captura: ifBlob(foto.url), projeto: projetoId, fatos: foto.fatos, opcoes: opc, proporcao: foto.proporcao, referencia: ref && ref.blob }, andar);
+      if (vivo.current) setAjuste("");
       const l = await carregar(); if (vivo.current) setVer(((l || []).find((i) => i.id === nova.id) || nova).id);
     } catch (e) {
       // a conexão caiu no meio: a imagem pode ter ficado pronta no servidor
@@ -119074,10 +119113,10 @@ function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, fol
   const azul = (ok) => ({ ...btn, background: ok ? "#0474f4" : "#8a94a3", borderColor: ok ? "#0474f4" : "#8a94a3", color: "#fff", fontWeight: 600, cursor: ok ? "pointer" : "default" });
   const quadro = { width: "100%", display: "block", borderRadius: 8, border: "1px solid #e5e7eb", background: "#f3f4f6" }, leg = { fontSize: 12.5, color: "#4b5563", marginTop: 6 };
   const im = ver && (lista || []).find((i) => i.id === ver), falta = !st ? "" : !st.configurada ? "Falta cadastrar a chave do Google no servidor. Depois disso o botão libera." : !st.podeGerar ? "Seu acesso permite ver as imagens, não gerar." : st.usadas >= st.limite ? `O limite de ${st.limite} imagens no mês foi atingido.` : "";
-  const conf = im && im.conferencia, difs = conf && conf.diferencas ? conf.diferencas : [];
+  const conf = im && im.conferencia, difs = conf && conf.diferencas ? conf.diferencas : [], aCorrigir = difs.filter((x) => x.gravidade !== "baixa" && x.correcao).length;
   const travado = !!etapa || escolhendo, btnAng = { ...btn, padding: "6px 4px", minHeight: 34, fontSize: 12.5, whiteSpace: "nowrap" }, btnGira = angulo.modo === "tela" ? { ...btnAng, color: "#9ca3af", cursor: "default" } : btnAng; // na vista da tela quem gira é o 3D
   const pode = !!st && !falta && !!foto && !travado, nAb = foto && foto.fatos && foto.fatos.aberturas ? foto.fatos.aberturas.length : null;
-  const passo = { enviando: "Enviando o 3D", analisando: "Claude analisando o projeto", gerando: "Gerando a imagem", conferindo: "Claude conferindo com o 3D", corrigindo: "Corrigindo a imagem", reconectando: "Reconectando ao servidor", sem_sinal: "Sem conexão, tentando de novo", guardando: "Guardando a imagem" }[etapa] || "Gerando a imagem";
+  const passo = { enviando: "Enviando o 3D", analisando: "Claude analisando o projeto", gerando: "Gerando a imagem", conferindo: "Claude conferindo com o 3D", corrigindo: "Corrigindo a imagem", ajustando: "Ajustando a imagem", reconectando: "Reconectando ao servidor", sem_sinal: "Sem conexão, tentando de novo", guardando: "Guardando a imagem" }[etapa] || "Gerando a imagem";
   const duas = { display: "grid", gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "repeat(2, minmax(0, 1fr))", gap: 14, alignItems: "start" };
   const quando = (d) => new Date(d).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" });
   const img = (url, alt) => (links[url] ? <img src={links[url]} alt={alt} style={quadro} /> : <div style={{ ...quadro, aspectRatio: "4 / 3", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, color: "#6b7280" }}>Carregando…</div>);
@@ -119108,7 +119147,18 @@ function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, fol
                 <div style={{ color: "#4b5563", marginTop: 4 }}>{conf.corrigida ? "A primeira versão tinha erro na obra e foi corrigida. " : ""}Confira você também antes de mostrar ao cliente.</div>
               </div>
             ) : <div style={{ fontSize: 13, color: "#4b5563", marginTop: 10, lineHeight: 1.5 }}>Esta imagem não foi conferida pelo Claude. Compare com o 3D antes de mostrar ao cliente.</div>}
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
+            {im.original && !falta && !etapa && (
+              <div data-if-ajuste="1" style={{ marginTop: 12 }}>
+                <label htmlFor="if-ajuste" style={{ display: "block", fontSize: 13.5, fontWeight: 600, color: "#111827", marginBottom: 4 }}>Ajustar esta imagem</label>
+                <textarea id="if-ajuste" value={ajuste} maxLength={600} rows={2} placeholder="Escreva o que precisa mudar" onChange={(e) => setAjuste(e.target.value)}
+                  style={{ width: "100%", boxSizing: "border-box", padding: "9px 10px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 14, fontFamily: "inherit", resize: "vertical", color: "#111827" }} />
+                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, marginTop: 6 }}>
+                  <button data-if-ajustar="1" style={{ ...btn, color: "#0474f4", borderColor: "#0474f4", fontWeight: 600, opacity: ajuste.trim() || aCorrigir ? 1 : 0.5 }} disabled={!ajuste.trim() && !aCorrigir} onClick={() => gerar(im.id)}>{aCorrigir && !ajuste.trim() ? "Corrigir as diferenças" : "Ajustar"}</button>
+                  <div style={{ fontSize: 12.5, color: "#4b5563", flex: "1 1 220px", lineHeight: 1.45 }}>{aCorrigir ? "As diferenças listadas acima vão junto. " : ""}O resto da foto fica igual, e esta versão continua guardada. Conta como uma imagem.</div>
+                </div>
+              </div>
+            )}
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 14 }}>
               <button style={azul(!!links[im.url])} disabled={!links[im.url]} onClick={() => ifBaixar(im.url, `Fachada - ${projetoNome || "projeto"}`).catch((e) => setErro(e.message))}>Baixar</button>
               {!etapa && <button style={btn} onClick={() => setVer(null)}>Gerar outra</button>}
               <button style={{ ...btn, display: etapa ? "none" : undefined }} data-if-mesmo="1" disabled={!links[im.url] || !!etapa} onClick={async () => { if (await usarReferencia(async () => { const q = await buscarPapel(im.url); if (!q.ok) throw new Error("Não consegui abrir esta imagem agora."); return q.blob(); })) setVer(null); }}>Outro ângulo com este visual</button>
@@ -119149,7 +119199,7 @@ function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, fol
                   <button style={{ ...btn, minHeight: 32, padding: "4px 10px", fontSize: 13 }} disabled={!!etapa} onClick={() => setRef(null)}>Tirar</button>
                 </div>
               ) : <button style={btn} disabled={!!etapa} onClick={() => arqRef.current && arqRef.current.click()}>Usar uma imagem como referência de estilo</button>}
-              <button data-if-gerar="1" style={azul(pode)} disabled={!pode} onClick={gerar}>{etapa ? `${passo}… ${seg}s` : "Gerar imagem"}</button>
+              <button data-if-gerar="1" style={azul(pode)} disabled={!pode} onClick={() => gerar()}>{etapa ? `${passo}… ${seg}s` : "Gerar imagem"}</button>
               {etapa ? <div role="status" style={{ fontSize: 12.5, color: "#4b5563", lineHeight: 1.5 }}>Pode levar alguns minutos. Pode fechar esta janela e continuar desenhando: a imagem fica guardada aqui.</div>
                 : st && !falta ? <div style={{ fontSize: 12.5, color: "#4b5563" }}>{st.usadas} de {st.limite} imagens usadas neste mês. Se a obra sair errada, o VICKE corrige uma vez, e isso conta como mais uma.</div> : null}
               {falta && <div data-if-falta="1" style={{ fontSize: 13, color: "#111827", background: "#f3f4f6", borderRadius: 8, padding: "8px 10px", lineHeight: 1.45 }}>{falta}</div>}
@@ -119162,7 +119212,7 @@ function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, fol
             <div style={{ fontSize: 14, fontWeight: 600, color: "#111827", marginBottom: 8 }}>Imagens deste projeto</div>
             <div style={{ display: "grid", gridTemplateColumns: `repeat(auto-fill, minmax(${isMobile ? 100 : 140}px, 1fr))`, gap: 8 }}>
               {lista.map((i) => (
-                <button key={i.id} data-if-item={i.id} onClick={() => setVer(i.id)} aria-pressed={ver === i.id} title={ifTextoOpcoes(i.opcoes)} style={{ padding: 0, border: ver === i.id ? "2px solid #0474f4" : "2px solid transparent", borderRadius: 10, background: "none", cursor: "pointer", textAlign: "left", fontFamily: "inherit" }}>
+                <button key={i.id} data-if-item={i.id} onClick={() => { setVer(i.id); setAjuste(""); }} aria-pressed={ver === i.id} title={ifTextoOpcoes(i.opcoes)} style={{ padding: 0, border: ver === i.id ? "2px solid #0474f4" : "2px solid transparent", borderRadius: 10, background: "none", cursor: "pointer", textAlign: "left", fontFamily: "inherit" }}>
                   {links[i.url] ? <img src={links[i.url]} alt="" loading="lazy" style={{ width: "100%", aspectRatio: "4 / 3", objectFit: "cover", borderRadius: 8, display: "block" }} /> : <div style={{ width: "100%", aspectRatio: "4 / 3", background: "#f3f4f6", borderRadius: 8 }} />}
                   <div style={{ fontSize: 11.5, color: "#4b5563", padding: "4px 2px" }}>{quando(i.criadoEm)}</div>
                 </button>
@@ -127797,13 +127847,18 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   const fotografar3d = (angulo) => {
     const T = three.current, THREE = window.THREE; if (!T || !THREE) throw new Error("O 3D ainda não carregou. Feche e tente de novo.");
     if (vistaEf === "demolicao") throw new Error("Na fase Demolição o 3D mostra o que sai. Troque para a fase Final e tente de novo.");
+    // paredes e muros curvos: os trechos de cada curva encadeados, com a altura
+    const curvas = pavsOrd.flatMap((p) => { const ps = (visDe(dadosDe(p.id)) || {}).paredes || [], g = tpGruposCurva(ps), l = {}; ps.forEach((w, i) => { if (g[i] >= 0) (l[g[i]] = l[g[i]] || []).push(w); });
+      return Object.values(l).map((ws) => { const pts = [ws[0].a, ws[0].b], perto = (u, v) => Math.hypot(u.x - v.x, u.y - v.y) < 0.05, sobra = ws.slice(1); let andou = true;
+        while (andou && sobra.length) { andou = false; for (let k = 0; k < sobra.length; k++) { const w = sobra[k], fim = pts[pts.length - 1], ini = pts[0], q = perto(w.a, fim) ? [1, w.b] : perto(w.b, fim) ? [1, w.a] : perto(w.b, ini) ? [0, w.a] : perto(w.a, ini) ? [0, w.b] : null; if (!q) continue; if (q[0]) pts.push(q[1]); else pts.unshift(q[1]); sobra.splice(k, 1); andou = true; break; } }
+        return { pts, h: ws[0].h || 2.8, nivel: p.nivel || 0 }; }); });
     let f;
-    try { f = ifFotografar(THREE, T, () => { exportando.current = "imagem"; desenhar3d(); }, angulo); }
+    try { f = ifFotografar(THREE, T, () => { exportando.current = "imagem"; desenhar3d(); }, angulo, curvas, new Set(pavsOrd.flatMap((p) => ((visDe(dadosDe(p.id)) || {}).areas || []).flatMap((a, i) => (a.tipo === "solido" && (a.uso === "piscina" || a.uso === "revestimento") ? [p.id + "|a" + i] : []))))); }
     finally { exportando.current = false; desenhar3d(); }
     return { url: f.url, proporcao: f.proporcao, fatos: ifFatos(pavsOrd.map((p) => { const d = visDe(dadosDe(p.id)) || {}; return { id: p.id, paredes: d.paredes || [], areas: d.areas || [] }; }), f.vistas, {
       telha: (a) => tpTelha(a.telha).id,
       abertura: (o) => { const t = tpEsq(o.tipo), mat = o.mat || t.mat || "", m = t.cat === "G" ? { id: o.modelo || "barras" } : tpModeloEsq(o); return { tipo: t.id, mat, cor: t.cat === "G" ? "" : e3CorDe(o, mat), modelo: m ? m.id : "", folhas: tpFolhas(o) }; },
-    }, f.pecas) };
+    }, f.pecas, f.curvas, f.obra) };
   };
   const folhasDeVistas3d = () => {
     const T = three.current, THREE = window.THREE; if (!T || !THREE) throw new Error("O 3D ainda não carregou. Feche e tente de novo.");

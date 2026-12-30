@@ -14,7 +14,8 @@ t("fatos: só as aberturas que aparecem, da esquerda para a direita; telha e pis
   const f = F.ifFatos(pavs, { "t|a": { x: 0.808, y: 0.5 }, "t|c": { x: 0.2, y: 0.5 }, "outro|b": { x: 0.1, y: 0.1 } }, d);
   assert.deepStrictEqual(f.telhas, ["X"]); assert.deepStrictEqual(f.elementos, ["piscina", "piso_deck"]); assert.deepStrictEqual(f.aberturas.map((a) => [a.tipo, a.x]), [["porta_giro", 0.2], ["fixo", 0.81]]);
   assert.ok(!("aberturas" in F.ifFatos(pavs, null, d)));
-  const g = F.ifFatos(pavs, {}, d, new Set(["t|a3"])); assert.deepStrictEqual(g.elementos, ["piso_deck"]); assert.deepStrictEqual(g.telhas, []); assert.strictEqual(g.telhadoEscondido, true); // piscina e telhado fora do ângulo não entram
+  const g = F.ifFatos(pavs, {}, d, { "t|a3": { x0: 0, y0: 0, x1: 1, y1: 1 } }); assert.deepStrictEqual(g.elementos, ["piso_deck"]); assert.deepStrictEqual(g.telhas, []); assert.strictEqual(g.telhadoEscondido, true); // piscina e telhado fora do ângulo não entram
+  const h = F.ifFatos(pavs, {}, d, { "t|a2": { x0: 0.5, y0: 0.4, x1: 0.6, y1: 0.5 } }, null, { x0: 0.1, y0: 0.3, x1: 0.68, y1: 0.8 }); assert.deepStrictEqual(h.caixas, [{ que: "obra", x0: 10, y0: 30, x1: 68, y1: 80 }, { que: "piscina", x0: 50, y0: 40, x1: 60, y1: 50 }]);
 });
 t("revestimento pelo nome da peça no arquivo", () => { const q = (n) => (F.ifRevest(n) || [""])[0]; assert.deepStrictEqual(["Parede básica:REVESTIMENTO  PEDRA MOLEDO", "PAREDE PAINEL DE GRANITO", "SI_5cm_INT_MADEIRA", "Tijolinho aparente", "Parede básica:PAREDE 20 CM"].map(q), ["pedra", "granito", "madeira", "tijolo", ""]); assert.strictEqual(F.ifCorDaPeca({ uso: "parede", nomeIfc: "PEDRA" }), null); assert.ok(F.ifCorDaPeca({ uso: "revestimento", nomeIfc: "PEDRA MOLEDO" })); });
 console.log(`${ok} passou, ${falhou} falhou`);

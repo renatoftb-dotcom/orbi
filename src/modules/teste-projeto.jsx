@@ -8615,13 +8615,18 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   const fotografar3d = (angulo) => {
     const T = three.current, THREE = window.THREE; if (!T || !THREE) throw new Error("O 3D ainda não carregou. Feche e tente de novo.");
     if (vistaEf === "demolicao") throw new Error("Na fase Demolição o 3D mostra o que sai. Troque para a fase Final e tente de novo.");
+    // paredes e muros curvos: os trechos de cada curva encadeados, com a altura
+    const curvas = pavsOrd.flatMap((p) => { const ps = (visDe(dadosDe(p.id)) || {}).paredes || [], g = tpGruposCurva(ps), l = {}; ps.forEach((w, i) => { if (g[i] >= 0) (l[g[i]] = l[g[i]] || []).push(w); });
+      return Object.values(l).map((ws) => { const pts = [ws[0].a, ws[0].b], perto = (u, v) => Math.hypot(u.x - v.x, u.y - v.y) < 0.05, sobra = ws.slice(1); let andou = true;
+        while (andou && sobra.length) { andou = false; for (let k = 0; k < sobra.length; k++) { const w = sobra[k], fim = pts[pts.length - 1], ini = pts[0], q = perto(w.a, fim) ? [1, w.b] : perto(w.b, fim) ? [1, w.a] : perto(w.b, ini) ? [0, w.a] : perto(w.a, ini) ? [0, w.b] : null; if (!q) continue; if (q[0]) pts.push(q[1]); else pts.unshift(q[1]); sobra.splice(k, 1); andou = true; break; } }
+        return { pts, h: ws[0].h || 2.8, nivel: p.nivel || 0 }; }); });
     let f;
-    try { f = ifFotografar(THREE, T, () => { exportando.current = "imagem"; desenhar3d(); }, angulo); }
+    try { f = ifFotografar(THREE, T, () => { exportando.current = "imagem"; desenhar3d(); }, angulo, curvas, new Set(pavsOrd.flatMap((p) => ((visDe(dadosDe(p.id)) || {}).areas || []).flatMap((a, i) => (a.tipo === "solido" && (a.uso === "piscina" || a.uso === "revestimento") ? [p.id + "|a" + i] : []))))); }
     finally { exportando.current = false; desenhar3d(); }
     return { url: f.url, proporcao: f.proporcao, fatos: ifFatos(pavsOrd.map((p) => { const d = visDe(dadosDe(p.id)) || {}; return { id: p.id, paredes: d.paredes || [], areas: d.areas || [] }; }), f.vistas, {
       telha: (a) => tpTelha(a.telha).id,
       abertura: (o) => { const t = tpEsq(o.tipo), mat = o.mat || t.mat || "", m = t.cat === "G" ? { id: o.modelo || "barras" } : tpModeloEsq(o); return { tipo: t.id, mat, cor: t.cat === "G" ? "" : e3CorDe(o, mat), modelo: m ? m.id : "", folhas: tpFolhas(o) }; },
-    }, f.pecas) };
+    }, f.pecas, f.curvas, f.obra) };
   };
   const folhasDeVistas3d = () => {
     const T = three.current, THREE = window.THREE; if (!T || !THREE) throw new Error("O 3D ainda não carregou. Feche e tente de novo.");
