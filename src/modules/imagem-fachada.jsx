@@ -296,6 +296,23 @@ function ifDesenhar(T) {
     m.needsUpdate = true;
   });
 }
+// Garagem e varanda com telhado e vigas, mas sem laje nem forro no arquivo: vista de baixo, a IA via
+// um vão e fazia teto com frestas. Fecha na altura de baixo da viga em volta. → [{ pts, z }]
+function ifForros(areas) {
+  const cx = (p) => { const x = p.map((q) => q.x), y = p.map((q) => q.y); return [Math.min(...x), Math.max(...x), Math.min(...y), Math.max(...y)]; }, l = (areas || []).filter((a) => a && Array.isArray(a.pts) && a.pts.length > 2 && !a.furo);
+  const lajes = l.filter((a) => a.tipo === "laje").map((a) => ({ c: cx(a.pts), z: a.cota || 0 })), vigas = l.filter((a) => a.tipo === "solido" && a.uso === "parede" && a.esp >= 0.3 && a.esp < 2 && a.cota > 2).map((a) => ({ c: cx(a.pts), z: a.cota }));
+  return l.filter((a) => a.tipo === "telhado" && Number.isFinite(a.cota)).map((a) => {
+    const c = cx(a.pts), mx = (c[0] + c[1]) / 2, my = (c[2] + c[3]) / 2; if (lajes.some((q) => q.z > 2 && q.z < a.cota + 0.3 && mx > q.c[0] && mx < q.c[1] && my > q.c[2] && my < q.c[3])) return null;
+    const perto = vigas.filter((v) => v.z < a.cota - 0.05 && v.c[0] < c[1] + 0.6 && v.c[1] > c[0] - 0.6 && v.c[2] < c[3] + 0.6 && v.c[3] > c[2] - 0.6); if (!perto.length) return null;
+    const pp = perto.map((v) => v.z), z = Math.max(...pp); if (pp.length < 2 || a.cota - z > 1.5) return null;
+    const lim = perto.filter((v) => Math.abs(v.z - z) < 0.05).reduce((q, v) => [Math.min(q[0], Math.max(v.c[0], c[0] - 0.4)), Math.max(q[1], Math.min(v.c[1], c[1] + 0.4)), Math.min(q[2], Math.max(v.c[2], c[2] - 0.4)), Math.max(q[3], Math.min(v.c[3], c[3] + 0.4))], c.slice());
+    return { x0: lim[0] + 0.1, x1: lim[1] - 0.1, y0: lim[2] + 0.1, y1: lim[3] - 0.1, z: z + 0.02 }; // some dentro da viga
+  }).filter(Boolean);
+}
+function ifPorForros(THREE, T, forros) {
+  const { cx, cz } = T.centro || { cx: 0, cz: 0 };
+  for (const f of forros || []) { const m = new THREE.Mesh(new THREE.BoxGeometry(f.x1 - f.x0, 0.03, f.y1 - f.y0), new THREE.MeshLambertMaterial({ color: 0xe9e6df })); m.position.set((f.x0 + f.x1) / 2 - cx, f.z + 0.015, (f.y0 + f.y1) / 2 - cz); m.userData.semSombra = true; T.group.add(m); }
+}
 // O quadro preto e os montantes do vidro marcado na parede: liso e azul, a IA esquecia a divisória.
 function ifCaixilho(THREE, T, { f, n, i }, panos) {
   if (Math.abs(n.y) > 0.1) return; const u = new THREE.Vector3(-n.z, 0, n.x).normalize(), d = new THREE.Vector3(n.x, 0, n.z).normalize(); let u0 = Infinity, u1 = -Infinity, y0 = Infinity, y1 = -Infinity;
@@ -454,8 +471,9 @@ function ifMurosNaFoto(THREE, T, camera, muros) {
 // A foto do 3D, em tamanho de impressão. montar() refaz a cena limpa. Quem chama
 // refaz a cena da tela depois.
 function ifFotografar(THREE, T, montar, angulo, curvas, inteiras, extra) {
-  const { acab, plantas, muros, jardim } = extra || {};
+  const { acab, plantas, muros, jardim, forros } = extra || {};
   return ifCenaLimpa(THREE, T, montar, (obra, tela) => {
+    ifPorForros(THREE, T, forros);
     const { cam, nome, prop } = ifCameraDaFoto(THREE, T, obra, tela, angulo), ac = ifPintarAcab(THREE, T, acab);
     ifSol(THREE, T, obra, cam);
     ifDesenhar(T); T.renderer.setSize(1600, Math.round(1600 / prop), false); T.renderer.render(T.scene, cam);
@@ -469,6 +487,7 @@ function ifCameraDaFoto(THREE, T, obra, tela, angulo) {
   const tentar = (n, v) => { cam.position.copy(T.camera.position); cam.quaternion.copy(T.camera.quaternion); cam.fov = campoTela; cam.aspect = v; return ifEnquadrar(THREE, cam, obra, ang, ifCampo(campoTela, asp, v)) && [n, v]; };
   let sai = tentar("3:2", 1.5);
   if (sai && ifOcupa(THREE, cam, obra.pts).y < 0.6) sai = tentar("16:9", 16 / 9) || sai; // casa baixa e comprida: foto mais larga, com menos céu
+  if (sai && ang.modo !== "tela" && sai[0] === "16:9" && ifOcupa(THREE, cam, obra.pts).y < 0.5) sai = tentar("21:9", 21 / 9) || sai; // de esquina: panorâmica
   if (!sai) { sai = ifProporcao(tela.x, tela.y); cam.position.copy(T.camera.position); cam.quaternion.copy(T.camera.quaternion); cam.fov = ifCampo(campoTela, asp, sai[1]); }
   cam.aspect = sai[1]; cam.updateProjectionMatrix(); cam.updateMatrixWorld(true); if (ang.modo !== "tela") ifAproximar(THREE, cam, obra.pts); return { cam, nome: sai[0], prop: sai[1] };
 }
