@@ -8447,11 +8447,13 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         const ce = tpEscadaGeo(es).contorno; if (!tpDentroPoli(tpCentro(ce), a.pts)) continue;
         shape.holes.push(new THREE.Path(ce.map((q) => new THREE.Vector2(q.x - cx, -(q.y - cz)))));
       }
-      const g = new THREE.ExtrudeGeometry(shape, { depth: Math.max(0.01, a.esp || 0.05), bevelEnabled: false });
+      // na imagem, o revestimento que o arquivo começa um pouco acima do piso desce até o chão
+      const desce = exp === "imagem" && a.tipo === "solido" && a.uso === "revestimento" && a.cota > 0.02 && a.cota <= 0.8 ? a.cota : 0;
+      const g = new THREE.ExtrudeGeometry(shape, { depth: Math.max(0.01, a.esp || 0.05) + desce, bevelEnabled: false });
       const marc = marcadas.has("a" + i);
       const mat = new THREE.MeshLambertMaterial({ color: marc ? 0x8dbbff : a.tipo === "solido" ? (exp === "imagem" && ifCorDaPeca(a)) || tpSolido(a).cor3d : TP_AREA_TIPOS[a.tipo].cor3d });
       const mesh = new THREE.Mesh(g, mat);
-      mesh.rotation.x = -Math.PI / 2; mesh.position.y = a.tipo === "terreno" ? -0.03 : (a.cota || 0);
+      mesh.rotation.x = -Math.PI / 2; mesh.position.y = a.tipo === "terreno" ? -0.03 : (a.cota || 0) - desce;
       if (a.tipo === "terreno") { mesh.scale.z = 0.02 / Math.max(0.01, a.esp || 0.05); mesh.material.color.set(marc ? 0x8dbbff : 0xc7d3c0); }
       if (a.tipo === "contrapiso" && a.acab && !marc) mesh.material.color.set({ pedra: 0xf0f0ee, deck: 0x9c6b43, porcelanato: 0xdcd8d2 }[a.acab] || TP_AREA_TIPOS.contrapiso.cor3d);
       mesh.userData.chave = "a" + i; if (a.tipo === "terreno" || tpForaDoLote(a)) mesh.userData.semSombra = true; G.add(mesh);

@@ -119878,9 +119878,11 @@ function ifPintarAcab(THREE, T, lista) {
 // Desenho do material na parede, em metros e seguindo a perspectiva: só com a cor, a IA às vezes
 // trocava pedra por madeira. A foto do material continua mandando na aparência.
 const IF_DESENHO = {
-  pedra: `vec2 ifQ = ifUV / 0.5, ifC = floor(ifQ); float ifA = 9.0, ifB = 9.0, ifI = 0.0;
-    for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) { vec2 g = ifC + vec2(float(i), float(j)); float a = fract(sin(dot(g, vec2(127.1, 311.7))) * 4375.85), b = fract(sin(dot(g, vec2(269.5, 183.3))) * 4375.85); float d = distance(g + 0.15 + 0.7 * vec2(a, b), ifQ); if (d < ifA) { ifB = ifA; ifA = d; ifI = fract(a * 7.0 + b * 3.0); } else if (d < ifB) ifB = d; }
-    diffuseColor.rgb = ifB - ifA < 0.055 ? vec3(0.36, 0.34, 0.3) : vec3(0.71, 0.68, 0.62) * (0.88 + 0.18 * ifI);`,
+  // moledo: pedras de 20 a 60 cm, irregulares, com a face abaulada e a junta funda. Grandes e chapadas, a IA copiava assim
+  pedra: `vec2 ifW = ifUV + 0.05 * vec2(sin(ifUV.y * 5.3 + ifUV.x * 2.1), sin(ifUV.x * 4.7 + ifUV.y * 1.7)), ifQ = ifW / vec2(0.34, 0.38), ifC = floor(ifQ); float ifA = 9.0, ifB = 9.0, ifI = 0.0;
+    for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) { vec2 g = ifC + vec2(float(i), float(j)); float a = fract(sin(dot(g, vec2(127.1, 311.7))) * 4375.85), b = fract(sin(dot(g, vec2(269.5, 183.3))) * 4375.85), c = fract(a * 7.0 + b * 3.0); float d = distance(g + 0.06 + 0.88 * vec2(a, b), ifQ) - 0.22 * c; if (d < ifA) { ifB = ifA; ifA = d; ifI = c; } else if (d < ifB) ifB = d; }
+    float ifE = ifB - ifA, ifG = fract(sin(dot(floor(ifUV * 70.0), vec2(12.99, 78.23))) * 4375.85);
+    diffuseColor.rgb = mix(vec3(0.4, 0.375, 0.33), mix(vec3(0.6, 0.57, 0.51), vec3(0.76, 0.72, 0.65), ifI) * (0.82 + 0.2 * smoothstep(0.04, 0.36, ifE)) * (0.92 + 0.16 * ifG), smoothstep(0.02, 0.07, ifE));`,
   ripado: "diffuseColor.rgb = fract(ifUV.x / 0.14) < 0.32 ? vec3(0.2, 0.11, 0.06) : vec3(0.46, 0.27, 0.16);",
 };
 function ifDesenhar(T) {
@@ -128866,11 +128868,13 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         const ce = tpEscadaGeo(es).contorno; if (!tpDentroPoli(tpCentro(ce), a.pts)) continue;
         shape.holes.push(new THREE.Path(ce.map((q) => new THREE.Vector2(q.x - cx, -(q.y - cz)))));
       }
-      const g = new THREE.ExtrudeGeometry(shape, { depth: Math.max(0.01, a.esp || 0.05), bevelEnabled: false });
+      // na imagem, o revestimento que o arquivo começa um pouco acima do piso desce até o chão
+      const desce = exp === "imagem" && a.tipo === "solido" && a.uso === "revestimento" && a.cota > 0.02 && a.cota <= 0.8 ? a.cota : 0;
+      const g = new THREE.ExtrudeGeometry(shape, { depth: Math.max(0.01, a.esp || 0.05) + desce, bevelEnabled: false });
       const marc = marcadas.has("a" + i);
       const mat = new THREE.MeshLambertMaterial({ color: marc ? 0x8dbbff : a.tipo === "solido" ? (exp === "imagem" && ifCorDaPeca(a)) || tpSolido(a).cor3d : TP_AREA_TIPOS[a.tipo].cor3d });
       const mesh = new THREE.Mesh(g, mat);
-      mesh.rotation.x = -Math.PI / 2; mesh.position.y = a.tipo === "terreno" ? -0.03 : (a.cota || 0);
+      mesh.rotation.x = -Math.PI / 2; mesh.position.y = a.tipo === "terreno" ? -0.03 : (a.cota || 0) - desce;
       if (a.tipo === "terreno") { mesh.scale.z = 0.02 / Math.max(0.01, a.esp || 0.05); mesh.material.color.set(marc ? 0x8dbbff : 0xc7d3c0); }
       if (a.tipo === "contrapiso" && a.acab && !marc) mesh.material.color.set({ pedra: 0xf0f0ee, deck: 0x9c6b43, porcelanato: 0xdcd8d2 }[a.acab] || TP_AREA_TIPOS.contrapiso.cor3d);
       mesh.userData.chave = "a" + i; if (a.tipo === "terreno" || tpForaDoLote(a)) mesh.userData.semSombra = true; G.add(mesh);
