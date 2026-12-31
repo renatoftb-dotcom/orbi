@@ -117781,14 +117781,14 @@ function ifcRecorte(P0, Q0) {
   return P;
 }
 // Parede com o perfil editado no Revit (passagem, recorte): vem como malha. Os
-// retângulos que faltam na face dela, em relação à parede cheia, fora as portas e
+// retângulos que faltam nas duas faces dela (faltar numa só é nicho, não atravessa), em relação à parede cheia, fora as portas e
 // janelas (vaos), que têm a abertura delas: [s0, s1, z0, z1]
 function ifcRecortesDaParede(faces, A, u, L, z0, z1, vaos) {
   const nrm = [-u[1], u[0]], lados = [1, -1].map((sg) => faces.filter((f) => { const n = ifcNormal(f.pts); return (n[0] * nrm[0] + n[1] * nrm[1]) * sg > 0.98; })), S = lados.sort((a, b) => b.length - a.length)[0]; if (!S.length) return [];
-  const F = S.map((f) => [f.pts, ...f.furos].map((P) => P.map((p) => [(p[0] - A[0]) * u[0] + (p[1] - A[1]) * u[1], p[2]])));
+  const noPlano = (f) => [f.pts, ...f.furos].map((P) => P.map((p) => [(p[0] - A[0]) * u[0] + (p[1] - A[1]) * u[1], p[2]])), F = S.map(noPlano), G = lados.filter((l) => l !== S).flat().map(noPlano);
   const uniq = (l) => l.sort((a, b) => a - b).filter((v, i, a) => !i || v - a[i - 1] > 0.01), xs = uniq([0, L, ...F.flatMap((f) => f.flatMap((P) => P.map((p) => p[0]))).filter((v) => v > 0 && v < L)]), zs = uniq([z0, z1, ...F.flatMap((f) => f.flatMap((P) => P.map((p) => p[1]))).filter((v) => v > z0 && v < z1)]);
   if (xs.length > 60 || zs.length > 40) return [];
-  const cheio = (x, z) => vaos.some((v) => x > v[0] - 0.03 && x < v[1] + 0.03 && z > v[2] - 0.03 && z < v[3] + 0.03) || F.some((f) => ifcDentro([x, z], f[0]) && !f.slice(1).some((h) => ifcDentro([x, z], h)));
+  const cheio = (x, z) => vaos.some((v) => x > v[0] - 0.03 && x < v[1] + 0.03 && z > v[2] - 0.03 && z < v[3] + 0.03) || [...F, ...G].some((f) => ifcDentro([x, z], f[0]) && !f.slice(1).some((h) => ifcDentro([x, z], h)));
   // célula vazia de verdade: os quatro quartos dela vazios (topo inclinado não conta)
   const vazia = xs.slice(1).map((x, i) => zs.slice(1).map((z, j) => { const w = x - xs[i], h = z - zs[j]; return [0.12, 0.88].every((a) => [0.12, 0.88].every((b) => !cheio(xs[i] + w * a, zs[j] + h * b))); }));
   const out = [];
@@ -118215,7 +118215,8 @@ function tpLerIfc(txt, opcoes = {}) {
     if (w.fixo) { if (w.fixo === "fundacao") { w.uso = "fora"; foraDoDesenho.push(w); } else w.uso = w.fixo; }
     else if (!decidida && IFC_PISCINA.test(nomeW)) w.uso = "piscina";
     else if (w.revest) w.uso = "revestimento";
-    else if (w.z1 <= piso + 0.1) { if (IFC_CONTENCAO.test(nomeW)) w.uso = "contencao"; else { w.uso = "fora"; foraDoDesenho.push(w); } }
+    // mureta é medida pelo nível do desenho: o topo dela pode ficar abaixo do piso da casa sem ser fundação
+    else if (w.z1 <= (/\bmur(o|eta)/.test(nomeW) ? w.st.z : piso) + 0.1) { if (IFC_CONTENCAO.test(nomeW)) w.uso = "contencao"; else { w.uso = "fora"; foraDoDesenho.push(w); } }
     else if (w.z0 > piso + 0.3 && !w.painel && !(w.z0 < piso + 1.5 && comPorta.has(w.id))) w.uso = "parede";
   }
   if (foraDoDesenho.length) avisos.push(`${foraDoDesenho.length} ${foraDoDesenho.length > 1 ? "paredes enterradas (fundação) ficaram" : "parede enterrada (fundação) ficou"} de fora: a fundação é lançada pelo Projetar.`);
@@ -118260,7 +118261,7 @@ function tpLerIfc(txt, opcoes = {}) {
       // a parede do Revit costuma descer abaixo do piso (até o baldrame): no
       // Projetar ela começa no piso do pavimento, e o peitoril conta dali
       const base = Math.max(w.z0, st.z), h = r3(Math.max(0.3, w.z1 - base)), idCurva = w.curva ? "c" + w.id : null;
-      for (const tr of w.trechos) paredes.push({ a: P(tr.a), b: P(tr.b), t: r3(tr.t), h, ...(idCurva ? { curva: idCurva } : {}), ...(w.soPortao || w.painel ? { soPortao: true } : {}), ...(w.painel ? { painel: true } : {}), _ifc: w.id, _z0: base, _zb: w.z0, _muro: /\bmuro/.test(ifcSemAcento(w.nome)) });
+      for (const tr of w.trechos) paredes.push({ a: P(tr.a), b: P(tr.b), t: r3(tr.t), h, ...(idCurva ? { curva: idCurva } : {}), ...(w.soPortao || w.painel ? { soPortao: true } : {}), ...(w.painel ? { painel: true } : {}), _ifc: w.id, _z0: base, _zb: w.z0, _muro: /\bmur(o|eta)/.test(ifcSemAcento(w.nome)) });
     }
     // peças que não são parede de piso: cada trecho na altura do arquivo, sem os vãos
     const altas = wsTodas.filter((w) => w.uso && w.uso !== "fora").flatMap((w) => w.trechos.map((tr) => ({ w, uso: w.uso, a: P(tr.a), b: P(tr.b), t: tr.t, z0: w.z0, z1: w.z1, vaos: [] })));
@@ -118329,8 +118330,8 @@ function tpLerIfc(txt, opcoes = {}) {
       }
       const zz0 = Math.max(pw._z0, Math.min(...zs)), zz1 = Math.min(Math.max(...zs), pw._z0 + pw.h);
       if (s1 - s0 < 0.2 || zz1 - zz0 < 0.2) continue;
-      // nicho (não atravessa a parede): não é vão
-      if (!ab.el) { const ns = pts.map((p) => { const q = P(p); return -(q.x - pw.a.x) * uy + (q.y - pw.a.y) * ux; }); if (Math.min(Math.max(...ns), pw.t / 2) - Math.max(Math.min(...ns), -pw.t / 2) < 0.7 * pw.t) { nichos.add(ab.op && ab.op.id); continue; } }
+      // nicho (sobra parede no fundo, mesmo fina: medidor, caixa de correio): não é vão
+      if (!ab.el) { const ns = pts.map((p) => { const q = P(p); return -(q.x - pw.a.x) * uy + (q.y - pw.a.y) * ux; }); if (Math.min(Math.max(...ns), pw.t / 2) - Math.max(Math.min(...ns), -pw.t / 2) < pw.t - Math.min(0.012, 0.1 * pw.t)) { nichos.add(ab.op && ab.op.id); continue; } }
       const el = ab.el, nomeEl = el ? `${el.a[2] || ""} ${el.a[4] || ""}` : "", tipoEl = el ? tipoDe.get(ab.elId) : null;
       // operação: enums da porta/janela (IFC4: OperationType) e do estilo/tipo (IFC2x3: IfcDoorStyle.OperationType)
       const enums = (x) => (x ? x.a.filter((v) => v && v.e).map((v) => v.e).join(" ") : "");
@@ -118539,10 +118540,16 @@ function tpLerIfc(txt, opcoes = {}) {
       nomeados.push(...espacosPav);
     }
     const cobertosPav = areas.filter((a) => (a.tipo === "laje" || a.tipo === "telhado") && a.pts && a.pts.length >= 3).map((a) => a.pts);
+    // o chão no ponto (a superfície mais alta até 30 cm acima do piso), e a parede que tem chão mais baixo ao lado
+    const chaos = areas.filter((a) => a.tipo === "contrapiso" || a.tipo === "terreno" || (a.tipo === "solido" && /^(grama|entorno|rua)$/.test(a.uso || ""))).map((a) => ({ pts: a.pts.map((q) => [q.x, q.y]), z: (a.cota || 0) + (a.esp || 0), plano: a.tipo === "terreno" && !a.malha, F: a.malha ? a.malha.f.map((f) => f.map((i) => a.malha.v[i])) : null }));
+    const chaoEm = (q) => { let z = null; for (const c of chaos) { if (c.plano || !ifcDentro(q, c.pts)) continue; for (const t of c.F ? c.F.filter((f) => ifcDentro(q, f)).map((f) => { const n = ifcNormal(f); return Math.abs(n[2]) > 0.05 ? ifcZNoPlano({ o: f[0], n }, q) : NaN; }) : [c.z]) if (isFinite(t) && t < 0.3 && (z == null || t > z)) z = t; } return z; };
+    // fora do lote (divisa com o vizinho) não há chão desenhado: conta como à mostra se do outro lado há
+    const temLote = areas.some((a) => a.tipo === "terreno" && a.malha), semPiso = (w, d) => { const L = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y) || 1; return temLote && chaoEm([(w.a.x + w.b.x) / 2 + (w.b.y - w.a.y) / L * d, (w.a.y + w.b.y) / 2 - (w.b.x - w.a.x) / L * d]) != null; };
+    const peAMostra = (w) => { const L = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y) || 1, ux = (w.b.x - w.a.x) / L, uy = (w.b.y - w.a.y) / L, n = w.t / 2 + 0.12; return k === 0 && [-n, n].some((d) => [0.15, 0.5, 0.85].filter((s) => { const z = chaoEm([w.a.x + ux * L * s - uy * d, w.a.y + uy * L * s + ux * d]); return z == null ? semPiso(w, d) : z < -0.15; }).length >= 2); };
     return { id: k === 0 ? "t" : "pav" + k + Math.random().toString(36).slice(2, 6), nome: k === 0 ? "Térreo" : st.nome || `Pav ${k}`, nivel, paredes: paredes.map(({ _ifc, _z0, _zb, _muro, ...w }) => {
       // o muro continua abaixo do piso até o arrimo ou o terreno: cortado no piso, abria uma fresta no 3D e faltava na metragem
       const desce = _zb == null || w.soPortao ? 0 : r3(st.z - _zb);
-      if (desce > 0.1 && (_muro || (typeof tpEhMuro === "function" && tpEhMuro(w, cobertosPav)))) w.desce = desce;
+      if (desce > 0.1 && (_muro || (typeof tpEhMuro === "function" && tpEhMuro(w, cobertosPav)) || peAMostra(w))) w.desce = desce;
       // porta/janela sem fase própria fica com a da parede (sem o "demolir")
       const fw = faseDe(_ifc); if (!fw) return w;
       return { ...w, ...fw, ...(w.ab ? { ab: w.ab.map((o) => (o.fase ? o : { ...o, fase: fw.fase })) } : {}) };
@@ -118877,7 +118884,7 @@ function ifcTipoPortao(txt, larg) {
 // modelo do portão: fechado (chapa, lambril) ou de barras (grade, metalon)
 function ifcModeloPortao(txt) {
   const s = String(txt || "").toLocaleUpperCase("pt-BR").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-  return /CHAPA|LAMBRI|FECHAD|CEGO|MACIC|PAINEL|PANEL|SOLID/.test(s) && !/BARRA|GRADE|VAZAD|TUBO/.test(s) ? "fechado" : "barras";
+  return /CHAPA|LAMBRI|PRANCHA|RIPAD|TABUA|FECHAD|CEGO|MACIC|PAINEL|PANEL|SOLID/.test(s) && !/BARRA|GRADE|VAZAD|TUBO/.test(s) ? "fechado" : "barras";
 }
 // material do portão pelo nome/material do arquivo: alumínio, madeira ou aço (padrão)
 function ifcMaterialPortao(txt) {
@@ -119184,7 +119191,7 @@ function icConferir(pecas, pavimentos, regras) {
   // 1) o que o arquivo tem e o desenho não
   for (const p of par) {
     // parede que desce abaixo do piso (até o baldrame): a parte enterrada não conta
-    const enterrada = p.c.z1 <= 0.1, am = icAmostras(p, 0.25, (n) => Math.abs(n[2]) < 0.3).filter((s) => enterrada || s.z > 0.06); let A = 0, ok = 0; const fora = [];
+    const enterrada = p.c.z1 <= 0.1, am = icAmostras(p, 0.25, (n) => Math.abs(n[2]) < 0.3).filter((s) => enterrada || s.z > 0.06 || (/\bmur(o|eta)/i.test(p.n) && s.z > p.c.z0 + 0.02)); let A = 0, ok = 0; const fora = [];
     for (const s of am) { const x = s.x - s.n[0] * 0.03, y = s.y - s.n[1] * 0.03; A += s.A / 2; if (noDesenho(x, y, s.z)) ok += s.A / 2; else fora.push({ x, y, z: s.z, A: s.A / 2 }); }
     if (!enterrada) { tot.parede[0] += A; tot.parede[1] += ok; }
     if (A - ok >= IC_LEVE_M2 && (ok < 0.7 * A || A - ok >= IC_GRAVE_M2)) falta.push({ k: "parede", p, A, m2: A - ok, fora, enterrada });
@@ -119245,7 +119252,7 @@ function icConferir(pecas, pavimentos, regras) {
     if (v.o.alt < 0.65 * H || v.o.larg < 0.45 * (s1 - s0)) poe({ tipo: "medida", cat: "esquadria", titulo: "Esquadria com medida menor", texto: `${nome}: no arquivo ${icNum(s1 - s0)} × ${icNum(H)} m; no desenho ${icNum(v.o.larg)} × ${icNum(v.o.alt)} m.`, m2: 0, onde, grave: true }); else esqOk++;
   });
   // 4b) esquadria desmontada (folhas soltas, de parede cortina): cada folha tem de cair num vão do desenho
-  const folhas = O.filter((p) => (p.t === "IFCBUILDINGELEMENTPROXY" || p.t === "IFCPLATE") && !/topogr|toposol|terreno|\blote\b/i.test(p.n)).map((p) => {
+  const folhas = O.filter((p) => (p.t === "IFCBUILDINGELEMENTPROXY" || p.t === "IFCPLATE") && !/topogr|toposol|terreno|\blote\b|ripad|marcenar|arm[aá]rio|quadro de (distrib|medi)|espelho|\brufo|moldura/i.test(p.n)).map((p) => {
     const V = p.v, n = V.length / 3; let mx = 0, my = 0; for (let k = 0; k < V.length; k += 3) { mx += V[k] / n; my += V[k + 1] / n; } let a = 0, b = 0, c = 0; for (let k = 0; k < V.length; k += 3) { a += (V[k] - mx) ** 2; b += (V[k + 1] - my) ** 2; c += (V[k] - mx) * (V[k + 1] - my); }
     const g = 0.5 * Math.atan2(2 * c, a - b), ux = Math.cos(g), uy = Math.sin(g); let s0 = Infinity, s1 = -Infinity, v0 = Infinity, v1 = -Infinity; for (let k = 0; k < V.length; k += 3) { const s = (V[k] - mx) * ux + (V[k + 1] - my) * uy, v = -(V[k] - mx) * uy + (V[k + 1] - my) * ux; s0 = Math.min(s0, s); s1 = Math.max(s1, s); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
     return { p, x: mx, y: my, z: (p.c.z0 + p.c.z1) / 2, L: s1 - s0, H: p.c.z1 - p.c.z0, t: v1 - v0 };
@@ -121552,7 +121559,7 @@ function tpGabaritoDaObra(paredes, pegada) {
 }
 // Muro: parede fora da cobertura (laje ou telhado). Sem cobertura no desenho,
 // não dá para separar — tudo é parede da casa.
-// quanto o muro desce abaixo do piso (m), e a altura inteira dele
+// quanto o muro (ou a parede de fora) desce abaixo do piso (m), e a altura inteira
 const tpDesce = (w) => Math.max(0, +(w && w.desce) || 0);
 const tpAlturaMuro = (w) => (w.h || 0) + tpDesce(w);
 function tpEhMuro(w, cobPolys) {
@@ -121595,7 +121602,7 @@ function tpDesenhoParaObra(paredes, areas0, coberturaRef, paredesRef, refeitos) 
     const L = tpLen(w); if (!L) continue;
     // m² LÍQUIDO: comprimento no eixo × altura menos os vãos de portas/janelas
     const vaos = tpAbsVisiveis(w).reduce((t, o) => t + o.larg * Math.max(0, Math.min(o.alt, (w.h || 0) - (o.peit || 0))), 0);
-    const m2 = Math.max(0, L * (w.h || 0) - vaos), nx = -(w.b.y - w.a.y) / L, ny = (w.b.x - w.a.x) / L, d = (w.t || 0) / 2 + 0.15;
+    const m2 = Math.max(0, L * tpAlturaMuro(w) - vaos), nx = -(w.b.y - w.a.y) / L, ny = (w.b.x - w.a.x) / L, d = (w.t || 0) / 2 + 0.15;
     const mx = (w.a.x + w.b.x) / 2, my = (w.a.y + w.b.y) / 2;
     if (tpSoPortao(w)) continue; // só o portão: entra em Portões, não em paredes/muro
     // muro (fora da cobertura) vai para o bloco Muro de divisa, não para as paredes da casa
@@ -122593,12 +122600,12 @@ function tpClassificarQtd(paredes, areas0, opts = {}) {
   const pus = (k, etapa, txt, val, conta, motivo) => cls.set(k, { etapa, txt, val: conta ? val : 0, conta, ...(motivo ? { motivo } : {}) });
   ps.forEach((w, i) => {
     const L = tpLen(w); if (!L) return;
-    const fw = faseDe(w), bruto = L * (w.h || 0);
+    const fw = faseDe(w), bruto = L * tpAlturaMuro(w);
     const vaos = tpAbsVisiveis(w).reduce((s, o) => s + o.larg * Math.max(0, Math.min(o.alt, (w.h || 0) - (o.peit || 0))), 0), m2 = Math.max(0, bruto - vaos);
     if (fw === "demolir") pus("p" + i, "demolir", `Demolir parede — ${f2(bruto)} m²`, 1, true);
     else if (fw === "existente") pus("p" + i, null, "Parede existente", 0, false, FORA_EX);
     else if (tpSoPortao(w)) pus("p" + i, null, w.painel ? "Painel (marcenaria ou revestimento)" : "Linha só do portão", 0, false, w.painel ? "painel: não é alvenaria" : "não é alvenaria nem muro: o portão entra em Portões");
-    else if (tpEhMuro(w, cob)) pus("p" + i, "muro", `Muro de divisa — ${f2(L)} × ${f2(tpAlturaMuro(w))} m = ${f2(L * tpAlturaMuro(w))} m²`, L * tpAlturaMuro(w), true);
+    else if (tpEhMuro(w, cob)) pus("p" + i, "muro", `Muro de divisa — ${f2(L)} × ${f2(tpAlturaMuro(w))} m = ${f2(bruto)} m²`, bruto, true);
     else { const cm = (w.t || 0) * 100, fx = cm <= 16.5 ? 15 : cm <= 22.5 ? 20 : 25; pus("p" + i, "alvenaria", `Alvenaria ${fx} cm — ${f2(m2)} m² (sem os vãos)`, m2, true); }
     for (const o of tpAbsVisiveis(w)) {
       const te = tpEsq(o.tipo), k = "o" + o.id;
@@ -123575,7 +123582,7 @@ function tpTabelasDesenho(paredes, areas, coberturaRef) {
   const porT = new Map(), muros = { idx: [], L: 0, A: 0 };
   paredes.forEach((w, i) => {
     const L = tpLen(w); if (!L || tpSoPortao(w)) return;
-    const vaos = tpAbsVisiveis(w).reduce((t, o) => t + o.larg * Math.max(0, Math.min(o.alt, (w.h || 0) - (o.peit || 0))), 0), A = Math.max(0, L * (w.h || 0) - vaos);
+    const vaos = tpAbsVisiveis(w).reduce((t, o) => t + o.larg * Math.max(0, Math.min(o.alt, (w.h || 0) - (o.peit || 0))), 0), A = Math.max(0, L * tpAlturaMuro(w) - vaos);
     if (tpEhMuro(w, cobPolys)) { muros.idx.push(i); muros.L += L; muros.A += L * tpAlturaMuro(w); return; }
     const t = Math.round((w.t || 0) * 100), g = porT.get(t) || { t, idx: [], L: 0, A: 0 };
     g.idx.push(i); g.L += L; g.A += A; porT.set(t, g);
@@ -131649,7 +131656,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
               // muro em terreno com desnível: ele continua abaixo do piso, até o arrimo ou o terreno
               const cob = areas.filter((a) => (a.tipo === "laje" || a.tipo === "telhado") && a.pts && a.pts.length >= 3).map((a) => a.pts);
               if (!selP.every((i) => paredes[i] && !tpSoPortao(paredes[i]) && (tpDesce(paredes[i]) || tpEhMuro(paredes[i], cob)))) return null;
-              return <div style={{ gridColumn: "1 / -1" }}><TpCampo id="tp-p-desce" rotulo="Muro abaixo do piso (m)" min={-0.001} valor={comum(selP, (i) => tpDesce(paredes[i]))} onConfirmar={(v) => editarParedes(selP, ({ desce, ...w }) => (v > 0.005 ? { ...w, desce: Math.min(4, v) } : w))} /></div>;
+              return <div style={{ gridColumn: "1 / -1" }}><TpCampo id="tp-p-desce" rotulo="Abaixo do piso (m)" min={-0.001} valor={comum(selP, (i) => tpDesce(paredes[i]))} onConfirmar={(v) => editarParedes(selP, ({ desce, ...w }) => (v > 0.005 ? { ...w, desce: Math.min(4, v) } : w))} /></div>;
             })()}
             {(() => {
               // tipo de alvenaria: dá o peso da parede (NBR 6120) para as cargas

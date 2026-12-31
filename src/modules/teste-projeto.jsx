@@ -1127,7 +1127,7 @@ function tpGabaritoDaObra(paredes, pegada) {
 }
 // Muro: parede fora da cobertura (laje ou telhado). Sem cobertura no desenho,
 // não dá para separar — tudo é parede da casa.
-// quanto o muro desce abaixo do piso (m), e a altura inteira dele
+// quanto o muro (ou a parede de fora) desce abaixo do piso (m), e a altura inteira
 const tpDesce = (w) => Math.max(0, +(w && w.desce) || 0);
 const tpAlturaMuro = (w) => (w.h || 0) + tpDesce(w);
 function tpEhMuro(w, cobPolys) {
@@ -1170,7 +1170,7 @@ function tpDesenhoParaObra(paredes, areas0, coberturaRef, paredesRef, refeitos) 
     const L = tpLen(w); if (!L) continue;
     // m² LÍQUIDO: comprimento no eixo × altura menos os vãos de portas/janelas
     const vaos = tpAbsVisiveis(w).reduce((t, o) => t + o.larg * Math.max(0, Math.min(o.alt, (w.h || 0) - (o.peit || 0))), 0);
-    const m2 = Math.max(0, L * (w.h || 0) - vaos), nx = -(w.b.y - w.a.y) / L, ny = (w.b.x - w.a.x) / L, d = (w.t || 0) / 2 + 0.15;
+    const m2 = Math.max(0, L * tpAlturaMuro(w) - vaos), nx = -(w.b.y - w.a.y) / L, ny = (w.b.x - w.a.x) / L, d = (w.t || 0) / 2 + 0.15;
     const mx = (w.a.x + w.b.x) / 2, my = (w.a.y + w.b.y) / 2;
     if (tpSoPortao(w)) continue; // só o portão: entra em Portões, não em paredes/muro
     // muro (fora da cobertura) vai para o bloco Muro de divisa, não para as paredes da casa
@@ -2168,12 +2168,12 @@ function tpClassificarQtd(paredes, areas0, opts = {}) {
   const pus = (k, etapa, txt, val, conta, motivo) => cls.set(k, { etapa, txt, val: conta ? val : 0, conta, ...(motivo ? { motivo } : {}) });
   ps.forEach((w, i) => {
     const L = tpLen(w); if (!L) return;
-    const fw = faseDe(w), bruto = L * (w.h || 0);
+    const fw = faseDe(w), bruto = L * tpAlturaMuro(w);
     const vaos = tpAbsVisiveis(w).reduce((s, o) => s + o.larg * Math.max(0, Math.min(o.alt, (w.h || 0) - (o.peit || 0))), 0), m2 = Math.max(0, bruto - vaos);
     if (fw === "demolir") pus("p" + i, "demolir", `Demolir parede — ${f2(bruto)} m²`, 1, true);
     else if (fw === "existente") pus("p" + i, null, "Parede existente", 0, false, FORA_EX);
     else if (tpSoPortao(w)) pus("p" + i, null, w.painel ? "Painel (marcenaria ou revestimento)" : "Linha só do portão", 0, false, w.painel ? "painel: não é alvenaria" : "não é alvenaria nem muro: o portão entra em Portões");
-    else if (tpEhMuro(w, cob)) pus("p" + i, "muro", `Muro de divisa — ${f2(L)} × ${f2(tpAlturaMuro(w))} m = ${f2(L * tpAlturaMuro(w))} m²`, L * tpAlturaMuro(w), true);
+    else if (tpEhMuro(w, cob)) pus("p" + i, "muro", `Muro de divisa — ${f2(L)} × ${f2(tpAlturaMuro(w))} m = ${f2(bruto)} m²`, bruto, true);
     else { const cm = (w.t || 0) * 100, fx = cm <= 16.5 ? 15 : cm <= 22.5 ? 20 : 25; pus("p" + i, "alvenaria", `Alvenaria ${fx} cm — ${f2(m2)} m² (sem os vãos)`, m2, true); }
     for (const o of tpAbsVisiveis(w)) {
       const te = tpEsq(o.tipo), k = "o" + o.id;
@@ -3150,7 +3150,7 @@ function tpTabelasDesenho(paredes, areas, coberturaRef) {
   const porT = new Map(), muros = { idx: [], L: 0, A: 0 };
   paredes.forEach((w, i) => {
     const L = tpLen(w); if (!L || tpSoPortao(w)) return;
-    const vaos = tpAbsVisiveis(w).reduce((t, o) => t + o.larg * Math.max(0, Math.min(o.alt, (w.h || 0) - (o.peit || 0))), 0), A = Math.max(0, L * (w.h || 0) - vaos);
+    const vaos = tpAbsVisiveis(w).reduce((t, o) => t + o.larg * Math.max(0, Math.min(o.alt, (w.h || 0) - (o.peit || 0))), 0), A = Math.max(0, L * tpAlturaMuro(w) - vaos);
     if (tpEhMuro(w, cobPolys)) { muros.idx.push(i); muros.L += L; muros.A += L * tpAlturaMuro(w); return; }
     const t = Math.round((w.t || 0) * 100), g = porT.get(t) || { t, idx: [], L: 0, A: 0 };
     g.idx.push(i); g.L += L; g.A += A; porT.set(t, g);
@@ -11224,7 +11224,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
               // muro em terreno com desnível: ele continua abaixo do piso, até o arrimo ou o terreno
               const cob = areas.filter((a) => (a.tipo === "laje" || a.tipo === "telhado") && a.pts && a.pts.length >= 3).map((a) => a.pts);
               if (!selP.every((i) => paredes[i] && !tpSoPortao(paredes[i]) && (tpDesce(paredes[i]) || tpEhMuro(paredes[i], cob)))) return null;
-              return <div style={{ gridColumn: "1 / -1" }}><TpCampo id="tp-p-desce" rotulo="Muro abaixo do piso (m)" min={-0.001} valor={comum(selP, (i) => tpDesce(paredes[i]))} onConfirmar={(v) => editarParedes(selP, ({ desce, ...w }) => (v > 0.005 ? { ...w, desce: Math.min(4, v) } : w))} /></div>;
+              return <div style={{ gridColumn: "1 / -1" }}><TpCampo id="tp-p-desce" rotulo="Abaixo do piso (m)" min={-0.001} valor={comum(selP, (i) => tpDesce(paredes[i]))} onConfirmar={(v) => editarParedes(selP, ({ desce, ...w }) => (v > 0.005 ? { ...w, desce: Math.min(4, v) } : w))} /></div>;
             })()}
             {(() => {
               // tipo de alvenaria: dá o peso da parede (NBR 6120) para as cargas
