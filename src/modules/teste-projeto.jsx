@@ -1127,6 +1127,9 @@ function tpGabaritoDaObra(paredes, pegada) {
 }
 // Muro: parede fora da cobertura (laje ou telhado). Sem cobertura no desenho,
 // não dá para separar — tudo é parede da casa.
+// quanto o muro desce abaixo do piso (m), e a altura inteira dele
+const tpDesce = (w) => Math.max(0, +(w && w.desce) || 0);
+const tpAlturaMuro = (w) => (w.h || 0) + tpDesce(w);
 function tpEhMuro(w, cobPolys) {
   if (!cobPolys || !cobPolys.length || w.alta || w.painel) return false;
   // o meio e um ponto de cada lado (fora da espessura): a laje desenhada no eixo
@@ -1171,7 +1174,7 @@ function tpDesenhoParaObra(paredes, areas0, coberturaRef, paredesRef, refeitos) 
     const mx = (w.a.x + w.b.x) / 2, my = (w.a.y + w.b.y) / 2;
     if (tpSoPortao(w)) continue; // só o portão: entra em Portões, não em paredes/muro
     // muro (fora da cobertura) vai para o bloco Muro de divisa, não para as paredes da casa
-    if (tpEhMuro(w, cobPolys)) { muro.n++; muro.L += L; muro.A += L * (w.h || 0); continue; }
+    if (tpEhMuro(w, cobPolys)) { muro.n++; muro.L += L; muro.A += L * tpAlturaMuro(w); continue; }
     const externa = w.alta || fora({ x: mx + nx * d, y: my + ny * d }) || fora({ x: mx - nx * d, y: my - ny * d });
     if (externa) { m2Ext += m2; nExt++; } else m2Int += m2;
     for (const o of tpAbsVisiveis(w)) {
@@ -2170,7 +2173,7 @@ function tpClassificarQtd(paredes, areas0, opts = {}) {
     if (fw === "demolir") pus("p" + i, "demolir", `Demolir parede — ${f2(bruto)} m²`, 1, true);
     else if (fw === "existente") pus("p" + i, null, "Parede existente", 0, false, FORA_EX);
     else if (tpSoPortao(w)) pus("p" + i, null, w.painel ? "Painel (marcenaria ou revestimento)" : "Linha só do portão", 0, false, w.painel ? "painel: não é alvenaria" : "não é alvenaria nem muro: o portão entra em Portões");
-    else if (tpEhMuro(w, cob)) pus("p" + i, "muro", `Muro de divisa — ${f2(L)} × ${f2(w.h || 0)} m = ${f2(bruto)} m²`, bruto, true);
+    else if (tpEhMuro(w, cob)) pus("p" + i, "muro", `Muro de divisa — ${f2(L)} × ${f2(tpAlturaMuro(w))} m = ${f2(L * tpAlturaMuro(w))} m²`, L * tpAlturaMuro(w), true);
     else { const cm = (w.t || 0) * 100, fx = cm <= 16.5 ? 15 : cm <= 22.5 ? 20 : 25; pus("p" + i, "alvenaria", `Alvenaria ${fx} cm — ${f2(m2)} m² (sem os vãos)`, m2, true); }
     for (const o of tpAbsVisiveis(w)) {
       const te = tpEsq(o.tipo), k = "o" + o.id;
@@ -3148,7 +3151,7 @@ function tpTabelasDesenho(paredes, areas, coberturaRef) {
   paredes.forEach((w, i) => {
     const L = tpLen(w); if (!L || tpSoPortao(w)) return;
     const vaos = tpAbsVisiveis(w).reduce((t, o) => t + o.larg * Math.max(0, Math.min(o.alt, (w.h || 0) - (o.peit || 0))), 0), A = Math.max(0, L * (w.h || 0) - vaos);
-    if (tpEhMuro(w, cobPolys)) { muros.idx.push(i); muros.L += L; muros.A += L * (w.h || 0); return; }
+    if (tpEhMuro(w, cobPolys)) { muros.idx.push(i); muros.L += L; muros.A += L * tpAlturaMuro(w); return; }
     const t = Math.round((w.t || 0) * 100), g = porT.get(t) || { t, idx: [], L: 0, A: 0 };
     g.idx.push(i); g.L += L; g.A += A; porT.set(t, g);
   });
@@ -5446,7 +5449,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
   // soma do que está selecionado: m² (parede = área líquida de uma face;
   // piso, laje, terreno, ambiente = área; telhado = área real; porta/janela = vão)
   const areaDaChaveEm = (k, ps, ars, geoT) => {
-    if (k[0] === "p") { const w = ps[+k.slice(1)]; return w ? tpLen(w) * (w.h || 0) - tpAreaAberturas([w]) : 0; }
+    if (k[0] === "p") { const w = ps[+k.slice(1)]; return w ? tpLen(w) * tpAlturaMuro(w) - tpAreaAberturas([w]) : 0; }
     if (k[0] === "a") { const a = ars[+k.slice(1)]; if (!a || !a.pts || a.pts.length < 3) return 0;
       if (a.tipo === "telhado") return geoT(a).areaReal || 0;
       if (a.tipo === "ambiente") return a.aberto ? 0 : tpAreaPoli(a.pts);
@@ -8536,29 +8539,29 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     lisas3.forEach((c) => {
       const w0 = pD3[c.membros[0]], marc = c.membros.some((i) => marcadas.has("p" + i));
       const pts = c.banda(c.t / 2, 0).map((q) => new THREE.Vector2(q.x - cx, -(q.y - cz)));
-      const g = new THREE.ExtrudeGeometry(new THREE.Shape(pts), { depth: w0.h || 2.8, bevelEnabled: false, curveSegments: 1 });
+      const g = new THREE.ExtrudeGeometry(new THREE.Shape(pts), { depth: (w0.h || 2.8) + tpDesce(w0), bevelEnabled: false, curveSegments: 1 });
       const mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: marc ? 0x8dbbff : cor3dFase(paredes[c.membros[0]]), ...(!marc && tpSoSuporteNaFase(paredes[c.membros[0]], vistaEf) ? { transparent: true, opacity: 0.35, depthWrite: false } : {}) }));
-      mesh.rotation.x = -Math.PI / 2; mesh.userData.chave = "p" + c.membros[0]; G.add(mesh);
+      mesh.rotation.x = -Math.PI / 2; mesh.position.y = -tpDesce(w0); mesh.userData.chave = "p" + c.membros[0]; G.add(mesh);
       const e = new THREE.LineSegments(new THREE.EdgesGeometry(g, 25), new THREE.LineBasicMaterial({ color: marc ? 0x0474f4 : 0x4b5563 }));
-      e.rotation.copy(mesh.rotation); G.add(e);
+      e.rotation.copy(mesh.rotation); e.position.copy(mesh.position); G.add(e);
     });
     pD3.forEach((w, i) => {
       const L = tpLen(w); if (!L || naCurva3.has(i)) return;
-      const marc = marcadas.has("p" + i), h = w.t / 2, H = w.h, rot = -Math.atan2(w.b.y - w.a.y, w.b.x - w.a.x);
+      const marc = marcadas.has("p" + i), h = w.t / 2, H = w.h, D0 = -tpDesce(w), rot = -Math.atan2(w.b.y - w.a.y, w.b.x - w.a.x);
       const ux = (w.b.x - w.a.x) / L, uy = (w.b.y - w.a.y) / L;
       const vis = [...tpAbsVisiveis(w)].sort((p, q) => p.x - q.x);
       const topoDe = (o) => Math.min(H - 0.02, (o.peit || 0) + o.alt);
-      const contornoV = [new THREE.Vector2(-h, 0)];
+      const contornoV = [new THREE.Vector2(-h, D0)];
       const furos = [];
       for (const o of vis) {
         const e0 = o.x - o.larg / 2, e1 = o.x + o.larg / 2, z1 = topoDe(o);
         // vidro logo em cima da porta: 1 cm de parede entre os dois vãos (encostados, o recorte se perdia num triângulo)
         const z0 = (o.peit || 0) + ((o.peit || 0) > 0.005 && vis.some((q) => q !== o && Math.abs(topoDe(q) - (o.peit || 0)) < 0.01 && q.x - q.larg / 2 < e1 && q.x + q.larg / 2 > e0) ? 0.01 : 0);
         if (z1 <= z0 + 1e-3) continue;
-        if (z0 < 0.005) contornoV.push(new THREE.Vector2(e0, 0), new THREE.Vector2(e0, z1), new THREE.Vector2(e1, z1), new THREE.Vector2(e1, 0));
+        if (z0 < 0.005 && !D0) contornoV.push(new THREE.Vector2(e0, 0), new THREE.Vector2(e0, z1), new THREE.Vector2(e1, z1), new THREE.Vector2(e1, 0));
         else furos.push(new THREE.Path([new THREE.Vector2(e0, z0), new THREE.Vector2(e1, z0), new THREE.Vector2(e1, z1), new THREE.Vector2(e0, z1)]));
       }
-      contornoV.push(new THREE.Vector2(L + h, 0), new THREE.Vector2(L + h, H), new THREE.Vector2(-h, H));
+      contornoV.push(new THREE.Vector2(L + h, D0), new THREE.Vector2(L + h, H), new THREE.Vector2(-h, H));
       const shape = new THREE.Shape(contornoV); shape.holes.push(...furos);
       const g = new THREE.ExtrudeGeometry(shape, { depth: w.t, bevelEnabled: false }); g.translate(0, 0, -h);
       // canto com outra parede: corta a ponta em meia-esquadria (igual à planta);
@@ -8880,7 +8883,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       const h2 = (w.t || 0.14) / 2, Lw = tpLen(w) || 1, ux = (w.b.x - w.a.x) / Lw, uy = (w.b.y - w.a.y) / Lw;
       const cs = [[h2, 0], [-h2, 0]].flatMap(([o]) => [w.a, w.b].map((q, kk) => S({ x: q.x - uy * o + (kk ? ux : -ux) * h2, y: q.y + ux * o + (kk ? uy : -uy) * h2 })));
       const smin = Math.max(s0, Math.min(...cs)), smax = Math.min(s1, Math.max(...cs));
-      ret(smin, smax, p.nivel, p.nivel + (w.h || 0), "#ffffff", "#9ca3af", 1, { pav: p.id, key: "p" + iw });
+      ret(smin, smax, p.nivel - tpDesce(w), p.nivel + (w.h || 0), "#ffffff", "#9ca3af", 1, { pav: p.id, key: "p" + iw });
       for (const o of tpAbsVisiveis(w)) {
         const e0 = S({ x: w.a.x + ux * (o.x - o.larg / 2), y: w.a.y + uy * (o.x - o.larg / 2) }), e1 = S({ x: w.a.x + ux * (o.x + o.larg / 2), y: w.a.y + uy * (o.x + o.larg / 2) });
         if (Math.abs(e1 - e0) < 0.05) continue;
@@ -8979,7 +8982,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
       const Lw = tpLen(w) || 1, ux = (w.b.x - w.a.x) / Lw, uy = (w.b.y - w.a.y) / Lw, sn = Math.abs(ux * u.y - uy * u.x) || 0.05;
       const larg = Math.min(1.2, (w.t || 0.14) / sn), xa = sv - larg / 2, xb = sv + larg / 2, zb = p.nivel, zt = zb + (w.h || 0);
       const pos = t * Lw, o = tpAbsVisiveis(w).find((oo) => Math.abs(pos - oo.x) <= oo.larg / 2);
-      if (!o) { ret(xa, xb, zb, zt, "#3f3f3f", "#111827", 1.4, alP); continue; }
+      if (!o) { ret(xa, xb, zb - tpDesce(w), zt, "#3f3f3f", "#111827", 1.4, alP); continue; }
       const zp = zb + (o.peit || 0), zv = Math.min(zt, zp + o.alt);
       if (zp > zb + 1e-3) ret(xa, xb, zb, zp, "#3f3f3f", "#111827", 1.4, alP);
       if (zt > zv + 1e-3) ret(xa, xb, zv, zt, "#3f3f3f", "#111827", 1.4, alP);
@@ -11217,6 +11220,12 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
             {selP.length === 1 && <div style={{ gridColumn: "1 / -1" }}><TpCampo id="tp-p-comp" rotulo="Comprimento (m)" valor={tpLen(paredes[selP[0]])} onConfirmar={(v) => mudarComprimento(selP[0], v)} /></div>}
             <TpCampo id="tp-p-alt" rotulo="Altura (m)" valor={comum(selP, (i) => paredes[i].h)} onConfirmar={(v) => editarParedes(selP, (w) => ({ ...w, h: v }))} />
             <TpCampo id="tp-p-esp" rotulo="Espessura (cm)" casas={0} valor={comum(selP, (i) => Math.round(paredes[i].t * 100))} onConfirmar={(v) => editarParedes(selP, (w) => ({ ...w, t: v / 100 }))} />
+            {(() => {
+              // muro em terreno com desnível: ele continua abaixo do piso, até o arrimo ou o terreno
+              const cob = areas.filter((a) => (a.tipo === "laje" || a.tipo === "telhado") && a.pts && a.pts.length >= 3).map((a) => a.pts);
+              if (!selP.every((i) => paredes[i] && !tpSoPortao(paredes[i]) && (tpDesce(paredes[i]) || tpEhMuro(paredes[i], cob)))) return null;
+              return <div style={{ gridColumn: "1 / -1" }}><TpCampo id="tp-p-desce" rotulo="Muro abaixo do piso (m)" min={-0.001} valor={comum(selP, (i) => tpDesce(paredes[i]))} onConfirmar={(v) => editarParedes(selP, ({ desce, ...w }) => (v > 0.005 ? { ...w, desce: Math.min(4, v) } : w))} /></div>;
+            })()}
             {(() => {
               // tipo de alvenaria: dá o peso da parede (NBR 6120) para as cargas
               const cs = selP.map((i) => esAlvenariaDe(paredes[i]));
