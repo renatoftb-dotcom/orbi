@@ -602,12 +602,12 @@ function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, fre
   const azul = (ok) => ({ ...btn, background: ok ? "#0474f4" : "#8a94a3", borderColor: ok ? "#0474f4" : "#8a94a3", color: "#fff", fontWeight: 600, cursor: ok ? "pointer" : "default" });
   const quadro = { width: "100%", display: "block", borderRadius: 8, border: "1px solid #e5e7eb", background: "#f3f4f6" }, leg = { fontSize: 12.5, color: "#4b5563", marginTop: 6 };
   const im = ver && (lista || []).find((i) => i.id === ver), falta = !st ? "" : !st.configurada ? "Falta cadastrar a chave do Google no servidor. Depois disso o botão libera." : !st.podeGerar ? "Seu acesso permite ver as imagens, não gerar." : st.usadas >= st.limite ? `O limite de ${st.limite} imagens no mês foi atingido.` : "";
-  const conf = im && im.conferencia, difs = conf && conf.diferencas ? conf.diferencas : [], aCorrigir = difs.filter((x) => x.gravidade !== "baixa" && x.correcao).length;
+  const conf = im && im.conferencia, difs = conf && conf.diferencas ? conf.diferencas : [];
   const travado = !!etapa, podeEditar = !!st && st.podeGerar, btnAng = { ...btn, padding: "6px 4px", minHeight: 34, fontSize: 12.5, whiteSpace: "nowrap" }; const prontos = pontos.filter((q) => q.acao), mudarPonto = (k, x) => setPontos((l) => l.map((q, i) => (i === k ? { ...q, ...x } : q))), tirarPonto = (k) => { setPontos((l) => l.filter((_, i) => i !== k)); setPonto(null); };
   const pode = !!st && !falta && !!foto && !travado && !marcada && !plantar, nAb = foto && foto.fatos && foto.fatos.aberturas ? foto.fatos.aberturas.length : null;
-  const podeAjustar = !!prontos.length || !!aCorrigir || !!troca.hora || !!troca.carros;
+  const podeAjustar = !!prontos.length || !!troca.hora || !!troca.carros;
   const podeCorrigir = !!im && !!im.original && !!links[im.url] && !falta && !etapa;
-  const passo = { enviando: "Enviando o 3D", analisando: "Preparando o pedido", gerando: "Gerando a imagem", conferindo: "Claude conferindo com o 3D", corrigindo: "Saiu com erro, gerando outra", ajustando: "Ajustando a imagem", reconectando: "Reconectando ao servidor", sem_sinal: "Sem conexão, tentando de novo", guardando: "Guardando a imagem" }[etapa] || "Gerando a imagem";
+  const passo = { enviando: "Enviando o 3D", analisando: "Preparando o pedido", gerando: "Gerando a imagem", conferindo: "Claude conferindo com o 3D", corrigindo: "Saiu com erro, corrigindo", ajustando: "Ajustando a imagem", reconectando: "Reconectando ao servidor", sem_sinal: "Sem conexão, tentando de novo", guardando: "Guardando a imagem" }[etapa] || "Gerando a imagem";
   const duas = { display: "grid", gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "repeat(2, minmax(0, 1fr))", gap: 14, alignItems: "start" };
   const quando = (d) => new Date(d).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" });
   const img = (url, alt) => (links[url] ? <img src={links[url]} alt={alt} style={quadro} /> : <div style={{ ...quadro, aspectRatio: "4 / 3", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, color: "#6b7280" }}>Carregando…</div>);
@@ -641,8 +641,8 @@ function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, fre
             {conf && conf.feita ? (
               <div data-if-conferencia={difs.length} style={{ background: "#f3f4f6", borderRadius: 8, padding: "10px 12px", marginTop: 10, fontSize: 13, lineHeight: 1.5, color: "#111827" }}>
                 <div style={{ fontWeight: 600 }}>{difs.length ? "O Claude comparou com o 3D e ainda viu diferenças:" : "O Claude comparou com o 3D e não viu diferença na obra."}</div>
-                {difs.length > 0 && <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>{difs.map((x, k) => <li key={k}>{x.o_que}</li>)}</ul>}
-                <div style={{ color: "#4b5563", marginTop: 4 }}>{conf.corrigida ? "A primeira versão tinha erro na obra: esta é outra, gerada de novo. " : ""}Confira você também antes de mostrar ao cliente.</div>
+                {difs.length > 0 && <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>{difs.map((x, k) => { const p = x.ponto, ja = p && pontos.some((q) => q.x === p.x && q.y === p.y); return <li key={k}>{x.o_que}{p && podeCorrigir && !ja && prontos.length < 3 ? <button data-if-marcar={k} style={{ border: "none", background: "none", padding: "2px 6px", color: "#0474f4", fontWeight: 600, fontSize: 13, fontFamily: "inherit", cursor: "pointer" }} onClick={() => { setErro(""); setPontos((l) => [...l.filter((q) => q.acao), { ...p, id: "", prop: 16 / 9 }]); setPonto(null); }}>Marcar para corrigir</button> : ja ? <span style={{ color: "#4b5563" }}> (marcado)</span> : null}</li>; })}</ul>}
+                <div style={{ color: "#4b5563", marginTop: 4 }}>{conf.corrigida ? "A primeira versão tinha erro na obra e o VICKE já corrigiu. " : ""}Confira você também antes de mostrar ao cliente.</div>
               </div>
             ) : <div style={{ fontSize: 13, color: "#4b5563", marginTop: 10, lineHeight: 1.5 }}>Esta imagem não foi conferida pelo Claude. Compare com o 3D antes de mostrar ao cliente.</div>}
             {im.original && !falta && !etapa && (
@@ -682,8 +682,8 @@ function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, fre
                     </div>))}
                 </div>
                 <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, marginTop: 6 }}>
-                  <button data-if-ajustar="1" style={{ ...btn, color: "#0474f4", borderColor: "#0474f4", fontWeight: 600, opacity: podeAjustar ? 1 : 0.5 }} disabled={!podeAjustar} onClick={() => gerar(im.id)}>{prontos.length ? (prontos.length === 1 ? "Corrigir 1 ponto" : `Corrigir ${prontos.length} pontos`) : troca.hora || troca.carros ? "Ajustar" : "Corrigir as diferenças"}</button>
-                  <div style={{ fontSize: 12.5, color: "#4b5563", flex: "1 1 220px", lineHeight: 1.45 }}>{prontos.length ? "Só a área marcada muda, e esta versão continua guardada. Cada ponto conta como uma imagem, ou duas se a primeira não encaixar." : `${aCorrigir ? "As diferenças listadas acima vão junto. " : ""}Esta versão continua guardada. Conta como uma imagem, ou duas se o VICKE precisar corrigir.`}</div>
+                  <button data-if-ajustar="1" style={{ ...btn, color: "#0474f4", borderColor: "#0474f4", fontWeight: 600, opacity: podeAjustar ? 1 : 0.5 }} disabled={!podeAjustar} onClick={() => gerar(im.id)}>{prontos.length ? (prontos.length === 1 ? "Corrigir 1 ponto" : `Corrigir ${prontos.length} pontos`) : "Corrigir"}</button>
+                  <div style={{ fontSize: 12.5, color: "#4b5563", flex: "1 1 220px", lineHeight: 1.45 }}>{prontos.length ? "Só a área marcada muda, e esta versão continua guardada. Cada ponto conta como uma imagem, ou duas se a primeira não encaixar." : "Esta versão continua guardada. Trocar a luz ou os carros redesenha a foto toda: confira a casa depois."}</div>
                 </div>
               </div>
             )}
@@ -778,7 +778,7 @@ function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, fre
               ) : <button style={btn} disabled={!!etapa} onClick={() => arqRef.current && arqRef.current.click()}>Usar uma imagem como referência de estilo</button>}
               <button data-if-gerar="1" style={azul(pode)} disabled={!pode} onClick={() => gerar()}>{etapa ? `${passo}… ${seg}s` : "Gerar imagem"}</button>
               {etapa ? <div role="status" style={{ fontSize: 12.5, color: "#4b5563", lineHeight: 1.5 }}>Pode levar alguns minutos. Pode fechar esta janela e continuar desenhando: a imagem fica guardada aqui.</div>
-                : st && !falta ? <div style={{ fontSize: 12.5, color: "#4b5563" }}>{st.usadas} de {st.limite} imagens usadas neste mês. Se a obra sair errada, o VICKE gera de novo até duas vezes e fica com a melhor. Cada uma conta.</div> : null}
+                : st && !falta ? <div style={{ fontSize: 12.5, color: "#4b5563" }}>{st.usadas} de {st.limite} imagens usadas neste mês. Se a obra sair errada, o VICKE corrige sozinho e fica com a melhor: até 4 imagens por pedido, e cada uma conta.</div> : null}
               {falta && <div data-if-falta="1" style={{ fontSize: 13, color: "#111827", background: "#f3f4f6", borderRadius: 8, padding: "8px 10px", lineHeight: 1.45 }}>{falta}</div>}
             </div>
           </div>
