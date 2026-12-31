@@ -119652,6 +119652,8 @@ const ifTextoOpcoes = (o) => { const v = ifOpcoesDe(o); return IF_OPCOES.filter(
 // as vistas prontas, da altura da rua: [id, nome, giros a partir da frente (45° cada)]
 const IF_VISTAS = [["esq", "Esquina esquerda", 1], ["frente", "Frente", 0], ["dir", "Esquina direita", 7]];
 // o que dá para corrigir clicando na imagem pronta
+// tamanho da área que muda: [id, nome, largura sobre a largura da foto] (altura = 3/4); igual ao servidor
+const IF_AREAS = [["p", "Pequena", 0.14], ["m", "Média", 0.24], ["g", "Grande", 0.4]];
 const IF_CORRIGIR = [["refazer", "Refazer como no 3D"], ["tirar", "Tirar isto"], ["planta", "Pôr planta"]];
 const ifGiroDe = (theta) => ((Math.round(theta / (Math.PI / 4)) % 8) + 8) % 8;
 
@@ -120191,7 +120193,7 @@ function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, fre
     setErro(""); setEtapa("enviando"); onGerando(true);
     const antes = new Set((lista || []).map((i) => i.id)), andar = (p) => { if (vivo.current && p && p.etapa) setEtapa(p.etapa); };
     try {
-      const nova = ajustarId ? await api.ia.imagens.ajustar(ajustarId, "", andar, materiaisIr(), { ...troca, pontos: pontos.filter((q) => q.acao) }) : await api.ia.imagens.gerar({ captura: ifBlob(foto.url), projeto: projetoId, fatos: foto.fatos, opcoes: opc, proporcao: foto.proporcao, referencia: ref && ref.blob, materiais: materiaisIr() }, andar);
+      const nova = ajustarId ? await api.ia.imagens.ajustar(ajustarId, "", andar, materiaisIr(), pontos.some((q) => q.acao) ? { pontos: pontos.filter((q) => q.acao) } : troca) : await api.ia.imagens.gerar({ captura: ifBlob(foto.url), projeto: projetoId, fatos: foto.fatos, opcoes: opc, proporcao: foto.proporcao, referencia: ref && ref.blob, materiais: materiaisIr() }, andar);
       if (vivo.current) limparAjuste();
       const l = await carregar(); if (vivo.current) setVer(((l || []).find((i) => i.id === nova.id) || nova).id);
     } catch (e) {
@@ -120238,7 +120240,8 @@ function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, fre
               <div>{im.original ? img(im.original, "3D do VICKE") : null}<div style={leg}>3D do VICKE</div></div>
               <div>
                 <div style={{ position: "relative" }}>
-                  <div data-if-corrigir={podeCorrigir ? "1" : undefined} style={{ cursor: podeCorrigir ? "crosshair" : "default" }} onClick={(e) => { if (!podeCorrigir) return; if (pontos.length >= 6) { setErro("São até 6 correções por vez. Corrija estas primeiro."); return; } const q = e.currentTarget.getBoundingClientRect(); setErro(""); setPontos((l) => [...l.filter((p) => p.acao), { x: (e.clientX - q.left) / q.width, y: (e.clientY - q.top) / q.height, acao: "", id: "" }]); setPonto(prontos.length); }}>{img(im.url, "Imagem da fachada. Clique onde precisa corrigir")}</div>
+                  <div data-if-corrigir={podeCorrigir ? "1" : undefined} style={{ cursor: podeCorrigir ? "crosshair" : "default" }} onClick={(e) => { if (!podeCorrigir) return; if (prontos.length >= 3) { setErro("São até 3 correções por vez. Corrija estas primeiro."); return; } const q = e.currentTarget.getBoundingClientRect(); setErro(""); setPontos((l) => [...l.filter((p) => p.acao), { x: (e.clientX - q.left) / q.width, y: (e.clientY - q.top) / q.height, acao: "", id: "", area: "m", prop: q.width / q.height }]); setPonto(prontos.length); }}>{img(im.url, "Imagem da fachada. Clique onde precisa corrigir")}</div>
+                  {ponto != null && pontos[ponto] && (() => { const q = pontos[ponto], w = IF_AREAS.find((x) => x[0] === q.area)[2], h = Math.min(1, w * 0.75 * q.prop); return <div data-if-area={q.area} style={{ position: "absolute", pointerEvents: "none", boxSizing: "border-box", border: "2px solid #0474f4", borderRadius: 4, width: `${w * 100}%`, height: `${h * 100}%`, left: `${Math.min(1 - w, Math.max(0, q.x - w / 2)) * 100}%`, top: `${Math.min(1 - h, Math.max(0, q.y - h / 2)) * 100}%` }} />; })()}
                   {pontos.map((q, k) => <button key={k} type="button" data-if-ponto={k} aria-label={`Correção ${k + 1}`} disabled={!!etapa} onClick={() => setPonto(k)} style={{ position: "absolute", left: `${q.x * 100}%`, top: `${q.y * 100}%`, width: 24, height: 24, transform: "translate(-50%, -50%)", padding: 0, borderRadius: "50%", border: "2px solid #fff", boxShadow: "0 0 0 1px rgba(0,0,0,0.35)", background: ponto === k ? "#0474f4" : "#111827", color: "#fff", fontSize: 12, fontWeight: 700, fontFamily: "inherit", cursor: "pointer" }}>{k + 1}</button>)}
                 </div>
                 <div style={leg}>Imagem gerada · {quando(im.criadoEm)}</div>
@@ -120257,7 +120260,11 @@ function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, fre
                 <div style={{ fontSize: 13.5, fontWeight: 600, color: "#111827", marginBottom: 6 }}>Corrigir esta imagem, sem refazer a casa</div>
                 {ponto != null && pontos[ponto] ? (
                   <div data-if-ponto-aberto="1" style={{ border: "1px solid #0474f4", borderRadius: 8, padding: 10, marginBottom: 10 }}>
-                    <div style={{ fontSize: 13, fontWeight: 600, color: "#111827", marginBottom: 8 }}>O que fazer no ponto {ponto + 1}:</div>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: "#111827", marginBottom: 6 }}>Ponto {ponto + 1}: só muda o que está dentro do quadro azul</div>
+                    <div role="group" aria-label="Tamanho da área" style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 6, marginBottom: 10 }}>
+                      {IF_AREAS.map(([id, n]) => <button key={id} data-if-tamanho={id} aria-pressed={pontos[ponto].area === id} onClick={() => mudarPonto(ponto, { area: id })} style={{ ...btn, minHeight: 32, padding: "4px 8px", fontSize: 12.5, ...(pontos[ponto].area === id ? { background: "#eef5ff", borderColor: "#0474f4", color: "#0474f4" } : {}) }}>{n}</button>)}
+                    </div>
+                    <div style={{ fontSize: 12.5, color: "#4b5563", marginBottom: 4 }}>O que fazer</div>
                     <div style={{ display: "grid", gridTemplateColumns: `repeat(${isMobile ? 1 : 3}, minmax(0, 1fr))`, gap: 6 }}>
                       {IF_CORRIGIR.map(([id, n]) => <button key={id} data-if-acao={id} aria-pressed={pontos[ponto].acao === id || (id === "planta" && pontos[ponto].planta)} onClick={() => { if (id === "planta") mudarPonto(ponto, { planta: true, acao: "" }); else { mudarPonto(ponto, { acao: id, id: "", planta: false }); setPonto(null); } }} style={{ ...btn, minHeight: 36, padding: "6px 8px", fontSize: 13, ...(pontos[ponto].acao === id || (id === "planta" && pontos[ponto].planta) ? { background: "#eef5ff", borderColor: "#0474f4", color: "#0474f4" } : {}) }}>{n}</button>)}
                     </div>
@@ -120278,7 +120285,7 @@ function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, fre
                   {[["hora", "Luz", "Manter a luz"], ["carros", "Carros", "Manter como está"]].map(([id, n, manter]) => (
                     <div key={id} style={{ minWidth: 0 }}>
                       <label htmlFor={"if-troca-" + id} style={{ display: "block", fontSize: 12.5, color: "#4b5563", marginBottom: 4 }}>{n}</label>
-                      <select id={"if-troca-" + id} value={troca[id]} onChange={(e) => { const v = e.target.value; setTroca((t) => ({ ...t, [id]: v })); }} style={{ width: "100%", boxSizing: "border-box", padding: "9px 8px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 14, fontFamily: "inherit", background: "#fff", color: "#111827" }}>
+                      <select id={"if-troca-" + id} value={prontos.length ? "" : troca[id]} disabled={prontos.length > 0} onChange={(e) => { const v = e.target.value; setTroca((t) => ({ ...t, [id]: v })); }} style={{ width: "100%", boxSizing: "border-box", padding: "9px 8px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 14, fontFamily: "inherit", background: "#fff", color: "#111827" }}>
                         <option value="">{manter}</option>
                         {IF_OPCOES.find((g) => g.id === id).itens.filter(([v]) => id === "carros" || v !== "auto").map(([v, t]) => <option key={v} value={v === "auto" ? "sem" : v}>{t}</option>)}
                       </select>
@@ -120286,7 +120293,7 @@ function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, fre
                 </div>
                 <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, marginTop: 6 }}>
                   <button data-if-ajustar="1" style={{ ...btn, color: "#0474f4", borderColor: "#0474f4", fontWeight: 600, opacity: podeAjustar ? 1 : 0.5 }} disabled={!podeAjustar} onClick={() => gerar(im.id)}>{prontos.length ? (prontos.length === 1 ? "Corrigir 1 ponto" : `Corrigir ${prontos.length} pontos`) : troca.hora || troca.carros ? "Ajustar" : "Corrigir as diferenças"}</button>
-                  <div style={{ fontSize: 12.5, color: "#4b5563", flex: "1 1 220px", lineHeight: 1.45 }}>{aCorrigir && !prontos.length ? "As diferenças listadas acima vão junto. " : ""}O resto da foto fica igual, e esta versão continua guardada. Conta como uma imagem, ou duas se o VICKE precisar corrigir.</div>
+                  <div style={{ fontSize: 12.5, color: "#4b5563", flex: "1 1 220px", lineHeight: 1.45 }}>{prontos.length ? "Só a área marcada muda, e esta versão continua guardada. Cada ponto conta como uma imagem, ou duas se a primeira não encaixar." : `${aCorrigir ? "As diferenças listadas acima vão junto. " : ""}Esta versão continua guardada. Conta como uma imagem, ou duas se o VICKE precisar corrigir.`}</div>
                 </div>
               </div>
             )}
