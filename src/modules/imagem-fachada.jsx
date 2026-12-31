@@ -23,12 +23,11 @@ function ifCampo(fov, antes, depois) {
 
 // "auto" é a primeira de cada grupo: quem decide é o Claude, olhando o 3D
 const IF_OPCOES = [
-  { id: "hora", rotulo: "Horário", itens: [["auto", "Claude decide"], ["dia", "Dia de sol"], ["tarde", "Fim de tarde"], ["noite", "Noite"], ["nublado", "Nublado, sóbrio"]] },
-  { id: "paredes", rotulo: "Cor das paredes", itens: [["auto", "Claude decide"], ["branco", "Branco"], ["areia", "Areia"], ["cinza", "Cinza claro"], ["grafite", "Grafite"], ["terracota", "Terracota"]] },
-  { id: "detalhe", rotulo: "Detalhe na fachada", itens: [["auto", "Claude decide"], ["nenhum", "Só pintura"], ["madeira", "Madeira"], ["pedra", "Pedra"], ["concreto", "Concreto"]] },
-  { id: "paisagismo", rotulo: "Paisagismo", itens: [["auto", "Claude decide"], ["projeto", "Do projeto (IFC)"], ["completo", "Tropical"], ["simples", "Só gramado"], ["nenhum", "Sem jardim"]] },
-  { id: "externo", rotulo: "Móveis externos", itens: [["auto", "Claude decide"], ["com", "Com móveis"], ["sem", "Sem móveis"]] },
-  { id: "entorno", rotulo: "Entorno", itens: [["auto", "Claude decide"], ["lote", "Sem vizinhos"], ["rua", "Rua de bairro"], ["condominio", "Condomínio"]] },
+  { id: "hora", rotulo: "Horário", itens: [["auto", "Padrão (nublado)"], ["dia", "Dia de sol"], ["tarde", "Fim de tarde"], ["noite", "Noite"], ["nublado", "Nublado, sóbrio"]] },
+  { id: "paredes", rotulo: "Cor das paredes", itens: [["auto", "Cor do projeto"], ["branco", "Branco"], ["areia", "Areia"], ["cinza", "Cinza claro"], ["grafite", "Grafite"], ["terracota", "Terracota"]] },
+  { id: "paisagismo", rotulo: "Paisagismo", itens: [["auto", "Padrão (jardim baixo)"], ["projeto", "Do projeto (IFC)"], ["completo", "Tropical"], ["simples", "Só gramado"], ["nenhum", "Sem jardim"]] },
+  { id: "externo", rotulo: "Móveis externos", itens: [["auto", "Padrão (sem móveis)"], ["com", "Com móveis"], ["sem", "Sem móveis"]] },
+  { id: "entorno", rotulo: "Entorno", itens: [["auto", "Padrão (condomínio)"], ["lote", "Sem vizinhos"], ["rua", "Rua de bairro"], ["condominio", "Condomínio"]] },
   { id: "carros", rotulo: "Carros na garagem", itens: [["auto", "Sem carros"], ["europeus", "BMW e Mercedes"], ["bmw", "BMW"], ["mercedes", "Mercedes"], ["porsche", "Porsche"]] }, // "auto" aqui é não
 ];
 const ifOpcoesDe = (o) => Object.fromEntries(IF_OPCOES.map((g) => [g.id, g.itens.some(([id]) => id === (o || {})[g.id]) ? o[g.id] : g.itens[0][0]]));
@@ -277,6 +276,26 @@ function ifPintarAcab(THREE, T, lista) {
   for (const v of vidros) { const l = ifEncostar(THREE, T, malhas.concat(postas), v), q = achados.find((x) => x.i === v.i); if (l.embaixo) q.apoia = l.embaixo; if (l.paredeEmCima) q.acima = "parede"; ifCaixilho(THREE, T, v, ifPanos(q.larg)); }
   return { achados, cobertas };
 }
+// Desenho do material na parede, em metros e seguindo a perspectiva: só com a cor, a IA às vezes
+// trocava pedra por madeira. A foto do material continua mandando na aparência.
+const IF_DESENHO = {
+  pedra: `vec2 ifQ = ifUV / 0.5, ifC = floor(ifQ); float ifA = 9.0, ifB = 9.0, ifI = 0.0;
+    for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) { vec2 g = ifC + vec2(float(i), float(j)); float a = fract(sin(dot(g, vec2(127.1, 311.7))) * 4375.85), b = fract(sin(dot(g, vec2(269.5, 183.3))) * 4375.85); float d = distance(g + 0.15 + 0.7 * vec2(a, b), ifQ); if (d < ifA) { ifB = ifA; ifA = d; ifI = fract(a * 7.0 + b * 3.0); } else if (d < ifB) ifB = d; }
+    diffuseColor.rgb = ifB - ifA < 0.055 ? vec3(0.36, 0.34, 0.3) : vec3(0.71, 0.68, 0.62) * (0.88 + 0.18 * ifI);`,
+  ripado: "diffuseColor.rgb = fract(ifUV.x / 0.14) < 0.32 ? vec3(0.2, 0.11, 0.06) : vec3(0.46, 0.27, 0.16);",
+};
+function ifDesenhar(T) {
+  T.group.traverse((o) => {
+    const m = o.isMesh && o.material; if (!m || !m.isMeshLambertMaterial || m.userData.ifDes) return;
+    const c = m.color.getHex(), id = Object.keys(IF_DESENHO).find((k) => IF_ACAB.find((x) => x[0] === k)[2] === c); if (!id) return;
+    m.userData.ifDes = id; m.customProgramCacheKey = () => "if-" + id;
+    m.onBeforeCompile = (g) => {
+      g.vertexShader = g.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 ifP; varying vec3 ifN;").replace("#include <begin_vertex>", "#include <begin_vertex>\nifP = (modelMatrix * vec4(position, 1.0)).xyz; ifN = normalize(mat3(modelMatrix) * normal);");
+      g.fragmentShader = g.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 ifP; varying vec3 ifN;").replace("#include <color_fragment>", `#include <color_fragment>\n{ vec2 ifUV = abs(ifN.y) > 0.7 ? ifP.xz : vec2(ifP.z * ifN.x - ifP.x * ifN.z, ifP.y); ${IF_DESENHO[id]} }`);
+    };
+    m.needsUpdate = true;
+  });
+}
 // O quadro preto e os montantes do vidro marcado na parede: liso e azul, a IA esquecia a divisória.
 function ifCaixilho(THREE, T, { f, n, i }, panos) {
   if (Math.abs(n.y) > 0.1) return; const u = new THREE.Vector3(-n.z, 0, n.x).normalize(), d = new THREE.Vector3(n.x, 0, n.z).normalize(); let u0 = Infinity, u1 = -Infinity, y0 = Infinity, y1 = -Infinity;
@@ -439,7 +458,7 @@ function ifFotografar(THREE, T, montar, angulo, curvas, inteiras, extra) {
   return ifCenaLimpa(THREE, T, montar, (obra, tela) => {
     const { cam, nome, prop } = ifCameraDaFoto(THREE, T, obra, tela, angulo), ac = ifPintarAcab(THREE, T, acab);
     ifSol(THREE, T, obra, cam);
-    T.renderer.setSize(1600, Math.round(1600 / prop), false); T.renderer.render(T.scene, cam);
+    ifDesenhar(T); T.renderer.setSize(1600, Math.round(1600 / prop), false); T.renderer.render(T.scene, cam);
     const url = T.renderer.domElement.toDataURL("image/jpeg", 0.92), todas = new Set([...(inteiras || []), ...ac.achados.map((q) => "|r" + q.i)]);
     return { url, proporcao: nome, vistas: ifAberturasVisiveis(THREE, T.group, cam), pecas: ifPecasVisiveis(THREE, T.group, cam, todas), obra: ifCaixaNaFoto(THREE, cam, obra.pts), curvas: ifCurvasNaFoto(THREE, T, cam, curvas), placas: ifPlacasNaFoto(THREE, T, cam), muros: ifMurosNaFoto(THREE, T, cam, muros), chao: ifColunasDoChao(THREE, T, cam, ifCaixaNaFoto(THREE, cam, obra.pts)), marcas: ifMarcasDoJardim(THREE, T, cam, jardim), acab: ac.achados, cobertas: ac.cobertas, plantas: ifPlantasNaFoto(THREE, T, cam, plantas) };
   });
@@ -451,7 +470,15 @@ function ifCameraDaFoto(THREE, T, obra, tela, angulo) {
   let sai = tentar("3:2", 1.5);
   if (sai && ifOcupa(THREE, cam, obra.pts).y < 0.6) sai = tentar("16:9", 16 / 9) || sai; // casa baixa e comprida: foto mais larga, com menos céu
   if (!sai) { sai = ifProporcao(tela.x, tela.y); cam.position.copy(T.camera.position); cam.quaternion.copy(T.camera.quaternion); cam.fov = ifCampo(campoTela, asp, sai[1]); }
-  cam.aspect = sai[1]; cam.updateProjectionMatrix(); cam.updateMatrixWorld(true); return { cam, nome: sai[0], prop: sai[1] };
+  cam.aspect = sai[1]; cam.updateProjectionMatrix(); cam.updateMatrixWorld(true); if (ang.modo !== "tela") ifAproximar(THREE, cam, obra.pts); return { cam, nome: sai[0], prop: sai[1] };
+}
+// Recorta o quadro em volta da obra, sem mexer na câmera (as verticais continuam retas). Com a casa
+// pequena no meio do branco, a IA aproximava por conta própria e levava os erros junto (31/12/2026).
+function ifAproximar(THREE, cam, pts) {
+  const v = new THREE.Vector3(); let a = 1, b = 0, c = 1, d = 0;
+  for (const q of pts) { v.copy(q).project(cam); if (v.z > 1) return; const x = (v.x + 1) / 2, y = (1 - v.y) / 2; a = Math.min(a, x); b = Math.max(b, x); c = Math.min(c, y); d = Math.max(d, y); }
+  const k = Math.max((b - a) / 0.94, (d - c) / 0.62, 0.4); if (!(k < 0.985) || b <= a) return;
+  const W = 1600, H = W / cam.aspect; cam.setViewOffset(W, H, ((a + b) / 2 - k / 2) * W, ((c + d) / 2 - k * 0.54) * H, k * W, k * H); cam.updateMatrixWorld(true);
 }
 // Que superfície está no ponto clicado da foto (0 a 1, a partir do canto de cima à esquerda).
 // → { i } se já tem acabamento definido; { x, y, z, n } se é parede; null se não é.
@@ -577,7 +604,7 @@ function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, fol
   const conf = im && im.conferencia, difs = conf && conf.diferencas ? conf.diferencas : [], aCorrigir = difs.filter((x) => x.gravidade !== "baixa" && x.correcao).length;
   const travado = !!etapa || escolhendo, podeEditar = !!st && st.podeGerar, btnAng = { ...btn, padding: "6px 4px", minHeight: 34, fontSize: 12.5, whiteSpace: "nowrap" }, btnGira = angulo.modo === "tela" ? { ...btnAng, color: "#9ca3af", cursor: "default" } : btnAng; // na vista da tela quem gira é o 3D
   const pode = !!st && !falta && !!foto && !travado && !marcada && !plantar, nAb = foto && foto.fatos && foto.fatos.aberturas ? foto.fatos.aberturas.length : null;
-  const passo = { enviando: "Enviando o 3D", analisando: "Claude analisando o projeto", gerando: "Gerando a imagem", conferindo: "Claude conferindo com o 3D", corrigindo: "Corrigindo a imagem", ajustando: "Ajustando a imagem", reconectando: "Reconectando ao servidor", sem_sinal: "Sem conexão, tentando de novo", guardando: "Guardando a imagem" }[etapa] || "Gerando a imagem";
+  const passo = { enviando: "Enviando o 3D", analisando: "Preparando o pedido", gerando: "Gerando a imagem", conferindo: "Claude conferindo com o 3D", corrigindo: "Saiu com erro, gerando outra", ajustando: "Ajustando a imagem", reconectando: "Reconectando ao servidor", sem_sinal: "Sem conexão, tentando de novo", guardando: "Guardando a imagem" }[etapa] || "Gerando a imagem";
   const duas = { display: "grid", gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "repeat(2, minmax(0, 1fr))", gap: 14, alignItems: "start" };
   const quando = (d) => new Date(d).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" });
   const img = (url, alt) => (links[url] ? <img src={links[url]} alt={alt} style={quadro} /> : <div style={{ ...quadro, aspectRatio: "4 / 3", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, color: "#6b7280" }}>Carregando…</div>);
@@ -605,7 +632,7 @@ function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, fol
               <div data-if-conferencia={difs.length} style={{ background: "#f3f4f6", borderRadius: 8, padding: "10px 12px", marginTop: 10, fontSize: 13, lineHeight: 1.5, color: "#111827" }}>
                 <div style={{ fontWeight: 600 }}>{difs.length ? "O Claude comparou com o 3D e ainda viu diferenças:" : "O Claude comparou com o 3D e não viu diferença na obra."}</div>
                 {difs.length > 0 && <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>{difs.map((x, k) => <li key={k}>{x.o_que}</li>)}</ul>}
-                <div style={{ color: "#4b5563", marginTop: 4 }}>{conf.corrigida ? "A primeira versão tinha erro na obra e foi corrigida. " : ""}Confira você também antes de mostrar ao cliente.</div>
+                <div style={{ color: "#4b5563", marginTop: 4 }}>{conf.corrigida ? "A primeira versão tinha erro na obra: esta é outra, gerada de novo. " : ""}Confira você também antes de mostrar ao cliente.</div>
               </div>
             ) : <div style={{ fontSize: 13, color: "#4b5563", marginTop: 10, lineHeight: 1.5 }}>Esta imagem não foi conferida pelo Claude. Compare com o 3D antes de mostrar ao cliente.</div>}
             {im.original && !falta && !etapa && (
@@ -683,7 +710,7 @@ function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, fol
               {temPlantas && opc.paisagismo === "projeto" && <div data-if-plantas="1" style={{ ...leg, marginTop: 2 }}>O jardim segue as plantas do arquivo IFC.</div>}
             </div>
             <div style={{ display: "grid", gap: 10 }}>
-              <div style={{ fontSize: 13, color: "#4b5563", lineHeight: 1.5 }}>O Claude olha o 3D, define luz, jardim e materiais, e confere a imagem com o projeto. Escolha abaixo só o que quiser decidir você.</div>
+              <div style={{ fontSize: 13, color: "#4b5563", lineHeight: 1.5 }}>A imagem segue sempre o mesmo padrão. O acabamento você define clicando na parede da foto; mude abaixo só o que quiser diferente.</div>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
                 {IF_OPCOES.map((g) => (
                   <div key={g.id} style={{ minWidth: 0, ...(g.id === "carros" ? { gridColumn: "1 / -1" } : {}) }}>
@@ -720,7 +747,7 @@ function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, fol
               ) : <button style={btn} disabled={!!etapa} onClick={() => arqRef.current && arqRef.current.click()}>Usar uma imagem como referência de estilo</button>}
               <button data-if-gerar="1" style={azul(pode)} disabled={!pode} onClick={() => gerar()}>{etapa ? `${passo}… ${seg}s` : "Gerar imagem"}</button>
               {etapa ? <div role="status" style={{ fontSize: 12.5, color: "#4b5563", lineHeight: 1.5 }}>Pode levar alguns minutos. Pode fechar esta janela e continuar desenhando: a imagem fica guardada aqui.</div>
-                : st && !falta ? <div style={{ fontSize: 12.5, color: "#4b5563" }}>{st.usadas} de {st.limite} imagens usadas neste mês. Se a obra sair errada, o VICKE corrige até duas vezes, e cada uma conta.</div> : null}
+                : st && !falta ? <div style={{ fontSize: 12.5, color: "#4b5563" }}>{st.usadas} de {st.limite} imagens usadas neste mês. Se a obra sair errada, o VICKE gera de novo até duas vezes e fica com a melhor. Cada uma conta.</div> : null}
               {falta && <div data-if-falta="1" style={{ fontSize: 13, color: "#111827", background: "#f3f4f6", borderRadius: 8, padding: "8px 10px", lineHeight: 1.45 }}>{falta}</div>}
             </div>
           </div>
