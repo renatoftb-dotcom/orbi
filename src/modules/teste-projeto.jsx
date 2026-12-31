@@ -8737,7 +8737,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     return { url: f.url, proporcao: f.proporcao, marcas: f.marcas, fatos: ifFatos(pavsOrd.map((p) => { const d = visDe(dadosDe(p.id)) || {}; return { id: p.id, paredes: d.paredes || [], areas: d.areas || [] }; }), f.vistas, {
       telha: (a) => tpTelha(a.telha).id,
       abertura: (o) => { const t = tpEsq(o.tipo), mat = o.mat || t.mat || "", m = t.cat === "G" ? { id: o.modelo || "barras" } : tpModeloEsq(o); return { tipo: t.id, mat, cor: t.cat === "G" ? "" : e3CorDe(o, mat), modelo: m ? m.id : "", folhas: tpFolhas(o) }; },
-    }, f.pecas, f.curvas, f.obra, { acab: f.acab, cobertas: f.cobertas, plantas: f.plantas, muros: f.muros, marcas: f.marcas, chao: f.chao, pintura: fachada && fachada.pintura }) };
+    }, f.pecas, f.curvas, f.obra, { acab: f.acab, cobertas: f.cobertas, plantas: f.plantas, muros: f.muros, marcas: f.marcas, chao: f.chao, placas: f.placas, pintura: fachada && fachada.pintura }) };
   };
   // clique na foto: parede, muro, viga ou beiral (piso, telhado, piscina e esquadria não)
   const tocarFoto3d = (angulo, acab, fx, fy) => {

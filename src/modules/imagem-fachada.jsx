@@ -56,7 +56,7 @@ const ifPanos = (larg) => Math.max(1, Math.round(larg / 1.6));
 // áreas ("pav|a3") que aparecem. O que não aparece não vai para o pedido: dizer que a
 // casa tem piscina, numa foto de frente, fez a IA desenhar uma no jardim.
 function ifFatos(pavs, vistas, desc, pecas, curvas, obra, extra) {
-  const { acab, cobertas, plantas, pintura, muros, marcas, chao } = extra || {}, pisos = ifPisosAoPe(chao, pavs);
+  const { acab, cobertas, plantas, pintura, muros, marcas, chao, placas } = extra || {}, degraus = ifDegraus(placas, pavs), pisos = ifPisosAoPe(chao, pavs);
   let telhadoEscondido = false; const caixas = [], cem = (c) => ({ x0: Math.round(c.x0 * 100), y0: Math.round(c.y0 * 100), x1: Math.round(c.x1 * 100), y1: Math.round(c.y1 * 100) });
   if (obra) caixas.push({ que: "obra", ...cem(obra) });
   const telhas = new Set(), elementos = new Set(), aberturas = [];
@@ -90,7 +90,7 @@ function ifFatos(pavs, vistas, desc, pecas, curvas, obra, extra) {
     else { elementos.add("ac_" + q.mat); caixas.push({ que: "ac_" + q.mat, ...cem(c) }); }
   }
   aberturas.sort((a, b) => a.x - b.x);
-  return { ...(plantas && plantas.length ? { plantas } : {}), ...(pintura && pintura.cor ? { pintura: pintura.cor } : {}), ...(telhadoEscondido && !telhas.size ? { telhadoEscondido } : {}), telhas: [...telhas], elementos: [...elementos], ...(vistas ? { aberturas } : {}), ...(curvas && curvas.length ? { curvas } : {}), ...(muros && muros.length ? { muros } : {}), ...(pisos.length ? { pisos } : {}), ...(marcas && marcas.length ? { jardim: marcas.map((q) => ({ id: q.id, x: Math.round(q.u * 100), y: Math.round(q.v * 100) })) } : {}), ...(caixas.length ? { caixas: caixas.slice(0, 24) } : {}) };
+  return { ...(plantas && plantas.length ? { plantas } : {}), ...(pintura && pintura.cor ? { pintura: pintura.cor } : {}), ...(telhadoEscondido && !telhas.size ? { telhadoEscondido } : {}), telhas: [...telhas], elementos: [...elementos], ...(vistas ? { aberturas } : {}), ...(curvas && curvas.length ? { curvas } : {}), ...(muros && muros.length ? { muros } : {}), ...(degraus ? { degraus } : {}), ...(pisos.length ? { pisos } : {}), ...(marcas && marcas.length ? { jardim: marcas.map((q) => ({ id: q.id, x: Math.round(q.u * 100), y: Math.round(q.v * 100) })) } : {}), ...(caixas.length ? { caixas: caixas.slice(0, 24) } : {}) };
 }
 
 // Piso ao pé da parede, antes do gramado: a IA plantava em cima dele. colunas: o que a câmera
@@ -106,6 +106,15 @@ function ifPisosAoPe(colunas, pavs) {
   }
   const med = (l) => l.slice().sort((a, b) => a - b)[Math.floor(l.length / 2)], c = (v) => Math.round(v * 100);
   return faixas.filter((g) => g.length > 1).map((g) => ({ x0: c(g[0].u), x1: c(g[g.length - 1].u), y0: c(Math.min(...g.map((q) => q.y0))), y1: c(Math.max(...g.map((q) => q.y1))), larg: Math.round(med(g.map((q) => q.larg)) * 10) / 10 })).slice(0, 8);
+}
+
+// A escada da entrada: placas de piso vizinhas, cada uma um pouco mais alta. Sem a posição dela, a IA
+// punha os degraus na frente de outra parede. → { n, de, ate } (0 a 1, do mais baixo ao mais alto) ou null
+function ifDegraus(placas, pavs) {
+  const piso = new Set(); for (const p of pavs || []) (p.areas || []).forEach((a, i) => { if (a && a.tipo === "contrapiso") piso.add(p.id + "|a" + i); });
+  const g = []; for (const q of (placas || []).filter((x) => piso.has(x.k)).sort((a, b) => a.alt - b.alt)) { const u = g.find((z) => { const f = z[z.length - 1], d = q.alt - f.alt; return Math.hypot(f.x - q.x, f.z - q.z) < 1.8 && d > 0.02 && d < 0.3; }); if (u) u.push(q); else g.push([q]); }
+  const e = g.sort((a, b) => b.length - a.length)[0]; if (!e || e.length < 2) return null;
+  const P = (q) => ({ x: Math.round(q.u * 100) / 100, y: Math.round(q.v * 100) / 100 }); return { n: e.length, de: P(e[0]), ate: P(e[e.length - 1]) };
 }
 
 // Quais portas e janelas aparecem da câmera, e onde na imagem (0 a 1, a partir
@@ -188,15 +197,19 @@ function ifSol(THREE, T, obra, cam) {
 }
 // A cena limpa, com a obra pronta; fazer(obra) fotografa. No fim, tudo volta como estava.
 function ifCenaLimpa(THREE, T, montar, fazer) {
-  const tela = T.renderer.getSize(new THREE.Vector2()), fundo = T.scene.background, lados = T.lados ? T.lados.visible : false;
+  const tela = T.renderer.getSize(new THREE.Vector2()), fundo = T.scene.background, lados = T.lados ? T.lados.visible : false, luzes = [];
   try {
     montar();
     T.group.traverse((o) => { if (o.type === "GridHelper") o.visible = false; });
     if (T.lados) T.lados.visible = false;
     T.scene.background = new THREE.Color(0xffffff);
     e3Sombras(THREE, T.group, T.renderer, T.luz);
+    // luz quase igual em todas as faces: parede pintada na sombra saía no mesmo cinza da pedra,
+    // e a IA punha pedra nela. As linhas de borda já mostram os volumes.
+    T.scene.children.forEach((o) => { if (!o.isLight) return; luzes.push([o, o.intensity, o.groundColor ? o.groundColor.getHex() : null]); o.intensity = o.isHemisphereLight ? 0.93 : o === (T.luz && T.luz.sol) ? 0.1 : 0; if (o.groundColor) o.groundColor.setHex(0xf4f4f4); });
     return fazer(ifPontosDaObra(THREE, T.group), tela);
   } finally {
+    luzes.forEach(([o, i, g]) => { o.intensity = i; if (g != null) o.groundColor.setHex(g); });
     T.scene.background = fundo; if (T.lados) T.lados.visible = lados;
     if (T.luz && T.luz.sol) T.luz.sol.castShadow = true;
     T.renderer.setSize(tela.x, tela.y, false);
@@ -394,6 +407,13 @@ function ifColunasDoChao(THREE, T, camera, caixa) {
   return sai;
 }
 
+// Placas pequenas e rasas perto do chão que aparecem na foto: candidatas a degrau (ifDegraus escolhe)
+function ifPlacasNaFoto(THREE, T, camera) {
+  const l = [], cx = new THREE.Box3(), t = new THREE.Vector3(), c = new THREE.Vector3();
+  T.group.traverse((o) => { if (!o.isMesh || o.visible === false || !/^a\d+$/.test(o.userData.chave || "")) return; cx.setFromObject(o); cx.getSize(t); if (t.y > 0.35 || t.x * t.z < 0.25 || t.x * t.z > 5 || Math.min(t.x, t.z) < 0.25 || cx.max.y > 1.5) return; cx.getCenter(c); c.y = cx.max.y; const n = c.clone().project(camera); if (Math.abs(n.x) > 1 || Math.abs(n.y) > 1 || n.z > 1) return; l.push({ k: ifPavDe(o) + "|" + o.userData.chave, x: c.x, z: c.z, alt: c.y, u: (n.x + 1) / 2, v: (1 - n.y) / 2 }); });
+  return l;
+}
+
 // Muros baixos e retos que aparecem na foto, com a altura de verdade e por onde a borda de
 // cima passa: sem isso a IA fez um muro de 2 m de uma mureta de 30 cm. muros: [{ a, b, t, h, nivel, vao }]
 function ifMurosNaFoto(THREE, T, camera, muros) {
@@ -421,7 +441,7 @@ function ifFotografar(THREE, T, montar, angulo, curvas, inteiras, extra) {
     ifSol(THREE, T, obra, cam);
     T.renderer.setSize(1600, Math.round(1600 / prop), false); T.renderer.render(T.scene, cam);
     const url = T.renderer.domElement.toDataURL("image/jpeg", 0.92), todas = new Set([...(inteiras || []), ...ac.achados.map((q) => "|r" + q.i)]);
-    return { url, proporcao: nome, vistas: ifAberturasVisiveis(THREE, T.group, cam), pecas: ifPecasVisiveis(THREE, T.group, cam, todas), obra: ifCaixaNaFoto(THREE, cam, obra.pts), curvas: ifCurvasNaFoto(THREE, T, cam, curvas), muros: ifMurosNaFoto(THREE, T, cam, muros), chao: ifColunasDoChao(THREE, T, cam, ifCaixaNaFoto(THREE, cam, obra.pts)), marcas: ifMarcasDoJardim(THREE, T, cam, jardim), acab: ac.achados, cobertas: ac.cobertas, plantas: ifPlantasNaFoto(THREE, T, cam, plantas) };
+    return { url, proporcao: nome, vistas: ifAberturasVisiveis(THREE, T.group, cam), pecas: ifPecasVisiveis(THREE, T.group, cam, todas), obra: ifCaixaNaFoto(THREE, cam, obra.pts), curvas: ifCurvasNaFoto(THREE, T, cam, curvas), placas: ifPlacasNaFoto(THREE, T, cam), muros: ifMurosNaFoto(THREE, T, cam, muros), chao: ifColunasDoChao(THREE, T, cam, ifCaixaNaFoto(THREE, cam, obra.pts)), marcas: ifMarcasDoJardim(THREE, T, cam, jardim), acab: ac.achados, cobertas: ac.cobertas, plantas: ifPlantasNaFoto(THREE, T, cam, plantas) };
   });
 }
 // A câmera da foto, no ângulo pedido e na proporção que o gerador aceita.
