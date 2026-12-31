@@ -6382,7 +6382,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     restaurar({ pavimentos: L.map(({ paredes: _p, areas: _a, ...m }) => ({ ...m, nivel: +m.nivel || 0 })),
       dadosPav: Object.fromEntries(L.map((p) => [p.id, { paredes: p.paredes || [], areas: p.areas || [] }])),
       pavAtivo: L[0].id, paredes: L[0].paredes || [], areas: L[0].areas || [], confIfc: res.conferenciaIfc || null,
-      fachada: novo.fachada || fachada ? { ...(novo.fachada || {}), ...Object.fromEntries(["acab", "jardim", "fotos"].filter((k) => fachada && fachada[k]).map((k) => [k, fachada[k]])) } : null }); // o que foi definido à mão (acabamento, plantas, fotos) continua
+      fachada: novo.fachada || fachada ? { ...(novo.fachada || {}), ...Object.fromEntries(["acab", "jardim", "fotos", "frente"].filter((k) => fachada && fachada[k] != null).map((k) => [k, fachada[k]])) } : null }); // o que foi definido à mão (acabamento, plantas, fotos) continua
     setIfcAberto(false); setIfcSolto(null); if (icBloqueia(res.conferenciaIfc)) setVerConf(true);
     // enquadra o desenho novo (depois que a tela redesenhar com ele)
     setTimeout(() => { try { if (atual.current && atual.current.ajustar) atual.current.ajustar(); } catch (err) { /* sem vista */ } }, 120);
@@ -8747,10 +8747,14 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
     try { return ifTocarFoto(THREE, T, () => { exportando.current = "imagem"; desenhar3d(); }, angulo, acab, fx, fy, ehParede, ehChao); }
     finally { exportando.current = false; desenhar3d(); }
   };
-  const folhasDeVistas3d = () => {
-    const T = three.current, THREE = window.THREE; if (!T || !THREE) throw new Error("O 3D ainda não carregou. Feche e tente de novo.");
-    try { return ifFolhasDeVistas(THREE, T, () => { exportando.current = "imagem"; desenhar3d(); }); }
-    finally { exportando.current = false; desenhar3d(); }
+  // de que lado é a frente (0 a 7, de 45° em 45°), enquanto a pessoa não diz: o lado das paredes
+  // com acabamento definido; sem elas, o da rua; sem rua, o que está na tela
+  const frenteSugerida3d = () => {
+    const n = ((fachada && fachada.acab) || []).filter((q) => q.n && Math.abs(q.n[1]) < 0.3).reduce((t, q) => [t[0] + q.n[0], t[1] + q.n[2]], [0, 0]); if (Math.hypot(n[0], n[1]) > 0.5) return ifGiroDe(Math.atan2(n[1], n[0]));
+    const meio = (l) => { const p = l.flat(); return p.length ? { x: p.reduce((t, q) => t + q.x, 0) / p.length, y: p.reduce((t, q) => t + q.y, 0) / p.length } : null; }, ds = pavsOrd.map((p) => visDe(dadosDe(p.id)) || {});
+    const casa = meio(ds.flatMap((d) => (d.paredes || []).map((w) => [w.a, w.b]))), rua = meio(ds.flatMap((d) => (d.areas || []).filter((a) => a.tipo === "solido" && a.uso === "rua").map((a) => a.pts || [])));
+    if (casa && rua && Math.hypot(rua.x - casa.x, rua.y - casa.y) > 1) return ifGiroDe(Math.atan2(rua.y - casa.y, rua.x - casa.x));
+    return three.current ? ifGiroDe(three.current.theta) : 0;
   };
   // Telhado selecionado no 3D: o número e a inclinação de cada lado, sempre à
   // frente, e a água do lado em edição acesa. Fica num grupo à parte: trocar de
@@ -13658,7 +13662,7 @@ function TpEditor({ projeto, nomeCliente, onAlterar, onVoltar, data, save }) {
         </div>
       )}
 
-      {imgOk && (imgAberta || imgGerando) && <ImagemFachada aberta={imgAberta} projetoId={projeto.id} projetoNome={projeto.nome} isMobile={isMobile} capturar={fotografar3d} folhasDeVistas={folhasDeVistas3d} tocar={tocarFoto3d} acab={(fachada && fachada.acab) || []} onAcab={(l) => { registrar(); setFachada((f) => ({ ...(f || {}), acab: l })); }} jardim={(fachada && fachada.jardim) || []} fotosMat={(fachada && fachada.fotos) || null} onMudar={(x) => { registrar(); setFachada((f) => ({ ...(f || {}), ...x })); }} temPlantas={!!(fachada && fachada.plantas && fachada.plantas.length)} giroDaTela={() => (three.current ? ifGiroDe(three.current.theta) : 0)} onFechar={() => setImgAberta(false)} onGerando={setImgGerando} />}
+      {imgOk && (imgAberta || imgGerando) && <ImagemFachada aberta={imgAberta} projetoId={projeto.id} projetoNome={projeto.nome} isMobile={isMobile} capturar={fotografar3d} frente={fachada && fachada.frente != null ? fachada.frente : null} frenteSugerida={frenteSugerida3d} tocar={tocarFoto3d} acab={(fachada && fachada.acab) || []} onAcab={(l) => { registrar(); setFachada((f) => ({ ...(f || {}), acab: l })); }} jardim={(fachada && fachada.jardim) || []} fotosMat={(fachada && fachada.fotos) || null} onMudar={(x) => { registrar(); setFachada((f) => ({ ...(f || {}), ...x })); }} temPlantas={!!(fachada && fachada.plantas && fachada.plantas.length)} onFechar={() => setImgAberta(false)} onGerando={setImgGerando} />}
 
       {verAtalhos && (
         <div style={{ position: "fixed", inset: 0, zIndex: 20, background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
