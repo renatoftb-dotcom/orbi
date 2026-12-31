@@ -25,7 +25,7 @@ function ifCampo(fov, antes, depois) {
 const IF_OPCOES = [
   { id: "hora", rotulo: "Horário", itens: [["auto", "Padrão (nublado)"], ["dia", "Dia de sol"], ["tarde", "Fim de tarde"], ["noite", "Noite"], ["nublado", "Nublado, sóbrio"]] },
   { id: "paredes", rotulo: "Cor das paredes", itens: [["auto", "Cor do projeto"], ["branco", "Branco"], ["areia", "Areia"], ["cinza", "Cinza claro"], ["grafite", "Grafite"], ["terracota", "Terracota"]] },
-  { id: "paisagismo", rotulo: "Paisagismo", itens: [["auto", "Padrão (jardim baixo)"], ["projeto", "Do projeto (IFC)"], ["completo", "Tropical"], ["simples", "Só gramado"], ["nenhum", "Sem jardim"]] },
+  { id: "paisagismo", rotulo: "Paisagismo", itens: [["auto", "Com palmeiras"], ["baixo", "Baixo, sem palmeiras"], ["projeto", "Do projeto (IFC)"], ["simples", "Só gramado"], ["nenhum", "Sem jardim"]] },
   { id: "externo", rotulo: "Móveis externos", itens: [["auto", "Padrão (sem móveis)"], ["com", "Com móveis"], ["sem", "Sem móveis"]] },
   { id: "entorno", rotulo: "Entorno", itens: [["auto", "Padrão (condomínio)"], ["lote", "Sem vizinhos"], ["rua", "Rua de bairro"], ["condominio", "Condomínio"]] },
   { id: "carros", rotulo: "Carros na garagem", itens: [["auto", "Sem carros"], ["europeus", "BMW e Mercedes"], ["bmw", "BMW"], ["mercedes", "Mercedes"], ["porsche", "Porsche"]] }, // "auto" aqui é não
