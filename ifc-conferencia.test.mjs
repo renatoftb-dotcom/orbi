@@ -17,6 +17,10 @@ const arquivo = () => [
 const desenho = () => [{ nivel: 0, paredes: [W(0, 0, 10, 0, { ab: [{ id: "p", tipo: "porta_giro", x: 4.5, larg: 1, alt: 2.1, peit: 0 }] }), W(0, 6, 10, 6), W(0, 0, 0, 6), W(10, 0, 10, 6)],
   areas: [{ tipo: "laje", pts: ret(0, 0, 10, 6), esp: 0.15, cota: 3 }, { tipo: "solido", uso: "parede", pts: ret(0, -0.1, 10, 0.1), cota: 4, esp: 1 }] }];
 t("leitura certa: nenhuma diferença", () => { const c = C.icConferir(arquivo(), desenho()); assert.deepStrictEqual(c.itens, []); assert.ok(c.resumo.lajeOkM2 === 60 && c.resumo.esquadriasOk === 1 && c.resumo.paredeOkM2 >= c.resumo.paredeM2 - 0.01, JSON.stringify(c.resumo)); });
+t("muro cortado no nível do piso: a conferência acusa a parte de baixo que falta", () => {
+  const arq = [...arquivo(), caixas("IFCWALL", "Parede básica:Alvenaria para muro 15 cm:9", [0, -3.1, -0.8, 10, -2.9, 2])], d = (x) => { const p = desenho(); p[0].paredes.push(W(0, -3, 10, -3, { h: 2, ...x })); return C.icConferir(arq, p).itens; };
+  assert.deepStrictEqual(d({ desce: 0.8 }), []); assert.ok(d({}).some((i) => i.tipo === "falta" && i.m2 > 6), JSON.stringify(d({})));
+});
 t("laje sem telhado: avisa a área; com outra laje por cima, ou faixa estreita, não avisa", () => {
   const d = desenho(), L = (p) => C.icLajesDescobertas(C.icPecasDoDesenho(p)), a = L(d); assert.ok(a.length === 1 && Math.abs(a[0].m2 - 60) < 2, JSON.stringify(a));
   d[0].areas.push({ tipo: "laje", pts: ret(0, 0, 10, 5.2), esp: 0.1, cota: 5 }); assert.ok(L(d).every((x) => x.z > 5), "só sobra a de cima; a faixa de 80 cm não conta");

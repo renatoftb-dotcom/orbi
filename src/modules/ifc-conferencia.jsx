@@ -25,7 +25,7 @@ function icPecasDoDesenho(pavimentos) {
       const vaos = (w.ab || []).map((o) => [Math.max(0, o.x - o.larg / 2), Math.min(L, o.x + o.larg / 2), o.peit || 0, Math.min(H, (o.peit || 0) + o.alt)]).filter((v) => v[1] > v[0]);
       const xs = [...new Set([0, L, ...vaos.flatMap((v) => [v[0], v[1]])])].sort((a, b) => a - b);
       for (let k = 0; k + 1 < xs.length; k++) {
-        const x0 = xs[k], x1 = xs[k + 1]; if (x1 - x0 < 0.01) continue; let cheio = [[0, H]];
+        const x0 = xs[k], x1 = xs[k + 1]; if (x1 - x0 < 0.01) continue; let cheio = [[-(+w.desce || 0), H]];
         for (const v of vaos) if (v[0] <= x0 + 1e-6 && v[1] >= x1 - 1e-6) cheio = cheio.flatMap(([a, b]) => (v[3] <= a || v[2] >= b ? [[a, b]] : [[a, v[2]], [v[3], b]].filter(([c, d]) => d - c > 0.01)));
         const q = (s, n) => ({ x: w.a.x + ux * s - uy * n, y: w.a.y + uy * s + ux * n });
         for (const [a, b] of cheio) out.push({ ch: `${ip}p${i}`, tipo: "parede", nome: "Parede", pts: [q(x0, -h), q(x1, -h), q(x1, h), q(x0, h)], z0: nv + a, z1: nv + b, ...(w.soPortao && !w.painel ? { linha: true } : {}), e: { a: w.a, ux, uy, x0, x1, h, L } });
@@ -120,7 +120,7 @@ function icConferir(pecas, pavimentos, regras) {
   // 1) o que o arquivo tem e o desenho não
   for (const p of par) {
     // parede que desce abaixo do piso (até o baldrame): a parte enterrada não conta
-    const enterrada = p.c.z1 <= 0.1, am = icAmostras(p, 0.25, (n) => Math.abs(n[2]) < 0.3).filter((s) => enterrada || s.z > 0.06); let A = 0, ok = 0; const fora = [];
+    const enterrada = p.c.z1 <= 0.1, am = icAmostras(p, 0.25, (n) => Math.abs(n[2]) < 0.3).filter((s) => enterrada || s.z > 0.06 || (/\bmur(o|eta)/i.test(p.n) && s.z > p.c.z0 + 0.02)); let A = 0, ok = 0; const fora = [];
     for (const s of am) { const x = s.x - s.n[0] * 0.03, y = s.y - s.n[1] * 0.03; A += s.A / 2; if (noDesenho(x, y, s.z)) ok += s.A / 2; else fora.push({ x, y, z: s.z, A: s.A / 2 }); }
     if (!enterrada) { tot.parede[0] += A; tot.parede[1] += ok; }
     if (A - ok >= IC_LEVE_M2 && (ok < 0.7 * A || A - ok >= IC_GRAVE_M2)) falta.push({ k: "parede", p, A, m2: A - ok, fora, enterrada });
@@ -181,7 +181,7 @@ function icConferir(pecas, pavimentos, regras) {
     if (v.o.alt < 0.65 * H || v.o.larg < 0.45 * (s1 - s0)) poe({ tipo: "medida", cat: "esquadria", titulo: "Esquadria com medida menor", texto: `${nome}: no arquivo ${icNum(s1 - s0)} × ${icNum(H)} m; no desenho ${icNum(v.o.larg)} × ${icNum(v.o.alt)} m.`, m2: 0, onde, grave: true }); else esqOk++;
   });
   // 4b) esquadria desmontada (folhas soltas, de parede cortina): cada folha tem de cair num vão do desenho
-  const folhas = O.filter((p) => (p.t === "IFCBUILDINGELEMENTPROXY" || p.t === "IFCPLATE") && !/topogr|toposol|terreno|\blote\b/i.test(p.n)).map((p) => {
+  const folhas = O.filter((p) => (p.t === "IFCBUILDINGELEMENTPROXY" || p.t === "IFCPLATE") && !/topogr|toposol|terreno|\blote\b|ripad|marcenar|arm[aá]rio|quadro de (distrib|medi)|espelho|\brufo|moldura/i.test(p.n)).map((p) => {
     const V = p.v, n = V.length / 3; let mx = 0, my = 0; for (let k = 0; k < V.length; k += 3) { mx += V[k] / n; my += V[k + 1] / n; } let a = 0, b = 0, c = 0; for (let k = 0; k < V.length; k += 3) { a += (V[k] - mx) ** 2; b += (V[k + 1] - my) ** 2; c += (V[k] - mx) * (V[k + 1] - my); }
     const g = 0.5 * Math.atan2(2 * c, a - b), ux = Math.cos(g), uy = Math.sin(g); let s0 = Infinity, s1 = -Infinity, v0 = Infinity, v1 = -Infinity; for (let k = 0; k < V.length; k += 3) { const s = (V[k] - mx) * ux + (V[k + 1] - my) * uy, v = -(V[k] - mx) * uy + (V[k + 1] - my) * ux; s0 = Math.min(s0, s); s1 = Math.max(s1, s); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
     return { p, x: mx, y: my, z: (p.c.z0 + p.c.z1) / 2, L: s1 - s0, H: p.c.z1 - p.c.z0, t: v1 - v0 };

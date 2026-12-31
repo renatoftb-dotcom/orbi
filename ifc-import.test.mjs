@@ -237,6 +237,15 @@ t("material da porta pelo que o arquivo diz", () => {
   assert.strictEqual(M.ifcMaterialDaPorta(".Alumínio preto | .Vidro"), "aluminio"); assert.strictEqual(M.ifcMaterialDaPorta("Esmalte Fendi acetinado"), "madeira");
   assert.strictEqual(M.ifcMaterialDaPorta("Metal - Black | Wood - Birch"), null); assert.strictEqual(M.ifcMaterialDaPorta(""), null);
 });
+t("muro que começa abaixo do piso guarda quanto desce; parede da casa não", () => {
+  const r = M.tpLerIfc(casa({ pavs: [{ z: 0, h: 2800, mais: [[-3000, -3000, 9000, -3000, -400, 2300, "Alvenaria para muro 15 cm"], [2000, 100, 2000, 3900, -400, 3200, "PAREDE"]] }, { z: 2900, h: 2700 }] })).pavimentos[0].paredes;
+  const m = r.filter((w) => w.desce); assert.ok(m.length === 1 && m[0].desce === 0.4 && m[0].h === 1.9, JSON.stringify(m)); assert.ok(r.some((w) => w.h === 2.8 && Math.abs(w.a.x - w.b.x) + Math.abs(w.a.y - w.b.y) < 5.5 && w.desce == null)); assert.ok(r.every((w) => !("_muro" in w) && !("_zb" in w)));
+});
+t("parede com o perfil em malha: o que falta numa face só é nicho; nas duas, é vão", () => {
+  const F = (y, furo) => ({ pts: y ? [[0, y, 0], [2, y, 0], [2, y, 2], [0, y, 2]] : [[0, 0, 0], [0, 0, 2], [2, 0, 2], [2, 0, 0]], furos: furo ? [[[0.5, y, 0.5], [1, y, 0.5], [1, y, 1.5], [0.5, y, 1.5]]] : [] });
+  const r = (f0, f1) => M.ifcRecortesDaParede([F(0, f0), F(0.15, f1)], [0, 0], [1, 0], 2, 0, 2, []); assert.strictEqual(r(true, true).length, 1); assert.strictEqual(r(true, false).length, 0); assert.strictEqual(r(false, true).length, 0);
+});
+t("portão de prancha ou ripado é fechado; de barras, não", () => { assert.strictEqual(M.ifcModeloPortao("Portão giro quadro com jogo prancha madeira"), "fechado"); assert.strictEqual(M.ifcModeloPortao("Portão ripado"), "fechado"); assert.strictEqual(M.ifcModeloPortao("Portão basculante - barras verticais"), "barras"); });
 t("janela demolida no Revit (vão tapado por parede do mesmo tamanho): volta na obra nova; na reforma, fica demolida", () => {
   const op = { demolida: true, pavs: [{ z: 0, h: 2800, mais: [[1800, 4000, 300, 4000, 1100, 1000, "PAREDE"]] }, { z: 2900, h: 2700 }] }, conta = (r) => r.pavimentos[0].paredes.flatMap((w) => w.ab || []).filter((o) => /demolida/.test(o.nomeIfc || ""));
   const r = M.tpLerIfc(casa(op)), j = conta(r); assert.ok(j.length === 1 && j[0].tipo === "janela_correr" && j[0].folhas === 2 && Math.abs(j[0].larg - 1.5) < 0.01 && Math.abs(j[0].peit - 1.1) < 0.01, JSON.stringify(j));
