@@ -120338,6 +120338,7 @@ function ImagemFachada({ aberta, projetoId, projetoNome, isMobile, capturar, fol
               </div>
               <div style={leg} data-if-porque={porque ? "1" : undefined}>{porque ? `Opção ${ranking ? ranking.i + 1 : 1} do Claude: ${porque}` : (angulo.modo === "tela" ? "É este ângulo que vira imagem: o mesmo giro que está no 3D." : "É este ângulo que vira imagem.")}</div>
               {nAb != null && <div data-if-aberturas={nAb} style={{ ...leg, marginTop: 2 }}>{nAb === 0 ? "Nenhuma porta ou janela aparece deste ângulo." : `${nAb} ${nAb === 1 ? "porta ou janela aparece" : "portas e janelas aparecem"} deste ângulo.`} A IA recebe ordem de não criar outras.</div>}
+              {foto && foto.proporcao === "21:9" && opc.carros !== "auto" && <div data-if-sem-carro="1" style={{ ...leg, marginTop: 2 }}>Nesta vista de esquina a imagem sai sem carros: para caber os dois, a IA mudava a garagem. Os carros entram na vista de frente.</div>}
               {temPlantas && opc.paisagismo === "projeto" && <div data-if-plantas="1" style={{ ...leg, marginTop: 2 }}>O jardim segue as plantas do arquivo IFC.</div>}
             </div>
             <div style={{ display: "grid", gap: 10 }}>
