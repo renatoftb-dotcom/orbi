@@ -194,10 +194,18 @@ function ifEnquadrar(THREE, cam, obra, ang, campoTela) {
 }
 // O sol da foto vem de trás e da esquerda de quem fotografa: no 3D ele é fixo, e a
 // frente da casa podia sair toda na sombra (parede clara virando cinza para a IA).
+// De que lado vem o sol para nenhuma parede à vista ficar toda na sombra (de esquina, a lateral
+// ficava): olha para onde as faces verticais visíveis apontam e escolhe o giro que ilumina mais.
+function ifGiroDoSol(THREE, T, cam, c) {
+  T.group.updateMatrixWorld(true); const malhas = [], raio = new THREE.Raycaster(), N = []; T.group.traverse((o) => { if (o.isMesh && o.visible !== false && o.userData.chave) malhas.push(o); });
+  for (let i = 0; i < 26; i++) for (let j = 0; j < 12; j++) { raio.setFromCamera(new THREE.Vector2((i + 0.5) / 13 - 1, 1 - (j + 0.5) / 6), cam); const h = raio.intersectObjects(malhas, false)[0]; if (!h || !h.face) continue; const n = h.face.normal.clone().transformDirection(h.object.matrixWorld); if (n.dot(raio.ray.direction) > 0) n.negate(); if (Math.abs(n.y) < 0.3) N.push(n); }
+  const b = Math.atan2(cam.position.z - c.z, cam.position.x - c.x), nota = (g) => N.reduce((t, n) => t + Math.min(0.4, Math.max(-0.2, n.x * Math.cos(b + g) + n.z * Math.sin(b + g))), 0);
+  return [0.5, 0.25, -0.25, -0.5, 0.8, -0.8, 1.1, -1.1].reduce((m, g) => (nota(g) > nota(m) + 0.5 ? g : m), 0.5);
+}
 function ifSol(THREE, T, obra, cam) {
-  const s = T.luz && T.luz.sol; if (!s || !obra.pts.length) return; s.castShadow = false; // sombra projetada na parede virava divisa de material na imagem
-  const c = obra.cx.getCenter(new THREE.Vector3()), r = Math.max(4, obra.cx.getSize(new THREE.Vector3()).length() / 2), a = Math.atan2(cam.position.z - c.z, cam.position.x - c.x) + 0.7;
-  s.position.copy(c).add(new THREE.Vector3(Math.cos(a) * 0.72, 0.8, Math.sin(a) * 0.72).normalize().multiplyScalar(r * 2.2)); s.updateMatrixWorld(); T.renderer.shadowMap.needsUpdate = true;
+  const s = T.luz && T.luz.sol; if (!s || !obra.pts.length) return; s.castShadow = true; // sombra fraca: forte, virava divisa de material; sem nenhuma, o beiral parecia no mesmo plano da parede
+  const c = obra.cx.getCenter(new THREE.Vector3()), r = Math.max(4, obra.cx.getSize(new THREE.Vector3()).length() / 2), a = Math.atan2(cam.position.z - c.z, cam.position.x - c.x) + ifGiroDoSol(THREE, T, cam, c);
+  s.position.copy(c).add(new THREE.Vector3(Math.cos(a) * 0.72, 0.62, Math.sin(a) * 0.72).normalize().multiplyScalar(r * 2.2)); s.updateMatrixWorld(); T.renderer.shadowMap.needsUpdate = true;
 }
 // A cena limpa, com a obra pronta; fazer(obra) fotografa. No fim, tudo volta como estava.
 function ifCenaLimpa(THREE, T, montar, fazer) {
@@ -210,7 +218,7 @@ function ifCenaLimpa(THREE, T, montar, fazer) {
     e3Sombras(THREE, T.group, T.renderer, T.luz);
     // luz quase igual em todas as faces: parede pintada na sombra saía no mesmo cinza da pedra,
     // e a IA punha pedra nela. As linhas de borda já mostram os volumes.
-    T.scene.children.forEach((o) => { if (!o.isLight) return; luzes.push([o, o.intensity, o.groundColor ? o.groundColor.getHex() : null]); o.intensity = o.isHemisphereLight ? 0.93 : o === (T.luz && T.luz.sol) ? 0.1 : 0; if (o.groundColor) o.groundColor.setHex(0xf4f4f4); });
+    T.scene.children.forEach((o) => { if (!o.isLight) return; luzes.push([o, o.intensity, o.groundColor ? o.groundColor.getHex() : null]); o.intensity = o.isHemisphereLight ? 0.84 : o === (T.luz && T.luz.sol) ? 0.26 : 0; if (o.groundColor) o.groundColor.setHex(0xf4f4f4); });
     return fazer(ifPontosDaObra(THREE, T.group), tela);
   } finally {
     luzes.forEach(([o, i, g]) => { o.intensity = i; if (g != null) o.groundColor.setHex(g); });
